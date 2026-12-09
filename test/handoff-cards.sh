@@ -802,6 +802,34 @@ case_log_words_a_parked_cards_pull_requests_that_wait_on_the_human() {
   shows_are 'closed, its transcript gone' ABC-122 'pr false Stuck stuck 0'
 }
 
+# A stacked slice whose pr step waits for the pull request below to open, as
+# pr waiting, asks the human nothing, so the card list never says Asking
+# for it. With its tab closed, or holding only its own shell, and a session
+# ocnus can continue, it is parked, as a wait parks it, with no word, mark
+# or need, and no agent state, as a card that is not running has none. With
+# its agent idle in its tab, it is running and Working, as any card whose
+# agent's tab is open with no question is, and not parked.
+case_log_gives_a_wait_for_the_pull_request_below_no_asking_word() {
+  pr_waits
+  "$E" install >/dev/null || fail "install exited non-zero"
+  stub claude
+  q "delete from handoffs where card = 'ABC-122' and step = 'pr';
+    insert into handoffs (at, space, card, step, status, summary)
+      values ('2026-01-01T11:26:30Z', 'demo', 'ABC-122', 'pr', 'waiting', 'The pull request below is not open yet.');"
+  mkdir -p "$P/demo/tasks/abc-122-fix-it"
+  session_at ABC-122 build "$PARKED_BUILD" 11:00:00
+  write_transcript "$PARKED_BUILD" "$P/demo/tasks/abc-122-fix-it" >/dev/null
+  local tab
+  for tab in closed shell; do
+    pr_tab "$tab"
+    parked_is "waiting, tab $tab" 'true null false'
+    shows_are "waiting, tab $tab" ABC-122 'pr false null null null'
+  done
+  pr_tab idle
+  parked_is 'waiting, its agent idle in its tab' 'false null true'
+  shows_are 'waiting, its agent idle in its tab' ABC-122 'pr true Working working 3'
+}
+
 # Read demo's list again, into $out, and fail unless ABC-122's closing and
 # close are $2, a space between. $1 says what the case is.
 closes_are() {
@@ -814,7 +842,7 @@ closes_are() {
 can_close() { closes_are "$1" "false $2"; }
 
 # The card list offers Close on the row of a card while it is running, in its
-# write-up phase, for research or in its build phase, when the card is Stuck,
+# write-up phase, at research or in its build phase, when the card is Stuck,
 # or its agent's turn has ended: its agent idle or done, or none running in
 # its tab, as while its pull requests wait on the human to merge them. A row
 # that is not Stuck has none while its agent works or is blocked on a prompt
@@ -1023,18 +1051,16 @@ case_log_marks_a_card_whose_agent_is_out_of_date() {
 }
 
 # Which session and which profile count go by the phase the card is in: its
-# write-up session and the write-up profile until the work starts, or the
-# research profile for a research card, then its build session and the
-# build profile. A build phase with no build session recorded is not out of
-# date, however old its write-up session's profile, and nor is one whose
-# newest build session has no profile, as a row recorded before profiles
-# were, or by another harness, has none. A card in its build phase, and a
-# research card, have their task.
+# write-up session and the write-up profile until the work starts, a
+# researched card's too, then its build session and the build profile. A
+# build phase with no build session recorded is not out of date, however
+# old its write-up session's profile, and nor is one whose newest build
+# session has no profile, as a row recorded before profiles were, or by
+# another harness, has none. A card in its build phase has its task.
 case_log_marks_out_of_date_by_the_phase_the_card_is_in() {
   outdated_demo
   profile_is ocnus-write-up 'The write-up profile.'
   profile_is ocnus-build 'The build profile.'
-  profile_is ocnus-research 'The research profile.'
   session_at ABC-122 write-up sess-1 10:00:00 "$(profile_sum ocnus-write-up)"
   profile_is ocnus-write-up 'The write-up profile, changed.'
   herdr_tabs ABC-122:t1
@@ -1052,18 +1078,19 @@ case_log_marks_out_of_date_by_the_phase_the_card_is_in() {
   marked_in_log 'its build phase, on the build profile as it was' ABC-122 ocnus-build
   session_at ABC-122 build '' 12:00:00
   outdated_is 'its newest build session with no profile' ABC-122 false
-  # A research card, on the research profile, which a change to the
-  # write-up profile leaves as it was.
+  # A researched card, on the write-up profile, at research and at define,
+  # which a change to the build profile leaves as it was.
   put_for ABC-2 2026-01-01T10:00:00Z new done research
-  mkdir -p "$P/demo/tasks/abc-2-how-are-orders-exported"
   herdr_tabs abc-122-fix-it:t2 ABC-2:t3
   hc_term t3 working
-  session_at ABC-2 write-up sess-3 10:00:00 "$(profile_sum ocnus-research)"
+  session_at ABC-2 write-up sess-3 10:00:00 "$(profile_sum ocnus-write-up)"
+  profile_is ocnus-build 'The build profile, changed again.'
+  outdated_is 'a researched card on the write-up profile as it is' ABC-2 false
+  put_for ABC-2 2026-01-01T10:30:00Z research done define
+  outdated_is 'a researched card at define on the write-up profile as it is' ABC-2 false
   profile_is ocnus-write-up 'The write-up profile, changed again.'
-  outdated_is 'a research card on the research profile as it is' ABC-2 false
-  profile_is ocnus-research 'The research profile, changed.'
-  outdated_is 'a research card on the research profile as it was' ABC-2 true
-  marked_in_log 'a research card on the research profile as it was' ABC-2 ocnus-research
+  outdated_is 'a researched card on the write-up profile as it was' ABC-2 true
+  marked_in_log 'a researched card on the write-up profile as it was' ABC-2 ocnus-write-up
 }
 
 # A card is marked out of date only when `task restart`, which the mark
@@ -1740,6 +1767,37 @@ case_card_list_mod_asks_ocnus() {
   case $rest in *NOT_STARTED*) fail "linearRow()'s held row tells whether its card is approved by its status: $rest" ;; esac
   part=$(mod_method "$code" 'startButton(')
   case $part in *'"Starting…"'*) ;; *) fail "startButton() does not say Starting…" ;; esac
+  # Pick up and Take: a card another machine has in Linear, as task ls's
+  # holder and machine say, has one of them in Start's place, before Held,
+  # whatever its status. task pickup runs in pickUp() alone, one card at a
+  # time, with --no-focus on the Dashboard and --take for a card another
+  # machine holds, and only from pickClick(), where Take's first click asks
+  # and only a second within TAKE_MS takes the card.
+  part=$(printf '%s\n' "$code" | awk '/^function linearRow\(/{ on = 1 } on { print } on && /^}$/{ exit }')
+  case $part in
+    *'if (h && typeof h.machine === "string" && h.machine !== me) return awayRow(row, h, steps);'*'if (k.held === true) {'*) ;;
+    *) fail "linearRow() does not give a card another machine has its row before Held: $part" ;;
+  esac
+  part=$(mod_method "$code" 'pickUp(space, id, take, cx)')
+  for want in 'if (this.picking) return;' 'this.picking = cardKey(space, id);' \
+    'const stay = this.onDashboard() ? ["--no-focus"] : [];' '["task", "pickup", space, id, ...(take ? ["--take"] : []), ...stay]' \
+    'if (r.code !== 0) failed = said(r)' 'notify({' 'this.picking = null;' 'this.logAgain = true;'; do
+    case $part in *"$want"*) ;; *) fail "pickUp() does not have: $want" ;; esac
+  done
+  case $part in *fallback*) fail "pickUp() runs task pickup with a fallback: $part" ;; esac
+  [ "$(printf '%s\n' "$code" | grep -cF '"pickup"')" = 1 ] && [ "$(printf '%s\n' "$code" | grep -cF '"--take"')" = 1 ] ||
+    fail "main.js runs task pickup other than in pickUp(): $(printf '%s\n' "$code" | grep -F -e '"pickup"' -e '"--take"')"
+  [ "$(printf '%s\n' "$code" | grep -cF 'this.pickUp(')" = 1 ] ||
+    fail "main.js picks a card up other than from pickClick(): $(printf '%s\n' "$code" | grep -F 'pickUp(')"
+  part=$(mod_method "$code" 'pickClick(space, r, cx)')
+  for want in 'if (!r.pick.released && (this.taking !== key || Date.now() - this.takingAt >= TAKE_MS)) {' \
+    'cx.timer.after(TAKE_MS, ' 'this.pickUp(space, r.id, !r.pick.released, cx);'; do
+    case $part in *"$want"*) ;; *) fail "pickClick() does not have: $want" ;; esac
+  done
+  part=$(mod_method "$code" 'pickButton(')
+  for want in '"Picking up…"' '"Taking…"' '"Pick up"' '`Take from ${p.machine}?`' '"Take"'; do
+    case $part in *"$want"*) ;; *) fail "pickButton() does not have: $want" ;; esac
+  done
   # Close: on a row of Agents alone, drawn only from the log's close, and
   # task close --detach in closeCard() alone, one card at a time, with a
   # notification in ocnus's words when it fails, and once more when a close
@@ -1820,7 +1878,9 @@ case_card_list_mod_asks_ocnus() {
   sample=$(awk '/^const (SAMPLE[A-Z_]*|sampleCard) = /{ on = 1 } on { print } on && /;$/{ on = 0 }' "$f")
   for want in '"Working"' '"Stuck"' '"Permission"' '"Approve?"' '"Asking"' '"Merge?"' '"working"' '"stuck"' \
     '"needs-human"' '"ready"' 'running: false' 'held: true' 'waits: true' 'tokens: null' 'tokens: { total: 0' 'tokens: null, outdated: true' \
-    'const SAMPLE_STARTING = ' 'type: "backlog"' 'type: "unstarted"' 'SAMPLE_OTHER' 'SAMPLE_LINES' \
+    'const SAMPLE_STARTING = ' 'const SAMPLE_TAKING = ' 'const SAMPLE_PICKS = ' 'machine: "mac-a",' \
+    'sampleHolder("mac-b", true, ' 'sampleHolder("mac-b", false, ' 'sampleHolder("mac-c", false, ' 'sampleHolder("mac-a", false, ' \
+    'type: "backlog"' 'type: "unstarted"' 'SAMPLE_OTHER' 'SAMPLE_LINES' \
     'close: true, closing: false' 'close: true, closing: true' 'const SAMPLE_BOARD = ' \
     'stack: { below: null, inGitHubStack: true, changeComing: false, canMerge: true }' \
     'stack: { below: "ABC-9", inGitHubStack: null, changeComing: true, canMerge: false }' \

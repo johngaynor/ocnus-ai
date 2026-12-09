@@ -137,9 +137,9 @@ long_summary() {
   printf '%s' "${text:0:1800}"
 }
 
-# ABC-122 as a research card, on A and B as handover_demo sets them up:
-# task new started it with research next, and its agent asked which cards
-# to make. The space demo has the repo api on each machine, A's at
+# ABC-122 as a researched card, on A and B as handover_demo sets them up:
+# task new started it with research next, and its agent asked which of the
+# things it found the card should do. The space demo has the repo api on each machine, A's at
 # ~/Dev/api and B's at $TMP/b-dev/api, both cloned from one bare origin,
 # and Linear has the card, titled How are orders exported and typed
 # research. Its task on A, RA, is a worktree of api detached at origin's
@@ -150,8 +150,8 @@ research_handover_demo() {
   local a=$HOME/.config/ocnus
   handover_demo
   a_q "delete from handoffs where card = 'ABC-122'" >/dev/null
-  handover_row "$a" new done research 'Took the research path, since the card is typed research.'
-  handover_row "$a" research needs-human '' 'Wrote the Findings.' 'Which cards should I make?' 'make all of them | make none of them'
+  handover_row "$a" new done research 'Took the research step first, since the card is typed research.'
+  handover_row "$a" research needs-human '' 'Wrote the Research.' 'Which things should the card do?' 'all of them | look further'
   make_git_repo "$HOME/Dev/api"
   "$E" space add demo "$HOME/Dev/api" >/dev/null || fail "space add exited non-zero on A"
   git clone -q "$HOME/Dev/api.origin.git" "$TMP/b-dev/api" || fail "could not clone api for B"
@@ -475,6 +475,32 @@ case_pickup_refuses_a_card_it_cannot_take() {
   refused b 'ABC-122 has ended: its work has merged, or it was closed, so there is nothing to pick up' pickup demo ABC-122 --take
 }
 
+# With --no-focus, as the card list runs it while the Dashboard shows, the
+# pickup opens the card's tab without Herdr showing it: nothing is selected
+# or made, and the tab opens in the space's own Herdr space with focus
+# false, as `task new --no-focus` opens one. Any other option is refused,
+# with nothing changed.
+case_pickup_no_focus_keeps_the_shown_space() {
+  handover_demo
+  local dir out call
+  tab_closed
+  "$E" task handover demo ABC-122 >/dev/null 2>&1 || fail "task handover exited non-zero"
+  dir=$(cd -P "$TMP/b/spaces/demo" && pwd)
+  # As the app lists it, on several lines, which ocnus reads a line at a time.
+  jq -n --arg dir "$dir" '{spaces: [{id: "spcb", name: "demo", folder: $dir, tabs: []}], recent: []}' > "$TMP/herdr-ls.json"
+  agent_stub claude
+  refused b 'unknown option for task pickup: --focus. usage: ocnus task pickup <space> <card> [--take] [--no-focus]' \
+    pickup demo ABC-122 --focus
+  : > "$TMP/herdr-calls.log"
+  out=$(as_b task pickup demo ABC-122 --no-focus 2>&1) || fail "task pickup --no-focus exited non-zero: $out"
+  ! grep -q 'space\.\(select\|new\)' "$TMP/herdr-calls.log" ||
+    fail "selected or made a space with --no-focus: $(cat "$TMP/herdr-calls.log")"
+  call=$(grep '^do tab\.new ' "$TMP/herdr-calls.log" | tail -n 1)
+  [ "$(printf '%s' "${call#do tab.new }" | jq -c '[.name, .space, .focus, .folder]' 2>&1)" = "[\"ABC-122\",\"spcb\",false,\"$dir\"]" ] ||
+    fail "did not open ABC-122's tab in B's Herdr space with focus false: $call"
+  [ "$(jq -c '[.machine, .released]' <<< "$(kept)")" = '["mac-b",false]' ] || fail "Linear does not have the card held by mac-b: $(kept)"
+}
+
 # When the card reads back as held by another machine right after the
 # pickup wrote this one in, as when two machines pick it up at once, the
 # pickup stops: no row is added and no tab is opened.
@@ -495,12 +521,12 @@ case_pickup_stops_when_another_machine_holds_it_after_all() {
   [ "$(tab_calls)" = 0 ] || fail "opened a tab: $(cat "$TMP/herdr-calls.log")"
 }
 
-# --- tasks: handing a research card over ------------------------------------
+# --- tasks: handing a researched card over ---------------------------------
 
-# A research card's handover puts its research session away as a write-up
-# card's is put away, writes the attachment as released at its research
-# question, records the handover, and then throws the card's task away, as
-# task close throws it away once a research card ends: its worktree, which
+# A researched card's handover puts its session away as a write-up card's
+# is put away, writes the attachment as released at its research question,
+# records the handover, and then throws the card's research task away, as
+# task close throws it away once such a card is closed: its worktree, which
 # is on no branch, with what the agent's runs left in it, and its folder.
 case_handover_throws_a_research_cards_task_away() {
   research_handover_demo
@@ -543,17 +569,17 @@ case_handover_leaves_a_research_task_it_cannot_throw_away() {
   esac
 }
 
-# A research card picked up gets its task made again, as task new makes it:
-# a worktree of the space's repo, on no branch, at origin's default branch
-# after a fetch, so with a commit pushed since the handover, and with
-# nothing the old task held. Its tab opens in that worktree, running the
-# fresh session of its research card, picked up from mac-a, which starts on
-# the research profile with the research card's first message, then
-# task-pickup.md's opening, naming mac-a, and the part that asks its
-# question again.
+# A researched card picked up gets its research task made again, as task
+# new makes it: a worktree of the space's repo, on no branch, at origin's
+# default branch after a fetch, so with a commit pushed since the handover,
+# and with nothing the old task held. Its tab opens in B's space's folder,
+# as task new opens it, running the fresh session of the card, picked up
+# from mac-a, which starts there on the write-up profile with the research
+# step's first message, then task-pickup.md's opening, naming mac-a, and
+# the part that asks its question again.
 case_pickup_makes_a_research_cards_task_again() {
   research_handover_demo
-  local out dir msg want first
+  local out dir msg want first space
   tab_closed
   "$E" task handover demo ABC-122 >/dev/null 2>&1 || fail "task handover exited non-zero"
   git clone -q "$HOME/Dev/api.origin.git" "$TMP/other"
@@ -568,9 +594,10 @@ case_pickup_makes_a_research_cards_task_again() {
   [ "$(git -C "$dir/api" rev-parse HEAD)" = "$(git -C "$TMP/other" rev-parse HEAD)" ] ||
     fail "B's worktree is not at origin's default branch, fetched: $(git -C "$dir/api" log --oneline -1)"
   [ ! -e "$dir/api/test.log" ] || fail "B's task holds what A's runs left"
-  [ "$(tab_opened)" = "$(jq -cn --arg dir "$dir/api" --arg e "$REPO/cli/ocnus" \
+  space=$(cd -P "$TMP/b/spaces/demo" && pwd)
+  [ "$(tab_opened)" = "$(jq -cn --arg dir "$space" --arg e "$REPO/cli/ocnus" \
       '{name: "ABC-122", folder: $dir, argv: [$e, "task", "restart", "demo", "ABC-122", "--in-tab=research", "--picked-up=mac-a"]}')" ] ||
-    fail "did not open ABC-122's tab in B's research task, picked up from mac-a: $(tab_opened)"
+    fail "did not open ABC-122's tab in B's space's folder, picked up from mac-a: $(tab_opened)"
   case $out in *"Making task 'abc-122-how-are-orders-exported' for ABC-122"*'worktree  api (from origin/main)'*'Picked up ABC-122 from mac-a'*) ;;
     *) fail "did not say it made the card's task, then picked the card up: $out" ;;
   esac
@@ -579,14 +606,14 @@ case_pickup_makes_a_research_cards_task_again() {
   (cd "$TMP" && as_b task restart demo ABC-122 --in-tab=research --picked-up=mac-a) ||
     fail "the tab's task restart exited non-zero"
   agent_ran || { fail "the agent did not start"; return; }
-  [ "$(cat "$TMP/agent-folder")" = "$dir/api" ] || fail "the agent started in $(cat "$TMP/agent-folder"), not $dir/api"
-  grep -qx -e '--agent=ocnus-research' "$TMP"/agent-arg.* || fail "the agent did not start on the research profile: $(cat "$TMP"/agent-arg.*)"
+  [ "$(cat "$TMP/agent-folder")" = "$space" ] || fail "the agent started in $(cat "$TMP/agent-folder"), not $space"
+  grep -qx -e '--agent=ocnus-write-up' "$TMP"/agent-arg.* || fail "the agent did not start on the write-up profile: $(cat "$TMP"/agent-arg.*)"
   msg=$(cat "$TMP/agent-message")
   first=$(sed -e 's/{card}/ABC-122/g' -e 's/{space}/demo/g' "$REPO/prompts/task-research.md")
   want=$(sed -e 's/{card}/ABC-122/g' -e 's/{space}/demo/g' -e 's/{machine}/mac-a/g' -e 's/{step}/research/g' \
     -e 's/{status}/needs-human/g' "$REPO/prompts/task-pickup.md")
   case $msg in
-    "$first"$'\n\n'"$want"$'\n\n'*'Question: Which cards should I make?'*'Options: make all of them | make none of them'*) ;;
+    "$first"$'\n\n'"$want"$'\n\n'*'Question: Which things should the card do?'*'Options: all of them | look further'*) ;;
     *) fail "the first message is not task-research.md, then task-pickup.md's opening naming mac-a, then the question again: $msg" ;;
   esac
   [ "$(b_q "select phase || ' ' || harness from sessions where card = 'ABC-122'")" = 'write-up claude' ] ||
@@ -594,7 +621,7 @@ case_pickup_makes_a_research_cards_task_again() {
 }
 
 # Anything at one of the card's names in B's tasks is in the way of the
-# research task a pickup makes, as it is for task new: the pickup refuses,
+# research task a researched card's pickup makes, as it is for task new: the pickup refuses,
 # naming it, before it holds the card in Linear or makes anything.
 case_pickup_refuses_a_research_card_with_a_task_in_its_way() {
   research_handover_demo
@@ -1221,6 +1248,35 @@ summary: Revised the Plan.'
   [ "$(rows_of b | tail -n 1 | cut -d'|' -f2,5)" = 'plan|Revised the Plan.' ] || fail "B does not have A's last hand-off: $(rows_of b)"
   [ "$(jq -r '.argv | join(" ")' <<< "$(tab_opened)")" = "$REPO/cli/ocnus task restart demo ABC-122 --in-tab=write-up --picked-up=mac-a" ] ||
     fail "did not open the card's tab, picked up from mac-a: $(tab_opened)"
+}
+
+# A researched card approved on A, whose research task went at the
+# approval, is taken as any card approved whose build phase has not started:
+# B makes no research task, which would stop task start at the name it makes
+# the card's task under, opens no tab, and says to start it with task start.
+case_take_makes_no_research_task_for_an_approved_researched_card() {
+  research_handover_demo
+  local a=$HOME/.config/ocnus out
+  handover_row "$a" research answered
+  handover_row "$a" research done define 'Approved all of them.'
+  handover_row "$a" define done plan 'Wrote the Specification.'
+  handover_row "$a" plan done breakdown 'Wrote the Plan.'
+  a_hands 'step: breakdown
+status: done
+next: start
+summary: Approved as one piece.'
+  [ ! -e "$RA" ] || fail "A's approval did not throw its research task away: $(ls -A "$RA" 2>&1)"
+  [ "$(jq -c '[.machine, .released, .step]' <<< "$(kept)")" = '["mac-a",false,"breakdown"]' ] ||
+    fail "A's approval did not hold the card on mac-a in Linear: $(kept)"
+  : > "$TMP/hc-calls.log"; : > "$TMP/herdr-calls.log"
+  out=$(as_b task pickup demo ABC-122 --take 2>&1) || fail "task pickup --take exited non-zero: $out"
+  [ ! -e "$RB" ] || fail "B made a research task for an approved card: $(ls -A "$RB" 2>&1)"
+  case $out in *'Making task'*) fail "B made a task for an approved card: $out" ;; esac
+  case $out in
+    *'Picked up ABC-122 from mac-a'*'no tab was opened. Start it here with: ocnus task start demo ABC-122.'*) ;;
+    *) fail "did not take the approved researched card and say how to start it: $out" ;;
+  esac
+  [ "$(tab_calls)" = 0 ] && [ "$(hc_runs)" = 0 ] || fail "opened a tab for the approved researched card: $(hc_calls) $(tab_opened)"
 }
 
 # A card approved on A, mac-a, whose build phase has not started, has no

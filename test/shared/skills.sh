@@ -8,9 +8,10 @@
 # The skills for the steps of a card's lifecycle, each named sdlc-<step>: the
 # three that write it up, then the one that checks its Plan against what has
 # merged since, the one that builds it, the one that reviews the build and the
-# one that opens its pull request and waits for the merge; the one step of a
-# research card, which answers its question in the write-up phase's place;
-# and the one step of a quick card, which writes it up in that place too.
+# one that opens its pull request and waits for the merge; the step before
+# define of a researched card, which answers its question on the card; and
+# the one step of a quick card, which writes it up in the write-up phase's
+# place.
 CARD_SKILL_NAMES='sdlc-define sdlc-plan sdlc-breakdown sdlc-refresh sdlc-build sdlc-review sdlc-pr sdlc-research sdlc-quick'
 
 # Print a skill's "The handoff block" section: its heading and everything up
@@ -55,10 +56,10 @@ pr_before_the_first_push_part() {
 
 # --- agent profiles ---------------------------------------------------------
 
-# The profiles the factory ships, in agents/: the write-up, the build and the
-# research. A profile is a Claude Code agent definition: frontmatter between
-# two --- lines, then the agent's instructions.
-factory_profiles() { printf '%s\n' "$REPO/agents/ocnus-write-up.md" "$REPO/agents/ocnus-build.md" "$REPO/agents/ocnus-research.md"; }
+# The profiles the factory ships, in agents/: the write-up and the build. A
+# profile is a Claude Code agent definition: frontmatter between two ---
+# lines, then the agent's instructions.
+factory_profiles() { printf '%s\n' "$REPO/agents/ocnus-write-up.md" "$REPO/agents/ocnus-build.md"; }
 
 # Print the value of one key in a profile's frontmatter, or nothing.
 profile_field() {
