@@ -29,17 +29,38 @@ usage_line() {
 # The --settings= claude is given on the subscription while the host is not
 # recorded, for the card $2 of the space $1 in the phase $3: the hook behind
 # its permission prompts, `task hold` for that card (asks.sh), the rules
-# hook, rules_line's (rules.sh), and the statusLine, whose command is
-# usage_line's for the same words and the account $4. Each runs the case's
-# copy of ocnus, or of cli/agent-rules, told where the case's ocnus folder is.
+# hook, rules_line's (rules.sh), with the turn hooks' PreToolUse after it,
+# the rest of the turn hooks, turn_line's for the same card (turns.sh), and
+# the statusLine, whose command is usage_line's for the same words and the
+# account $4. Each runs the case's copy of ocnus, cli/agent-rules or
+# cli/turn-mark, told where the case's ocnus folder is.
 #   usage_settings <space> <card> <phase> <account>
 usage_settings() {
-  printf -- '--settings={"hooks":{"PermissionRequest":[{"matcher":"*","hooks":[{"type":"command","command":"OCNUS_HOME=%s %s task hold %s %s","timeout":604800}]}],"PreToolUse":[{"matcher":"*","hooks":[{"type":"command","command":"%s"}]}]},"statusLine":{"type":"command","command":"%s"}}' \
-    "'$HOME/.config/ocnus'" "'$REPO/cli/ocnus'" "$1" "$2" "$(rules_line)" "$(usage_line "$@")"
+  local go stop
+  go=$(turn_line go "$1" "$2" "$3") stop=$(turn_line stop "$1" "$2" "$3")
+  printf -- '--settings={"hooks":{"PermissionRequest":[{"matcher":"*","hooks":[{"type":"command","command":"OCNUS_HOME=%s %s task hold %s %s","timeout":604800}]}],"PreToolUse":[{"matcher":"*","hooks":[{"type":"command","command":"%s"}]},{"matcher":"*","hooks":[{"type":"command","command":"%s"}]}],"SessionStart":[{"hooks":[{"type":"command","command":"%s"}]}],"UserPromptSubmit":[{"hooks":[{"type":"command","command":"%s"}]}],"Stop":[{"hooks":[{"type":"command","command":"%s"}]}],"StopFailure":[{"hooks":[{"type":"command","command":"%s"}]}]},"statusLine":{"type":"command","command":"%s"}}' \
+    "'$HOME/.config/ocnus'" "'$REPO/cli/ocnus'" "$1" "$2" "$(rules_line)" "$go" "$go" "$go" "$stop" "$stop" "$(usage_line "$@")"
 }
 # The command of the rules hook every agent is given (rules.sh): the case's
 # copy of cli/agent-rules, told where the case's ocnus env file is.
 rules_line() { printf "'%s' '%s'" "$REPO/cli/agent-rules" "$HOME/.config/ocnus/.env"; }
+# The command of a turn hook every agent is given (turns.sh): the case's copy
+# of cli/turn-mark with the mark $1, go or stop, and the turn file of the
+# card $3 of the space $2 in the phase $4.
+#   turn_line <go | stop> <space> <card> <phase>
+turn_line() { printf "'%s' %s '%s'" "$REPO/cli/turn-mark" "$1" "$(turn_file "$2" "$3" "$4")"; }
+# The turn file of the card $2 of the space $1 in the phase $3, which the
+# turn hooks write and `task close` reads (turns.sh).
+#   turn_file <space> <card> <phase>
+turn_file() { printf '%s' "$HOME/.config/ocnus/turns/$1/$2.$3"; }
+# Write the turn file of the card $1 of demo in the phase $2 as cli/turn-mark
+# writes it, with the mark $3, go or stop, made $4 seconds before now, or
+# now when it is not given.
+#   turn_at <card> <phase> <go | stop> [<seconds ago>]
+turn_at() {
+  mkdir -p "$HOME/.config/ocnus/turns/demo"
+  printf '%s %s\n' "$3" "$(($(date +%s) - ${4:-0}))" > "$(turn_file demo "$1" "$2")"
+}
 # The same, as a string in JSON.
 usage_settings_json() { printf '"%s"' "$(usage_settings "$@" | sed 's/"/\\"/g')"; }
 
@@ -168,17 +189,24 @@ hooks_in() {
 }
 # The hooks an agent starts with while recording is on, as hooks_in prints
 # them: the ones that mark its time in the marks file $1; beside the one that
-# marks a tool call's start, the rules hook (rules.sh); and beside the one
-# that marks a permission prompt, the hook behind the prompt, `task hold` for
-# the card the marks file is named after (asks.sh).
+# marks a tool call's start, the rules hook (rules.sh); beside the one that
+# marks a permission prompt, the hook behind the prompt, `task hold` for
+# the card the marks file is named after (asks.sh); and after the ones that
+# mark a start, a prompt, a tool call's start and a stop, the turn hook of
+# the same event, for the card and the phase the marks file is named after
+# (turns.sh).
 want_hooks() {
-  local m="'$REPO/cli/host-mark'" f="'$1'" card=${1##*/}
+  local m="'$REPO/cli/host-mark'" f="'$1'" card=${1##*/} phase=${1##*.} go stop
   card=${card%.*}
-  printf '%s\n' "SessionStart startup|resume command $m start $f" "UserPromptSubmit - command $m prompt $f" \
-    "PreToolUse * command $m pre $f" "PreToolUse * command $(rules_line)" "PostToolUse * command $m post $f" "PostToolUseFailure * command $m post $f" \
+  go=$(turn_line go demo "$card" "$phase") stop=$(turn_line stop demo "$card" "$phase")
+  printf '%s\n' "SessionStart startup|resume command $m start $f" "SessionStart - command $go" \
+    "UserPromptSubmit - command $m prompt $f" "UserPromptSubmit - command $go" \
+    "PreToolUse * command $m pre $f" "PreToolUse * command $(rules_line)" "PreToolUse * command $go" \
+    "PostToolUse * command $m post $f" "PostToolUseFailure * command $m post $f" \
     "PermissionRequest * command $m ask $f" \
     "PermissionRequest * command OCNUS_HOME='$HOME/.config/ocnus' '$REPO/cli/ocnus' task hold demo $card" \
-    "Stop - command $m stop $f" "StopFailure - command $m stop $f" "SessionEnd - command $m stop $f"
+    "Stop - command $m stop $f" "Stop - command $stop" "StopFailure - command $m stop $f" "StopFailure - command $stop" \
+    "SessionEnd - command $m stop $f"
 }
 # The marks file of the card $1 of the space demo, in the phase $2.
 marks_file() { printf '%s' "$HOME/.config/ocnus/host/marks/demo/$1.$2"; }

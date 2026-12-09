@@ -1321,3 +1321,76 @@ case_a_parking_close_holds_no_name_another_close_needs() {
     *) fail "did not say it gave way to Close's close: $out" ;;
   esac
 }
+
+# A card whose agent asked, then ended its turn with a background shell its
+# session started still running, is parked all the same, though hc says the
+# agent is working for as long as that shell runs: the turn hooks wrote stop
+# after the question (turns.sh), so the close that parks the card reads the
+# agent as idle, sends /exit, waits for the shell, and closes the tab,
+# without ever waiting on the turn with hc wait. With the app closed, it
+# ends the tab's terminal in herdr-core the same way. Before this change the
+# close waited with hc wait for as long as the shell ran, which could be for
+# ever.
+case_a_parking_close_puts_away_an_ended_turn_while_a_shell_runs() {
+  park_demo
+  [ -n "$PARK_RUN" ] || return
+  local out
+  turn_at ABC-122 write-up stop
+  # What hc would say once a wait came back: a wait is never asked for.
+  close_term t1 done after-wait
+  close_term t1 shell after-send
+  : > "$TMP/hc-calls.log"
+  out=$(park_close_runs "$PARK_RUN") || fail "the close exited non-zero: $out"
+  [ "$(close_order)" = 'get t1 --json
+send t1 /exit
+get t1 --json
+app do tab.close {"id":"tb-ABC-122"}
+kill t1' ] || fail "did not send /exit to the agent whose turn had ended, wait for the shell, then close the tab, without waiting on the turn: $(close_order)"
+  close_left_the_rest
+  case $out in *"Put away ABC-122's write-up session") ;; *) fail "did not say it put the session away: $out" ;; esac
+  # With the app closed.
+  write_up_tabs working
+  close_term t1 done after-wait; close_term t1 shell after-send
+  app_closed
+  : > "$TMP/hc-calls.log"; : > "$TMP/herdr-calls.log"
+  out=$(park_close_runs "$PARK_RUN") || fail "the close exited non-zero with the app closed: $out"
+  [ "$(close_order)" = 'get t1 --json
+send t1 /exit
+get t1 --json
+kill t1' ] || fail "with the app closed, did not send /exit at once, then end the terminal once its shell was back: $(close_order)"
+  close_left_the_rest
+}
+
+# An agent whose turn is still going after it asked is waited on as before
+# this change, however long hc says it is working: one that called a tool
+# after its question, as one running a command in the foreground, whose
+# turn file says go, and one that has written no stop since the question,
+# as one still writing its reply, whose turn file has the stop of an older
+# turn. The close that parks the card waits with hc wait, and sends /exit
+# only once hc says the turn has ended. So does one whose session was
+# started before the turn hooks, with no turn file at all, as park_demo's
+# other cases show.
+case_a_parking_close_waits_on_a_turn_that_goes_on() {
+  park_demo
+  [ -n "$PARK_RUN" ] || return
+  local what out
+  for what in 'go after the question' 'stop before the question'; do
+    case $what in
+      'go after the question') turn_at ABC-122 write-up go ;;
+      *) turn_at ABC-122 write-up stop 120 ;;
+    esac
+    write_up_tabs working
+    close_term t1 done after-wait; close_term t1 shell after-send
+    rm -f "$TMP/herdr-closed"
+    : > "$TMP/hc-calls.log"
+    out=$(park_close_runs "$PARK_RUN") || fail "the close exited non-zero ($what): $out"
+    [ "$(close_order)" = 'get t1 --json
+wait t1
+get t1 --json
+send t1 /exit
+get t1 --json
+app do tab.close {"id":"tb-ABC-122"}
+kill t1' ] || fail "did not wait for the turn, then send /exit once it had ended ($what): $(close_order)"
+    close_left_the_rest
+  done
+}
