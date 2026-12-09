@@ -91,8 +91,9 @@ case_build_runs_the_whole_suite_once_its_change_is_done() {
 # Every test command the build phase runs, whole suite or part, goes through
 # `ocnus tests run`, so that the host's history has each test run as
 # the card's: the build step's runs as it builds, its whole run and the check
-# on the default branch, the review step's run, and the pr step's run after a
-# change asked for in the tab and after a conflict merge.
+# on the default branch, the review step's run, and the pr step's runs of
+# the areas on a merge, after a change asked for in the tab and after a
+# conflict merge.
 case_build_phase_runs_its_tests_through_ocnus() {
   local section want
   section=$(build_section 2)
@@ -108,11 +109,14 @@ case_build_phase_runs_its_tests_through_ocnus() {
   section=$(awk '/^## / { if (on) exit } /^## 2\. Run the tests/ { on = 1 } on' "$REPO/skills/sdlc-review/SKILL.md")
   want='Run it through `ocnus tests run`, as the build step does, as in `ocnus tests run npm test`'
   case $section in *"$want"*) ;; *) fail "sdlc-review's section 2 does not say: $want" ;; esac
+  section=$(awk '/^## / { if (on) exit } /^## 4\. / { on = 1 } on' "$REPO/skills/sdlc-pr/SKILL.md")
+  want='run their union in one command through `ocnus tests run`'
+  case $section in *"$want"*) ;; *) fail "sdlc-pr's section 4 does not say: $want" ;; esac
   section=$(awk '/^## / { if (on) exit } /^## 6\. / { on = 1 } on' "$REPO/skills/sdlc-pr/SKILL.md")
-  want='Run the repo'"'"'s whole test suite, once, through `ocnus tests run` as the build step does'
+  want='Run the test areas the files it changed map to, once, through `ocnus tests run` as the build step does'
   case $section in *"$want"*) ;; *) fail "sdlc-pr's section 6 does not say: $want" ;; esac
   section=$(awk '/^## / { if (on) exit } /^## 8\. / { on = 1 } on' "$REPO/skills/sdlc-pr/SKILL.md")
-  want='Run the repo'"'"'s whole test suite through `ocnus tests run`, as section 6 does.'
+  want='Run the test areas the card'"'"'s files map to on the merge, through `ocnus tests run`, as section 4'"'"'s **Which areas to run** says'
   case $section in *"$want"*) ;; *) fail "sdlc-pr's section 8 does not say: $want" ;; esac
 }
 
@@ -243,6 +247,7 @@ case_build_runs_the_areas_the_repos_docs_map_to() {
   local third fourth want
   third=$(build_section 3)
   for want in '**Which areas to run.**' \
+      "The pull request's checks run the whole suite, not the pr step, so the build step runs only the parts of it the change can affect." \
       'List every file the task has changed since the commit it started from' \
       '`git add -A && git diff --cached --name-only <that commit>`' \
       'That is every file the task has changed, on the first round: a round after a send-back builds on the run the review step checked, and lists only the files changed since, as **A round after a send-back.** below says.' \
@@ -273,7 +278,7 @@ case_build_runs_the_areas_the_repos_docs_map_to() {
 # maps to no area that can be told or needs the whole suite, when the round
 # line names no commit, and when that commit is off the branch. Its hand-off
 # names the areas, the tree and the commit, and never says the whole suite
-# passed, so the pr step's whole run before the first push still runs.
+# passed, since it ran only those areas.
 case_a_later_round_runs_only_the_areas_its_changes_touch() {
   local third part='' example='' fifth want
   third=$(build_section 3)
@@ -289,7 +294,7 @@ case_a_later_round_runs_only_the_areas_its_changes_touch() {
       '`git merge-base --is-ancestor <that commit> HEAD` fails' \
       'say in `summary` the round, the areas, the tree and the commit the run built on' \
       '`Round 2: the areas handoff and task-close passed on tree 4b825dc, on top of the tests at a1b2c3d.`' \
-      'Never say `The whole suite passed on tree` for it'; do
+      'Never say `The whole suite passed on tree` for it: it ran only those areas'; do
     case $part in *"$want"*) ;; *) fail "sdlc-build's paragraph for a round after a send-back does not say: $want" ;; esac
   done
   example=${part#*\`Round 2: }
