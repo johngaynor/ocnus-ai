@@ -1079,6 +1079,49 @@ case_web_server_gives_its_machines_name() {
   done
 }
 
+# GET /api/host gives the machine's readings for the strip under its name:
+# {"machine", "tests"}, the name ocnus web gave the server, and what `ocnus
+# tests ls --json` printed, as it is. When tests ls fails, or does not answer
+# with JSON, it still answers 200, with what was wrong as tests's error, as
+# /api/card gives a part that failed, so that the page shows the rest. Like
+# every /api/ route, it is refused without the page's header, and for any
+# method but GET, running nothing.
+case_web_server_reads_the_host() {
+  local out want='{"file":"/u/settings.json","tests":"queue","cpus":10,"note":null,"runs":[{"number":1,"pid":101,"name":"LAB-248","card":"LAB-248","folder":"/t/lab-248","state":"turn","doing":"its turn","mark":null,"tip":null,"age":"4m 10s","slots":10,"holds":"10/10"}]}'
+  web_repo || return
+  stub_ocnus_for_web
+  printf '%s\n' "$want" > "$TMP/ocnus-says.tests-ls"
+  start_server || { web_cleanup; return; }
+
+  out=$(web_ask GET "$SERVER_PORT" /api/host 'X-Ocnus-Web: 1')
+  [ "$(answer_status "$out")" = 200 ] || fail "/api/host did not answer 200: $out"
+  [ "$(answer_body "$out" | jq -r .machine)" = mac-a ] || fail "/api/host did not give the machine's name: $out"
+  [ "$(answer_body "$out" | jq -c .tests)" = "$want" ] || fail "/api/host did not give what tests ls --json printed, as it is: $out"
+  [ "$(ocnus_args)" = '[tests][ls][--json]' ] || fail "/api/host did not run tests ls --json: $(ocnus_args)"
+  case $(answer_headers "$out") in *'"application/json'*) ;; *) fail "/api/host is not JSON: $out" ;; esac
+
+  : > "$TMP/ocnus-args.log"
+  out=$(web_ask GET "$SERVER_PORT" /api/host)
+  [ "$(answer_status "$out")" = 403 ] || fail "/api/host without the header was not refused: $out"
+  out=$(web_ask POST "$SERVER_PORT" /api/host 'X-Ocnus-Web: 1')
+  [ "$(answer_status "$out")" = 405 ] || fail "POST /api/host was not refused with 405: $out"
+  [ -z "$(ocnus_args)" ] || fail "a refused /api/host ran ocnus: $(ocnus_args)"
+
+  printf 'ocnus: cannot read the test runs going in /x: check its owner and permissions.\n' > "$TMP/ocnus-fails.tests-ls"
+  out=$(web_ask GET "$SERVER_PORT" /api/host 'X-Ocnus-Web: 1')
+  [ "$(answer_status "$out")" = 200 ] &&
+    [ "$(answer_body "$out" | jq -c .)" = '{"machine":"mac-a","tests":{"error":"cannot read the test runs going in /x: check its owner and permissions."}}' ] ||
+    fail "a tests ls that failed does not give the machine, with what ocnus said as the test runs' error: $out"
+  rm -f "$TMP/ocnus-fails.tests-ls"
+  printf 'not JSON\n' > "$TMP/ocnus-says.tests-ls"
+  out=$(web_ask GET "$SERVER_PORT" /api/host 'X-Ocnus-Web: 1')
+  [ "$(answer_status "$out")" = 200 ] &&
+    [ "$(answer_body "$out" | jq -c .tests)" = '{"error":"ocnus did not answer with JSON."}' ] ||
+    fail "a tests ls that did not answer with JSON does not say so as the test runs' error: $out"
+  [ ! -s "$TMP/server.err" ] || fail "the server printed on stderr: $(cat "$TMP/server.err")"
+  web_cleanup
+}
+
 # POST /api/answer runs `ocnus task answer <space> <card> <question>
 # <answer>` on the ocnus it was given, once `space ls --json` lists the space,
 # with the answer as one argument, whatever spaces or line breaks are in it,
@@ -1892,6 +1935,7 @@ case_web_page_names_its_machine() {
   case $html in
     *'<title>ocnus: Needs you</title>'*'<header class="top">
 <p id="machine" hidden></p>
+<section id="host" hidden></section>
 <h1 id="heading">'*'</header>
 <main id="list">'*'<section id="card" class="column" hidden></section>'*) ;;
     *) fail "index.html has no #machine line at the top of header.top, above the list and a card's view: $html" ;;
@@ -1924,7 +1968,7 @@ case_web_page_names_its_machine() {
     const on = {};
     const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, contains: () => false, querySelectorAll: () => [],
       addEventListener: (type, f) => { on[`${id} ${type}`] = f; } });
-    const els = Object.fromEntries(["machine", "heading", "status", "list", "cards", "cards-status", "card-list", "card"].map((id) => [id, el(id)]));
+    const els = Object.fromEntries(["machine", "host", "heading", "status", "list", "cards", "cards-status", "card-list", "card"].map((id) => [id, el(id)]));
     els.machine.hidden = true;
     els.card.hidden = true;
     globalThis.document = { title: "ocnus: Needs you", getElementById: (id) => els[id], activeElement: null, visibilityState: "visible",
@@ -2125,7 +2169,7 @@ case_web_page_sends_merge_and_allow_from_now_on_only_once_confirmed() {
     const docOn = {};
     const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, contains: () => false, querySelectorAll: () => [],
       addEventListener: (type, f) => { if (id === "list") on[type] = f; } });
-    const els = Object.fromEntries(["machine", "heading", "status", "list", "cards", "cards-status", "card-list", "card"].map((id) => [id, el(id)]));
+    const els = Object.fromEntries(["machine", "host", "heading", "status", "list", "cards", "cards-status", "card-list", "card"].map((id) => [id, el(id)]));
     globalThis.document = { getElementById: (id) => els[id], activeElement: null, visibilityState: "visible",
       addEventListener: (type, f) => { docOn[type] = f; } };
     globalThis.window = { addEventListener: () => {}, scrollTo: () => {} };
@@ -2324,6 +2368,16 @@ case_web_page_fits_a_phone() {
   case $rule in
     *'font-size: 16px;'*'min-height: 44px;'*) ;;
     *) fail "a card's row is not 16 pixels, and 44 pixels high at least: $rule" ;;
+  esac
+  rule=$(awk '/^\.tests-line \{/,/^\}/' "$WEB/page/style.css")
+  case $rule in
+    *'font-size: 16px;'*'min-height: 44px;'*) ;;
+    *) fail "the tests line is not 16 pixels, and 44 pixels high at least: $rule" ;;
+  esac
+  rule=$(awk '/^\.test-run \{/,/^\}/' "$WEB/page/style.css")
+  case $rule in
+    *'flex-wrap: wrap;'*'overflow-wrap: anywhere;'*) ;;
+    *) fail "a test run's row does not wrap: $rule" ;;
   esac
   css=$(grep -nE '(^|[^-])(min-)?width: *[1-9]' "$WEB/page/style.css")
   [ -z "$css" ] || fail "style.css gives something a width: $css"
@@ -2661,7 +2715,7 @@ case_web_page_opens_a_card_and_goes_back() {
     const on = {};
     const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, contains: () => false, querySelectorAll: () => [],
       addEventListener: (type, f) => { on[`${id} ${type}`] = f; } });
-    const els = Object.fromEntries(["machine", "heading", "status", "list", "cards", "cards-status", "card-list", "card"].map((id) => [id, el(id)]));
+    const els = Object.fromEntries(["machine", "host", "heading", "status", "list", "cards", "cards-status", "card-list", "card"].map((id) => [id, el(id)]));
     els.card.hidden = true;
     globalThis.document = { getElementById: (id) => els[id], activeElement: null, visibilityState: "visible", addEventListener: () => {} };
     const winOn = {};
@@ -2681,7 +2735,7 @@ case_web_page_opens_a_card_and_goes_back() {
     };
     await import(pathToFileURL(process.argv[1]).href);
     await settle();
-    console.log(reads.filter((p) => p !== "/api/asks" && p !== "/api/machine").sort().join(" "));
+    console.log(reads.filter((p) => p !== "/api/asks" && p !== "/api/machine" && p !== "/api/host").sort().join(" "));
     const logTimer = timers.find(([f]) => f.name === "readLog");
     console.log(Boolean(logTimer) && logTimer[1] <= 5000, els["card-list"].innerHTML.includes("data-card=\"ABC-5\""),
       els.card.hidden, els.list.hidden, els.cards.hidden);
@@ -2968,7 +3022,7 @@ case_web_page_starts_a_card_one_at_a_time_and_reads_again() {
     const on = {};
     const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, contains: () => false, querySelectorAll: () => [],
       addEventListener: (type, f) => { on[`${id} ${type}`] = f; } });
-    const els = Object.fromEntries(["machine", "heading", "status", "list", "cards", "cards-status", "card-list", "card"].map((id) => [id, el(id)]));
+    const els = Object.fromEntries(["machine", "host", "heading", "status", "list", "cards", "cards-status", "card-list", "card"].map((id) => [id, el(id)]));
     globalThis.document = { getElementById: (id) => els[id], activeElement: null, visibilityState: "visible", addEventListener: () => {} };
     globalThis.window = { addEventListener: () => {}, scrollTo: () => {} };
     globalThis.location = { hash: "", pathname: "/", search: "" };
@@ -3060,7 +3114,7 @@ case_web_page_keeps_what_ocnus_said_of_a_card_another_machine_took() {
     const on = {};
     const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, contains: () => false, querySelectorAll: () => [],
       addEventListener: (type, f) => { on[`${id} ${type}`] = f; } });
-    const els = Object.fromEntries(["machine", "heading", "status", "list", "cards", "cards-status", "card-list", "card"].map((id) => [id, el(id)]));
+    const els = Object.fromEntries(["machine", "host", "heading", "status", "list", "cards", "cards-status", "card-list", "card"].map((id) => [id, el(id)]));
     globalThis.document = { getElementById: (id) => els[id], activeElement: null, visibilityState: "visible", addEventListener: () => {} };
     globalThis.window = { addEventListener: () => {}, scrollTo: () => {} };
     globalThis.location = { hash: "", pathname: "/", search: "" };
@@ -3097,6 +3151,166 @@ case_web_page_keeps_what_ocnus_said_of_a_card_another_machine_took() {
     fail "what ocnus said of a close of a card mac-b took does not show under its space: $(sed -n 4p <<< "$out")"
   [ "$(sed -n 5p <<< "$out")" = '<p class="said away"><span class="space">shop</span> <span class="card">H-1</span> H-1 was taken by mac-b at 2026-12-08T10:00:00Z, and Linear has it held by mac-b now.</p>' ] ||
     fail "what ocnus said of an answer to a card mac-b took does not show above the questions: $(sed -n 5p <<< "$out")"
+}
+
+# --- this machine's test runs ---------------------------------------------------
+
+# What /api/host gives on mac-a: queue set, LAB-248's run with its turn, and
+# two runs that wait for theirs, one in a folder with HTML in its name, as
+# `tests ls --json` gives them, in the order they started.
+HOST_SAMPLE='
+const host = { machine: "mac-a", tests: { file: "/u/settings.json", tests: "queue", cpus: 10, note: null, runs: [
+  { number: 1, pid: 101, name: "LAB-248", card: "LAB-248", folder: "/t/lab-248", state: "turn", doing: "its turn", mark: null, tip: null,
+    age: "4m 10s", slots: 10, holds: "10/10" },
+  { number: 2, pid: 102, name: "<b>ocnus", card: null, folder: "/c/<b>ocnus", state: "wait", doing: "waiting", mark: null, tip: null,
+    age: "1m 05s", slots: 0, holds: "0/10" },
+  { number: 3, pid: 103, name: "LAB-12", card: "LAB-12", folder: "/t/lab-12", state: "wait", doing: "waiting", mark: null, tip: null,
+    age: "12s", slots: 0, holds: "0/10" }] } };
+'
+
+# Under the machine's name, the strip gives one line of this machine's test
+# runs: how many are going, how many wait for a turn, and how `ocnus tests`
+# is set, or tests ls's note when none is going, which takes no tap. Only a
+# run whose state is wait is waiting: share, jobs, turn and fast are going.
+# The line is a button, which shows no row while folded; opened, it shows a
+# row for each run in tests ls's order, with its name, what it is doing and
+# its mark, how long ago it started and the processors it holds, and what
+# the mark means as the row's title, each as text. The strip names a
+# reading's machine only when it is not the page's, which the top of the
+# page names already. When the test runs could not be read, the line says
+# so and why, in place of the button. It is read every 5 seconds, and sits
+# directly under #machine in index.html.
+case_web_page_shows_the_test_runs() {
+  local out html
+  out=$(view_js "$HOST_SAMPLE"'
+    console.log(HOST_MS);
+    console.log(hostStrip(host, "mac-a", false));
+    const open = hostStrip(host, "mac-a", true);
+    console.log(open.slice(open.indexOf("<ol")));
+    const each = (state) => ({ name: state, state, doing: state, age: "1s", holds: "1/10" });
+    console.log(hostStrip({ machine: "mac-a", tests: { tests: "share", runs: ["share", "jobs", "turn", "fast", "wait"].map(each) } }, "mac-a"));
+    const old = { number: 4, pid: 104, name: "LAB-7", state: "share", doing: "sharing", mark: "old mode",
+      tip: "Started before the switch to queue, so it still shares the processors", age: "3m 02s", holds: "2/10" };
+    const marked = hostStrip({ machine: "mac-a", tests: { tests: "queue", note: null, runs: [old] } }, "mac-a", true);
+    console.log(marked.slice(marked.indexOf("<ol")));
+    console.log(hostStrip({ machine: "mac-a", tests: { tests: "share", cpus: 8, note: "No test runs going", runs: [] } }, "mac-a", true));
+    console.log(hostStrip({ ...host, machine: "mac-b" }, "mac-a").split("<button")[0]);
+    console.log(hostStrip(host, null).includes("host-name"), hostStrip(host, "mac-a").includes("host-name"));
+    console.log(hostStrip({ machine: "mac-a", tests: { error: "cannot read the test runs going in <x>." } }, "mac-a", true));
+    console.log(hostStrip({ machine: "mac-a", said: "Sent." }, "mac-a"));') || { fail "$out"; return; }
+  [ "$(sed -n 1p <<< "$out")" = 5000 ] || fail "the strip is not read every 5 seconds: $out"
+  [ "$(sed -n 2p <<< "$out")" = '<button type="button" class="tests-line" data-tests="" aria-expanded="false">Tests: 1 going, 2 waiting · queue</button>' ] ||
+    fail "the folded strip is not one line of the test runs going and waiting, and the setting: $(sed -n 2p <<< "$out")"
+  [ "$(sed -n 3p <<< "$out")" = '<ol class="test-runs"><li class="test-run"><span class="name">LAB-248</span> <span class="doing">its turn</span> <span class="age">4m 10s ago</span> <span class="holds">10/10 processors</span></li><li class="test-run"><span class="name">&#60;b&#62;ocnus</span> <span class="doing">waiting</span> <span class="age">1m 05s ago</span> <span class="holds">0/10 processors</span></li><li class="test-run"><span class="name">LAB-12</span> <span class="doing">waiting</span> <span class="age">12s ago</span> <span class="holds">0/10 processors</span></li></ol>' ] ||
+    fail "the opened strip does not give a row for each run, in tests ls's order: $(sed -n 3p <<< "$out")"
+  [ "$(sed -n 4p <<< "$out")" = '<button type="button" class="tests-line" data-tests="" aria-expanded="false">Tests: 4 going, 1 waiting · share</button>' ] ||
+    fail "a run sharing, on OCNUS_TEST_JOBS, with its turn or on the fast track is not counted as going: $(sed -n 4p <<< "$out")"
+  [ "$(sed -n 5p <<< "$out")" = '<ol class="test-runs"><li class="test-run" title="Started before the switch to queue, so it still shares the processors"><span class="name">LAB-7</span> <span class="doing">sharing</span> <span class="mark">old mode</span> <span class="age">3m 02s ago</span> <span class="holds">2/10 processors</span></li></ol>' ] ||
+    fail "a run's row does not give its mark, with what it means as its title: $(sed -n 5p <<< "$out")"
+  [ "$(sed -n 6p <<< "$out")" = '<button type="button" class="tests-line" data-tests="" aria-expanded="false" disabled>No test runs going · share</button>' ] ||
+    fail "with no run going, the line does not give tests ls's note and the setting, with nothing to open: $(sed -n 6p <<< "$out")"
+  [ "$(sed -n 7p <<< "$out")" = '<p class="host-name">mac-b</p>' ] || fail "the strip of another machine does not name it: $(sed -n 7p <<< "$out")"
+  [ "$(sed -n 8p <<< "$out")" = 'false false' ] || fail "the strip names the page's own machine, or one before the page's is known: $out"
+  [ "$(sed -n 9p <<< "$out")" = '<p class="tests-problem">Could not read the test runs: cannot read the test runs going in &#60;x&#62;.</p>' ] ||
+    fail "test runs that could not be read do not say so, and why: $(sed -n 9p <<< "$out")"
+  [ "$(sed -n 10p <<< "$out")" = '<p class="tests-problem">Could not read the test runs: ocnus did not give them.</p>' ] ||
+    fail "a reading with no test runs in it does not say they could not be read: $(sed -n 10p <<< "$out")"
+  html=$(cat "$WEB/page/index.html")
+  case $html in
+    *'<header class="top">
+<p id="machine" hidden></p>
+<section id="host" hidden></section>
+<h1 id="heading">'*) ;;
+    *) fail "index.html has no #host directly under #machine at the top of header.top: $html" ;;
+  esac
+}
+
+# The page's app.js, run in node on a stand-in page and server: it reads
+# /api/host with the page, and shows the strip once it has. A tap on the
+# tests line opens a row for each run, and a second tap folds them. It reads
+# /api/host again within 5 seconds of the last read's start, and at once when
+# the page shows again: a run that starts or ends shows or goes at that read,
+# and rows that were opened stay open. A read that fails shows that the test
+# runs could not be read, and why, and the questions still show.
+case_web_page_opens_and_folds_the_test_runs() {
+  local out
+  [ -n "$NODE" ] || { fail "there is no node on the PATH the tests started with, and it takes one to run app.js"; return; }
+  mkdir -p "$TMP/page"
+  cp "$WEB/page/app.js" "$WEB/page/view.js" "$ROOT/herdr/mods/card-list/order.js" "$TMP/page/"
+  printf '{"type": "module"}\n' > "$TMP/page/package.json"
+  out=$("$NODE" --input-type=module -e "$HOST_SAMPLE"'
+    import { pathToFileURL } from "node:url";
+    const reads = [];
+    let shown = host;
+    let down = false;
+    const asks = { spaces: [{ space: "shop", questions: [{ id: "1", card: "ABC-1", kind: "choice", seconds: 5, text: "Which?", options: ["a"] }] }] };
+    globalThis.fetch = async (path) => {
+      reads.push(path);
+      if (path === "/api/host" && down) throw new TypeError("Load failed");
+      const body = path === "/api/machine" ? { machine: "mac-a" } : path === "/api/host" ? shown : path === "/api/asks" ? asks : { spaces: [] };
+      return { ok: true, status: 200, json: async () => body };
+    };
+    const timers = [];
+    globalThis.setTimeout = (f, ms) => { timers.push([f, ms]); return timers.length; };
+    globalThis.clearTimeout = () => {};
+    globalThis.HTMLTextAreaElement = class {};
+    const on = {};
+    const docOn = {};
+    const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, contains: () => false, querySelectorAll: () => [],
+      addEventListener: (type, f) => { on[`${id} ${type}`] = f; } });
+    const els = Object.fromEntries(["machine", "host", "heading", "status", "list", "cards", "cards-status", "card-list", "card"].map((id) => [id, el(id)]));
+    els.host.hidden = true;
+    globalThis.document = { title: "ocnus: Needs you", getElementById: (id) => els[id], activeElement: null, visibilityState: "visible",
+      addEventListener: (type, f) => { docOn[type] = f; } };
+    globalThis.window = { addEventListener: () => {}, scrollTo: () => {} };
+    globalThis.location = { hash: "", pathname: "/", search: "" };
+    globalThis.history = { state: null, pushState: () => {}, replaceState: () => {}, back: () => {} };
+    const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); };
+    const tap = async () => {
+      const b = { dataset: { tests: "" } };
+      b.closest = (s) => (s.includes("data-tests") ? b : null);
+      on["host click"]({ target: b });
+      await settle();
+    };
+    const strip = () => els.host.innerHTML;
+    const names = () => [...strip().matchAll(/<span class="name">([^<]*)<\/span>/g)].map((m) => m[1]).join(",") || "-";
+    const line = () => (strip().match(/data-tests="" aria-expanded="(true|false)"[^>]*>([^<]*)</) ?? []).slice(1).join(" ");
+    await import(pathToFileURL(process.argv[1]).href);
+    await settle();
+    console.log(reads.includes("/api/host"), els.host.hidden, line(), names());
+    await tap();
+    console.log(line(), names());
+    const again = timers.filter(([f]) => f.name === "readHost");
+    console.log(again.length, again.every(([, ms]) => ms <= 5000));
+    const [first, , last] = host.tests.runs;
+    shown = { ...host, tests: { ...host.tests, runs: [first, last, { ...first, number: 4, pid: 104, name: "LAB-9" }] } };
+    await again[0][0]();
+    await settle();
+    console.log(line(), names());
+    await tap();
+    console.log(line(), names());
+    reads.length = 0;
+    docOn.visibilitychange();
+    await settle();
+    console.log(reads.filter((p) => p === "/api/host").length);
+    down = true;
+    await timers.filter(([f]) => f.name === "readHost").pop()[0]();
+    await settle();
+    console.log(strip());
+    console.log(els.list.innerHTML.includes("data-card=\"ABC-1\""), els.heading.textContent);' "$TMP/page/app.js" 2>&1) ||
+    { fail "app.js did not run: $out"; return; }
+  [ "$(sed -n 1p <<< "$out")" = 'true false false Tests: 1 going, 2 waiting · queue -' ] ||
+    fail "the page does not read /api/host and show its tests line, folded: $out"
+  [ "$(sed -n 2p <<< "$out")" = 'true Tests: 1 going, 2 waiting · queue LAB-248,&#60;b&#62;ocnus,LAB-12' ] ||
+    fail "a tap on the tests line does not open a row for each run, in order: $out"
+  [ "$(sed -n 3p <<< "$out")" = '1 true' ] || fail "the page does not read /api/host again within 5 seconds: $out"
+  [ "$(sed -n 4p <<< "$out")" = 'true Tests: 2 going, 1 waiting · queue LAB-248,LAB-12,LAB-9' ] ||
+    fail "a read again does not show a run that started, or still shows one that ended, or does not keep the rows open: $out"
+  [ "$(sed -n 5p <<< "$out")" = 'false Tests: 2 going, 1 waiting · queue -' ] || fail "a second tap does not fold the rows away: $out"
+  [ "$(sed -n 6p <<< "$out")" = 1 ] || fail "the page does not read /api/host at once when it shows again: $out"
+  [ "$(sed -n 7p <<< "$out")" = '<p class="tests-problem">Could not read the test runs: could not reach the page&#39;s server: Load failed</p>' ] ||
+    fail "a read of /api/host that failed does not say the test runs could not be read, and why: $out"
+  [ "$(sed -n 8p <<< "$out")" = 'true 1 question waits on you' ] || fail "the questions do not show while the test runs cannot be read: $out"
 }
 
 # The npm package has web/, which ocnus web serves from on an install from

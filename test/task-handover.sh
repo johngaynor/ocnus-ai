@@ -2390,6 +2390,40 @@ summary: Reviewed it on the default branch.'
     fail "B's tasks are not the two slices of the stack: $(ls -A "$TMP/b/spaces/demo/tasks")"
 }
 
+# A slice a repo of a card sits on is in the card's stack, even once the
+# slice below between them has ended, on the machine the stack is taken from
+# as in a take: with ABC-122 merged and ABC-123's api sitting on ABC-121's
+# branch, as a repo that ABC-122 never changed sits, A's hand-off of ABC-123
+# writes a record that links it to ABC-121 through that repo alone, and
+# should A be lost, B's take of ABC-123 takes ABC-121 with it, the bottom
+# first, though no slice's rows name ABC-121 as a slice below that is open.
+case_take_follows_the_slice_a_repo_sits_on() {
+  stack_take_demo
+  local out c
+  a_q 'alter table stacks add column base_slice text;' >/dev/null || true
+  a_q "update stacks set base = '$S1', base_slice = 'ABC-121' where card = 'ABC-123';" >/dev/null
+  slice_row ABC-122 pr done merged
+  jq -c '.status = "done" | .next = "merged"' <<< "$(kept_of ABC-122)" > "$TMP/linear/attachment-ABC-122.new" &&
+    mv "$TMP/linear/attachment-ABC-122.new" "$TMP/linear/attachment-ABC-122.json"
+  slice_hands ABC-123 'step: review
+status: done
+next: pr
+summary: Every Done when item is met.'
+  [ "$(jq -c '[.stack.cards, (.stack.rows | map([.below, .base_slice]))]' <<< "$(kept_of ABC-123)")" = \
+    '[["ABC-121","ABC-123"],[["ABC-122","ABC-121"]]]' ] ||
+    fail "A's hand-off of ABC-123 did not link it to ABC-121 through its api: $(kept_of ABC-123)"
+  agent_stub claude
+  out=$(as_b task pickup demo ABC-123 --take 2>&1) || fail "task pickup --take exited non-zero: $out"
+  case $out in
+    'Taking the stack of ABC-121 and ABC-123 from mac-a, as ABC-123 is in it'*'Picked up ABC-121 from mac-a'*'Picked up ABC-123 from mac-a'*) ;;
+    *) fail "did not take ABC-121, which ABC-123's api sits on, with ABC-123, the bottom first: $out" ;;
+  esac
+  for c in ABC-121 ABC-123; do
+    [ "$(jq -c '[.machine, .from]' <<< "$(kept_of "$c")")" = '["mac-b","mac-a"]' ] ||
+      fail "Linear does not have $c held by mac-b, from mac-a: $(kept_of "$c")"
+  done
+}
+
 # Once A, which the stack was taken from, is back, its watch leaves the
 # stack alone: a pass, with a commit pushed to the bottom slice's branch on
 # origin that it would otherwise bring into the slices above it, asks Linear
@@ -2431,6 +2465,40 @@ case_the_machine_a_stack_was_taken_from_leaves_it_alone() {
   [ ! -e "$P/demo/tasks/abc-124-slice" ] || fail "A made a task for ABC-124"
   [ "$(a_q "select step || ' ' || status from handoffs where card = 'ABC-124' order by id desc limit 1")" = 'handover done' ] ||
     fail "A did not record ABC-124 as handed over: $(a_q "select step, status from handoffs where card = 'ABC-124'")"
+}
+
+# A slice a repo of a card sits on is in the card's stack, even once the
+# slice below between them has ended: with ABC-122 merged and ABC-123's api
+# sitting on ABC-121's branch, as a repo that ABC-122 never changed sits,
+# --check of ABC-121 judges it with ABC-123, as one stack.
+case_handover_counts_a_slice_a_repo_sits_on_in_the_stack() {
+  stack_handover_demo
+  local out
+  a_q "alter table stacks add column base_slice text;
+    update stacks set base = '$S1', base_slice = 'ABC-121' where card = 'ABC-123';" >/dev/null
+  slice_row ABC-122 pr done merged
+  out=$("$E" task handover demo ABC-121 --check --json 2>&1) || fail "--check exited non-zero: $out"
+  [ "$(jq -c '.stack' <<< "$out" 2>&1)" = '["ABC-121","ABC-123"]' ] ||
+    fail "--check of ABC-121 does not judge it with ABC-123, whose api sits on it: $out"
+}
+
+# The pickup keeps the slice each repo sits on: with ABC-123's api on
+# ABC-121's branch, as a repo that ABC-122 never changed sits, task stack on
+# B names ABC-121 as api's slice once the stack is picked up, as A did.
+case_pickup_keeps_the_slice_a_repo_sits_on() {
+  stack_handover_demo
+  local out want
+  a_q "alter table stacks add column base_slice text;
+    update stacks set base = '$S1', base_slice = 'ABC-121' where card = 'ABC-123';" >/dev/null
+  want=$(stacks_on a)
+  [ "$("$E" task stack demo ABC-123 --json 2>&1 | jq -c '[.below, (.repos[] | .slice)]')" = '["ABC-122","ABC-121"]' ] ||
+    fail "task stack on A does not name ABC-121 as api's slice: $want"
+  "$E" task handover demo ABC-122 >/dev/null 2>&1 || fail "task handover exited non-zero"
+  [ "$(jq -c '.stack.rows | map(.base_slice)' <<< "$(kept_of ABC-123)")" = '["ABC-121"]' ] ||
+    fail "ABC-123's attachment does not carry the slice its api sits on: $(kept_of ABC-123)"
+  agent_stub claude
+  out=$(as_b task pickup demo ABC-123 2>&1) || fail "task pickup exited non-zero: $out"
+  [ "$(stacks_on b)" = "$want" ] || fail "task stack on B does not say what A said: $(stacks_on b), not $want"
 }
 
 # --- tasks: a run that takes a card over from one that ended ---------------

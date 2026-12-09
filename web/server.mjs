@@ -21,6 +21,12 @@
 // What it answers:
 //   - GET /api/machine: {"machine": "<name>"}, the name --machine gave, for
 //     the page to show at its top and in its title. It runs no ocnus.
+//   - GET /api/host: {"machine", "tests"}, this machine's readings for the
+//     strip under its name: the name --machine gave, and what `ocnus tests ls
+//     --json` prints, as it is, or {"error": "<what it said>"} when it fails,
+//     which still answers 200, as /api/card does with a part that failed, so
+//     that the page shows the rest.
+//     One run answers every request for it that comes while it runs.
 //   - GET /api/asks: what `ocnus task asks --all --json` prints, as it is.
 //   - GET /api/cards: what `ocnus task ls --all --json` prints, for the
 //     cards' titles and the open cards.
@@ -136,6 +142,8 @@ const ROUTES = new Map([
 ]);
 // The route that gives this machine's name, which runs no ocnus.
 const MACHINE_ROUTE = "/api/machine";
+// The route that gives this machine's readings, for the strip under its name.
+const HOST_ROUTE = "/api/host";
 // The route that answers a question, with `ocnus task answer`.
 const ANSWER = "/api/answer";
 // The routes of one card, which name its space and its card in the query:
@@ -277,11 +285,12 @@ async function handle(req, res, port, running) {
     if (req.headers[HEADER] !== "1") return json(res, 403, { error: "a request to /api/ has to carry the header X-Ocnus-Web: 1." });
     if (path === ANSWER) return answerRoute(req, res, host);
     if (ACTIONS.has(path)) return actionRoute(req, res, host, path);
-    if (!ROUTES.has(path) && path !== CARD_ROUTE && path !== BRIEF && path !== MACHINE_ROUTE) return json(res, 404, { error: `there is no ${path}.` });
+    if (!ROUTES.has(path) && ![CARD_ROUTE, BRIEF, MACHINE_ROUTE, HOST_ROUTE].includes(path)) return json(res, 404, { error: `there is no ${path}.` });
     if (req.method !== "GET") return json(res, 405, { error: `${path} answers GET alone.` }, { Allow: "GET" });
     if (path === MACHINE_ROUTE) return json(res, 200, { machine: MACHINE });
     if (path === CARD_ROUTE || path === BRIEF) return cardRoute(req, res, path, running);
-    const { status, body } = await once(path, running, () => run(ROUTES.get(path), RUN_TIMEOUT_MS).then(jsonOf));
+    const work = path === HOST_ROUTE ? readings : () => run(ROUTES.get(path), RUN_TIMEOUT_MS).then(jsonOf);
+    const { status, body } = await once(path, running, work);
     res.writeHead(status, { ...SAFE, "Content-Type": "application/json; charset=utf-8" });
     return res.end(body);
   }
@@ -518,6 +527,14 @@ async function unknownSpace(space, after = "") {
   }
   if (!names.includes(space)) return { status: 400, error: `there is no ocnus space called '${space}'.${after}` };
   return null;
+}
+
+// GET /api/host's answer, as {status, body}: 200, with the machine's name
+// and what `tests ls --json` printed, or what it said when it failed.
+function readings() {
+  return run(["tests", "ls", "--json"], RUN_TIMEOUT_MS).then((r) => ({
+    status: 200, body: `{"machine":${JSON.stringify(MACHINE)},"tests":${jsonOf(r).body.trim()}}\n`,
+  }));
 }
 
 // GET /api/card and /api/brief: what the card's view reads, or its brief,

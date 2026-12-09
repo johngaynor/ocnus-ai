@@ -1950,7 +1950,8 @@ PICKUP_SOURCE='if .released then .machine elif .machine == $me then (.from // .m
 # name a slice that started after it alone, or one that has left the stack
 # since, as once task restack --onto-default took it off. So the stack is
 # found as stack_group finds it on that machine, by the links each slice's
-# own record holds alone: its rows' slices below. It is the card given, and
+# own record holds alone: its rows' slices below, and the slices a repo sits
+# on, as stack_group links them too. It is the card given, and
 # each slice such a link joins to a slice of it, down or up, in turn. The
 # slices to read come from the records of the slices found: those their
 # cards and rows name, one more question to Linear each round. A slice that
@@ -1959,19 +1960,20 @@ PICKUP_SOURCE='if .released then .machine elif .machine == $me then (.from // .m
 # the slices' logs (PU_ENDED_SQL), so that no slice here waits on it as a
 # slice below that is open. The card given is kept, for the checks after
 # this to refuse it once it has ended. It leaves the slices in
-# PU_TAKE_CARDS, as a JSON list, the bottom first, by the slices below each
-# record's rows name, and slices as high as each other in the order of
-# their IDs, and their metadata in PU_TAKE_METAS.
+# PU_TAKE_CARDS, as a JSON list, the bottom first, by the slices below and
+# the slices sat on that each record's rows name, and slices as high as each
+# other in the order of their IDs, and their metadata in PU_TAKE_METAS.
 #   pickup_take_cards <space> <card ID, in upper case> <this machine's name> <the slices, as JSON> <their metadata, as JSON>
 PU_TAKE_CARDS='[]' PU_TAKE_METAS='{}' PU_ENDED_SQL=''
 # The slices the links in the records $m join to the card $c, in .group, as
 # a JSON list, and in .named, those slices and what their records name: the
-# cards, and the slices below but those the record says have merged, as a
-# slice that merged may have no attachment. A slice not yet read is linked
+# cards, and the slices below and the slices a repo sits on (base_slice),
+# but those the record says have merged, as a slice that merged may have no
+# attachment. A slice not yet read is linked
 # all the same, so that one with no attachment is refused, not left out.
 PU_TAKE_GROUP='def ended: (.status // "") + " " + (.next // "") == "done merged";
   def below($k): .stack | objects | [.merged | arrays | .[] | objects | .card | strings] as $gone
-    | .rows | arrays | .[] | objects | .below | strings
+    | .rows | arrays | .[] | objects | (.below, .base_slice) | strings
     | select(. != "" and . != $k and (. as $b | $gone | index($b) | not));
   . as $m
   | [$m | to_entries[] | select(.value | ended | not) | .key as $k | .value | below($k)
@@ -2010,7 +2012,7 @@ pickup_take_cards() {
   PU_ENDED_SQL=$sql
   PU_TAKE_METAS=$metas
   PU_TAKE_CARDS=$(jq -c --argjson m "$metas" '. as $cs
-    | ($cs | map({key: ., value: ([$m[.].stack.rows? // [] | arrays | .[] | objects | .below | strings
+    | ($cs | map({key: ., value: ([$m[.].stack.rows? // [] | arrays | .[] | objects | .below, .base_slice | strings
         | select(. as $b | $cs | index($b))] | unique)}) | from_entries) as $below
     | reduce range(0; $cs | length) as $_ ({};
         . as $d | reduce $cs[] as $c ($d;
