@@ -35,7 +35,7 @@ They are the patterns of `herdr/.gitignore`, seen from the repo's root, and a ca
 
 ## Which test areas a change needs
 
-The build step and the review step run only the test areas a change needs, and the pr step runs the whole suite once before the first push (see [Tasks: test areas](guide/tasks/test-areas.md)).
+The build step, the review step and the pr step run only the test areas a change needs, and leave the whole suite to the pull request's checks (see [Tasks: test areas](guide/tasks/test-areas.md)).
 They take every file the task changed, find its areas by the rules below, and run them all in one command, as in `npm test -- task-close handoff`.
 
 - A file the tests read by its path or its name, such as a skill, a prompt, an agent profile, a doc, a mod or a layout, maps to the areas whose files in `test/` name it, as `git grep -l` finds for its path and for its name.
