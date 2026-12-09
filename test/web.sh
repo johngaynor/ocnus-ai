@@ -77,6 +77,14 @@ EOF
 }
 tailscale_calls() { cat "$TMP/tailscale-calls.log" 2>/dev/null; }
 
+# tailscale_serving [<folder>]: wait, for 10 seconds at most, until the
+# stand-in tailscale whose files are in the folder, or $TMP, has logged its
+# serve and written serve.pid. ocnus web starts tailscale serve with & just
+# before it prints its address, so the address alone does not say the serve
+# has logged anything yet. Fails if it never does.
+tailscale_serving() { web_waits 100 tailscale_served "${1:-$TMP}"; }
+tailscale_served() { grep -q '^serve ' "$1/tailscale-calls.log" 2>/dev/null && [ -s "$1/serve.pid" ]; }
+
 # stub_node: a stand-in for node in $TMP/bin, in the real one's place, which
 # logs its arguments in $TMP/node-calls.log, says it listens on the port it
 # was given, as the server does, and runs until it is killed, so that a case
@@ -242,11 +250,16 @@ post_answer() {
 # prints what it prints otherwise, then exits 1, as `task brief --json` does
 # when there is no brief to give. While $TMP/ocnus-sleeps.<the same> exists,
 # it sleeps the seconds that file holds first, once it has logged its
-# arguments, as a `task new` that takes its time does.
+# arguments, as a `task new` that takes its time does. Each log's line is
+# written in one write, since the server runs some commands side by side,
+# such as /api/card's three: a line written in two, its arguments and then
+# its newline, let another call's arguments in between them, as
+# [task][events][shop][ABC-3][--json][linear][read][ABC-3][--json].
 stub_ocnus_for_web() {
   { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'EOF'; } > "$TMP/bin/ocnus-for-web"
 printf '%s\n' "$*" >> "$T/ocnus-calls.log"
-{ printf '[%s]' "$@"; printf '\n'; } >> "$T/ocnus-args.log"
+printf -v args '[%s]' "$@"
+printf '%s\n' "$args" >> "$T/ocnus-args.log"
 k=${1:-}-${2:-}
 [ ! -f "$T/ocnus-sleeps.$k" ] || sleep "$(cat "$T/ocnus-sleeps.$k")"
 for f in "$T/ocnus-fails.$k" "$T/ocnus-fails"; do
@@ -405,6 +418,7 @@ case_web_serves_the_page_at_the_tailnet_address_until_stopped() {
   web_waits 100 web_said 'https://mac.example.ts.net/' ||
     { fail "did not print the tailnet address: $(cat "$TMP/web.out")"; web_cleanup; return; }
   web_said 'https://mac.example.ts.net./' && fail "printed the name with its last dot: $(cat "$TMP/web.out")"
+  tailscale_serving || { fail "tailscale serve was not started: $(tailscale_calls)"; web_cleanup; return; }
   port=$(sed -n 's|^serve --https=443 http://127\.0\.0\.1:\([0-9][0-9]*\)$|\1|p' "$TMP/tailscale-calls.log")
   [ -n "$port" ] && [ "$port" != 0 ] ||
     { fail "tailscale serve was not given the server's port on 127.0.0.1: $(tailscale_calls)"; web_cleanup; return; }
@@ -453,6 +467,7 @@ case_web_runs_the_server_on_the_port_it_is_given() {
     if [ "$port" = 4317 ]; then start_web; else start_web --port "$port"; fi
     web_waits 100 web_said 'https://mac.example.ts.net/' ||
       { fail "did not print the address for $port: $(cat "$TMP/web.out")"; web_cleanup; return; }
+    tailscale_serving || { fail "tailscale serve was not started for $port: $(tailscale_calls)"; web_cleanup; return; }
     [ "$(node_calls)" = "$REPO/web/server.mjs --port $port --ocnus $REPO/cli/ocnus --host mac.example.ts.net --machine mac-a" ] ||
       fail "did not start the server with port $port, its ocnus, the tailnet name and the machine's name: $(node_calls)"
     grep -qx "serve --https=443 http://127.0.0.1:$port" "$TMP/tailscale-calls.log" ||
@@ -491,6 +506,9 @@ case_web_serves_two_machines_at_once() {
     { fail "machine B did not print its address: $(cat "$TMP/b/web.out")"; web_cleanup; return; }
   ! web_said 'mac-b.example.ts.net' || fail "machine A printed machine B's address: $(cat "$TMP/web.out")"
   ! grep -qF 'mac-a.example.ts.net' "$TMP/b/web.out" || fail "machine B printed machine A's address: $(cat "$TMP/b/web.out")"
+  tailscale_serving || { fail "machine A's tailscale serve was not started: $(tailscale_calls)"; web_cleanup; return; }
+  tailscale_serving "$TMP/b" ||
+    { fail "machine B's tailscale serve was not started: $(cat "$TMP/b/tailscale-calls.log")"; web_cleanup; return; }
   port_a=$(sed -n 's|^serve --https=443 http://127\.0\.0\.1:\([0-9][0-9]*\)$|\1|p' "$TMP/tailscale-calls.log")
   port_b=$(sed -n 's|^serve --https=443 http://127\.0\.0\.1:\([0-9][0-9]*\)$|\1|p' "$TMP/b/tailscale-calls.log")
   [ -n "$port_a" ] && [ -n "$port_b" ] && [ "$port_a" != "$port_b" ] ||
@@ -1385,6 +1403,7 @@ case_web_says_tailscale_is_not_installed() {
   start_web
   web_waits 100 web_said 'https://mac.example.ts.net/' ||
     { fail "did not use the app's tailscale: $(cat "$TMP/web.out")"; web_cleanup; return; }
+  tailscale_serving || { fail "the app's tailscale did not serve: $(tailscale_calls)"; web_cleanup; return; }
   grep -qx 'serve --https=443 http://127.0.0.1:4317' "$TMP/tailscale-calls.log" ||
     fail "the app's tailscale did not serve: $(tailscale_calls)"
   stop_web
