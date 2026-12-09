@@ -40,7 +40,8 @@ It shows the cards of the space that is showing in two views, so that you can te
   A held card whose write-up tab is still open is not running once its agent's turn there has ended, and neither is a merged card whose tab has not closed yet, nor a card whose tab you closed while its step was under way.
   A card you start with `task new` is running as soon as its write-up tab is open.
   A parked card is not running, but keeps its row: it waits on your answer, your approval or your merge with no agent running, its tab closed or holding only its own shell, and ocnus can continue its agent's Claude Code session, as [`task resume`](../../../guide/tasks/task-resume.md) does.
-- **Its rows come in order of need**: Stuck first, then Permission, Approve? and Asking together, then Merge?, then Working.
+  A stacked slice whose pr step waits for the pull request of the slice below to open is parked the same way, though it waits on that slice and not on you, and keeps its row too.
+- **Its rows come in order of need**: Stuck first, then Permission, Approve? and Asking together, then Merge?, then Waiting and Working together.
   Rows of the same need come in the order of their IDs, by number, so a row moves only when its status changes.
 - **A card built on another is drawn under it.**
   With stacking on, a slice starts on the slice below's branch before that slice has merged (see [Stacking slices](../../../guide/tasks/stacking-slices.md)), so what happens to the slice below, such as a conflict, a change you ask for or its merge, reaches the slice built on it.
@@ -54,6 +55,7 @@ It shows the cards of the space that is showing in two views, so that you can te
   A card built on no other has no note, and a card in no stack is placed by its own need and ID.
   A row under another shows all that any row of Agents shows, opens its card's agent with a click and keeps its Close, and the toggle still counts every running card.
 - **A row shows** the card's ID, its title and, under it, which sub-issue of which parent card it is, as `2/4 of LAB-30` and that card's title, or `no parent card`.
+  A Waiting card's line starts with whose pull request it waits on, as `waiting on LAB-297's pull request`.
   Then a bar of nine boxes, one for each step, research, define, plan, breakdown, start, refresh, build, review and pr: the box of the step the card stands on, as `task log` has it, is in the colour of its status, the boxes before it are done, and the bar's tooltip names the step.
   A card at its research step stands on `research`, so its first box is in the colour of its status, the other eight are still to come, and its tooltip says `research`.
   A card that was not researched has gone past `research` all the same, so its first box shows as done.
@@ -68,9 +70,11 @@ It shows the cards of the space that is showing in two views, so that you can te
   | Approve? | Amber | `sdlc-breakdown` asks you to approve the card |
   | Asking | Amber | It waits on you for anything else: a question its step asked, its agent asking in its tab or waiting for a sign-in, or the question ocnus's watch asks about a card a canceled card holds (see [Tasks: the chain](../../../guide/tasks/the-chain.md)) |
   | Merge? | Green or amber | Its pull requests wait on you to merge them: green once the card is ready to merge, as its dot in the Step counts section is, and amber until then |
+  | Waiting | Blue | Its pr step waits for the pull request of the slice below to open, which asks you nothing, and the line under its title names that slice (see [Stacking slices](../../../guide/tasks/stacking-slices.md)) |
   | Working | Blue | It is running, and none of those holds: its step is under way |
 
   A card whose step failed is Stuck too.
+  A card whose pr step waits for the pull request below is Waiting whether it is running or parked, and is not Stuck for having no agent running.
   A parked card has the status of what it asks, Asking, Approve? or Merge?, and is not Stuck for having no agent running, but is Stuck for its pull requests as any card with no agent running is: while one is closed or in conflict, until ocnus's watch has resumed it, and while nothing can watch them (see [Hand-offs](../hand-offs/stuck-agents.md)).
 
   Answering is Needs you's: a row only shows that a card is asking.

@@ -146,7 +146,9 @@ const colors = (t) => ({ stuck: t.ansi1, "needs-human": t.ansi3, ready: t.ansi2,
 // can be closed and one whose close waits, a stack of three running cards,
 // ABC-17 built on ABC-12 and that on ABC-9, ABC-15, built on a card that is
 // not running, whose agent is out of date, and ABC-23, parked, which is not
-// running and has a row, and ABC-30, on research, the first step. The cards
+// running and has a row, ABC-16, parked too, whose pr step waits for the
+// pull request of ABC-15, the slice below, and ABC-30, on research, the
+// first step. The cards
 // give a card being started, a held card in Todo and one in Backlog, which
 // is not approved yet, an approved card in grey, one a team's map keeps in
 // Backlog, which has no Start, a running parent, a parent with no agent that
@@ -177,6 +179,8 @@ const SAMPLE_LOG = {
       agent: null, tokens: { total: 520000, short: "520k" }, close: true, closing: false },
     { card: "ABC-23", stand: "review", running: false, parked: true, word: "Asking", mark: "needs-human", need: 1,
       for: "2h 10m", agent: null, tokens: { total: 2300000, short: "2.3M" }, close: false, closing: false },
+    { card: "ABC-16", stand: "pr", running: false, parked: true, below: "ABC-15", word: "Waiting", mark: "working", need: 3,
+      waits: "ABC-15", for: "12m 20s", agent: null, tokens: { total: 1500000, short: "1.5M" }, close: false, closing: false },
     { card: "ABC-30", stand: "research", running: true, word: "Working", mark: "working", need: 3, for: "2m 00s",
       agent: null, tokens: { total: 0, short: "0" }, close: true, closing: true },
     { card: "ABC-5", stand: "pr", running: true, word: "Working", mark: "working", need: 3, for: "40s", agent: null, tokens: null },
@@ -361,12 +365,15 @@ function parentLine(k) {
 
 // The row of a running or parked card: its ID and title, with the line
 // about its parent when `withParent`, whether its agent is out of date, and
-// its steps, word, time and tokens, as the log gives them. `k` is the card as
-// `task ls` lists it, or null. A parked card's row resumes it before it
-// opens it (openRow).
+// its steps, word, time and tokens, as the log gives them, and for a card
+// whose pr step waits for the pull request of the slice below, Waiting,
+// the slice the log says it waits on, as `waiting on ABC-15's pull request`
+// under its title. `k` is the card as `task ls` lists it, or null. A parked
+// card's row resumes it before it opens it (openRow).
 function runningRow(c, k, steps, withParent) {
   return {
     id: c.card, title: k?.title ?? "", parent: withParent && k ? parentLine(k) : null, outdated: c.outdated === true,
+    waiting: typeof c.waits === "string" && c.waits ? `waiting on ${c.waits}'s pull request` : null,
     steps, at: steps.indexOf(c.stand), box: c.mark ?? null, tip: c.stand ?? "",
     word: c.word ?? "", tone: c.mark ?? null,
     time: c.agent?.for ?? c.for ?? "", tok: tokens(c), opens: true, resumes: c.parked === true,
@@ -1182,8 +1189,9 @@ export default class CardList extends View {
   // drawn under the card it is built on starts further in, by its depth, and
   // is in all else the row it would be alone. The line under the title
   // starts with `out of date: ocnus task restart <space> <card>` when its
-  // card's agent is out of date, then the card it is built on when its row
-  // is not under that card's, as `on ABC-9`, then the line about its
+  // card's agent is out of date, then whose pull request it waits on, as
+  // `waiting on ABC-15's pull request`, then the card it is built on when
+  // its row is not under that card's, as `on ABC-9`, then the line about its
   // parent. Only a running or parked card's row has a click, which opens its
   // agent, a parked card's once it has resumed it (openRow), and it is drawn
   // selected while its agent is the one open. A parked card's row has no
@@ -1192,8 +1200,8 @@ export default class CardList extends View {
   row(r, key, space, open, starting, wide, t) {
     const word = colors(t)[r.tone] ?? t.dim;
     const end = v_flex().w(wide ? 96 : 60).flex_none().items_end().justify_center().text_size(11.5).text_color(t.dim);
-    const under = [r.outdated ? `out of date: ocnus task restart ${space} ${r.id}` : null, r.on ? `on ${r.on}` : null,
-      r.parent].filter(Boolean).join(" · ");
+    const under = [r.outdated ? `out of date: ocnus task restart ${space} ${r.id}` : null, r.waiting ?? null,
+      r.on ? `on ${r.on}` : null, r.parent].filter(Boolean).join(" · ");
     return h_flex().id(key).flex_none().min_h(36).px(10).py(4).gap(10).items_center().rounded(8)
       .when(Boolean(r.hit), (el) => el.border_1().border_color(t.accent))
       .when(r.depth > 0, (el) => el.pl(10 + STACK_PX * r.depth))

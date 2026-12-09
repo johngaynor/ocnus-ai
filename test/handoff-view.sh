@@ -1025,3 +1025,50 @@ case_log_shows_a_watched_pull_request_as_today() {
   case $log in *'now:'*) fail "with no jq, the card's log says what its agent is doing: $log" ;; esac
   out=$json; pr_is 'no jq' .agent null
 }
+
+# --- a stacked slice's wait for the pull request below ----------------------
+
+# A stacked slice whose pr step waits for the pull request of the slice
+# below to open, as pr waiting, waits on that slice, not on the human. While
+# it waits, its log says so, naming the slice below, ABC-101, as the stacks
+# table does: the row is pr waits for ABC-101's pull request, under it how
+# long it has waited, the card's state is waiting on ABC-101's pull request,
+# and its pr step is open, so that `task events` runs it to now. The row
+# after the wait, once ocnus's watch has resumed the card, is timed as that
+# wait, waited 30m 00s for ABC-101's pull request, its kind below: neither a
+# wait on the human nor a time that includes one. With no slice below in
+# the stacks table, the wait is for the pull request below. Before this
+# change the log said pr waiting, with no time, and timed the row after it
+# as the pr step's work.
+case_log_times_a_wait_for_the_pull_request_below() {
+  pr_waits
+  pr_tab closed
+  q "delete from handoffs where card = 'ABC-122' and step = 'pr';
+    insert into handoffs (at, space, card, step, status, summary)
+      values ('2026-01-01T11:26:30Z', 'demo', 'ABC-122', 'pr', 'waiting', 'The pull request below is not open yet.');"
+  stack_recorded demo ABC-122 ABC-101 api feat/abc-101-export
+  latest_ago 125
+  out=$("$E" task log demo ABC-122) || fail "task log exited non-zero: $out"
+  log_has '^[0-9TZ:-]+  pr +waiting +[0-9]'
+  log_has "^    waiting on ABC-101's pull request for 2m 0[5-9]s$"
+  case $out in *'waiting on the human'*) fail "the wait is said to be on the human: $out" ;; esac
+  out=$("$E" task log demo ABC-122 --json) || fail "task log --json exited non-zero: $out"
+  j_is .state "waiting on ABC-101's pull request"
+  [[ $(j .waiting) =~ ^"waiting on ABC-101's pull request for 2m 0"[5-9]s$ ]] || fail "the card's waiting is '$(j .waiting)'"
+  j_is '.steps[-1] | [.label, .kind] | join(" / ")' "pr waits for ABC-101's pull request / step"
+  out=$("$E" task events demo ABC-122 --json) || fail "task events --json exited non-zero: $out"
+  j_is '.steps[-1] | [.step, .open] | join(" ")' 'pr true'
+  q "update handoffs set at = '2026-01-01T11:26:30Z' where card = 'ABC-122' and status = 'waiting';
+    insert into handoffs (at, space, card, step, status, question, options)
+      values ('2026-01-01T11:56:30Z', 'demo', 'ABC-122', 'pr', 'needs-human', 'Merge it?', '$MERGE');"
+  out=$("$E" task log demo ABC-122) || fail "task log exited non-zero: $out"
+  log_has "^2026-01-01T11:56:30Z  pr +needs-human +waited 30m 00s for ABC-101's pull request$"
+  case $out in *'includes waiting on the human'*) fail "the wait is said to include waiting on the human: $out" ;; esac
+  out=$("$E" task log demo ABC-122 --json) || fail "task log --json exited non-zero: $out"
+  j_is '.steps[-1] | [.kind, .took, .seconds] | join(" / ")' "below / waited 30m 00s for ABC-101's pull request / 1800"
+  j_is .state 'waiting on the human'
+  q "delete from stacks where card = 'ABC-122';"
+  out=$("$E" task log demo ABC-122 --json) || fail "task log --json exited non-zero: $out"
+  j_is '.steps[-1].took' 'waited 30m 00s for the pull request below'
+  j_is '.steps[-2].label' 'pr waits for the pull request below'
+}

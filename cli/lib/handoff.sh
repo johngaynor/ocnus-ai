@@ -781,6 +781,13 @@ sql_took() {
 # could not start (chain.sh), start needs-human, is no work either, so it has
 # no time, and reads as a question; the human's answer to it is timed as the
 # wait on them it ends.
+# The pr step of a stacked slice that waits for the pull request of the
+# slice below to open, pr waiting (task_handoff), waits on that slice, not on
+# the human: it reads as waiting on <below>'s pull request, the slice below
+# as the stacks table names it (stack_below_sql, in stack.sh), or on the
+# pull request below once that table names none. The row after it, once
+# ocnus's watch has resumed the card, is timed as that wait, its kind below,
+# never wait, and the Trace gives it no room (trace.sh).
 # A store made before the approved line, the closed line, the risk line or
 # the findings line has no column for it until a hand-off is recorded in it,
 # and the log never adds one,
@@ -806,13 +813,16 @@ log_view() {
       select *,
         case when step in ('new', 'merged', 'handover') or (step = 'start' and status <> 'answered') or prev_at is null then null
           else max(cast(strftime('%%s', at) - strftime('%%s', prev_at) as integer), 0) end as seconds,
-        case when after is null and status = 'needs-human'
-          then max(cast(strftime('%%s', 'now') - strftime('%%s', at) as integer), 0) end as open_seconds
+        case when after is null and status in ('needs-human', 'waiting')
+          then max(cast(strftime('%%s', 'now') - strftime('%%s', at) as integer), 0) end as open_seconds,
+        case when status = 'waiting' or before = 'waiting'
+          then coalesce(%s || '''s pull request', 'the pull request below') end as pull
       from base),
     labeled as (
       select *,
         case when step = 'new' or (step = 'start' and status = 'done') then 'start'
           when status = 'answered' and before = 'needs-human' then 'wait'
+          when before = 'waiting' then 'below'
           else 'step' end as kind,
         case when step = 'merged' then 'its last slice merged'
           when step = 'handover' then 'handed over'
@@ -826,27 +836,31 @@ log_view() {
           when status = 'needs-human' then step || ' asked a question'
           when status = 'answered' then 'answered'
           when status = 'failed' then step || ' failed'
+          when status = 'waiting' then step || ' waits for ' || pull
           else step || ' ' || status end as label,
         case when seconds is null then '' else (%s) end as short,
         case when seconds is null then ''
           when status = 'answered' and before = 'needs-human' then 'waited ' || (%s)
+          when before = 'waiting' then 'waited ' || (%s) || ' for ' || pull
           when before = 'needs-human' then (%s) || ', includes waiting on the human'
           else (%s) end as took,
         case when open_seconds is null then ''
+          when status = 'waiting' then 'waiting on ' || pull || ' for ' || (%s)
           else 'waiting on the human for ' || (%s) end as waiting
       from timed),
     shown as (
       select *,
         case when status = 'needs-human' then 'waiting on the human'
+          when status = 'waiting' then 'waiting on ' || pull
           when step = 'new' or (step = 'start' and status = 'done') then 'started'
           when step = 'handover' then 'handed over'
           when step in ($CLOSED_STEPS_SQL) and status = 'done' and next = 'merged' then 'closed'
           when status = 'done' and next = 'merged' then 'merged'
           else label || substr(what, length(status) + 1) end as state
       from labeled)" \
-    "$added" "$(sql_str "$1")" "$cards" \
-    "$(sql_took seconds)" "$(sql_took seconds)" "$(sql_took seconds)" "$(sql_took seconds)" \
-    "$(sql_took open_seconds)"
+    "$added" "$(sql_str "$1")" "$cards" "$(stack_below_sql "$1" base.card)" \
+    "$(sql_took seconds)" "$(sql_took seconds)" "$(sql_took seconds)" "$(sql_took seconds)" "$(sql_took seconds)" \
+    "$(sql_took open_seconds)" "$(sql_took open_seconds)"
 }
 
 # SQL that starts a query on one card's view (log_view) and goes on to the
@@ -863,7 +877,8 @@ log_view() {
 # question ocnus's watch asks about a card it could not start, and the
 # human's answer to it, are no step's time either. The step under way runs
 # to <now> and is open: the one the log counts as under way (card_agent in
-# agents.sh), or one whose question still waits.
+# agents.sh), one whose question still waits, or the pr step while it
+# waits for the pull request of the slice below to open (pr waiting).
 # Each table is worked out once, whatever the card's length:
 #   flagged, grouped  the card's rows, numbered by the time it was in a step
 #   spans, latest     each of those times' first and last row, and the
@@ -889,7 +904,7 @@ log_steps() {
       select g, min(id), max(id) from grouped where kind != 'start' and step not in ('start', 'handover') group by g),
     latest(run, step, t, under) as (
       select run, step, t, case when step = 'start' and status <> 'done' then null
-        when status in ('answered', 'needs-human') then step
+        when status in ('answered', 'needs-human', 'waiting') then step
         when status = 'done' and coalesce(next, '') not in ('', 'start', 'setup', 'merged') then next end
       from grouped where after is null),
     ended(o, run, step, s, e, open) as (
@@ -967,7 +982,9 @@ stand_sql() {
 #   - ready        it waits on the human at pr, and ocnus's watch says its
 #                  pull requests are ready to merge (the agents table's ready)
 #   - needs-human  it waits on the human
-#   - working      anything else: its step is under way
+#   - working      anything else: its step is under way, or its pr step
+#                  waits for the pull request of the slice below (pr
+#                  waiting), which is no wait on the human
 # A step's marks come most urgent first: stuck, needs-human, ready, working.
 counts_sql() {
   local s n=0 steps=''
@@ -1022,9 +1039,10 @@ counts_none() {
 }
 
 # What the card list in Herdr shows of each card, for the list's JSON: SQL
-# for the table shows (card, stand, running, parked, word, mark, need, close,
-# closing), a row for each card. It reads the tables latest and agents, as
-# counts_sql does, and the card list draws it, holding no rules of its own.
+# for the table shows (card, stand, running, parked, word, mark, need, waits,
+# close, closing), a row for each card of the space <space>. It reads the
+# tables latest and agents, as counts_sql does, and the card list draws it,
+# holding no rules of its own.
 #
 # stand is the step the card stands on (stand_sql). running is 1 while a tab
 # ocnus opened for the card is open for the phase going on: the tab its
@@ -1056,9 +1074,15 @@ counts_none() {
 #   Merge?      needs-human  2  its pull requests wait on the human to merge
 #               or ready           them: ready once ocnus's watch says they
 #                               are ready (the agents table's ready)
+#   Waiting     working      3  its pr step waits for the pull request of
+#                               the slice below to open (pr waiting), which
+#                               is no question to the human, whether it is
+#                               parked, as a wait parks it, or running
 #   Working     working      3  it is running
 # A card none of these holds for is not running, and its word, mark and need
-# are null. An approval and a merge are told as `task asks` tells them
+# are null. waits is the slice below a Waiting card waits on, as the stacks
+# table names it (stack_below_sql, in stack.sh), and null for any other
+# card. An approval and a merge are told as `task asks` tells them
 # (ask_kind_sql, in asks.sh).
 #
 # close is 1 when the card list offers Close on the card's row, which puts
@@ -1070,14 +1094,16 @@ counts_none() {
 # close already waits for it. closing is 1 while such a close waits in
 # herdr-core for the agent's turn to end (the agents table's closing), when
 # the card list's Close reads Closing….
+#   cards_sql <space>
 cards_sql() {
   printf "shows as (
       select card, stand, running, parked, word,
         case when word is null then null when word = 'Stuck' then 'stuck'
-          when word = 'Working' then 'working' when word = 'Merge?' and ready = 1 then 'ready'
+          when word in ('Working', 'Waiting') then 'working' when word = 'Merge?' and ready = 1 then 'ready'
           else 'needs-human' end as mark,
         case word when 'Stuck' then 0 when 'Permission' then 1 when 'Approve?' then 1
-          when 'Asking' then 1 when 'Merge?' then 2 when 'Working' then 3 end as need,
+          when 'Asking' then 1 when 'Merge?' then 2 when 'Waiting' then 3 when 'Working' then 3 end as need,
+        case when word = 'Waiting' then below end as waits,
         coalesce(running and (word = 'Stuck' or seen in ('idle', 'done', 'none') or closing), 0) as close,
         closing
       from (
@@ -1087,16 +1113,18 @@ cards_sql() {
             when asked = 'approval' then 'Approve?'
             when doing = 'blocked' or asked = 'choice' then 'Asking'
             when asked = 'merge' then 'Merge?'
+            when status = 'waiting' then 'Waiting'
             when running then 'Working' end as word
         from (
           select latest.card as card, stand, status, coalesce(ready, 0) as ready,
             json_extract(agent, '\$.state') as doing, json_extract(agent, '\$.kind') as prompt,
             case when status = 'needs-human' then %s end as asked,
+            case when status = 'waiting' then %s end as below,
             coalesce(seen, 'closed') as seen, coalesce(closing, 0) <> 0 as closing,
             coalesce(parked, 0) <> 0 as parked,
             coalesce(parked, 0) = 0 and coalesce(seen, 'closed') <> 'closed' and stand is not null
               and (stand <> 'start' or seen in ('working', 'blocked', 'error')) as running
-          from latest left join agents using (card))))" "$(ask_kind_sql step options)"
+          from latest left join agents using (card))))" "$(ask_kind_sql step options)" "$(stack_below_sql "$1" latest.card)"
 }
 
 # The space's cards that have hand-offs, newest first by their latest row:
@@ -1106,9 +1134,9 @@ cards_sql() {
 # as one line of JSON, with the agent beside where the card stands, and the
 # card's total as tokens and cost, each null when nothing is recorded, and
 # partial, true when a step of the card is not recorded; what the card list
-# in Herdr shows of it, its stand, running, parked, word, mark and need, and
-# whether its row has Close and a close waits for it, close and closing
-# (cards_sql);
+# in Herdr shows of it, its stand, running, parked, word, mark and need, the
+# slice below a Waiting card waits on, waits, and whether its row has Close
+# and a close waits for it, close and closing (cards_sql);
 # whether its agent is out of date, outdated, true when an agent in its tab
 # started before its phase's profile last changed (agents_table), which the
 # plain list says after where the card stands, as `, out of date`;
@@ -1127,7 +1155,7 @@ log_cards() {
       printf '{"space":"%s","cards":[],"counts":%s}\n' "$(json_str "$name")" "$(counts_none)"
       return
     fi
-    log_read "$name" "$list, $(counts_sql), $(cards_sql)" "
+    log_read "$name" "$list, $(counts_sql), $(cards_sql "$name")" "
       select json_object('space', $(sql_str "$name"),
         'cards', (select json_group_array(json(c)) from (
           select json_object('card', latest.card, 'at', at, 'state', state,
@@ -1137,7 +1165,7 @@ log_cards() {
             'partial', json(case when t.missing > 0 then 'true' else 'false' end),
             'stand', s.stand, 'running', json(case when s.running then 'true' else 'false' end),
             'parked', json(case when s.parked then 'true' else 'false' end),
-            'word', s.word, 'mark', s.mark, 'need', s.need,
+            'word', s.word, 'mark', s.mark, 'need', s.need, 'waits', s.waits,
             'below', $(stack_below_sql "$name" latest.card),
             'close', json(case when s.close then 'true' else 'false' end),
             'closing', json(case when s.closing then 'true' else 'false' end),
@@ -1292,7 +1320,7 @@ task_log() {
     # terminal is the one Herdr shows its agent in (card_seen, in agents.sh),
     # and none once it has merged.
     local out
-    out=$(log_read "$name" "$view, $(latest_sql), $AGENTS_SQL, $(cards_sql)" ",
+    out=$(log_read "$name" "$view, $(latest_sql), $AGENTS_SQL, $(cards_sql "$name")" ",
       entries as (
         select shown.id as id, json_object('run', run, 'at', at, 'clock', strftime('%H:%M', at, 'localtime'),
           'step', shown.step, 'status', status, 'next', next, 'kind', kind, 'label', label,
