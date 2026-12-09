@@ -22,12 +22,12 @@
 # from the cards stack_past lists.
 #
 # A slice that starts so is stacked: `task start` cuts each repo's branch
-# from the slice below's branch, as its task's worktree has it, where a
-# slice below has commits of its own in the repo (stack_base_for), or from
-# the default branch in any other: one the slice below has no worktree in,
-# or one no slice below has changed, where the slice below opens no pull
-# request, so that GitHub never gets the branch a pull request into it would
-# need. It records the stack in the stacks table, beside the hand-offs: the
+# from the slice below's branch, as its task's worktree has it, where the
+# slice below has commits of its own in the repo (stack_below_changed), or
+# from the default branch in any other: one the slice below has no worktree
+# in, or one the slice below has not changed, though a slice further down
+# may have, where the slice below opens no pull request, so that GitHub
+# never gets the branch a pull request into it would need. It records the stack in the stacks table, beside the hand-offs: the
 # slice, the slice below, and for each repo the branch its branch sits on,
 # its base, and the commit it sits on (stack_record), the default branch for
 # a repo it started there. `task stack` reads it, and the list's JSON of
@@ -59,8 +59,8 @@
 # with `gh pr edit --base` on GitHub, or mergeRequestUpdate on GitLab
 # (forge_retarget). A repo whose base is the default branch is left alone:
 # its pull request is brought up to date as any is, by merging the default
-# branch in; but one that a slice below has come to change is stacked on the
-# slice below's branch, by the same rebase, of its own commits, and its pull
+# branch in; but one that the slice below has come to change is stacked on
+# the slice below's branch, by the same rebase, of its own commits, and its pull
 # request moved there, unless its pull request has merged (stack_adopt). A
 # rebase that conflicts stops there, under
 # way, for whoever ran `task restack` to settle, and the stacks table holds
@@ -76,7 +76,7 @@
 # Until the slice below has merged, the stack pass brings each change pushed
 # to its branch into every slice above it, at the end of each pass, the
 # slice below first, whatever step each is in, and stacks each repo started
-# on the default branch that a slice below has come to change
+# on the default branch that the slice below has come to change
 # (stack_follow): by the same rebase, in clean worktrees whose agent is not
 # at work, and never in one whose rebase is left to settle. An agent at work
 # takes the change with the
@@ -612,7 +612,7 @@ task_stack() {
 #     takes it, on GitHub as last fetched or else here, has a commit the
 #     commit recorded does not hold; or the slice below has merged, and the
 #     repo is still to move onto its default branch; or, in a repo on its
-#     default branch, a slice below has come to change it, so that it is to
+#     default branch, the slice below has come to change it, so that it is to
 #     be stacked on the slice below's branch (stack_adopt), or its rebase
 #     there is left to settle, while the card is not being rebuilt.
 #   - canMerge: true for the lowest open pull request of its stack: the card
@@ -670,7 +670,7 @@ stack_fields() {
       fi
       default=$(stack_default "$wt")
       if [ "$base" = "$default" ]; then
-        # A repo on its default branch that a slice below has come to change
+        # A repo on its default branch that the slice below has come to change
         # is to be stacked on the slice below's branch, or is being so.
         if [ "$unmerged" = 1 ] && [ "$building" = 0 ] && [ -n "$below" ] &&
           [ -z "$(stack_linked "$name" "$card" "$repo" 2>/dev/null)" ] &&
@@ -765,7 +765,7 @@ STACK_TOOK=0
 # date by merging the default branch in, as any is; but for one whose pull
 # request is in a stack on GitHub, as the bottom slice of one is, which is
 # rebased onto the default branch, as one stacked on the slice below is onto
-# its branch; and for one a slice below has come to change, which is adopted,
+# its branch; and for one the slice below has come to change, which is adopted,
 # as below. For each other repo: fetch; take the newest commit of its base,
 # which is the default branch once the merge of the slice below is
 # recorded; leave the repo as it is when GitHub has a commit of the branch
@@ -790,8 +790,8 @@ STACK_TOOK=0
 # rebase and no push of its own. And its pull request is never moved with
 # `gh pr edit`.
 #
-# A repo task_start left on its default branch, as no slice below had changed
-# it, is adopted once one has (stack_adopt), while the slice below has not
+# A repo task_start left on its default branch, as the slice below had not
+# changed it, is adopted once it has (stack_adopt), while the slice below has not
 # merged, the repo is in no stack on GitHub and no repo of the card is being
 # rebuilt (stack_rebuilds): it is stacked on the slice below's branch. Its own
 # commits, those after where it meets the default branch, or the slice
@@ -1025,7 +1025,7 @@ stack_restack_run() {
       fi
       if [ -n "$lease" ] && has_origin "$wt" && ! resolves "$wt" "refs/remotes/origin/$adopt"; then
         [ "$mode" = watch ] ||
-          STACK_SAID+=("$repo: on $default, though a slice below has changed it, since $FORGE_NAME does not have $below's branch, $adopt, yet: it is stacked there once $FORGE_NAME has")
+          STACK_SAID+=("$repo: on $default, though $below has changed it, since $FORGE_NAME does not have $below's branch, $adopt, yet: it is stacked there once $FORGE_NAME has")
         continue
       fi
       if [ -n "$lease" ]; then
@@ -1039,12 +1039,12 @@ stack_restack_run() {
         case $state in
           merged | below)
             [ "$mode" = watch ] ||
-              STACK_SAID+=("$repo: on $default, where its $FORGE_PULL has merged, $url, so left as it is, though a slice below has changed it since")
+              STACK_SAID+=("$repo: on $default, where its $FORGE_PULL has merged, $url, so left as it is, though $below has changed it since")
             continue
             ;;
           failed)
             [ "$mode" = watch ] ||
-              STACK_SAID+=("$repo: on $default, though a slice below has changed it, since $FORGE_NAME could not be asked whether its $FORGE_PULL has merged: ${url#*: }")
+              STACK_SAID+=("$repo: on $default, though $below has changed it, since $FORGE_NAME could not be asked whether its $FORGE_PULL has merged: ${url#*: }")
             continue
             ;;
         esac
@@ -1273,7 +1273,7 @@ stack_restack_run() {
       return 1
     fi
     line="$repo: on $newbase at ${tip:0:12}"
-    [ -z "$adopt" ] || line="$repo: stacked on $newbase at ${tip:0:12}, now that a slice below has changed it"
+    [ -z "$adopt" ] || line="$repo: stacked on $newbase at ${tip:0:12}, now that $below has changed it"
     [ "$followed" = 0 ] || line="$line, taken as $FORGE_NAME rewrote it"
     [ "$rebased" = 0 ] || line="$line, rebased"
     [ "$rebased" = 0 ] || [ -z "$lease" ] || line="$line and pushed"
@@ -1907,7 +1907,7 @@ stack_finish() {
 # open (stack_cards), the slice below first, whose base has a commit that its
 # branch does not hold, a change pushed below it: the slice below's branch on
 # GitHub, once fetched, or its branch here before its first push; or with a
-# repo on its default branch that a slice below has come to change, which is
+# repo on its default branch that the slice below has come to change, which is
 # to be stacked on the slice below's branch (stack_adopt). Its
 # branches are brought up to date onto it (stack_restack), whatever step the
 # card is in, but only while no agent is at work in the task's tab, closed,
@@ -1961,7 +1961,7 @@ stack_follow() {
     # Whether a repo's base has a commit its branch does not hold. Only the
     # base is fetched, so that what this machine last saw of the slice's own
     # branch on GitHub is still the lease its push is made with. A repo on its
-    # default branch that a slice below has come to change, to be stacked on
+    # default branch that the slice below has come to change, to be stacked on
     # the slice below's branch (stack_adopt), counts as one whose base moved,
     # but while the card is being rebuilt.
     moved=0 under='' building=0
@@ -2287,12 +2287,9 @@ stack_branch() {
 # stack_below_works counts them: the base of its stacks row for the repo,
 # or else the default branch. It fails once it reaches a slice whose merge is
 # recorded (chain_merged), or none is left: no slice below has changed the
-# repo then, and the slice below opens no pull request from its branch there,
-# so that GitHub never gets it. task_start stacks a repo on the slice below's
-# branch only when it finds one, and stack_adopt stacks one it started on the
-# default branch once it does. A repo that a slice further down changed,
-# and the slice below did not, sits on the slice below's branch, which holds
-# that slice's work.
+# repo then. task_start and stack_adopt stack a repo on the slice below's
+# branch only when the slice it finds is the slice below itself
+# (stack_below_changed).
 #   stack_base_for <space> <the space's folder> <the slice below> <repo>
 stack_base_for() {
   local space=$1 dir=$2 cur=$3 repo=$4 n=0 tdir='' branch='' rows='' sep=$'\x1f' r='' b=''
@@ -2316,12 +2313,26 @@ stack_base_for() {
   return 1
 }
 
+# Whether the slice below <below> has itself changed the repo <repo>: the
+# slice stack_base_for finds there is the slice below, not one further down.
+# Only then does the slice below open a pull request from its branch there,
+# so only then does GitHub get that branch, and only then is a repo stacked
+# on it, by task_start and stack_adopt. A repo that only a slice further down
+# changed starts on the default branch, and stays there, without that
+# slice's work, until the slice below changes it.
+#   stack_below_changed <space> <the space's folder> <the slice below> <repo>
+stack_below_changed() {
+  local found=''
+  found=$(stack_base_for "$1" "$2" "$3" "$4") || return 1
+  [ "${found%% *}" = "$3" ]
+}
+
 # The branch of the slice below that a card's repo on its default branch is
-# to be stacked on now, printed: task_start started the repo there, as no
-# slice below had changed it, and one has since (stack_base_for), as when
-# the human has asked the slice below for a change there in its tab. The
+# to be stacked on now, printed: task_start started the repo there, as the
+# slice below had not changed it, and it has since (stack_below_changed), as
+# when the human has asked the slice below for a change there in its tab. The
 # slice below's task has a worktree of the repo on that branch, and its merge
-# is not recorded. It fails while no slice below has changed the repo, and
+# is not recorded. It fails while the slice below has not changed the repo, and
 # once the default branch, as last fetched, holds the card's own commits
 # there, those after the commit it was recorded at, as once its pull request
 # has merged with a merge commit: a repo whose pull request merged is left as
@@ -2336,7 +2347,7 @@ stack_adopt() {
   ! chain_merged "$space" "$below" || return 1
   branch=$(stack_branch "$dir" "$below" "$repo") || return 1
   git -C "$wt" rev-parse -q --verify "refs/heads/$branch^{commit}" >/dev/null 2>&1 || return 1
-  stack_base_for "$space" "$dir" "$below" "$repo" >/dev/null || return 1
+  stack_below_changed "$space" "$dir" "$below" "$repo" || return 1
   if git -C "$wt" cat-file -e "$sha^{commit}" 2>/dev/null &&
     ! git -C "$wt" merge-base --is-ancestor HEAD "$sha" 2>/dev/null &&
     ref=$(base_ref "$wt" 2>/dev/null) && git -C "$wt" merge-base --is-ancestor HEAD "$ref" 2>/dev/null; then

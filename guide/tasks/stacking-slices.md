@@ -9,7 +9,7 @@ Every other card that blocks it still has to be done first, and a card under ano
 A slice that needs two or more slices, none of which needs all the others, has no slice below, since a branch cut from one of them would lack another's work: it waits for them all to be done, with stacking on or off.
 To tell, `task start` and the watch ask Linear what blocks each slice it needs that has passed its review step, and where Linear cannot be asked, they say so and start nothing, and the watch asks again at a later pass.
 A slice it needs counts whether or not it is archived, as `task ls` counts it, and a slice in Linear's trash, which has been deleted, counts as none.
-`task start` cuts the slice's branch from the slice below's branch, as the slice below's task has it, in each repo that task has a worktree of where a slice below has commits of its own, and from the default branch in any other, and records the stack:
+`task start` cuts the slice's branch from the slice below's branch, as the slice below's task has it, in each repo that task has a worktree of where the slice below has commits of its own, and from the default branch in any other, and records the stack:
 
 ```sh
 ocnus task stack my-space ABC-102      # the slice below, and each repo's base and commit (--json for programs)
@@ -17,7 +17,8 @@ ocnus task restack my-space ABC-102    # rebase each stacked branch onto the new
 ocnus task restack my-space ABC-102 --onto-default   # rebuild the slice on its default branch, without the slice below's work
 ```
 
-In a repo that no slice below has changed, the slice below opens no pull request, so GitHub never gets its branch there, and a pull request into it could not open: so the slice starts that repo from the default branch, and its pull request there goes into the default branch.
+In a repo that the slice below has not changed, the slice below opens no pull request, so GitHub never gets its branch there, and a pull request into it could not open: so the slice starts that repo from the default branch, and its pull request there goes into the default branch.
+So it does in a repo that only a slice further down has changed, without that slice's work, until the slice below changes the repo too.
 
 On the `vibe` layout, the card list's Agents view draws a running stacked slice under the slice below it while that slice is running too, and names the slice below on its row otherwise, so that you can see which agents a change to a slice reaches (see [The card list](../../herdr/guide/mods/card-list.md#the-card-list)).
 
@@ -26,7 +27,7 @@ The slice's refresh step checks its Plan against the slice below's branch, and i
 It pushes a branch GitHub has with `--force-with-lease`, against the commit this machine last saw there, so GitHub refuses the push when the branch has moved there since: the only push ocnus ever forces.
 A rebase that conflicts stops there, under way, for the slice's agent to settle, and once it has, `task restack` again pushes the branch and records where it sits.
 A change pushed to the slice below's branch after the slice started, such as one you asked for in that slice's tab, reaches the slice at the watch's next pass, whatever step the slice is in, and every slice above it the same way, from the bottom of the stack up.
-So does a change in a repo the slice started on the default branch: once a slice below commits there, the watch, or `task restack`, stacks the repo on the slice below's branch, rebasing the slice's own commits onto it, pushes it with lease once GitHub has that branch, moves its open pull request there, and `task stack` names that branch as its base from then on.
+So does a change in a repo the slice started on the default branch: once the slice below commits there, the watch, or `task restack`, stacks the repo on the slice below's branch, rebasing the slice's own commits onto it, pushes it with lease once GitHub has that branch, moves its open pull request there, and `task stack` names that branch as its base from then on.
 A repo whose pull request has merged is left as it is.
 The watch runs while a stack is open, whether or not a card waits on its merge, and rebases each slice onto the newest commit of the slice below it as `task restack` does, pushing a branch GitHub has with lease.
 It never does so while the slice's agent is at work, or in a worktree with changes not committed: the agent takes the change in its own turn, with `task restack`, which the pr step of a stacked slice begins with, as the build step and the review step do until its branch is on GitHub.
