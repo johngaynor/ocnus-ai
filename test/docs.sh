@@ -822,7 +822,8 @@ $items"
 }
 
 # CLAUDE.md says which test areas a change to ocnus needs, for the build
-# step and the review step to run: the rule for a file the tests read by its
+# step, the review step and the pr step to run, leaving the whole suite to
+# the pull request's checks: the rule for a file the tests read by its
 # path or its name, a skill or a prompt as well as a doc, the rule for a file
 # under cli/, and the files that need the whole suite. Each path it names is
 # in the repo, so that a rule does not outlive the file it names.
@@ -830,7 +831,8 @@ case_claude_md_says_which_areas_a_change_needs() {
   local section want whole span
   section=$(awk '/^## / { on = ($0 == "## Which test areas a change needs") } on' "$ROOT/CLAUDE.md")
   [ -n "$section" ] || { fail "CLAUDE.md has no part 'Which test areas a change needs'"; return; }
-  for want in 'such as a skill, a prompt, an agent profile, a doc, a mod or a layout' \
+  for want in "The build step, the review step and the pr step run only the test areas a change needs, and leave the whole suite to the pull request's checks" \
+      'such as a skill, a prompt, an agent profile, a doc, a mod or a layout' \
       'maps to the areas whose files in `test/` name it' '`git grep -l`' \
       'A hit in `test/shared/<family>.sh` counts for each area that sources that file.' \
       'also needs the areas that call `docs_files`' \
