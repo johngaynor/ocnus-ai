@@ -1704,6 +1704,20 @@ case_task_merges_takes_a_rebased_branch_on_gitlab() {
   [ "$(git -C "$wt" log -1 --format=%s)" = 'add mine.txt' ] || fail "the agent's commit is not the newest"
   [ -z "$(glab_rebases)" ] || fail "asked GitLab to rebase it again: $(glab_rebases)"
   out=$(git -C "$wt" push -q 2>&1) || fail "a plain git push after the take failed: $out"
+  # A branch rewritten on origin that lacks the worktree's commit, mine.txt,
+  # is not taken: the worktree stays as it was, saying why.
+  merges_reset
+  glab_reset
+  head=$(git -C "$wt" rev-parse HEAD)
+  git -C "$wt" push -q -f origin "$head~1:refs/heads/feat/abc-1-x" 2>/dev/null || fail "could not rewrite ABC-1's branch on origin"
+  git -C "$TMP/elsewhere" fetch -q origin feat/abc-1-x && git -C "$TMP/elsewhere" checkout -q -B lost FETCH_HEAD &&
+    commit_in "$TMP/elsewhere" other.txt && git -C "$TMP/elsewhere" push -q -f origin lost:feat/abc-1-x 2>/dev/null ||
+    fail "could not rewrite ABC-1's branch without mine.txt"
+  printf 'made %s api %s\n' "$GL_API" "$head" > "$HOME/.config/ocnus/merges/demo/ABC-1.update"
+  glab_answers acme_sub_api "$(gl_behind_answer feat/abc-1-x "$GL_API" CI_MUST_PASS)"
+  merges --once
+  [ "$(git -C "$wt" rev-parse HEAD)" = "$head" ] || fail "took a rewritten branch that lacks the worktree's commit: $MERGES_OUT"
+  case $MERGES_OUT in *"could not take GitLab's rebase of acme/sub/api!7 into the worktree $wt, as it lacks a change of the worktree's own commits"*) ;; *) fail "did not say why it left the worktree: $MERGES_OUT" ;; esac
 }
 
 # Only what GitLab blocks until it is rebased is rebased: a branch behind
