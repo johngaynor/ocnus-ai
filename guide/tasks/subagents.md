@@ -63,6 +63,7 @@ ABC-122    subagent running for over 30 minutes: ocnus-defects   for 31m 05s, 1.
 The card's own log ends with the same, as `now: subagent running for over 30 minutes: ocnus-defects, for 31m 05s`.
 With `--json`, its `agent` has the state `overdue`.
 The card list shows the card as Stuck, with Close, the Step counts section marks it stuck, the Steps and Cards panels mark it as stuck, and the Orchestrate chat names it as stuck.
+Its Close, as any `task close` of its session, puts the session away at once, ending the subagent with it, as for an agent whose turn has ended, though hc says the agent is working and the subagent's tool calls write `go` in the turn hooks' file for as long as it hangs (see [Tasks: `task close`](task-close.md)).
 
 ## What it cannot see
 
