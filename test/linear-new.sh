@@ -527,24 +527,52 @@ case_linear_new_flow_quick_without_a_flow_group_makes_nothing() {
   made_nothing "an answer for the label it cannot read"
 }
 
-# --flow takes quick alone, and anything else is refused before Linear is
-# asked: research, a card's type and no label of the Flow group, with how to
-# set that type, a value it does not know, and none at all.
-case_linear_new_refuses_a_flow_other_than_quick() {
+# --flow takes quick or research alone, and anything else is refused before
+# Linear is asked: a value it does not know, and none at all.
+case_linear_new_refuses_a_flow_it_does_not_know() {
   listed_demo
-  out=$(printf '%s\n' "$NEW_BODY" | "$E" linear new demo --flow research "$NEW_TITLE" 2>&1) && fail "took --flow research: $out"
-  case $out in
-    *"'research' is not a label of the Flow group"*'ocnus linear type <card> research'*'--flow takes quick alone'*'Nothing was made'*) ;;
-    *) fail "did not say research is a type, and how to set it: $out" ;;
-  esac
   out=$(printf '%s\n' "$NEW_BODY" | "$E" linear new demo --flow slow "$NEW_TITLE" 2>&1) && fail "took --flow slow: $out"
   case $out in
-    *"'slow' is not a label of the Flow group"*'--flow takes quick alone'*'Nothing was made'*) ;;
-    *) fail "did not say --flow takes quick alone: $out" ;;
+    *"'slow' is not a label of the Flow group"*'--flow takes quick or research'*'Nothing was made'*) ;;
+    *) fail "did not say --flow takes quick or research: $out" ;;
   esac
   out=$(printf '%s\n' "$NEW_BODY" | "$E" linear new demo "$NEW_TITLE" --flow 2>&1) && fail "took --flow with nothing after it: $out"
-  case $out in *'usage: ocnus linear new'*'[--flow quick]'*) ;; *) fail "did not give the usage: $out" ;; esac
+  case $out in *'usage: ocnus linear new'*'[--flow quick|research]'*) ;; *) fail "did not give the usage: $out" ;; esac
   [ "$(curl_count)" = 0 ] || fail "asked Linear before refusing: $(curl_calls)"
+}
+
+# With --flow research, in any case, the research label of the Flow group is
+# asked for before anything is made, as --flow quick asks for the quick
+# label, and the card is made with it, so that a plain task new starts it at
+# the research step. A line after the link says the card has it, and --json
+# gives "flow":"research". With no research label in a Flow group, it makes
+# nothing, and says how to make the label.
+case_linear_new_flow_research_puts_the_research_label_on() {
+  listed_demo
+  local on='[{"id":"abc-research","name":"research","parent":{"name":"Flow"}}]'
+  linear_answers "$(new_flow '[{"id":"abc-research","name":"research","team":{"key":"ABC"}}]')" "$(new_team ABC)" \
+    "$(new_made 130 "$NEW_TITLE" '' '' "$on")"
+  out=$(printf '%s\n' "$NEW_BODY" | "$E" linear new demo --flow Research "$NEW_TITLE" 2>"$TMP/err") ||
+    fail "linear new --flow Research exited non-zero: $(cat "$TMP/err")"
+  [ "$(sent_body 1 | jq -c '.variables')" = '{"team":"ABC","label":"research","group":"Flow"}' ] ||
+    fail "did not ask for the research label of the Flow group first: $(sent_body 1)"
+  [ "$(new_inputs | jq -c .labelIds)" = '["abc-research"]' ] || fail "did not make the card with the research label: $(new_inputs)"
+  [ "$out" = "Made ABC-130 in Backlog: $NEW_TITLE
+https://linear.app/x/issue/ABC-130/export-orders-as-csv
+ABC-130 has the research label of the Flow group" ] || fail "did not say what it made and that it has the label: $out"
+  fresh_answers "$(new_flow '[{"id":"abc-research","name":"research","team":{"key":"ABC"}}]')" "$(new_team ABC)" \
+    "$(new_made 130 "$NEW_TITLE" '' '' "$on")"
+  out=$(printf '%s\n' "$NEW_BODY" | "$E" linear new demo --json --flow research "$NEW_TITLE" 2>"$TMP/err") ||
+    fail "linear new --json --flow research exited non-zero: $(cat "$TMP/err")"
+  [ "$(jq -r .flow <<< "$out" 2>&1)" = research ] || fail "the JSON does not give the flow: $out"
+  fresh_answers "$(new_flow '[]')"
+  out=$(printf '%s\n' "$NEW_BODY" | "$E" linear new demo --flow research "$NEW_TITLE" 2>&1) &&
+    fail "made a card with no research label to put on it: $out"
+  case $out in
+    *'neither team ABC nor the workspace has a research label in a label group called Flow, so the card was not made'*'make a label group called Flow with a label called research in it'*) ;;
+    *) fail "did not say how to make the research label: $out" ;;
+  esac
+  made_nothing "no research label"
 }
 
 # Once the card is made, an answer that shows it without the quick label of
