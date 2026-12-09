@@ -64,7 +64,11 @@
 #     the payload's errors.
 #   - mergeRequestUpdate gives the merge request of that iid the title,
 #     targetBranch and description given, or with state: CLOSED closes it,
-#     keeping its branch, in every answer of the project.
+#     keeping its branch, in every answer of the project. One that gives a
+#     targetBranch and no title moves it into that branch, as the stack
+#     pass does. With $TMP/glab/<key>/update.err, GitLab refuses an update
+#     that does not close one, with that file's words in the payload's
+#     errors, and changes nothing.
 #   - mergeRequestAccept merges the merge request of that iid, marking it
 #     merged in every answer of the project, and answers its state, merged,
 #     and its mergeError, null, as GitLab before 16.5 merges, within the
@@ -94,7 +98,8 @@
 # graphql mergeable, then the same, for `task answer`'s; graphql default
 # <path>; graphql newest <path>:<branch>, with :opened for an open one;
 # graphql view <path>!<iid>; graphql create <path> <source>:<target>;
-# graphql update <path>!<iid>; graphql close <path>!<iid>; graphql accept
+# graphql update <path>!<iid>; graphql retarget <path>!<iid> <target>, for
+# an update that moves one; graphql close <path>!<iid>; graphql accept
 # <path>!<iid> <sha> <squash>, the squash the mutation gives, true or false;
 # graphql state <path>!<iid>. The text of every query and mutation goes on a
 # line of glab-queries.log.
@@ -306,8 +311,20 @@ case $query in
         exit 0
         ;;
     esac
-    logged "graphql update $path!$iid"
+    # One that gives a target branch and no title moves the merge request
+    # into that branch, as the stack pass does.
+    title='' target=''
+    var_into title title || true
+    if [ -z "$title" ] && var_into targetBranch target; then
+      logged "graphql retarget $path!$iid $target"
+    else
+      logged "graphql update $path!$iid"
+    fi
     host_refuses
+    if [ -f "$TMP/glab/$key/update.err" ]; then
+      jq -cn --arg m "$(cat "$TMP/glab/$key/update.err")" '{data: {mergeRequestUpdate: {mergeRequest: null, errors: [$m]}}}'
+      exit 0
+    fi
     set_to='{}'
     for f in title targetBranch description; do
       var_into "$f" v || continue

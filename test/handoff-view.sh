@@ -490,6 +490,98 @@ case_log_shows_an_agent_whose_question_was_dismissed() {
   out=$("$E" task log demo ABC-122 --json); j_is .agent.state stopped
 }
 
+# A card still waiting on its agent's question, whose tab has read as
+# working for 10 minutes since the agent asked, is busy, whatever keeps it
+# so, as when the turn that asked never ends: the log says so in place of
+# where the card stands, counting from the question rather than from when
+# hc says the status last changed, before it. So does a card whose pull
+# requests wait on the human, whatever ocnus's watch saw.
+case_log_shows_an_agent_still_working_since_it_asked() {
+  planning
+  stub_hc_status
+  herdr_tabs ABC-122:t1
+  hc_term t1 working '' agent 900
+  asks_at 2026-01-01T10:02:00Z plan 'this | that'
+  latest_ago 660
+  local label='agent still working since it asked'
+  out=$("$E" task log demo) || fail "task log exited non-zero"
+  log_has "^ABC-122 +$label +for 11m [0-5][0-9]s, tokens not recorded$"
+  out=$("$E" task log demo --json) || fail "task log --json exited non-zero"
+  j_is "$CARD | .agent.state" busy
+  j_is "$CARD | .state" 'waiting on the human'
+  out=$("$E" task log demo ABC-122 --json) || fail "task log --json for the card exited non-zero"
+  j_is .agent.state busy; j_is .agent.kind null; j_is .agent.tab ABC-122
+  j_is .agent.label "$label"; j_is .agent.pulls '[]'
+  [ "$(j .agent.seconds)" -ge 660 ] 2>/dev/null || fail "busy for $(j .agent.seconds) seconds, not since the question"
+  out=$("$E" task log demo ABC-122) || fail "task log for the card exited non-zero"
+  grep -Eq "^    now: $label, for 11m [0-5][0-9]s$" <<<"$(tail -n 1 <<<"$out")" ||
+    fail "the card's log does not end with its busy agent: $out"
+  # A turn that started after the question, and has read as working for 10
+  # minutes since.
+  latest_ago 1800
+  hc_term t1 working '' agent 720
+  out=$("$E" task log demo ABC-122 --json); j_is .agent.state busy
+  # Blocked or an error still shows as itself.
+  hc_term t1 blocked permission
+  out=$("$E" task log demo ABC-122 --json); j_is .agent.state blocked
+  hc_term t1 error
+  out=$("$E" task log demo ABC-122 --json); j_is .agent.state error
+  # Pull requests that wait on the human, with the watch saying they are
+  # ready: the agent still working since it asked comes first.
+  q 'delete from handoffs'
+  put 2026-01-01T11:00:00Z start done build
+  put 2026-01-01T11:20:00Z build done review
+  put 2026-01-01T11:25:00Z review done pr
+  put 2026-01-01T11:26:30Z pr needs-human
+  stub_core
+  merges_alive 10
+  merges_file demo ABC-122 10 ready
+  pr_tab working '' agent 900
+  out=$("$E" task log demo ABC-122 --json) || fail "task log --json for the card exited non-zero"
+  j_is .agent.state busy; j_is .agent.tab abc-122-fix-it
+}
+
+# Under 10 minutes after its agent asked, or once the card no longer waits on
+# its question, a card whose tab reads as working shows as it does today. So
+# does one whose tab has read as working for under 10 minutes, however long
+# ago the question was: a turn that started since, as when `task answer`
+# types the answer in before the agent records it.
+case_log_shows_an_agent_working_under_10_minutes_since_it_asked_as_today() {
+  planning
+  stub_hc_status
+  herdr_tabs ABC-122:t1
+  hc_term t1 working '' agent 900
+  asks_at 2026-01-01T10:02:00Z plan 'this | that'
+  latest_ago 540
+  out=$("$E" task log demo) || fail "task log exited non-zero"
+  log_has '^ABC-122 +waiting on the human +for 9m [0-5][0-9]s, tokens not recorded$'
+  out=$("$E" task log demo ABC-122 --json) || fail "task log --json exited non-zero"
+  j_is .agent null; j_is 'has("agent")' true
+  out=$("$E" task log demo ABC-122) || fail "task log for the card exited non-zero"
+  case $out in *'now:'*) fail "under 10 minutes, the card's log says what its agent is doing: $out" ;; esac
+  # A turn that started 2 minutes ago, 30 minutes after the question.
+  latest_ago 1920
+  hc_term t1 working
+  out=$("$E" task log demo) || fail "task log exited non-zero"
+  log_has '^ABC-122 +waiting on the human +for 32m [0-5][0-9]s, tokens not recorded$'
+  out=$("$E" task log demo ABC-122 --json) || fail "task log --json exited non-zero"
+  j_is .agent null
+  out=$("$E" task log demo ABC-122) || fail "task log for the card exited non-zero"
+  case $out in *'now:'*) fail "a turn under 10 minutes old, the card's log says what its agent is doing: $out" ;; esac
+  # Answered, 11 minutes after the question, with the agent at work on it
+  # since before it.
+  hc_term t1 working '' agent 900
+  latest_ago 660
+  put 2026-01-01T10:03:00Z plan answered '' this
+  latest_ago 60
+  out=$("$E" task log demo) || fail "task log exited non-zero"
+  case $out in *'still working since it asked'*) fail "an answered card is busy: $out" ;; esac
+  out=$("$E" task log demo ABC-122 --json) || fail "task log --json exited non-zero"
+  j_is .agent null
+  out=$("$E" task log demo ABC-122) || fail "task log for the card exited non-zero"
+  case $out in *'now:'*) fail "an answered card's log says what its agent is doing: $out" ;; esac
+}
+
 # Once the work has started, the card's agent is the build phase's, in the
 # tab named after the task's folder. The write-up phase's tab is not looked at.
 case_log_looks_at_the_tab_of_the_step_under_way() {

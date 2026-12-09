@@ -324,6 +324,10 @@ task_restart() {
     return
   fi
   [ -z "$from" ] || die "task restart --picked-up is for the tab task pickup opens, so it goes with --in-tab=write-up, --in-tab=research or --in-tab=build. $RESTART_USAGE"
+  # A card another machine has taken since is that machine's now: it is
+  # recorded as handed over here, and no session is ended or started
+  # (linear-holder.sh).
+  holder_check "$name" "$card" || die "$HOLDER_WHY Nothing was restarted."
 
   # What needs no Herdr is checked before herdr-core is asked anything, and
   # all of it before a session is ended.

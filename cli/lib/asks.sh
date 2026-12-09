@@ -1071,6 +1071,11 @@ task_answer() {
     *)
       have_sqlite || die "$SQLITE is not installed, so no hand-offs are recorded on this machine."
       answer_waits "$name" "$card" "$id"
+      # A card another machine has taken since waits there, not here: it is
+      # recorded as handed over here, and nothing is sent, recorded or
+      # merged (linear-holder.sh).
+      holder_check "$name" "$card" ||
+        die "$card's question $id no longer waits here: $HOLDER_WHY Nothing was sent or merged."
       ask_kind "$ASK_STEP" "$ASK_OPTIONS"
       if [ "$ASK_STEP" = start ]; then
         answer_record "$name" "$card" "$id" "$answer"
