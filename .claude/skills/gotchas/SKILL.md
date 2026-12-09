@@ -134,6 +134,12 @@ Each says what goes wrong, what to do instead, and the commit that paid for it, 
   Wait, with a time limit, for what the stand-in writes itself, as `tailscale_serving` in `test/web.sh` waits for the serve line and `serve.pid`.
   (8900195)
 
+- **A stand-in `sleep` that returns at once lets what a case means to fall seconds apart fall in one second.**
+  `stub_sleep` makes every `sleep` on the case's PATH return at once, a `sleep 1` in a background shell of another stand-in too, so what that shell was to write a second later is written at once, and on a fast machine in the same second as what came before it.
+  A turn file's stop written in the second of the stop before it is the same line, which `turn_moved` in `cli/lib/turns.sh` reads as no turn at all, so `case_handover_tell_agent_waits_on_an_agent_that_reports_no_status` passed on a Mac and failed now and then on CI's runner, the handover seeing neither go nor stop.
+  Have the `sleep` stand-in write what is to come later at the call it stands for, stamped with the second that wait would end in, as `agent_turns go-stop` in `test/task-handover.sh` does, and hold the clock with `clock_held` there, so that the case runs with the fast machine's timing every time.
+  (e6e0274)
+
 - **Removing a stand-in from `$TMP/bin` leaves a real command of that name in `/usr/bin` or `/bin` on the case's PATH.**
   A case's PATH is `$TMP/bin:/usr/bin:/bin`, so `rm -f "$TMP/bin/gh"` means that gh is not installed only on a machine with no `gh` there.
   On a Mac, `gh` is in `/opt/homebrew/bin`, off that PATH, so `case_pr_check_says_what_to_run_when_github_cannot_be_asked` passed there.

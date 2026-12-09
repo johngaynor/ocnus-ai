@@ -703,6 +703,30 @@ case_log_shows_a_card_whose_question_was_dismissed_as_stuck() {
   counts_are 'its agent asks again' 'plan 1 [needs-human]'
 }
 
+# Once the first of the subagents its agent waits on has run for 30 minutes,
+# the card is Stuck, as its agent's state, overdue, is no longer delegating:
+# marked stuck in the counts too, and its row has Close. Until then it is
+# Delegating, and a subagent of another terminal's that has run longer
+# counts for nothing. Before this change it was Delegating for as long as
+# its subagents ran.
+case_log_words_an_agent_whose_subagent_has_run_30_minutes() {
+  reviewing
+  sub_turn build stop t1 30
+  sub_runs build a0 ocnus-defects t2 2400
+  sub_runs build a1 ocnus-defects t1 1740
+  sub_runs build a2 general-purpose t1 60
+  word_is 'its first subagent at 29 minutes' 'Delegating working 3'
+  j_is "$CARD | .agent.state" delegating
+  counts_are 'its first subagent at 29 minutes' 'review 1 [working]'
+  can_close 'its first subagent at 29 minutes' false
+  sub_runs build a1 ocnus-defects t1 1860
+  word_is 'its first subagent at 31 minutes' 'Stuck stuck 0'
+  j_is "$CARD | .agent.state" overdue
+  j_is "$CARD | .label" null
+  counts_are 'its first subagent at 31 minutes' 'review 1 [stuck]'
+  can_close 'its first subagent at 31 minutes' true
+}
+
 # A card still waiting on its agent's question, whose tab has read as
 # working for 10 minutes since the agent asked, is Stuck, marked stuck in the
 # counts too, and its row has Close. Under 10 minutes it is Asking, as an
