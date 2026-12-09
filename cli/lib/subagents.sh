@@ -119,3 +119,16 @@ subagents_seen() {
   SUBAGENTS_SECS=$((now - first))
   [ "$SUBAGENTS_SECS" -ge 0 ] || SUBAGENTS_SECS=0
 }
+
+# Whether the agent in the terminal $4 of the card $2 of the space $1, in the
+# phase $3, is overdue: it has ended its turn to wait on subagents it runs,
+# as subagents_seen reads it, given $5 as there, and the first of them has
+# run for AGENT_DELEGATE_LIMIT seconds or more, as when one has hung
+# (card_agent, in agents.sh). A close takes such an agent's turn for ended
+# (close_doing_in, in close.sh), though hc says it is working, and the
+# subagent's tool calls keep the turn hooks' file at go, for as long as it
+# hangs.
+#   subagents_overdue <space> <card ID, in upper case> <write-up | build> <terminal> [<ms>]
+subagents_overdue() {
+  subagents_seen "$@" && [ "$SUBAGENTS_SECS" -ge "$AGENT_DELEGATE_LIMIT" ]
+}

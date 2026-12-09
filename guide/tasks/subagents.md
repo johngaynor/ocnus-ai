@@ -51,9 +51,23 @@ Anything else shows as it did before the hooks:
 - A subagent that runs while the agent's turn goes on, as one in the foreground does: Working.
 - No folder, as for a session started before the hooks were given, or in a harness other than `claude`: Working.
 
+## Past 30 minutes
+
+A subagent that hangs would keep its card Delegating for as long as it ran, so nothing would show the stall.
+So once the first of the subagents an agent waits on has run for 30 minutes, by when it started, the card is stuck instead, with all else as for delegating:
+
+```
+ABC-122    subagent running for over 30 minutes: ocnus-defects   for 31m 05s, 1.2M tokens, ≈$2.10 at API prices
+```
+
+The card's own log ends with the same, as `now: subagent running for over 30 minutes: ocnus-defects, for 31m 05s`.
+With `--json`, its `agent` has the state `overdue`.
+The card list shows the card as Stuck, with Close, the Step counts section marks it stuck, the Steps and Cards panels mark it as stuck, and the Orchestrate chat names it as stuck.
+Its Close, as any `task close` of its session, puts the session away at once, ending the subagent with it, as for an agent whose turn has ended, though hc says the agent is working and the subagent's tool calls write `go` in the turn hooks' file for as long as it hangs (see [Tasks: `task close`](task-close.md)).
+
 ## What it cannot see
 
-- A subagent that never ends, which keeps the card Delegating for as long as hc says its agent is working.
+- A subagent that hangs, for its first 30 minutes, while its card shows as Delegating.
 - The sessions that were started before the hooks were given, until they are started again.
 
 The hooks need `perl`, which macOS ships.

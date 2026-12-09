@@ -8,13 +8,16 @@
 //
 // Its header has the card's ID and title, its word in its mark's colour, a
 // link to each of its pull requests and the nine steps. Under it are the
-// card's brief, with where the card sits among slices under it, then two
-// tabs: Conversation, the agent's own terminal, and Trace, the card's latest
-// run on one timeline (trace.js). The brief, and Conversation's question box,
-// can each be minimized to one line, which gives the terminal the room.
-// While the card's questions wait and its agent is not running, the terminal
-// has no agent in it, so Conversation is the question box alone, which takes
-// the whole tab and has no Minimize, until the agent runs again.
+// card's brief, with where the card sits among slices under it, then three
+// tabs: Conversation, the agent's own terminal, Trace, the card's latest
+// run on one timeline (trace.js), and Terminal, the same terminal over the
+// whole tab, with no question box over it, whatever waits. The brief, and
+// Conversation's question box, can each be minimized to one line, which
+// gives the terminal the room. While the card's questions wait and its agent
+// is not running, the terminal has no agent in it, so Conversation is the
+// question box alone, which takes the whole tab and has no Minimize, until
+// the agent runs again. Terminal shows the tab's own shell then, while the
+// tab is open, and the slot's line once it is closed.
 //
 // What it draws arrives from the ocnus command, which main.js runs: the card's
 // JSON from `ocnus task log <space> <card> --json`, with where the card
@@ -29,7 +32,8 @@
 // Conversation is not a copy of the terminal: it is the terminal itself, in a
 // Herdr window with no frame, whose layout is one block with the agent's
 // terminal in it, laid over the part of Conversation left empty for it, the
-// slot. Herdr gives such a window what the opened agent needs: it does not
+// slot. Terminal is that slot alone, the same element, so the one window
+// goes over whichever of the two shows. Herdr gives such a window what the opened agent needs: it does not
 // take the keyboard when it opens, Esc goes to its terminal once the keyboard
 // is there, and it closes itself when its terminal ends.
 import { div } from "gpui-kit";
@@ -109,14 +113,17 @@ const has = (v) => typeof v === "string" && v.trim() !== "";
 //                        fold.js says
 //   briefFolded          whether its brief is minimized to its heading
 //   next                 the card Next needing you opens, or null
-//   tab, chosen          the tab showing, and the step chosen in the Trace
+//   tab, chosen          the tab showing, "conversation", "trace" or
+//                        "terminal", and the step chosen in the Trace
 //   measure              whether to measure the slot for the terminal's
 //                        window: not in the sample `herdr-app check` draws
 export function opened(view, o, t) {
-  const body = o.tab === "trace"
-    ? v_flex().id("opened-trace").flex_1().min_h(0).px(20).py(14).overflow_y_scrollbar().mode("always")
-      .child(trace(view, o, t))
-    : conversation(view, o, t);
+  let body;
+  if (o.tab === "trace") {
+    body = v_flex().id("opened-trace").flex_1().min_h(0).px(20).py(14).overflow_y_scrollbar().mode("always")
+      .child(trace(view, o, t));
+  } else if (o.tab === "terminal") body = slot(view, o, t);
+  else body = conversation(view, o, t);
   return v_flex().size_full().min_h(0)
     .child(header(view, o, t))
     .child(briefOf(view, o, t))
@@ -233,15 +240,17 @@ function sliceRow(id, s, t) {
       .tooltip(String(s?.title ?? "")).child(String(s?.title ?? "")));
 }
 
-// Conversation and Trace, Conversation first, and "Next needing you →",
-// which cannot be pressed with no other card listed.
+// Conversation, Trace and Terminal, in that order, the one showing lit, and
+// "Next needing you →", which cannot be pressed with no other card listed.
 function tabs(view, o, t) {
-  const tab = (id, label, on, name) => div().id(id).flex_none().py(10).text_size(12.5).font_medium()
-    .text_color(on ? t.foreground : t.muted).border_b(2).border_color(on ? t.foreground : t.background)
+  const tab = (id, label, lit, name) => div().id(id).flex_none().py(10).text_size(12.5).font_medium()
+    .text_color(lit ? t.foreground : t.muted).border_b(2).border_color(lit ? t.foreground : t.background)
     .cursor_pointer().on_click((_e, cx) => view.show(name, cx)).child(label);
+  const on = o.tab === "trace" || o.tab === "terminal" ? o.tab : "conversation";
   return h_flex().flex_none().px(20).gap(18).items_center().border_b(1).border_color(t.border)
-    .child(tab("opened-tab-conversation", "Conversation", o.tab !== "trace", "conversation"))
-    .child(tab("opened-tab-trace", "Trace", o.tab === "trace", "trace"))
+    .child(tab("opened-tab-conversation", "Conversation", on === "conversation", "conversation"))
+    .child(tab("opened-tab-trace", "Trace", on === "trace", "trace"))
+    .child(tab("opened-tab-terminal", "Terminal", on === "terminal", "terminal"))
     .child(div().flex_1())
     .child(o.next
       ? link("opened-next", "Next needing you →", t.foreground, (_e, cx) => view.openNext(o.next, cx))
@@ -258,17 +267,11 @@ function tabs(view, o, t) {
 // scroll. Minimized, the box holds the one line main.js gives in place of
 // the scroll area. The slot reaches the right and bottom edges of the block,
 // and so of the app window, and takes what the box leaves, so the terminal's
-// window follows the box as it grows and shrinks. With no terminal it holds
-// a line. While the questions stand alone, the box is the whole tab: it takes
-// what the slot would have, with no cap, and scrolls only what the tab cannot
-// hold, and there is no slot, so neither the terminal's window nor its line
-// shows.
+// window follows the box as it grows and shrinks. While the questions stand
+// alone, the box is the whole tab: it takes what the slot would have, with
+// no cap, and scrolls only what the tab cannot hold, and there is no slot, so
+// neither the terminal's window nor its line shows.
 function conversation(view, o, t) {
-  const log = o.log;
-  const terminal = has(log?.terminal) ? log.terminal : null;
-  let line = OPENING;
-  if (!log) line = o.error ?? READING;
-  else if (terminal === null) line = log.word === MERGED ? ENDED : log.word === CLOSED ? CLOSED_ENDED : NO_AGENT;
   if (o.alone) {
     return v_flex().flex_1().min_h(0)
       .child(div().relative().flex_1().min_h(0)
@@ -283,9 +286,25 @@ function conversation(view, o, t) {
         .child(v_flex().id("opened-entries").max_h(320).overflow_y_scroll()
           .child(v_flex().flex_none().px(20).py(12).gap(10).children(o.entries)))
         .child(Scrollbar.vertical("opened-entries").mode("always").absolute().inset_0()))))
-    .child(v_flex().id("opened-slot").flex_1().min_h(0).w_full().px(20).py(14)
-      .when(o.measure, (el) => el.on_size_change((size, cx) => view.slotSized(size, cx)))
-      .child(div().text_size(12.5).text_color(t.dim).whitespace_normal().child(line)));
+    .child(slot(view, o, t));
+}
+
+// The slot that the terminal's window goes over, which Conversation draws
+// under its question box and Terminal over its whole tab. It is one element,
+// with one id, so Herdr reports its size as it is laid out on either tab, and
+// the window follows it, as when the brief is minimized or expanded. Under
+// the window it holds a line: that the terminal is opening, that the log is
+// being read or what task log said, and with no terminal, that no agent is
+// running or that the session ended, by the card's word.
+function slot(view, o, t) {
+  const log = o.log;
+  const terminal = has(log?.terminal) ? log.terminal : null;
+  let line = OPENING;
+  if (!log) line = o.error ?? READING;
+  else if (terminal === null) line = log.word === MERGED ? ENDED : log.word === CLOSED ? CLOSED_ENDED : NO_AGENT;
+  return v_flex().id("opened-slot").flex_1().min_h(0).w_full().px(20).py(14)
+    .when(o.measure, (el) => el.on_size_change((size, cx) => view.slotSized(size, cx)))
+    .child(div().text_size(12.5).text_color(t.dim).whitespace_normal().child(line));
 }
 
 function link(id, label, color, action) {

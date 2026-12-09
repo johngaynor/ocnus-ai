@@ -1029,10 +1029,11 @@ stand_sql() {
 #                  (delegating, in agents.sh)
 #   - stuck        its agent has any other state, as the log says it: it hit
 #                  an error, stopped without handing off, had its question
-#                  dismissed, is not running, can't be read or is still
-#                  working 10 minutes after it asked, or a pull request of
-#                  the card's is closed, in conflict or unwatched; or its
-#                  step failed
+#                  dismissed, is not running, can't be read, is still
+#                  working 10 minutes after it asked or waits on a subagent
+#                  that has run for 30 minutes (overdue, in agents.sh), or a
+#                  pull request of the card's is closed, in conflict or
+#                  unwatched; or its step failed
 #   - ready        it waits on the human at pr, and ocnus's watch says its
 #                  pull requests are ready to merge (the agents table's ready)
 #   - needs-human  it waits on the human
@@ -1119,7 +1120,9 @@ counts_none() {
 # order of need, from 0, the most urgent:
 #   Stuck       stuck        0  its agent has any state but blocked, asked or
 #                               delegating, as the log says it, one that
-#                               can't be read among them, or its step failed
+#                               can't be read and overdue, a subagent that
+#                               has run for 30 minutes (agents.sh), among
+#                               them, or its step failed
 #   Permission  needs-human  1  its agent is blocked on a permission prompt
 #   Approve?    needs-human  1  breakdown, or quick for a quick card, asks
 #                               the human to approve the card
