@@ -46,9 +46,12 @@ They take every file the task changed, find its areas by the rules below, and ru
 - A changed `test/<area>.sh` maps to that area, and a changed `test/shared/<family>.sh` to each area that sources it.
 - A file under `cli/` maps to the area named for each command whose code the change touches, as `task-close` for `task close`, and to each area in whose file in `test/` `git grep -lw` finds a function the change adds, removes or renames.
 
-These need the whole suite: `test/run.sh`, a file in `test/helpers/`, `cli/ocnus`, `cli/lib/common.sh`, `package.json` and `justfile`, and any file whose areas the rules above can't tell.
+These need the whole suite: `test/run.sh`, a file in `test/helpers/`, `cli/ocnus`, `cli/lib-index`, `cli/lib/common.sh`, `package.json` and `justfile`, and any file whose areas the rules above can't tell.
 
-The CLI is `cli/ocnus`, which sets the paths and sources every file in `cli/lib/`, so a new file there needs no change to it.
+The CLI is `cli/ocnus`, which sets the paths and finds the files in `cli/lib/` with no list, so a new file there needs no change to it.
+While its index, `lib.index` in `cli/`, is fresh, which no file of `cli/lib/` is newer than, `cli/ocnus` sources it in their place, and it loads, on each function's first call, only the files that function can reach.
+`cli/lib-index` writes it, `ocnus install` and `ocnus update` run it when it is not fresh, and the tests write the run's copy, so every case runs this way.
+Otherwise, and for `update`, `cli/ocnus` sources every file in `cli/lib/`, as a worktree's copy does, since the index is not in git.
 None of those files may run code as it loads that needs another of them loaded first: `case_each_lib_loads_alone` in `test/install.sh` fails, naming the file, until none does.
 A test case is a function in its area's file whose name starts with `case_`, which `test/run.sh` finds by its name, so a new case needs no line but its own.
 Any other function in an area's file is a helper, and a run refuses to start, naming it, while nothing in `test/` uses it.

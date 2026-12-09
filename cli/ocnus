@@ -549,17 +549,44 @@ TEMPLATE_MARK='<!-- ocnus:template -->'
 # --- the rest of the CLI ----------------------------------------------------
 
 # Sourced, so every file shares the settings above and each other's functions.
-# Every file in cli/lib/ is loaded, with no list, so a new one needs no change
+# The files of cli/lib/ are found with no list, so a new one needs no change
 # here, and none runs code as it loads that needs another loaded first
-# (case_each_lib_loads_alone in test/install.sh). A folder with none, as when
-# ocnus was installed in part, matches nothing.
+# (case_each_lib_loads_alone in test/install.sh).
+#
+# While cli/lib.index is fresh, it is sourced in their place: it sets what
+# the files set as they load that a function of another file may read, and
+# stands in for each function with one that loads, on its first call, only
+# the files that function can reach (cli/lib-index, which writes it, and
+# which install and update run when it is not fresh). Otherwise every file is sourced, as is every file for
+# update, which pulls the code it runs. A folder with none, as when ocnus was
+# installed in part, matches nothing.
 LIB=$REPO/cli/lib
-for part in "$LIB"/*.sh; do
-  [ -f "$part" ] ||
-    { printf 'ocnus: %s is missing or empty; reinstall ocnus\n' "$LIB" >&2; exit 1; }
+
+# lib_fresh: whether cli/lib.index is there and nothing it was written from
+# is newer: no file of cli/lib, the folder itself, nor cli/lib-index. Newer
+# is by the second on bash 3.2, so an index written in the second its files
+# were is fresh, as after an update that pulls them.
+lib_fresh() {
+  local index=$REPO/cli/lib.index part=''
+  [ -f "$index" ] || return 1
+  if [ "$LIB" -nt "$index" ] || [ "$REPO/cli/lib-index" -nt "$index" ]; then return 1; fi
+  for part in "$LIB"/*.sh; do
+    [ -f "$part" ] || return 1
+    if [ "$part" -nt "$index" ]; then return 1; fi
+  done
+}
+
+if [ "${1:-}" != update ] && lib_fresh; then
   # shellcheck source=/dev/null
-  . "$part"
-done
+  . "$REPO/cli/lib.index"
+else
+  for part in "$LIB"/*.sh; do
+    [ -f "$part" ] ||
+      { printf 'ocnus: %s is missing or empty; reinstall ocnus\n' "$LIB" >&2; exit 1; }
+    # shellcheck source=/dev/null
+    . "$part"
+  done
+fi
 
 # A worktree's copy runs only the commands that read, unless asked (guard.sh).
 guard_worktree "$@"

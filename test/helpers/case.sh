@@ -31,6 +31,10 @@ setup() {
   # the read-only trees is, for setup to link them to.
   SHARED=
   [ -z "${OCNUS_TEST_RUN_DIR:-}" ] || ! shared_copy "$OCNUS_TEST_RUN_DIR" || SHARED=${TMP%/*}/shared
+  # Where a run the case starts, as test/runner.sh's cases do, finds this
+  # run's index of cli/lib, which it copies when its cli/lib is the same
+  # (shared_build).
+  if [ -n "$SHARED" ]; then export OCNUS_TEST_LIB_INDEX=$SHARED/cli/lib.index; else unset OCNUS_TEST_LIB_INDEX; fi
   export HOME=$TMP/home
   unset HERDR_APP_HOME
   APP=$HOME/.config/herdr-app
@@ -58,6 +62,10 @@ setup() {
   for p in $SHARED_FILES; do
     if [ -z "$SHARED" ] || ! ln "$SHARED/$p" "$REPO/$p" 2>/dev/null; then cp "$ROOT/$p" "$REPO/$p"; fi
   done
+  # The run's index of cli/lib, so that every case's CLI loads only what its
+  # command reaches, as an installed one does (cli/lib-index). A case with no
+  # run's copy has none, and its CLI loads every file of cli/lib.
+  [ -z "$SHARED" ] || ln "$SHARED/cli/lib.index" "$REPO/cli/lib.index" 2>/dev/null || true
   for p in $SHARED_TREES; do
     if [ -n "$SHARED" ]; then ln -s "$SHARED/$p" "$REPO/$p"; else cp -R "$ROOT/$p" "$REPO/$p"; fi
   done
@@ -114,7 +122,7 @@ EOF
 
 # What setup links, in a run, from the run's one copy, paths under the repo:
 # the single files, hard-linked, and the trees, symlinked.
-SHARED_FILES='cli/ocnus cli/host-mark cli/agent-mark cli/agent-rules cli/turn-mark herdr/spaces/template/SPACE.md'
+SHARED_FILES='cli/ocnus cli/host-mark cli/agent-mark cli/agent-rules cli/turn-mark cli/lib-index herdr/spaces/template/SPACE.md'
 SHARED_TREES='cli/lib skills prompts agents .claude/profiles'
 
 # shared_copy <run's folder>: make sure the run has its one copy of what
@@ -147,13 +155,27 @@ shared_copy() {
   done
 }
 
-# shared_build <folder>: copy what setup links from $ROOT into <folder>.
+# shared_build <folder>: copy what setup links from $ROOT into <folder>,
+# then write the index of its cli/lib with its cli/lib-index, or copy the one
+# of the run this run was started from, $OCNUS_TEST_LIB_INDEX, when its
+# cli/lib and cli/lib-index are the same. cli/ocnus takes the index for
+# fresh while nothing it was written from is newer, by the second on bash
+# 3.2, so the copy is dated a minute before the index, and both long ago: a
+# file a case writes into a cli/lib of its own, in any second, is newer.
 shared_build() {
-  local p
+  local p from=${OCNUS_TEST_LIB_INDEX:-}
   mkdir -p "$1/cli" "$1/herdr/spaces/template" "$1/.claude" 2>/dev/null || return 1
   for p in $SHARED_FILES $SHARED_TREES; do
     cp -R "$ROOT/$p" "$1/$p" 2>/dev/null || return 1
   done
+  touch -t 200101010000 "$1/cli/lib" "$1"/cli/lib/* "$1/cli/lib-index" || return 1
+  if [ -f "$from" ] && diff -r "${from%.index}" "$1/cli/lib" > /dev/null 2>&1 &&
+    cmp -s "${from%/*}/lib-index" "$1/cli/lib-index"; then
+    cp "$from" "$1/cli/lib.index" || return 1
+  else
+    "$1/cli/lib-index" || return 1
+  fi
+  touch -t 200101010001 "$1/cli/lib.index"
 }
 
 # shared_sum <folder>: a line for each path in <folder>, sorted by path: the
