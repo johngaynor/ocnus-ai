@@ -25,6 +25,10 @@ ocnus tests ls       # list the test runs going, and how each uses the processor
 - **A run stopped part-way lets the next one start.**
   After Ctrl-C, the run waiting behind it starts at once, though a case the stopped run had going runs to its end and keeps its processor until then.
   After `kill -9`, the run waiting finds that the one ahead has gone, and starts.
+- **A run keeps its folders in one folder of its own**, `ocnus-test-run.<its pid>.<…>` in `$TMPDIR`, or in `/tmp` where that is not set, with the folder of each of its cases inside it.
+  It removes that folder however it ends: as it exits, once its cases are over or it is stopped with Ctrl-C or TERM, or, when a case it had going runs on after Ctrl-C, as the last such case ends.
+  So a case that is killed, or a process a case leaves going that writes into the case's folder after the case has ended, leaves nothing behind.
+  A run killed with `kill -9` removes nothing, so the next test run removes its folder as it starts, once none of its cases is still going, and touches no other folder in `$TMPDIR`.
 - **Each run reads the setting as it starts**, with `jq` alone, so a run that is already going, or waiting, keeps to what it started with.
   A run that does not find `"queue"` there, with no file, no `jq` or a file that is not valid settings, shares.
 - **`tests ls` lists the runs going**, from `test-runs` in `~/.config/ocnus`, in the order they started, which is the order the waiting ones get their turns, under the setting's sentence as `tests` says it.

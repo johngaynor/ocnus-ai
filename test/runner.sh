@@ -8,7 +8,9 @@
 # it runs the copy. A case in the copy can leave notes in $FAKE. The copy is
 # in $TMP/suite, or in the folder named; $R is the last one made. Copies made
 # in one case share its HOME, and so share the processors as runs on one
-# machine do.
+# machine do. They share its TMPDIR too, $TMP/tmpdir, where their runs make
+# their folders, so that a check can see what a run leaves there, and the
+# case's own folder takes it with it as it goes.
 fake_suite() {
   local area d
   R=${1:-$TMP/suite}
@@ -18,6 +20,8 @@ fake_suite() {
   for area in $AREAS; do : > "$R/test/$area.sh"; done
   export FAKE=$TMP/notes
   mkdir -p "$FAKE"
+  export TMPDIR=$TMP/tmpdir
+  mkdir -p "$TMPDIR"
   # As many at a time as the machine allows, unless a case says otherwise.
   unset OCNUS_TEST_JOBS
 }
@@ -63,19 +67,27 @@ EOF
 #         it starts, then waits until $FAKE/go is there, and ends a moment
 #         later, noting <run> in $FAKE/ends. It notes start <run> in
 #         $FAKE/order as it starts, and end <run> as it ends
-#   note  notes $FAKE/ran.<run>.<case>
+#   note  notes $FAKE/ran.<run>.<case>, which holds the case's folder
+#   bad   notes as note does, then fails
+#   dies  notes as note does, then is killed with kill -9, as a case killed
+#         part-way is, before it can remove its folder
+#   lingers
+#         notes as note does, then leaves a process going that waits until
+#         $FAKE/late is there, then makes the case's folder again and writes a
+#         file into it, as a process that writes into the folder while it is
+#         being removed leaves it, then makes $FAKE/wrote
+#   late  notes as note does, then makes $FAKE/late, and waits until
+#         $FAKE/wrote is there
 # Each waits for at most ten seconds, then fails. Only the kinds given are
-# written, with what they wait with, since the run refuses a function that
-# nothing uses.
+# written, with what they wait with and note with, since the run refuses a
+# function that nothing uses.
 kit_cases() {
-  local run=$1 kc hold= busy= note= place=0
+  local run=$1 kc kinds=' ' place=0
   shift
   mkdir -p "$FAKE/live"
-  for kc in "$@"; do
-    case ${kc%%:*} in hold) hold=1 ;; busy) busy=1 ;; note) note=1 ;; esac
-  done
+  for kc in "$@"; do kinds="$kinds${kc%%:*} "; done
   {
-    if [ -n "$hold$busy" ]; then
+    case $kinds in *' hold '* | *' busy '* | *' lingers '* | *' late '*)
       cat <<'EOF'
 there() {
   local n=0
@@ -86,15 +98,17 @@ there() {
   done
 }
 EOF
-    fi
-    if [ -n "$hold" ]; then
+      ;;
+    esac
+    case $kinds in *' hold '*)
       cat <<'EOF'
 RUN_OUT=
 case ${4:-} in */*) RUN_OUT=${4%/*} ;; esac
 hold() { printf '%s\n' "$TMP" "$RUN_OUT" > "$FAKE/held.$RUN.$case_name"; there "$FAKE/release"; }
 EOF
-    fi
-    if [ -n "$busy" ]; then
+      ;;
+    esac
+    case $kinds in *' busy '*)
       cat <<'EOF'
 busy() {
   local f n=0
@@ -109,9 +123,28 @@ busy() {
   echo "end $RUN" >> "$FAKE/order"
 }
 EOF
-    fi
+      ;;
+    esac
+    case $kinds in *' note '* | *' bad '* | *' dies '* | *' lingers '* | *' late '*)
+      # shellcheck disable=SC2016
+      echo 'note() { printf "%s\n" "$TMP" > "$FAKE/ran.$RUN.$case_name"; }'
+      ;;
+    esac
     # shellcheck disable=SC2016
-    [ -z "$note" ] || echo 'note() { : > "$FAKE/ran.$RUN.$case_name"; }'
+    case $kinds in *' bad '*) echo 'bad() { note; fail "it failed"; }' ;; esac
+    # shellcheck disable=SC2016
+    case $kinds in *' dies '*) echo 'dies() { note; kill -9 $$; }' ;; esac
+    case $kinds in *' lingers '*)
+      cat <<'EOF'
+lingers() {
+  note
+  { there "$FAKE/late" && mkdir -p "$TMP" && echo late > "$TMP/late.log"; : > "$FAKE/wrote"; } > /dev/null 2>&1 &
+}
+EOF
+      ;;
+    esac
+    # shellcheck disable=SC2016
+    case $kinds in *' late '*) echo 'late() { note; : > "$FAKE/late"; there "$FAKE/wrote"; }' ;; esac
     echo "RUN=$run"
     for kc in "$@"; do
       place=$((place + 1))
@@ -595,7 +628,8 @@ remove_what_the_stopped_run_left() {
 
 # The cases the stopped run had going run to their end, and keep their slots
 # till then. Then the other run gets both, and none of the stopped run's other
-# cases starts.
+# cases starts. Once they have ended, the folders of both runs are gone from
+# TMPDIR, the stopped run's with those of the cases it had going.
 the_slots_come_back_when_its_cases_end() {
   local f
   : > "$FAKE/release"
@@ -605,6 +639,8 @@ the_slots_come_back_when_its_cases_end() {
   for f in "$FAKE"/ran.*; do
     [ ! -e "$f" ] || fail "the stopped run started ${f##*.}"
   done
+  within 30 tmpdir_is_empty ||
+    fail "three seconds after the stopped run's cases ended, TMPDIR still held: $(ls -A "$TMPDIR")"
   remove_what_the_stopped_run_left
 }
 
@@ -624,10 +660,149 @@ case_runner_takes_the_slots_of_a_run_stopped_with_ctrl_c() {
   the_slots_come_back_when_its_cases_end
 }
 
+# TERM on the whole run, as a shell that times a command out sends it, ends
+# the cases it had going before they can remove their folders.
+case_runner_takes_the_slots_of_a_run_stopped_with_term() {
+  local a b
+  stop_a_run_holding_the_slots TERM group
+  the_slots_come_back_when_its_cases_end
+}
+
 case_runner_starts_no_cases_for_a_run_that_was_killed() {
   local a b
   stop_a_run_holding_the_slots KILL main
   the_slots_come_back_when_its_cases_end
+}
+
+# --- the folders a run leaves -------------------------------------------------
+
+# Whether the TMPDIR the copies share holds nothing.
+tmpdir_is_empty() { [ -z "$(ls -A "$TMPDIR" 2>/dev/null)" ]; }
+
+# no_folder_left <what>: the folder each case of the copies noted in
+# $FAKE/ran.* is gone, and the TMPDIR they share holds nothing. A case's
+# folder found left is named, then removed, so that a case here that fails
+# leaks nothing itself, wherever the copy made the folder.
+no_folder_left() {
+  local note d
+  for note in "$FAKE"/ran.*; do
+    [ -f "$note" ] || continue
+    IFS= read -r d < "$note" || continue
+    case $d in /*) ;; *) continue ;; esac
+    case ${d##*/} in tmp.* | case.*) ;; *) continue ;; esac
+    [ -e "$d" ] || continue
+    fail "$1 left the folder of ${note##*.}: $d, holding: $(ls -A "$d" | tr '\n' ' ')"
+    rm -rf "$d"
+  done
+  tmpdir_is_empty || fail "$1 left this in TMPDIR: $(ls -A "$TMPDIR" | tr '\n' ' ')"
+}
+
+# A run that ends by itself, with a case that passes and one that fails, makes
+# each case's folder inside a folder of its own in TMPDIR, and leaves none of
+# them there.
+case_runner_leaves_no_folder_when_it_ends() {
+  local c d
+  fake_suite
+  kit_cases r note:good bad:bad
+  run_suite install
+  [ "$code" = 1 ] || fail "exited $code, not 1: $out"
+  [ "$out" = "FAIL: case_02_bad: it failed
+1 passed, 1 failed" ] || fail "wrong output: $out"
+  for c in case_01_good case_02_bad; do
+    d=
+    [ ! -f "$FAKE/ran.r.$c" ] || IFS= read -r d < "$FAKE/ran.r.$c"
+    case $d in
+      "$TMPDIR"/ocnus-test-run.*/case.*) ;;
+      *) fail "$c's folder was not in a folder of its run's own in TMPDIR: '$d'" ;;
+    esac
+  done
+  no_folder_left "a run that ended by itself"
+}
+
+# A case killed part-way, as one is by kill -9, never removes its folder
+# itself: the run's folder takes it.
+case_runner_leaves_no_folder_of_a_case_that_dies() {
+  fake_suite
+  kit_cases r note:before dies:dies note:after
+  run_suite install
+  [ "$code" = 1 ] || fail "exited $code, not 1: $out"
+  case $out in
+    *"FAIL: case_02_dies: did not finish
+2 passed, 1 failed") ;;
+    *) fail "wrong output: $out" ;;
+  esac
+  [ -s "$FAKE/ran.r.case_02_dies" ] || fail "the case that dies did not note its folder"
+  no_folder_left "a run with a case that died"
+}
+
+# A process a case leaves going can write into the case's folder after the
+# case has removed it, or while it does, which leaves the folder behind: the
+# run's folder takes it.
+case_runner_leaves_no_folder_a_lingering_process_writes() {
+  fake_suite
+  kit_cases r lingers:lingers late:late
+  export OCNUS_TEST_JOBS=1
+  run_suite install
+  [ "$code" = 0 ] || fail "exited $code: $out"
+  [ -e "$FAKE/wrote" ] || fail "the process the case left going did not write"
+  no_folder_left "a run whose case left a process writing into its folder"
+}
+
+# run_folders <pid>: whether a folder of the run <pid>, or of any run for *,
+# is in the TMPDIR the copies share.
+run_folders() { at_least 1 "$TMPDIR/ocnus-test-run.$1.*"; }
+no_run_folders() { ! run_folders '*'; }
+
+# A run killed with kill -9 removes nothing, so a run that starts removes the
+# folder of a run whose process has gone and none of whose cases holds a slot.
+# It leaves the folder of a run killed while one of its cases still holds a
+# slot, which the last of those cases removes as it ends, that of a run going,
+# that of a run killed the same way that shared another pool, whose slots it
+# cannot see, and a folder no test run made.
+case_runner_removes_the_folders_of_a_run_killed_with_kill_9() {
+  local a k h j pid
+  fake_suite "$TMP/a"
+  kit_cases a hold:one
+  start_suite "$TMP/a" a 1
+  a=$started
+  fake_suite "$TMP/k"
+  kit_cases k hold:one
+  start_suite "$TMP/k" k 1
+  k=$started
+  fake_suite "$TMP/h"
+  kit_cases h hold:one
+  start_suite "$TMP/h" h 1
+  h=$started
+  fake_suite "$TMP/j"
+  kit_cases j hold:one
+  export OCNUS_HOME=$TMP/other
+  start_suite "$TMP/j" j 1
+  j=$started
+  unset OCNUS_HOME
+  within 100 at_least 4 "$FAKE/held.*" || fail "the four runs did not each start their case"
+  mkdir "$TMPDIR/tmp.someone"
+  echo notes > "$TMPDIR/tmp.someone/notes"
+  { kill -KILL -- "-$a"; wait "$a"; kill -KILL -- "$k"; wait "$k"; kill -KILL -- "$j"; wait "$j"; } 2>/dev/null
+  for pid in "$a" "$k" "$h" "$j"; do
+    run_folders "$pid" || fail "no folder of run $pid was there before the next run started"
+  done
+  fake_suite "$TMP/n"
+  kit_cases n note:one
+  export OCNUS_TEST_JOBS=1
+  run_suite install
+  [ "$code" = 0 ] || fail "the next run failed: $out"
+  ! run_folders "$a" || fail "the next run left the folder of the run killed with kill -9"
+  run_folders "$k" || fail "the next run removed the folder of a run killed while one of its cases held a slot"
+  run_folders "$h" || fail "the next run removed the folder of a run going"
+  run_folders "$j" || fail "the next run removed the folder of a run that shared another pool"
+  [ "$(cat "$TMPDIR/tmp.someone/notes" 2>/dev/null)" = notes ] || fail "the next run removed a folder no test run made"
+  : > "$FAKE/release"
+  end_suite "$h" h
+  [ "$code" = 0 ] || fail "the run going failed: $out"
+  within 100 gone "-$k" || { kill -9 -- "-$k" 2>/dev/null; fail "the case of the run killed did not end"; }
+  within 100 gone "-$j" || { kill -9 -- "-$j" 2>/dev/null; fail "the case of the run with another pool did not end"; }
+  within 30 no_run_folders ||
+    fail "three seconds after the last case ended, TMPDIR still held: $(ls -A "$TMPDIR" | tr '\n' ' ')"
 }
 
 # --- one test run at a time -------------------------------------------------

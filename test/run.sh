@@ -74,6 +74,22 @@
 # cases it has going keep their slots until they end, and an entry whose
 # process has gone is removed by whoever finds it. A run that cannot write to
 # the pool says so, and runs as it would alone.
+#
+# Every folder a run and its cases make is in one folder of the run's own,
+# ocnus-test-run.<the run's pid>.XXXXXX in TMPDIR, or in /tmp where that is
+# not set: out, where each case's output waits its turn to be shown, and each
+# case's own, case.XXXXXX, which setup in helpers/case.sh makes there, since
+# the run names its folder to its cases in OCNUS_TEST_RUN_DIR. So a case that
+# is killed, or a process a case leaves going that writes into the case's
+# folder after the case has removed it, leaves nothing but inside the run's
+# folder, which goes however the run ends. A run that ends, or is stopped
+# with Ctrl-C or TERM, removes it as it exits, unless a case of its own still
+# holds a slot in the pool, as after Ctrl-C, when the cases it had going run
+# to their end: then the last of those cases' workers removes it as it gives
+# its slot back. A run killed with kill -9 removes nothing, so a run that
+# starts removes the folder of each run that shared its pool, whose process
+# has gone and none of whose cases holds a slot, and touches nothing else in
+# TMPDIR.
 set -uo pipefail
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -185,6 +201,27 @@ take_slot() {
   done
 }
 
+# holds_a_slot <run's pid>: succeed if a case of that run holds a slot in the
+# pool: one whose worker is still going.
+holds_a_slot() {
+  local f
+  for f in "$POOL"/slots/*."$1"; do
+    if entry "$f"; then return 0; fi
+  done
+  return 1
+}
+
+# remove_run_folder <folder>: remove a run's folder, and all that is in it,
+# but nothing whose name is not ocnus-test-run.<…>. A process a case left
+# going can write into it while rm goes through it, which leaves it there, so
+# a removal that fails is tried once more after a moment.
+remove_run_folder() {
+  case ${1##*/} in ocnus-test-run.?*) ;; *) return 0 ;; esac
+  rm -rf "$1" 2>/dev/null && return 0
+  sleep 0.2
+  rm -rf "$1" 2>/dev/null
+}
+
 # --- what a run starts for each case ----------------------------------------
 
 # run.sh --worker <folder> <run's pid> <processors, or 0> <number> <area>
@@ -192,14 +229,36 @@ take_slot() {
 # slot back when it ends, as it does when it is told to stop with TERM. It
 # keeps everything the case prints in one file, this shell's own word on a
 # case that was killed included, and marks the case as over. A worker whose
-# run has gone starts no case. Otherwise it exits zero, so that xargs carries
-# on whatever happens to the case. Ctrl-C does not reach a worker: xargs and
-# all it starts ignore it, as a command started in the background does. So
-# when a run is stopped, the cases it has going run to their end.
+# run has gone starts no case, and writes nothing. Otherwise it exits zero, so
+# that xargs carries on whatever happens to the case. Ctrl-C does not reach a
+# worker: xargs and all it starts ignore it, as a command started in the
+# background does. So when a run is stopped, the cases it has going run to
+# their end.
+#
+# The run's entry in the pool is in OCNUS_TEST_RUN_ENTRY, which no case sees.
+# Once the worker has given its slot back, it looks for that entry. When the
+# run has gone, as after Ctrl-C or kill -9, and no other case of its holds a
+# slot, this worker's case was the run's last, so it removes the run's folder,
+# the one <folder> is in. The run takes its entry out of the pool before it
+# looks at the slots, and a worker gives its slot back before it looks for
+# the entry, so of a run that ends as a case of its ends, at least one sees
+# that the other has gone. A worker that held no slot, as when the pool
+# cannot be written to, removes nothing.
 if [ "${1:-}" = --worker ]; then
+  kill -0 "$3" 2>/dev/null || exit 0
   exec > "$2/$5.out" 2>&1
-  SLOT=
-  trap '[ -z "$SLOT" ] || rm -f "$SLOT"' EXIT
+  SLOT= RUN_ENTRY=${OCNUS_TEST_RUN_ENTRY:-} RUN_PID=$3 RUN_DIR=${2%/*}
+  unset OCNUS_TEST_RUN_ENTRY
+  # A signal that comes as it ends would otherwise stop it part-way.
+  give_back() {
+    trap '' HUP INT TERM
+    [ -n "$SLOT" ] || return 0
+    rm -f "$SLOT"
+    [ -n "$RUN_ENTRY" ] || return 0
+    if entry "$RUN_ENTRY" || holds_a_slot "$RUN_PID"; then return 0; fi
+    remove_run_folder "$RUN_DIR"
+  }
+  trap give_back EXIT
   trap 'exit 143' TERM
   take_slot "$3" "$4" || exit 0
   # The case runs in a function, called with the worker's own arguments, so
@@ -265,16 +324,59 @@ if [ -f "$SETTINGS" ] && command -v jq >/dev/null 2>&1 &&
   QUEUE=1
 fi
 
-# Where each case's output waits until it is its turn to be shown.
-OUT=$(mktemp -d)
+# The folder where this run's folders go, TMPDIR or /tmp. It is named in the
+# template mktemp is given, since macOS's mktemp makes a folder given no
+# template in a folder of its own choosing, whatever TMPDIR says.
+BASE=${TMPDIR:-/tmp}
+BASE=${BASE%/}
+
+# sweep: remove the folder of each run that has gone without removing it, as
+# a run killed with kill -9 has: each of this user's folders in BASE named
+# ocnus-test-run.<pid>.<…>, whose process <pid> has gone, and none of whose
+# cases holds a slot in the pool, as the cases of a run whose main process
+# alone was killed can. A run's folder names the pool it shared in its file
+# pool, and the folder of a run that shared another pool, such as a run a
+# case starts, is left alone, since its slots cannot be seen here. Nothing
+# else in BASE is touched.
+sweep() {
+  local d pid pool
+  for d in "$BASE"/ocnus-test-run.*; do
+    if [ ! -d "$d" ] || [ -L "$d" ] || [ ! -O "$d" ]; then continue; fi
+    pid=${d##*/ocnus-test-run.}
+    pid=${pid%%.*}
+    case $pid in '' | *[!0-9]*) continue ;; esac
+    if [ -f "$d/pool" ]; then
+      pool=
+      IFS= read -r pool < "$d/pool"
+      [ "$pool" = "$POOL" ] || continue
+    fi
+    if kill -0 "$pid" 2>/dev/null || holds_a_slot "$pid"; then continue; fi
+    remove_run_folder "$d"
+  done
+}
+sweep
+
+# This run's folder, which holds all that it and its cases make, and OUT in
+# it, where each case's output waits until it is its turn to be shown. The
+# run removes its folder as it exits, unless a case of its own still holds a
+# slot, which the last such case's worker then removes.
+RUN_DIR=$(mktemp -d "$BASE/ocnus-test-run.$$.XXXXXX" 2>/dev/null) && [ -d "$RUN_DIR" ] || {
+  echo "could not make a folder for this run in ${BASE:-/}" >&2
+  exit 1
+}
+OUT=$RUN_DIR/out
 xpid= ENTRY=
 # shellcheck disable=SC2317
 finish() {
+  trap '' HUP INT TERM
   [ -z "$xpid" ] || kill "$xpid" 2>/dev/null
   [ -z "$ENTRY" ] || rm -f "$ENTRY"
-  rm -rf "$OUT"
+  holds_a_slot $$ || remove_run_folder "$RUN_DIR"
 }
 trap finish EXIT
+mkdir "$OUT" || exit 1
+printf '%s\n' "$POOL" > "$RUN_DIR/pool"
+export OCNUS_TEST_RUN_DIR=$RUN_DIR
 # Stopped with Ctrl-C, say which case the run was waiting for, and how many
 # cases had passed and failed before it, since nothing else shows how far it got.
 stopped() {
@@ -399,7 +501,7 @@ if [ "$QUEUE" = 1 ] && [ -n "$ENTRY" ]; then
   if mv -f "$ENTRY" "$turn" 2>/dev/null; then ENTRY=$turn; fi
 fi
 
-xargs -P "$JOBS" -L 1 "$HERE/run.sh" --worker "$OUT" "$$" "$CPUS" < "$OUT/list" &
+OCNUS_TEST_RUN_ENTRY=$ENTRY xargs -P "$JOBS" -L 1 "$HERE/run.sh" --worker "$OUT" "$$" "$CPUS" < "$OUT/list" &
 xpid=$!
 
 # timed <number> <passed|failed> <area> <case>: add the case's line to the
