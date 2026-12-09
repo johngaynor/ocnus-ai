@@ -541,6 +541,30 @@ case_log_shows_an_agent_whose_question_was_dismissed() {
   out=$("$E" task log demo ABC-122 --json); j_is .agent.state stopped
 }
 
+# Once the first of the subagents an agent waits on has run for 30 minutes,
+# the agent is overdue: the log says what holds the card, the subagent's
+# type and that it has run for over 30 minutes, in place of where the card
+# stands, for as long as it has run, and the card's own log ends with it.
+# Before this change it said `running ocnus-defects` for as long as the
+# subagent ran.
+case_log_shows_an_agent_whose_subagent_has_run_30_minutes() {
+  reviewing
+  sub_turn build stop t1 30
+  sub_runs build a1b2 ocnus-defects t1 1860
+  out=$("$E" task log demo) || fail "task log exited non-zero"
+  log_has '^ABC-122 +subagent running for over 30 minutes: ocnus-defects +for 31m [0-5][0-9]s, tokens not recorded$'
+  out=$("$E" task log demo --json) || fail "task log --json exited non-zero"
+  j_is "$CARD | .agent.state" overdue; j_is "$CARD | .agent.kind" null
+  j_is "$CARD | .agent.label" 'subagent running for over 30 minutes: ocnus-defects'
+  j_is "$CARD | .agent.tab" abc-122-fix-it; j_is "$CARD | .agent.pulls | length" 0
+  [ "$(j "$CARD | .agent.seconds")" -ge 1860 ] 2>/dev/null || fail "the subagent has run for $(j "$CARD | .agent.seconds") seconds"
+  out=$("$E" task log demo ABC-122) || fail "task log for the card exited non-zero"
+  grep -Eq '^    now: subagent running for over 30 minutes: ocnus-defects, for 31m [0-5][0-9]s$' <<<"$(tail -n 1 <<<"$out")" ||
+    fail "the card's log does not end with the subagent that holds it: $out"
+  out=$("$E" task log demo ABC-122 --json) || fail "task log --json for the card exited non-zero"
+  j_is .agent.state overdue
+}
+
 # A card still waiting on its agent's question, whose tab has read as
 # working for 10 minutes since the agent asked, is busy, whatever keeps it
 # so, as when the turn that asked never ends: the log says so in place of

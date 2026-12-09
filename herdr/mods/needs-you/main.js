@@ -42,8 +42,9 @@
 // While ocnus.open names a card of the space that is showing, as the card
 // list's click on a running or parked card sets it, this mod draws that
 // card's opened agent in place of the list (opened.js): its header, its
-// brief, its conversation, which is the agent's own terminal, and its Trace
-// (trace.js).
+// brief, its conversation, which is the agent's own terminal, its Trace
+// (trace.js), and its Terminal, which is that terminal over the whole tab,
+// with no question box over it, whatever waits (fold.js).
 // For it, this reads `ocnus task log <space> <card> --json` every 6 seconds
 // and at once when Herdr's tabs change, and `ocnus task brief <space> <card>
 // --json` when the card is opened, and with --refresh only when the human
@@ -63,7 +64,8 @@
 // running, as `task asks` says, parked or not, its terminal has no agent in
 // it: the box stands alone (fold.js), in place of the terminal, whose window
 // closes, and takes the whole of Conversation, whole and with no Minimize.
-// Once the agent runs again, the terminal comes back under the box.
+// Once the agent runs again, the terminal comes back under the box. Terminal
+// still shows the tab's own shell then, while the tab is open.
 //
 // While the Dashboard shows, a Herdr space of its own whose folder `ocnus
 // space ls --json` gives under the key dashboard, the list has every space's
@@ -84,7 +86,7 @@ import { v_flex, h_flex } from "gpui-base";
 import { exec, spaces, panes, terminals, theme, window, checking, appHome, shared, setShared, nextCommand, run, layout, notify } from "herdr";
 import { opened, place, shut, nextCard, pullName } from "./opened.js";
 import { commands, opened as spaceOpened } from "./show.js";
-import { stillFolded, standsAlone } from "./fold.js";
+import { stillFolded, standsAlone, tabTerminal } from "./fold.js";
 
 // How often to see whether another space is showing, or Herdr's tabs in it
 // have changed. A change in them is read at once, so a question shows within
@@ -172,8 +174,11 @@ const ALL = Symbol("every space");
 // in place of the terminal, as the whole of Conversation: ABC-17, parked,
 // with its tab still holding its own shell and its box minimized before,
 // which shows whole, and with its tab closed, and ABC-18, which cannot be
-// resumed. Under each brief is where its card sits among slices: ABC-4, the
-// second of three slices, under its brief and under one being made; ABC-9,
+// resumed. Then Terminal, the terminal alone over the whole tab: ABC-4,
+// asking with its agent running; ABC-17, parked, with its tab's own shell,
+// and with its tab closed; and ABC-9, merged. Under each brief is where its
+// card sits among slices: ABC-4, the second of three slices, under its
+// brief and under one being made; ABC-9,
 // with no brief, why that could not be read, and then a card with neither a
 // parent nor slices; and ABC-1, with two slices of its own, one with a
 // title long enough to be cut short. Between the lines and the
@@ -292,6 +297,10 @@ const SAMPLE = {
     { card: "ABC-17", log: "parked", tab: "conversation", folded: true },
     { card: "ABC-17", log: "closed", tab: "conversation" },
     { card: "ABC-18", log: "closed", tab: "conversation", why: "There is no session of ABC-18's agents to brief." },
+    { card: "ABC-4", log: "asking", tab: "terminal", brief: "made", slices: "slice" },
+    { card: "ABC-17", log: "parked", tab: "terminal" },
+    { card: "ABC-17", log: "closed", tab: "terminal" },
+    { card: "ABC-9", log: "merged", tab: "terminal", why: "There is no session of ABC-9's agents to brief.", slices: "neither" },
   ],
   briefs: {
     made: { space: "demo", card: "ABC-4", phase: "write-up", at: "2026-01-01T12:50:00Z", kept: false,
@@ -597,15 +606,16 @@ export default class NeedsYou extends View {
     this.slicesWhy = null; // what linear place said when it could not say
     this.slicesBusy = false;
     this.slicesFor = null; // the card the last read of them was for
-    this.tab = "conversation"; // or "trace"
+    this.tab = "conversation"; // or "trace" or "terminal"
     this.chosen = null; // the step chosen in the Trace, or null for the latest
     // Its question box minimized: the IDs of the questions it held then, or
     // null while it is open (fold.js). And whether its brief is minimized.
     // Neither is kept for a card once another opens.
     this.folded = null;
     this.briefFolded = false;
-    // Conversation's slot as last laid out, in window px, with the layout it
-    // was laid out in, and the terminal's window over it (opened.js).
+    // The slot as last laid out, in window px, with the layout it was laid
+    // out in, and the terminal's window over it (opened.js). Conversation and
+    // Terminal draw the same slot.
     this.slot = null;
     this.windowId = null;
     this.windowKey = null;
@@ -968,17 +978,16 @@ export default class NeedsYou extends View {
     this.readSlices(open, cx);
   }
 
-  // The terminal of the open card's agent, while Conversation shows it. None
-  // while the card's questions stand alone, as no agent is in it then.
+  // The terminal the tab showing shows, as tabTerminal() in fold.js says:
+  // Conversation's while the card's questions do not stand alone, Terminal's
+  // whatever they are, and none on Trace.
   terminal() {
     const open = this.openCard();
-    if (!open || this.tab === "trace" || this.openKey !== `${open.space}/${open.card}`) return null;
-    if (standsAlone(ofCard(this.questions, open.card))) return null;
-    const t = this.log?.terminal;
-    return typeof t === "string" && t !== "" ? t : null;
+    if (!open || this.openKey !== `${open.space}/${open.card}`) return null;
+    return tabTerminal(this.tab, this.log?.terminal, ofCard(this.questions, open.card));
   }
 
-  // Conversation's slot has been laid out: its size, in window px, and the
+  // The slot, on Conversation or Terminal, has been laid out: its size, in window px, and the
   // layout it was laid out in. The terminal's window goes over it.
   slotSized(size, _cx) {
     this.slot = { width: size.width, height: size.height, layout: shared("layout") };
@@ -1007,9 +1016,11 @@ export default class NeedsYou extends View {
     cx.notify();
   }
 
-  // Conversation or Trace. The terminal's window shows on Conversation alone.
+  // Conversation, Trace or Terminal. The terminal's window shows on
+  // Conversation and Terminal, over the slot, and on neither while no
+  // terminal is given for it (tabTerminal() in fold.js).
   show(tab, cx) {
-    this.tab = tab === "trace" ? "trace" : "conversation";
+    this.tab = tab === "trace" || tab === "terminal" ? tab : "conversation";
     place(this);
     cx.notify();
   }

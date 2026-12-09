@@ -91,6 +91,7 @@ See [herdr/guide/hand-offs/stuck-agents.md](../../herdr/guide/hand-offs/stuck-ag
 It also says when a card's agent has ended its turn to wait on subagents it runs in the background, such as the review step's defect pass, with their types and how long they have run, as `running ocnus-defects  for 3m 05s`.
 Such a card is not stuck: it only waits, and its `--json` agent has the state `delegating`.
 The card list shows it as Delegating, with that label under its title.
+Once the first of them has run for 30 minutes, the card is stuck instead, as `subagent running for over 30 minutes: ocnus-defects  for 31m 05s`, its `--json` agent has the state `overdue`, and the card list shows it as Stuck.
 See [Tasks: the subagent hooks](subagents.md).
 
 It also marks a card whose agent is out of date: an agent in its tab, working, waiting on you, idle, done or with an error, whose session started before its phase's profile last changed, as after an `ocnus update` that changed what the profile gives an agent.
