@@ -192,6 +192,13 @@ asks_at() {
   q "insert into handoffs (at, space, card, step, status, question, options)
      values ('$1', 'demo', 'ABC-122', '$2', 'needs-human', 'Which one?', '$3');"
 }
+# ABC-122's latest hand-off was recorded $1 seconds ago, so that how long
+# its question has waited counts from it.
+#   latest_ago <seconds>
+latest_ago() {
+  q "update handoffs set at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-$1 seconds')
+     where id = (select max(id) from handoffs where space = 'demo' and card = 'ABC-122');"
+}
 # The options sdlc-breakdown and sdlc-pr record when they ask for the
 # approval and wait for the merge, as test/skills-breakdown.sh and
 # test/skills-pr.sh pin them.

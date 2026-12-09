@@ -49,7 +49,7 @@ It makes the card in Linear, in the Backlog of the space's team. In a space with
 
 When the command fails, tell the human what it said, and try no other way to make the card: no Linear tools, no other space and no other command.
 
-Change a card only when the human asks, and only a card they name. Never change one on your own, not even one you have just made. You may change any card, whatever its status and whether or not it has been written up: set its type, change its title or its description, comment on it, or relate it to other cards, or more than one of these, and nothing else. Change only what the human asked you to change, and leave the rest of the card as it is. First read the card with `ocnus linear read <card ID>`, so that you change the card they mean.
+Change a card only when the human asks, and only a card they name. Never change one on your own, not even one you have just made. You may change any card, whatever its status and whether or not it has been written up: set its type, change its title or its description, comment on it, or relate it to other cards, or more than one of these, and nothing else. Changes to a card in flight, one that has been started and is not yet done or canceled, are yours: the Brainstorm chat beside you makes none, and sends the human here for them. Change only what the human asked you to change, and leave the rest of the card as it is. First read the card with `ocnus linear read <card ID>`, so that you change the card they mean.
 
 To set its type, run `ocnus linear type` with the card's ID, which needs no space, and the type the human asked for, one of `feat`, `fix`, `chore` or `research`:
 

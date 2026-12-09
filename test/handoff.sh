@@ -875,3 +875,190 @@ case_log_shows_a_question_still_waiting() {
   grep -Eq '^waiting on the human for 2m [0-5][0-9]s$' <<<"$(j .waiting)" || fail "wrong waiting line: $(j .waiting)"
   j_is '.steps[1].question' 'Approve?'
 }
+
+# --- the card's attachment in Linear, at every hand-off ---------------------
+
+# demo with a store, then a name for the machine, mac-a, a key, and the
+# stand-in Linear that keeps each card's attachment (stub_linear_holder).
+holder_demo() {
+  demo
+  make_store
+  machine_named mac-a
+  export LINEAR_API_KEY=$KEY
+  stub_linear_holder
+}
+# The metadata of the attachment the stand-in Linear keeps for ABC-122, as
+# JSON, or nothing.
+held() { cat "$TMP/linear/attachment-ABC-122.json" 2>/dev/null; }
+
+PLAN_BLOCK='step: plan
+status: done
+next: breakdown
+summary: Wrote the Plan.'
+
+# Every hand-off on a machine with a name and a key reads the card's
+# attachment in Linear, then writes it held by this machine, at the
+# hand-off just recorded, with the card's whole log, and the block printed
+# is still the block alone. Before this card, only task handover wrote it.
+case_handoff_holds_the_card_in_linear_with_its_whole_log() {
+  holder_demo
+  local out
+  out=$(hand "$DONE_BLOCK" 2>/dev/null) || fail "the first hand-off exited non-zero"
+  [ "$out" = "$DONE_BLOCK" ] || fail "did not print the block alone: $out"
+  out=$(hand "$PLAN_BLOCK" 2>&1) || fail "the second hand-off exited non-zero: $out"
+  [ "$out" = "$PLAN_BLOCK" ] || fail "said more than the block: $out"
+  [ "$(attachments_sent | grep -c '')" = 2 ] || fail "did not write the attachment once at each hand-off: $(attachments_sent)"
+  [ "$(grep -c 'attachments(' "$TMP/curl-calls.log")" = 2 ] || fail "did not read the attachment before each write: $(curl_calls)"
+  [ "$(jq -r .title <<< "$(attachments_sent | tail -n 1)")" = 'ocnus: held by mac-a' ] ||
+    fail "the attachment's title does not say mac-a holds it: $(attachments_sent | tail -n 1)"
+  [ "$(jq -c '[.machine, .released, .step, .status, .next, .repos]' <<< "$(held)")" = '["mac-a",false,"plan","done","breakdown",[]]' ] ||
+    fail "Linear does not have the card held by mac-a at its plan: $(held)"
+  [ "$(jq -r '.log | fromjson | map(.origin + " " + .step + " " + .status + " " + .summary) | join("|")' <<< "$(held)")" = \
+    'mac-a define done Set the type to fix.|mac-a plan done Wrote the Plan.' ] ||
+    fail "the attachment does not carry the card's whole log: $(held)"
+}
+
+# A machine with no name, or no key, asks Linear nothing at a hand-off. With
+# both, a Linear that cannot be asked, or that refuses the write, is a note
+# on stderr: the hand-off is recorded, and the block printed, all the same.
+case_handoff_asks_linear_nothing_without_a_name_and_notes_a_failure() {
+  holder_demo
+  local out err
+  rm -f "$HOME/.config/ocnus/machine"
+  hand "$DONE_BLOCK" >/dev/null 2>&1 || fail "the hand-off on a machine with no name exited non-zero"
+  machine_named mac-a
+  ( unset LINEAR_API_KEY; hand "$PLAN_BLOCK" >/dev/null 2>&1 ) || fail "the hand-off with no key exited non-zero"
+  [ "$(curl_count)" = 0 ] || fail "asked Linear with no name or no key: $(curl_calls)"
+  echo '{"errors":[{"message":"Linear is down for maintenance"}]}' > "$TMP/linear/1.json"
+  out=$(hand "$DONE_BLOCK" 2>"$TMP/err") || fail "the hand-off exited non-zero when Linear could not be read: $out"
+  err=$(cat "$TMP/err")
+  [ "$out" = "$DONE_BLOCK" ] || fail "did not print the block when Linear could not be read: $out"
+  case $err in
+    *'note      could not ask Linear who holds ABC-122, so its attachment there was not brought up to date: Linear answered with an error: Linear is down for maintenance.'*) ;;
+    *) fail "did not note that Linear could not be asked: $err" ;;
+  esac
+  [ -z "$(attachments_sent)" ] || fail "wrote the attachment when it could not read it: $(attachments_sent)"
+  rm -f "$TMP/linear/1.json"; linear_afresh
+  echo '{"errors":[{"message":"Linear refused the write"}]}' > "$TMP/linear/2.json"
+  out=$(hand "$PLAN_BLOCK" 2>"$TMP/err") || fail "the hand-off exited non-zero when Linear refused the write: $out"
+  case $(cat "$TMP/err") in
+    *"note      could not write ABC-122's attachment in Linear, so it holds the card as an earlier hand-off left it: Linear answered with an error: Linear refused the write."*) ;;
+    *) fail "did not note that the write was refused: $(cat "$TMP/err")" ;;
+  esac
+  [ "$(q "select count(*) from handoffs where card = 'ABC-122'")" = 4 ] || fail "did not record each hand-off: $(q 'select * from handoffs')"
+}
+
+# A hand-off of a card that mac-b holds in Linear, as once mac-b wrote it up,
+# and that this machine never held there: it is recorded here, but nothing
+# is written in Linear, nor is the card recorded as handed over, since mac-b
+# took nothing from here. A note says how to go on with it here.
+case_handoff_leaves_a_card_held_elsewhere_alone() {
+  holder_demo
+  local out
+  held_by_b ABC-122
+  out=$(hand "$DONE_BLOCK" 2>"$TMP/err") || fail "the hand-off exited non-zero: $out"
+  [ "$out" = "$DONE_BLOCK" ] || fail "did not print the block alone: $out"
+  case $(cat "$TMP/err") in
+    *"note      $(held_says ABC-122)"*) ;;
+    *) fail "did not note that mac-b holds the card: $(cat "$TMP/err")" ;;
+  esac
+  [ -z "$(attachments_sent)" ] || fail "wrote the attachment of a card mac-b holds: $(attachments_sent)"
+  [ "$(held)" = "$(b_attachment)" ] || fail "changed the attachment mac-b wrote: $(held)"
+  [ "$(q "select group_concat(step, ' ') from handoffs where card = 'ABC-122'")" = define ] ||
+    fail "did not record the hand-off alone: $(q "select step, summary from handoffs where card = 'ABC-122'")"
+}
+
+# A run of a card that ended on mac-b, its merge recorded there, holds the
+# card for no machine: a hand-off of it here, which mac-b took nothing from,
+# holds it in Linear on mac-a, from no machine, with mac-a's log alone, and
+# nothing here is recorded as handed over. The hand-off after it brings the
+# attachment up to date as any does, with no note.
+case_handoff_holds_a_card_whose_run_ended_elsewhere() {
+  holder_demo
+  local out
+  held_by_b ABC-122
+  b_attachment ended > "$TMP/linear/attachment-ABC-122.json"
+  out=$(hand "$DONE_BLOCK" 2>&1) || fail "the hand-off exited non-zero: $out"
+  [ "$out" = "$DONE_BLOCK" ] || fail "said more than the block: $out"
+  [ "$(jq -c '[.machine, .released, .step, .status, .next, has("from")]' <<< "$(held)")" = '["mac-a",false,"define","done","plan",false]' ] ||
+    fail "Linear does not have the card held by mac-a at its define step: $(held)"
+  [ "$(jq -r '.log | fromjson | map(.origin + " " + .summary) | join("|")' <<< "$(held)")" = 'mac-a Set the type to fix.' ] ||
+    fail "the attachment does not carry mac-a's log alone: $(held)"
+  out=$(hand "$PLAN_BLOCK" 2>&1) || fail "the hand-off after it exited non-zero: $out"
+  [ "$out" = "$PLAN_BLOCK" ] || fail "the hand-off after it said more than the block: $out"
+  [ "$(jq -c '[.machine, .step, (.log | fromjson | map(.step))]' <<< "$(held)")" = '["mac-a","plan",["define","plan"]]' ] ||
+    fail "the hand-off after it did not bring the attachment up to date: $(held)"
+  [ "$(q "select group_concat(step, ' ') from handoffs where card = 'ABC-122'")" = 'define plan' ] ||
+    fail "recorded more than the hand-offs: $(q "select step, summary from handoffs where card = 'ABC-122'")"
+}
+
+# ABC-122 in its build phase, on holder_demo's machine: the repo api, cloned
+# from a bare origin at $HOME/Dev/api.origin.git and added to demo, and the
+# task ABC-122's start made, a worktree of api, $WT, on feat/abc-122-x from
+# main, with the start recorded as task start records it.
+holder_build_demo() {
+  holder_demo
+  git init -q -b main "$HOME/Dev/api.seed"
+  git -C "$HOME/Dev/api.seed" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
+  git clone -q --bare "$HOME/Dev/api.seed" "$HOME/Dev/api.origin.git"
+  git clone -q "$HOME/Dev/api.origin.git" "$HOME/Dev/api"
+  "$E" space add demo "$HOME/Dev/api" >/dev/null || fail "space add exited non-zero"
+  WT=$P/demo/tasks/abc-122-x/api
+  git -C "$HOME/Dev/api" worktree add -q -b feat/abc-122-x "$WT" main || fail "could not make the task"
+  put 2026-01-01T10:00:00Z new done define
+  put 2026-01-01T10:10:00Z breakdown done start
+  put 2026-01-01T10:20:00Z start done refresh
+}
+# Commit a file in $WT, or with --amend, make the last commit again with
+# another file, so that it is no fast-forward of the one before.
+wt_commit() {
+  echo "$1" > "$WT/$1"
+  git -C "$WT" add "$1"
+  git -C "$WT" -c user.name=t -c user.email=t@t commit -q ${2:+"$2"} -m "add $1"
+}
+# The commit origin's refs/ocnus/wip/feat/abc-122-x is at, or nothing.
+wip_at() { git --git-dir="$HOME/Dev/api.origin.git" rev-parse -q --verify refs/ocnus/wip/feat/abc-122-x 2>/dev/null || true; }
+
+BUILD_BLOCK='step: build
+status: done
+next: review
+summary: Built it.'
+
+# In the build phase, each hand-off pushes the task's commits that origin
+# lacks to refs/ocnus/wip/<branch> on origin, never to the branch itself,
+# and names each repo in the attachment, with the commit pushed, as task
+# handover does, so that a machine that takes the card makes its task from
+# them. The wip ref follows HEAD, though the branch was rebased since, and
+# goes once the pr step has pushed the branch, which has every commit then.
+# With no name, nothing is pushed.
+case_handoff_pushes_the_build_phases_work_to_its_wip_ref() {
+  holder_build_demo
+  local head out
+  wt_commit one
+  rm -f "$HOME/.config/ocnus/machine"
+  hand "$BUILD_BLOCK" >/dev/null 2>&1 || fail "the hand-off with no name exited non-zero"
+  [ -z "$(wip_at)" ] || fail "pushed the wip ref on a machine with no name"
+  machine_named mac-a
+  out=$(hand "$BUILD_BLOCK" 2>&1) || fail "the hand-off exited non-zero: $out"
+  [ "$out" = "$BUILD_BLOCK" ] || fail "said more than the block: $out"
+  head=$(git -C "$WT" rev-parse HEAD)
+  [ "$(wip_at)" = "$head" ] || fail "origin's wip ref is not at the task's commit: '$(wip_at)', not $head"
+  git --git-dir="$HOME/Dev/api.origin.git" rev-parse -q --verify refs/heads/feat/abc-122-x >/dev/null &&
+    fail "pushed the card's branch to origin under its own name"
+  [ "$(jq -c '.repos' <<< "$(held)")" = "[{\"repo\":\"api\",\"branch\":\"feat/abc-122-x\",\"head\":\"$head\",\"wip\":true}]" ] ||
+    fail "the attachment does not name api with the commit pushed: $(held)"
+  # Made again, as a rebase does: no fast-forward of what was pushed.
+  wt_commit two --amend
+  out=$(hand "$BUILD_BLOCK" 2>&1) || fail "the hand-off after the amend exited non-zero: $out"
+  head=$(git -C "$WT" rev-parse HEAD)
+  [ "$(wip_at)" = "$head" ] || fail "origin's wip ref did not move to the amended commit: '$(wip_at)', not $head: $out"
+  # The pr step pushes the branch: origin has it all there, so the wip ref goes.
+  git -C "$WT" push -q origin feat/abc-122-x || fail "could not push the branch"
+  out=$(hand 'step: pr
+status: needs-human
+question: Merge them?
+options: merged | stop here' 2>&1) || fail "the pr hand-off exited non-zero: $out"
+  [ -z "$(wip_at)" ] || fail "left the wip ref on origin once the branch had every commit: $(wip_at)"
+  [ "$(jq -c '.repos' <<< "$(held)")" = "[{\"repo\":\"api\",\"branch\":\"feat/abc-122-x\",\"head\":\"$head\",\"wip\":false,\"onOrigin\":true}]" ] ||
+    fail "the attachment does not name api on origin's branch: $(held)"
+}
