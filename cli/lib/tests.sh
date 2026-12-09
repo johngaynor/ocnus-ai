@@ -12,6 +12,14 @@
 #
 # `ocnus tests ls` lists the runs going, from the pool test/run.sh keeps
 # them in, and how each uses the processors (tests_ls). It only reads.
+#
+# `ocnus tests fast` is the fast track, for a small fix that unblocks other
+# cards. The human puts a card on it, and with queue, a run started in that
+# card's task that names areas starts at once, without waiting its turn. A
+# run of the whole suite still waits, and so does every run of a card that
+# is not on it. The list is "fast" in the settings file, which test/run.sh
+# reads with jq as each run starts (tests_fast). Only the human changes it:
+# an agent ocnus started is refused.
 
 #
 # `ocnus tests run <command>` is the other half: it runs a repo's test
@@ -20,7 +28,8 @@
 # run every test command through it.
 
 # What `ocnus tests` takes after it.
-TAKES_TESTS='share or queue, or nothing to say which is set (--json for programs), or ls to list the test runs going (ls --json for programs), or run and a test command'
+TAKES_TESTS='share or queue, or nothing to say which is set (--json for programs), or ls to list the test runs going (ls --json for programs), or fast to list the cards on the fast track (fast --json for programs) or fast <card> on|off to put one on it or take it off, or run and a test command'
+TESTS_FAST_USAGE='usage: ocnus tests fast [--json] or ocnus tests fast <card> on|off: it lists the cards on the fast track (--json for programs), or puts a card on it or takes it off'
 TESTS_RUN_USAGE='usage: ocnus tests run <command> [<arg>...], like: ocnus tests run npm test'
 TESTS_LS_USAGE='usage: ocnus tests ls [--json]: it lists the test runs going on this machine (--json for programs)'
 
@@ -30,12 +39,27 @@ TESTS_LS_USAGE='usage: ocnus tests ls [--json]: it lists the test runs going on 
 # settings file with settings_write (settings.sh): everything is checked
 # before the file is touched, and the new file is checked before it takes the
 # old one's place, so a refusal or a failure leaves the file as it was.
-# ocnus tests ls [--json] lists the test runs going (tests_ls), and
-# ocnus tests run <command> runs a test command (tests_run).
+# ocnus tests ls [--json] lists the test runs going (tests_ls), ocnus tests
+# fast [--json | <card> on|off] lists or changes the cards on the fast track
+# (tests_fast), and ocnus tests run <command> runs a test command
+# (tests_run).
 cmd_tests() {
   if [ "${1:-}" = run ]; then
     shift
     tests_run "$@"
+  fi
+  if [ "${1:-}" = fast ]; then
+    shift
+    case $# in
+      0) tests_fast_show plain ;;
+      1)
+        [ "$1" = --json ] || die "$TESTS_FAST_USAGE"
+        tests_fast_show json
+        ;;
+      2) tests_fast_set "$1" "$2" ;;
+      *) die "$TESTS_FAST_USAGE" ;;
+    esac
+    return 0
   fi
   if [ "${1:-}" = ls ]; then
     shift
@@ -102,13 +126,82 @@ tests_set() {
   fi
 }
 
+# --- the fast track -----------------------------------------------------------
+
+# ocnus tests fast [--json]: say which cards are on the fast track, from
+# "fast" in the settings file, in the order it lists them. Plain, for a
+# person, it names them, says what that does under the setting, and how to
+# take one off. json, for programs, prints one line:
+#   {"file": <the settings file>, "tests": "share" | "queue", "fast": [<card>...]}
+tests_fast_show() {
+  local card cards='' sep=''
+  need_jq
+  settings_check
+  if [ "$1" = json ]; then
+    printf '{"file":"%s","tests":"%s","fast":[' "$(json_str "$SETTINGS")" "$SET_TESTS"
+    while IFS= read -r card; do
+      [ -n "$card" ] || continue
+      printf '%s"%s"' "$sep" "$card"
+      sep=,
+    done <<< "$SET_FAST"
+    printf ']}\n'
+    return 0
+  fi
+  if [ -z "$SET_FAST" ]; then
+    say "No card is on the fast track. Put one on it with: ocnus tests fast <card> on"
+    return 0
+  fi
+  while IFS= read -r card; do
+    [ -n "$card" ] || continue
+    cards=$cards${cards:+, }$card
+  done <<< "$SET_FAST"
+  say "On the fast track: $cards."
+  if [ "$SET_TESTS" = queue ]; then
+    say "A test run started in one of their tasks that names areas starts at once, without waiting its turn. A run of the whole suite still waits."
+  else
+    say "Test runs share the processors, so there is no queue for the fast track to skip until: ocnus tests queue"
+  fi
+  say "Take a card off it with: ocnus tests fast <card> off"
+}
+
+# ocnus tests fast <card> on|off: put the card on the fast track, last in the
+# list, or take it off, with settings_write, leaving the rest of the file as
+# it is. The card is taken in capitals. A card already on it, or not on it,
+# leaves the list as it is. With the last card off, "fast" is taken out of
+# the file. Only the human does this: inside the session of an agent ocnus
+# started (answer_from_agent, asks.sh) it is refused, and changes nothing.
+tests_fast_set() {
+  local card=$1 want=$2 have='' line
+  [[ $card =~ $CARD_RE ]] || die "'$card' is not a card, such as LAB-548. $TESTS_FAST_USAGE"
+  case $want in on | off) ;; *) die "'$want' is not on or off. $TESTS_FAST_USAGE" ;; esac
+  card=$(printf '%s' "$card" | tr '[:lower:]' '[:upper:]')
+  ! answer_from_agent ||
+    die "only you put a card on the fast track or take one off, and this runs in the session of an agent ocnus started, so nothing was changed."
+  need_jq
+  settings_check
+  while IFS= read -r line; do
+    [ -n "$line" ] && [ "$line" != "$card" ] || continue
+    have=${have:+$have$'\n'}$line
+  done <<< "$SET_FAST"
+  [ "$want" = off ] || have=${have:+$have$'\n'}$card
+  settings_write "$have" '.fast = ((.fast // []) | map(select(ascii_upcase != $c)) + (if $on then [$c] else [] end))
+    | if .fast == [] then del(.fast) else . end' \
+    --arg c "$card" --argjson on "$([ "$want" = on ] && echo true || echo false)" -- settings_value SET_FAST
+  if [ "$want" = on ]; then
+    say "$card is on the fast track now. Its test runs that name areas skip the queue; a run of the whole suite still waits."
+  else
+    say "$card is off the fast track now. Its test runs wait their turn as any other does."
+  fi
+}
+
 # --- the test runs going ------------------------------------------------------
 
 # `ocnus tests ls` lists the runs of ocnus's own tests going on this
 # machine, from the pool test/run.sh keeps in test-runs in ocnus's folder
 # (see the comment at the top of test/run.sh):
-#   runs/<number>.<pid>.<share|jobs|wait>      a run going, numbered in the
-#                                              order the runs started
+#   runs/<number>.<pid>.<share|jobs|wait|fast> a run going, numbered in the
+#                                              order the runs started; fast
+#                                              is a run on the fast track
 #   slots/<number>.<worker's pid>.<run's pid>  a case being run
 # It only reads. An entry whose name does not parse is left out, and so is
 # one whose process has gone, as after kill -9, found as `entry` in run.sh
@@ -124,7 +217,8 @@ tests_set() {
 #     share or jobs entry with one ahead started before the switch, so it
 #     still runs beside the runs ahead of it;
 #   - with share, a wait entry started before the switch, so it still waits.
-# A run that started before the switch is marked old mode.
+# A run that started before the switch is marked old mode. A fast entry is
+# a run on the fast track, which is never marked.
 TESTS_POOL=$ENT_HOME/test-runs
 # A task's folder, tasks/<card>-<short name> or tasks/<card>, as task_folder
 # (finish.sh) finds one. The card is the first group.
@@ -142,8 +236,8 @@ TESTS_TASK_RE='^([A-Za-z][A-Za-z0-9]*-[0-9]+)(-.*)?$'
 # A run's name is its card when it was started in a task's folder, its
 # folder's name otherwise, and pid <pid> when its folder cannot be found.
 # card is null outside a task, and folder is null when it cannot be found.
-# state is share, wait, jobs or turn, and doing
-# gives its words: sharing, waiting, OCNUS_TEST_JOBS and its turn. mark is
+# state is share, wait, jobs, turn or fast, and doing
+# gives its words: sharing, waiting, OCNUS_TEST_JOBS, its turn and fast track. mark is
 # "old mode" or null, and tip says what the mark means, or is null. age is how
 # long ago the run started, its wait for a turn included, as took_text words
 # it. slots is how many cases it has going, and holds is those out of the
@@ -167,7 +261,7 @@ tests_ls() {
     [ -r "$f" ] && [ -x "$f" ] || die "cannot read the test runs going in $f: check its owner and permissions."
   done
   # Each run going, as "<number> <pid> <kind>".
-  re='^([1-9][0-9]*)\.([1-9][0-9]*)\.(share|jobs|wait)$'
+  re='^([1-9][0-9]*)\.([1-9][0-9]*)\.(share|jobs|wait|fast)$'
   for f in "$TESTS_POOL"/runs/*; do
     name=${f##*/}
     [[ $name =~ $re ]] || continue
@@ -340,6 +434,7 @@ tests_ls_doing() {
     wait) TESTS_DOING=waiting ;;
     jobs) TESTS_DOING=OCNUS_TEST_JOBS ;;
     turn) TESTS_DOING='its turn' ;;
+    fast) TESTS_DOING='fast track' ;;
   esac
   TESTS_WORDS=$TESTS_DOING${TESTS_MARK:+ ($TESTS_MARK)}
 }
