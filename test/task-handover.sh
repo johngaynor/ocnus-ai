@@ -922,6 +922,70 @@ case_pickup_leaves_the_work_on_origin_when_another_machine_holds_it() {
   [ "$(tab_calls)" = 0 ] || fail "opened a tab: $(cat "$TMP/herdr-calls.log")"
 }
 
+# The wip ref is ocnus's own, so a pre-push hook that fails, in A's repo
+# and in B's, stops neither the handover's push to it nor the pickup's
+# delete of it: B's task is made at the commit A handed over, and origin is
+# left with no wip ref.
+case_handover_and_pickup_go_past_a_failing_pre_push_hook() {
+  build_handover_demo
+  local out head
+  tab_closed
+  failing_pre_push "$HOME/Dev/api"
+  failing_pre_push "$TMP/b-dev/api"
+  head=$(git -C "$BA/api" rev-parse HEAD)
+  out=$("$E" task handover demo ABC-122 2>&1) || { fail "task handover exited non-zero: $out"; return; }
+  [ "$(origin_refs refs/ocnus)" = "refs/ocnus/wip/$BRANCH $head" ] ||
+    fail "origin does not have the work at refs/ocnus/wip/$BRANCH: $(origin_refs refs/ocnus): $out"
+  agent_stub claude
+  out=$(as_b task pickup demo ABC-122 2>&1) || { fail "task pickup exited non-zero: $out"; return; }
+  [ "$(git -C "$BB/api" rev-parse HEAD 2>&1)" = "$head" ] || fail "B's worktree is not at A's commit: $out"
+  [ -z "$(origin_refs refs/ocnus)" ] || fail "the failing pre-push hook stopped the pickup's delete of the wip ref: $(origin_refs refs/ocnus): $out"
+  case $out in *"api: deleted refs/ocnus/wip/$BRANCH"*) ;; *) fail "did not say it deleted the wip ref: $out" ;; esac
+}
+
+# A worktree with nothing to push, as one reset to its default branch since
+# an earlier hand-off pushed its commit, leaves no wip ref behind: the
+# handover deletes the one that hand-off pushed, saying so, and the
+# attachment names the repo with no wip ref.
+case_handover_with_nothing_to_push_deletes_a_wip_ref_left_before() {
+  build_handover_demo
+  local out
+  tab_closed
+  git -C "$BA/api" push -q origin "HEAD:refs/ocnus/wip/$BRANCH" || fail "could not push the wip ref"
+  git -C "$BA/api" reset -q --hard origin/main
+  out=$("$E" task handover demo ABC-122 2>&1) || { fail "task handover exited non-zero: $out"; return; }
+  [ -z "$(origin_refs refs/ocnus)" ] || fail "left the wip ref an earlier hand-off pushed: $(origin_refs refs/ocnus): $out"
+  [ "$(jq -c '.metadata.repos' <<< "$(attachments_sent)")" = "$(jq -cn --arg b "$BRANCH" '[{repo: "api", branch: $b, wip: false}]')" ] ||
+    fail "the attachment does not name the repo with no wip ref: $(attachments_sent)"
+  case $out in
+    *"api: nothing to push, as its default branch has every commit of $BRANCH"*"api: deleted refs/ocnus/wip/$BRANCH on origin"*'Handed over ABC-122'*) ;;
+    *) fail "did not say there was nothing to push, then that it deleted the wip ref, then hand the card over: $out" ;;
+  esac
+  [ ! -e "$BA" ] || fail "the task is still there: $(ls -A "$BA" 2>&1)"
+}
+
+# A pickup leaves no wip ref behind for a repo whose entry says it has none,
+# wip false, as one the handover could not delete: B deletes it once the
+# card is held there, as it deletes one it took its commit from.
+case_pickup_deletes_a_wip_ref_its_entry_says_is_not_there() {
+  build_handover_demo
+  local out stale
+  tab_closed
+  stale=$(git -C "$BA/api" rev-parse HEAD)
+  git -C "$BA/api" reset -q --hard origin/main
+  "$E" task handover demo ABC-122 >/dev/null 2>&1 || fail "task handover exited non-zero"
+  [ "$(jq -c '.repos | map(.wip)' <<< "$(kept)")" = '[false]' ] || fail "the attachment does not say the repo has no wip ref: $(kept)"
+  git -C "$HOME/Dev/api" push -q origin "$stale:refs/ocnus/wip/$BRANCH" || fail "could not push the wip ref"
+  agent_stub claude
+  out=$(as_b task pickup demo ABC-122 2>&1) || { fail "task pickup exited non-zero: $out"; return; }
+  [ "$(git -C "$BB/api" rev-parse HEAD 2>&1)" = "$(git -C "$ORIGIN" rev-parse main)" ] ||
+    fail "B's worktree is not at the default branch: $out"
+  [ -z "$(origin_refs refs/ocnus)" ] || fail "left the wip ref the entry says is not there: $(origin_refs refs/ocnus): $out"
+  case $out in *'Picked up ABC-122 from mac-a'*"api: deleted refs/ocnus/wip/$BRANCH on origin"*) ;;
+    *) fail "did not pick the card up, then say it deleted the wip ref: $out" ;;
+  esac
+}
+
 # ABC-122 waiting on its merge, on A and B as build_handover_demo sets them
 # up: the pr step pushed its branch to origin, with its upstream set, as
 # sdlc-pr pushes it, and asked the human to merge its pull request, the
@@ -1024,6 +1088,23 @@ case_handover_takes_a_merge_waiting_card_with_nothing_to_push() {
   [ "$(git -C "$BB/api" rev-parse HEAD 2>&1)" = "$ORIGIN_HEAD" ] || fail "B's worktree is not at origin's commit: $out"
   [ "$(git -C "$BB/api" rev-parse '@{upstream}' 2>&1)" = "$ORIGIN_HEAD" ] ||
     fail "B's branch does not track origin's: $(git -C "$BB/api" rev-parse '@{upstream}' 2>&1)"
+}
+
+# A card waiting on its merge with nothing to push leaves no wip ref behind
+# either: one an earlier hand-off pushed, before the pr step pushed the
+# branch, holds nothing origin's branch lacks, and the handover deletes it.
+case_handover_of_a_merge_waiting_card_deletes_a_wip_ref_left_before() {
+  merge_wait_demo
+  local out
+  git -C "$BA/api" push -q origin "HEAD~1:refs/ocnus/wip/$BRANCH" || fail "could not push the wip ref"
+  out=$("$E" task handover demo ABC-122 2>&1) || { fail "task handover exited non-zero: $out"; return; }
+  [ -z "$(origin_refs refs/ocnus)" ] || fail "left the wip ref an earlier hand-off pushed: $(origin_refs refs/ocnus): $out"
+  [ "$(origin_refs "refs/heads/$BRANCH")" = "refs/heads/$BRANCH $ORIGIN_HEAD" ] ||
+    fail "the handover moved origin's branch: $(origin_refs refs/heads)"
+  case $out in
+    *"api: nothing to push, as origin's $BRANCH has every commit of it"*"api: deleted refs/ocnus/wip/$BRANCH on origin"*'Handed over ABC-122'*) ;;
+    *) fail "did not say there was nothing to push, then that it deleted the wip ref, then hand the card over: $out" ;;
+  esac
 }
 
 # Make a commit on main in a clone of ORIGIN, and push it to origin's
@@ -1262,6 +1343,28 @@ summary: Built the export.'
   [ "$(jq -c '[.machine, .released]' <<< "$(kept)")" = '["mac-b",false]' ] || fail "A wrote in Linear: $(kept)"
   out=$("$E" task resume demo ABC-122 2>&1) && fail "A's second resume exited zero: $out"
   case $out in *'ABC-122 was handed over to another machine'*) ;; *) fail "A's second resume did not find the card handed over: $out" ;; esac
+}
+
+# A pre-push hook that fails, in A's repo and in B's, loses a take nothing:
+# A's build hand-off still pushes the task's commit to the wip ref, B's
+# take makes its task at that commit, and deletes the wip ref.
+case_take_goes_past_a_failing_pre_push_hook() {
+  build_handover_demo
+  local out head
+  tab_closed
+  failing_pre_push "$HOME/Dev/api"
+  failing_pre_push "$TMP/b-dev/api"
+  a_hands 'step: build
+status: done
+next: review
+summary: Built the export.'
+  head=$(git -C "$BA/api" rev-parse HEAD)
+  [ "$(origin_refs refs/ocnus)" = "refs/ocnus/wip/$BRANCH $head" ] ||
+    fail "the failing pre-push hook stopped A's hand-off from pushing the task's commit to the wip ref: $(origin_refs refs/ocnus)"
+  out=$(as_b task pickup demo ABC-122 --take 2>&1) || { fail "task pickup --take exited non-zero: $out"; return; }
+  [ "$(git -C "$BB/api" rev-parse HEAD 2>&1)" = "$head" ] ||
+    fail "B's task is not at the commit of A's last hand-off: $(git -C "$BB/api" log --oneline -3 2>&1): $out"
+  [ -z "$(origin_refs refs/ocnus)" ] || fail "the failing pre-push hook stopped the take's delete of the wip ref: $(origin_refs refs/ocnus): $out"
 }
 
 # A card B took from A while A still had it, as once A was thought lost: A's

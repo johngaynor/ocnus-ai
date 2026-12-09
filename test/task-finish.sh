@@ -109,6 +109,27 @@ case_task_finish_removes_the_task() {
   case $out in *"Finished task 'abc-1-x'"*) ;; *) fail "did not say it finished: $out" ;; esac
 }
 
+# A build hand-off may have left the task's commits at
+# refs/ocnus/wip/<branch> on origin, as once its delete failed: finishing
+# the task deletes it too, past a pre-push hook that fails, saying so.
+case_task_finish_deletes_a_wip_ref_left_on_origin() {
+  finish_demo api
+  local wt=$T/abc-1-x/api out
+  commit_in "$wt" f.txt
+  git -C "$wt" push -q origin "HEAD:refs/ocnus/wip/feat/abc-1-x" || fail "could not push the wip ref"
+  merge_on_origin "$wt"
+  failing_pre_push "$API"
+  herdr_shows_the_task
+  out=$("$E" task finish demo ABC-1 2>&1) || fail "task finish exited non-zero: $out"
+  [ ! -e "$T/abc-1-x" ] || fail "the task folder is still there: $(ls -A "$T/abc-1-x" 2>&1)"
+  [ -z "$(git -C "$API.origin.git" for-each-ref refs/ocnus)" ] ||
+    fail "left the wip ref on origin: $(git -C "$API.origin.git" for-each-ref refs/ocnus): $out"
+  case $out in
+    *'branch    feat/abc-1-x deleted in api'*'wip ref   refs/ocnus/wip/feat/abc-1-x deleted on origin in api'*"Finished task 'abc-1-x'"*) ;;
+    *) fail "did not say it deleted the wip ref, then finish: $out" ;;
+  esac
+}
+
 case_task_finish_removes_a_task_of_two_repos() {
   finish_demo api web
   local web=$HOME/Dev/web out

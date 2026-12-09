@@ -1062,3 +1062,25 @@ options: merged | stop here' 2>&1) || fail "the pr hand-off exited non-zero: $ou
   [ "$(jq -c '.repos' <<< "$(held)")" = "[{\"repo\":\"api\",\"branch\":\"feat/abc-122-x\",\"head\":\"$head\",\"wip\":false,\"onOrigin\":true}]" ] ||
     fail "the attachment does not name api on origin's branch: $(held)"
 }
+
+# The wip ref is ocnus's own, not a branch the repo's pre-push hook is there
+# for, so a hook that fails, as one that runs the tests of a build that is
+# part-done, stops neither its push nor its delete: the build hand-off still
+# pushes the task's commit there, and once the pr step has pushed the
+# branch, the pr hand-off still deletes it.
+case_handoff_pushes_and_drops_the_wip_ref_past_a_failing_pre_push_hook() {
+  holder_build_demo
+  local head out
+  failing_pre_push "$HOME/Dev/api"
+  wt_commit one
+  out=$(hand "$BUILD_BLOCK" 2>&1) || fail "the hand-off exited non-zero: $out"
+  head=$(git -C "$WT" rev-parse HEAD)
+  [ "$(wip_at)" = "$head" ] || fail "the failing pre-push hook stopped the push to the wip ref: '$(wip_at)', not $head: $out"
+  [ "$out" = "$BUILD_BLOCK" ] || fail "said more than the block: $out"
+  git -C "$WT" push -q --no-verify origin feat/abc-122-x || fail "could not push the branch"
+  out=$(hand 'step: pr
+status: needs-human
+question: Merge them?
+options: merged | stop here' 2>&1) || fail "the pr hand-off exited non-zero: $out"
+  [ -z "$(wip_at)" ] || fail "the failing pre-push hook stopped the delete of the wip ref: $(wip_at): $out"
+}
