@@ -495,6 +495,91 @@ reason: gh is not signed in, so nothing was pushed. Run: gh auth login' \
     'pr         failed' '    reason: gh is not signed in, so nothing was pushed. Run: gh auth login'
 }
 
+# The pr step of a slice stacked on a slice below whose merge is not
+# recorded, whose pull request below is not open yet, records a wait: pr
+# waiting, with a summary alone, which is no question. It is printed back
+# and kept as it is. A wait is refused, saying why and recording nothing,
+# for another step, without its summary or with a question, for a card that
+# is not stacked, and for one whose slice below has merged. The slice below
+# has its task on this machine, as one that can still open its pull request
+# has.
+case_handoff_records_a_wait_for_the_pull_request_below() {
+  demo
+  local out wait='step: pr
+status: waiting
+summary: The pull request of ABC-121, the slice below, is not open yet, so nothing was pushed.'
+  refused "$wait" "ABC-122 is not stacked on a slice below whose merge is not recorded, so its pr step has no pull request below to wait for"
+  stack_recorded demo ABC-121 ABC-120 api feat/abc-120-first
+  refused "$wait" "ABC-122 is not stacked on a slice below whose merge is not recorded, so its pr step has no pull request below to wait for"
+  stack_recorded demo ABC-122 ABC-121 api feat/abc-121-first
+  mkdir -p "$P/demo/tasks/abc-121-first"
+  refused 'step: build
+status: waiting
+summary: Waits.' 'waiting is for the pr step alone'
+  refused 'step: pr
+status: waiting' "a hand-off with status waiting needs a 'summary:' line"
+  refused "$wait
+question: Open it?" "a hand-off with status waiting has no 'question:' line"
+  refused 'step: pr
+status: paused
+summary: Waits.' 'Use done, needs-human, waiting, answered or failed.'
+  out=$(hand "$wait") || fail "task handoff refused the wait: $out"
+  [ "$out" = "$wait" ] || fail "did not print the wait back: $out"
+  [ "$(q "select step || '|' || status || '|' || coalesce(next, '') || '|' || summary || '|' || coalesce(question, '') from handoffs")" = \
+    'pr|waiting||The pull request of ABC-121, the slice below, is not open yet, so nothing was pushed.|' ] ||
+    fail "wrong row: $(q 'select * from handoffs')"
+  put_for ABC-121 2026-01-01T12:00:00Z pr done merged
+  out=$(hand "$wait" 2>&1) && fail "recorded a wait once the slice below had merged: $out"
+  case $out in *'ABC-122 is not stacked on a slice below whose merge is not recorded'*) ;;
+    *) fail "did not say the slice below has merged: $out" ;; esac
+  [ "$(q "select count(*) from handoffs where card = 'ABC-122'")" = 1 ] || fail "recorded a refused wait: $(q 'select * from handoffs')"
+}
+
+# A wait is refused, recording nothing, when the slice below can no longer
+# open its pull request, so that the pr step asks the human instead of
+# waiting for ever: when the slice below has no task on this machine, and
+# when its latest hand-off is failed, which is named first when both are so.
+# The refusal names the slice below and which of the two it is, and says to
+# ask the human. The slice below with its task again, and its latest
+# hand-off no longer failed, the wait is recorded. Once the slice below has
+# merged, its task gone as `task finish` removes it, the wait is refused as
+# for a slice below that has merged, not for its task.
+case_handoff_refuses_a_wait_on_a_slice_below_that_cannot_open_its_pull_request() {
+  demo
+  local out ask='Ask the human what to do instead, as sdlc-pr says. Nothing was recorded.' wait='step: pr
+status: waiting
+summary: The pull request of ABC-121, the slice below, is not open yet, so nothing was pushed.'
+  stack_recorded demo ABC-122 ABC-121 api feat/abc-121-first
+  refused "$wait" "ABC-122 does not wait for the pull request below: ABC-121, the slice below it, has no task on this machine, so its pull request may never open. $ask"
+  # A plain file in the task's place is no task.
+  mkdir -p "$P/demo/tasks"
+  : > "$P/demo/tasks/abc-121-first"
+  refused "$wait" 'ABC-121, the slice below it, has no task on this machine'
+  rm -f "$P/demo/tasks/abc-121-first"
+  mkdir -p "$P/demo/tasks/abc-121-first"
+  out=$(hand "$wait") || fail "task handoff refused the wait once the slice below had its task: $out"
+  put_for ABC-121 2026-01-01T12:00:00Z review failed
+  out=$(hand "$wait" 2>&1) && fail "recorded a wait on a slice below whose latest hand-off is failed: $out"
+  case $out in
+    *"ABC-122 does not wait for the pull request below: ABC-121, the slice below it, has failed (see: ocnus task log demo ABC-121), so its pull request may never open. $ask"*) ;;
+    *) fail "did not say the slice below has failed and to ask the human: $out" ;;
+  esac
+  rm -rf "$P/demo/tasks/abc-121-first"
+  out=$(hand "$wait" 2>&1) && fail "recorded a wait on a slice below that failed and has no task: $out"
+  case $out in *'ABC-121, the slice below it, has failed'*) ;;
+    *) fail "did not name the failed hand-off first: $out" ;; esac
+  [ "$(q "select count(*) from handoffs where card = 'ABC-122'")" = 1 ] || fail "recorded a refused wait: $(q 'select * from handoffs')"
+  mkdir -p "$P/demo/tasks/abc-121-first"
+  put_for ABC-121 2026-01-01T12:05:00Z review answered '' 'build again'
+  out=$(hand "$wait") || fail "task handoff refused the wait once the slice below's latest hand-off was not failed: $out"
+  [ "$(q "select count(*) from handoffs where card = 'ABC-122'")" = 2 ] || fail "did not record the wait: $(q 'select * from handoffs')"
+  rm -rf "$P/demo/tasks/abc-121-first"
+  put_for ABC-121 2026-01-01T13:00:00Z pr done merged
+  out=$(hand "$wait" 2>&1) && fail "recorded a wait once the slice below had merged: $out"
+  case $out in *'ABC-122 is not stacked on a slice below whose merge is not recorded'*) ;;
+    *) fail "did not refuse the wait as for a slice below that has merged: $out" ;; esac
+}
+
 # The review step's done block carries the risk tier it set from the files
 # the change touches, high, normal or low, with pr next or build next. It is
 # recorded in its own column, printed back after the summary and the flags,
@@ -711,17 +796,166 @@ status: failed
 reason: Not merged.' 'merged'
 }
 
-# research is a research card's one step, and its done hand-off ends the
-# card, so it names merged next: any other step is refused, saying so.
-case_handoff_refuses_research_done_but_for_merged() {
+# No step hands a card on to research: a card is researched only when task
+# new starts it so, before its run starts. A block that names research next
+# is refused from every step, saying so, with nothing recorded.
+case_handoff_refuses_research_as_next() {
+  demo
+  local step
+  for step in define plan breakdown research quick refresh build review pr; do
+    refused "step: $step
+status: done
+next: research
+summary: Look into it first." 'no step hands a card on to research'
+  done
+}
+
+# Only a card task new started at research has a research step: a research
+# block of any status is refused, saying how a card is researched, with no
+# store, for a card with no new row, and for one task new started at define.
+# Once task new starts it again at research, the block is taken.
+case_handoff_refuses_research_for_a_card_not_started_there() {
+  demo
+  local block='step: research
+status: needs-human
+question: Which of the things should the card do?
+options: all of them | some of them, by number | none of them | look further'
+  refused "$block" 'ABC-122 was not started at the research step'
+  researched ABC-121
+  out=$(hand "$block" 2>&1) && fail "took a research block for a card with no new row: $out"
+  case $out in *'ABC-122 was not started at the research step'*'--research'*) ;; *) fail "did not say how a card is researched: $out" ;; esac
+  q "insert into handoffs (at, space, card, step, status, next)
+    values ('$(date -u +%Y-%m-%dT%H:%M:%SZ)', 'demo', 'ABC-122', 'new', 'done', 'define');"
+  out=$(hand 'step: research
+status: failed
+reason: Stopped.' 2>&1) && fail "took a research block for a card started at define: $out"
+  case $out in *'ABC-122 was not started at the research step'*) ;; *) fail "did not say the card was not started at research: $out" ;; esac
+  [ "$(q "select count(*) from handoffs where card = 'ABC-122'")" = 1 ] || fail "recorded a research block: $(q "select step, status from handoffs")"
+  researched
+  out=$(hand "$block" 2>&1) || fail "task handoff refused a research block for a card started there: $out"
+}
+
+# research hands on to define once the human has chosen which things to do,
+# or to merged when they chose none: any other step that can come next is
+# refused, saying what to write, with nothing recorded.
+case_handoff_takes_research_on_to_define_or_merged() {
   demo
   local next
-  for next in define plan breakdown start refresh build review pr research; do
+  for next in plan breakdown start refresh build review pr quick; do
     refused "step: research
 status: done
 next: $next
-summary: Answered the question." "'next: merged'"
+summary: Answered the question." "write 'next: define' or 'next: merged', not 'next: $next'"
   done
+  research_answered
+  out=$(hand 'step: research
+status: done
+next: define
+summary: Answered the question. The human approved 1 and 3.' 2>&1) ||
+    fail "task handoff refused research done with next: define after the human's answer: $out"
+  [ "$(q "select step || ' ' || status || ' ' || coalesce(next, '-') from handoffs where card = 'ABC-122' order by id")" = 'new done research
+research answered -
+research done define' ] || fail "wrong rows: $(q 'select step, status, next from handoffs order by id')"
+}
+
+# The research step always asks the human which of the things it found to
+# do, whatever the breakdown approval says, so research done is recorded only
+# right after their answer, with define next or merged next: before any
+# question, and after a question not yet answered, it is refused, saying
+# so, with the approval off too.
+case_handoff_takes_research_done_only_after_the_humans_answer() {
+  demo
+  approval_off
+  local n block next
+  researched
+  for next in merged define; do
+    block="step: research
+status: done
+next: $next
+summary: Answered the question."
+    out=$(hand "$block" 2>&1) && fail "took research done with next: $next and no question asked: $out"
+    case $out in *'always asks the human'*'research answered'*) ;; *) fail "did not say the human is asked first: $out" ;; esac
+  done
+  hand 'step: research
+status: needs-human
+question: Which of the things should the card do?
+options: all of them | some of them, by number | none of them | look further' >/dev/null 2>&1 ||
+    fail "task handoff refused the research question"
+  n=$(rows)
+  out=$(hand "$block" 2>&1) && fail "took research done with its question unanswered: $out"
+  [ "$(rows)" = "$n" ] || fail "recorded a refused research done: $(rows) rows, not $n"
+  hand 'step: research
+status: answered
+answer: none of them' >/dev/null && hand "$block" >/dev/null 2>&1 ||
+    fail "task handoff refused research done right after the human's answer"
+}
+
+# At the breakdown approval of a researched card, the human can send it back
+# to research: once breakdown has asked and recorded their answer, the
+# research step asks again, records their new answer and hands on to define,
+# and define, plan and breakdown follow as before, asking for approval again.
+case_handoff_takes_research_again_after_the_breakdown_approval() {
+  demo
+  local block out
+  research_answered
+  for block in 'step: research
+status: done
+next: define
+summary: Answered the question. The human approved 1.' 'step: define
+status: done
+next: plan
+summary: Wrote the Specification.' 'step: plan
+status: done
+next: breakdown
+summary: Wrote the Plan.' 'step: breakdown
+status: needs-human
+question: Approve ABC-122 as specified, planned and broken down, and start its build phase?
+options: approve | change breakdown | change plan | change specification | change research' 'step: breakdown
+status: answered
+answer: change research: look at the cache too' 'step: research
+status: needs-human
+question: Which of the things worth doing on ABC-122 should the card do?
+options: all of them | some of them, by number | none of them | look further' 'step: research
+status: answered
+answer: 1 and 2' 'step: research
+status: done
+next: define
+summary: Looked at the cache too. The human approved 1 and 2.' 'step: define
+status: done
+next: plan
+summary: Rewrote the Specification.' 'step: plan
+status: done
+next: breakdown
+summary: Rewrote the Plan.'; do
+    out=$(hand "$block" 2>&1) || { fail "task handoff refused a step of the card sent back to research: $out"$'\n'"$block"; return; }
+  done
+  [ "$(q "select group_concat(step || ' ' || status, ', ') from (select step, status from handoffs where card = 'ABC-122' order by id)")" = \
+    'new done, research answered, research done, define done, plan done, breakdown needs-human, breakdown answered, research needs-human, research answered, research done, define done, plan done' ] ||
+    fail "wrong rows: $(q "select step, status from handoffs where card = 'ABC-122' order by id")"
+}
+
+# A card task new started at define has no research to go back to: after its
+# breakdown approval's answer, a research block is refused, saying how a card
+# is researched, with nothing recorded.
+case_handoff_refuses_research_after_the_approval_of_a_card_not_researched() {
+  demo
+  local n step next status at
+  researched ABC-121
+  at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  q "insert into handoffs (at, space, card, step, status, next) values ('$at', 'demo', 'ABC-122', 'new', 'done', 'define');"
+  for step in 'define done plan' 'plan done breakdown' 'breakdown needs-human -' 'breakdown answered -'; do
+    read -r step status next <<<"$step"
+    [ "$next" != - ] || next=''
+    q "insert into handoffs (at, space, card, step, status, next) values ('$at', 'demo', 'ABC-122', '$step', '$status', nullif('$next', ''));"
+  done
+  n=$(rows)
+  out=$(hand 'step: research
+status: needs-human
+question: Which of the things worth doing on ABC-122 should the card do?
+options: all of them | some of them, by number | none of them | look further' 2>&1) &&
+    fail "took a research block after the approval of a card started at define: $out"
+  case $out in *'ABC-122 was not started at the research step'*'--research'*) ;; *) fail "did not say how a card is researched: $out" ;; esac
+  [ "$(rows)" = "$n" ] || fail "recorded a research block: $(rows) rows, not $n"
 }
 
 # The line that names the step was called phase. A block that still has one,

@@ -24,10 +24,12 @@ CARD_RE='^[A-Za-z][A-Za-z0-9]*-[0-9]+$'
 CARD_SKILLS='sdlc-define sdlc-plan sdlc-breakdown'
 # The agent's first message. {card} and {space} are filled in.
 CARD_PROMPT=$REPO/prompts/task-new.md
-# A card typed research asks a question, not for a change. `task new` starts
-# the research agent for it in the write-up agent's place, with the one skill
-# that answers the question, and this first message, filled in the same way.
-RESEARCH_SKILLS='sdlc-research'
+# A card started with --research, or still typed research, is researched
+# before it is written up: the research step answers the question on the
+# card and asks the human which of the things it found to do, then the same
+# session goes on to define, plan and breakdown, from the approved list. Its
+# first message is this one, filled in the same way.
+RESEARCH_SKILLS='sdlc-research sdlc-define sdlc-plan sdlc-breakdown'
 RESEARCH_PROMPT=$REPO/prompts/task-research.md
 # A card started with --quick is written up on the quick path: one step,
 # quick, whose skill writes a short Specification and Plan in place of
@@ -54,11 +56,10 @@ HARNESS=${OCNUS_HARNESS:-claude}
 # tools its steps use. The write-up's is for `task new`, the build's for
 # `task build`, whose one session also reviews the build. Each runs on the
 # model and effort the settings file names for it, under the name after it
-# (settings.sh). The research's is for `task new` too, for a research card,
-# and runs on a model and effort of its own in the same way.
+# (settings.sh). A researched card's session is a write-up session, from its
+# research step to its approval, so it runs on the write-up's.
 CARD_PROFILE=ocnus-write-up CARD_SETTINGS=write-up
 BUILD_PROFILE=ocnus-build BUILD_SETTINGS=build
-RESEARCH_PROFILE=ocnus-research RESEARCH_SETTINGS=research
 # The MCP servers a profile's session has, and no others: Linear's own, under
 # the name the profiles' tools are given with.
 PROFILE_MCP=$REPO/agents/linear-mcp.json
@@ -219,7 +220,7 @@ account_args() {
 # `task new` starts: nothing when the card has none, or Linear was not asked.
 # Its label in the Flow group goes in CARD_FLOW, which, as quick, has `task
 # new` take the quick path: nothing when it has none, or Linear was not asked.
-# Its title in Linear goes in CARD_TITLE, which names a research card's task.
+# Its title in Linear goes in CARD_TITLE, which names a researched card's task.
 # Why its labels were not read, when Linear was not asked or could not be,
 # goes in CARD_UNREAD, which `task new` records on its new row, so that the
 # row says why the card's Flow label decided nothing: there is no note on the
@@ -422,32 +423,38 @@ quick_ran() {
 # It makes no branch, worktree or task folder; `task start` does that once the
 # card has a type.
 #
-# A card Linear says is typed research gets the research agent instead, in
-# a tab of the same name, with the research profile on its own model and
-# effort: it answers the card's question on the card, and its one step,
-# research, takes the write-up phase's place, so its session is recorded as
-# a write-up session. A card of any other type, or with none, or whose type
-# Linear did not give, is written up; sdlc-define stops on one that is typed
-# research.
+# With --research, or for a card Linear says is still typed research, the
+# write-up starts at the research step: the same agent, in the same tab, on
+# the same profile, with the research step's skill before define, plan and
+# breakdown, and the research first message. The research step answers the
+# card's question on the card and asks the human which of the things it
+# found to do, then the session writes the card up from the approved list.
+# Its log starts with research next, which is how every command after this
+# tells a researched card (close_kind, in close.sh). --research with --quick
+# is refused, and --quick wins on a card typed research, which the quick
+# step then gives a type of its own. A card typed research that has the
+# quick label of the Flow group is refused without either of them, since the
+# two ask for different paths.
 #
-# A research card's agent works in a task of its own, which this makes as
-# `task start` makes one, from each repo's latest default branch, but with
-# each worktree detached there, so that no branch is made: the agent can run
-# code, such as tests that fail, and leave each repo's own checkout as it
-# was. Its tab starts in the task, in the worktree when the space has one
-# repo. A card has one task, so a research card that has one still, where its
-# agent works or was left, is refused before anything is made. Once the card
-# ends, `task close` throws the task away (close.sh), and when no tab can be
-# opened for it, it is removed at once.
+# A researched card's research step runs code in a task of its own, which
+# this makes as `task start` makes one, from each repo's latest default
+# branch, but with each worktree detached there, so that no branch is made:
+# the agent can run code, such as tests that fail, and leave each repo's own
+# checkout as it was. Its tab starts in the space's folder, as every
+# write-up tab does, and the agent works in the task by its path, so that
+# the task can be thrown away under a live session. A card has one task, so
+# a card that has one still, where its agent works or was left, is refused
+# before anything is made. The task is thrown away once the card is
+# approved, as `task handoff` records the approval (handoff.sh), or once the
+# card is closed before then (close.sh), and when no tab can be opened for
+# it, it is removed at once.
 #
 # With --quick, the write-up agent starts with the quick path's skill and
 # first message, in the same tab, with the same profile, and its log starts
 # with quick next. So it does without --quick for a card whose label in the
 # Flow group is quick, read from the same answer as its type (check_card), so
 # that the card list's Start, which runs a plain `task new`, takes the path
-# the human gave the card in Linear. A research card has no write-up, so
-# --quick, or the quick label, is refused on a card Linear says is typed
-# research, before anything is made.
+# the human gave the card in Linear.
 #
 # --quick on a card with no label in the Flow group puts its quick label on
 # the card in Linear, with the saved key (linear_flow_mark, in
@@ -460,11 +467,12 @@ quick_ran() {
 # and the card takes the quick path anyway.
 #
 # The new row it records says which path it took and what decided it, as its
-# summary: --quick, the card's Flow label, the build step's hand-back, the
-# research type, or none of them, and that it put the quick label on the
-# card, when it did. Its flags say why the card's labels were not read, when
-# they were not, such as no Linear key saved, and why the quick label was
-# not written, when it was not (record_start, in handoff.sh).
+# summary: --quick, --research, the card's Flow label, the build step's
+# hand-back, the research type, or none of them, and that it put the quick
+# label on the card, when it did. Its flags say why the card's labels were
+# not read, when they were not, such as no Linear key saved, and why the
+# quick label was not written, when it was not (record_start, in
+# handoff.sh).
 #
 # A quick card whose build step handed it back for the full write-up, its
 # latest hand-off being build done with define next (handed_back, in
@@ -482,8 +490,9 @@ quick_ran() {
 #
 # Once the quick path has been taken for a card, its Flow label is set
 # aside until the approval at the end of its write-up starts its task
-# (quick_ran): without --quick, the card is written up in full, or gets the
-# research agent when it is typed research by then, whatever the label says.
+# (quick_ran): without --quick, the card is written up in full, or starts at
+# the research step when it is typed research by then, whatever the label
+# says.
 # So a quick label, the human's or the one --quick put on, never sends a
 # card back to the quick step, which would refuse it for the sections the
 # first quick step or the full write-up has made, and only --quick runs the
@@ -495,15 +504,16 @@ quick_ran() {
 # shows, so that it stays. Run in a chat's terminal (in_chat), as a chat
 # runs it, the tab opens so with or without --no-focus, so that Herdr keeps
 # showing the chat. Run anywhere else, the tab opens without it as before.
-TASK_NEW_USAGE='ocnus task new <space> <card> [--quick] [--no-focus]'
+TASK_NEW_USAGE='ocnus task new <space> <card> [--quick | --research] [--no-focus]'
 task_new() {
-  local name=${1:-} card='' quick=0 dir skill prompt skills=$CARD_SKILLS first=$CARD_PROMPT profile=$CARD_PROFILE kind=''
+  local name=${1:-} card='' quick=0 research=0 dir skill prompt skills=$CARD_SKILLS first=$CARD_PROMPT profile=$CARD_PROFILE kind=''
   local settings=$CARD_SETTINGS folder repos=() repo task tdir='' back=0 why how='' unread='' unmarked='' out='' rc=0 aside=0
   dir=$(space_dir "$name")
   [ "$#" -eq 0 ] || shift
   while [ "$#" -gt 0 ]; do
     case $1 in
       --quick) quick=1 ;;
+      --research) research=1 ;;
       --no-focus) AGENT_FOCUS=0 ;;
       -*) die "unknown option for task new: $1. Usage: $TASK_NEW_USAGE" ;;
       *) [ -z "$card" ] || die "task new takes one card. Usage: $TASK_NEW_USAGE"
@@ -512,7 +522,11 @@ task_new() {
     shift
   done
   [ -n "$card" ] ||
-    die "which card? Usage: ocnus task new $name <card> [--quick] [--no-focus], like: ocnus task new $name ABC-122"
+    die "which card? Usage: ocnus task new $name <card> [--quick | --research] [--no-focus], like: ocnus task new $name ABC-122"
+  # Research comes before the full write-up, which the quick path takes the
+  # place of, so a card takes one or the other.
+  [ "$quick" = 0 ] || [ "$research" = 0 ] ||
+    die "task new takes --quick or --research, not both: the research step comes before the full write-up, whose place the quick path takes. Nothing was changed."
   [[ $card =~ $CARD_RE ]] ||
     die "'$card' is not a card ID like ABC-122. Give the card's ID: once it is written up, ocnus task start $name <card> names its branch."
   card=$(printf '%s' "$card" | tr '[:lower:]' '[:upper:]')
@@ -542,13 +556,14 @@ task_new() {
   holder_check "$name" "$card" --new || die "$HOLDER_WHY Nothing was started."
   # The label set aside decides nothing.
   [ "$CARD_FLOW" != quick ] || ! quick_ran "$name" "$card" || aside=1
-  if [ "$CARD_TYPE" = research ]; then
-    [ "$quick" = 0 ] ||
-      die "$card is a research card, which asks a question and has no write-up, so it takes no quick path. Start it with: ocnus task new $name $card. Nothing was changed."
+  if [ "$research" = 1 ]; then
+    skills=$RESEARCH_SKILLS first=$RESEARCH_PROMPT kind=research
+    how="Took the research step first, since task new was given --research."
+  elif [ "$quick" = 0 ] && [ "$CARD_TYPE" = research ]; then
     [ "$CARD_FLOW" != quick ] || [ "$aside" = 1 ] ||
-      die "$card is a research card, which asks a question and has no write-up, so it takes no quick path, but it has the quick label of the $FLOW_GROUP group. Take that label off the card in Linear, then start it with: ocnus task new $name $card. Nothing was changed."
-    skills=$RESEARCH_SKILLS first=$RESEARCH_PROMPT profile=$RESEARCH_PROFILE settings=$RESEARCH_SETTINGS kind=research
-    how="Took the research path, since the card is typed research."
+      die "$card is typed research, which starts it at the research step, but it has the quick label of the $FLOW_GROUP group, which starts it on the quick path. Start it with --research for the research step or with --quick for the quick path: ocnus task new $name $card --research. Nothing was changed."
+    skills=$RESEARCH_SKILLS first=$RESEARCH_PROMPT kind=research
+    how="Took the research step first, since the card is typed research."
   elif [ "$quick" = 1 ]; then
     skills=$QUICK_SKILLS first=$QUICK_PROMPT kind=quick
     how="Took the quick path, since task new was given --quick."
@@ -576,7 +591,7 @@ task_new() {
   [ -f "$first" ] || die "the agent's first message is missing from $first"
   prompt=$(sed -e "s/{card}/$card/g" -e "s/{space}/$name/g" "$first")
   [ -z "$CARD_NOTE" ] || say "$CARD_NOTE"
-  # A research card's task is checked, and its repos fetched, before
+  # A researched card's task is checked, and its repos fetched, before
   # anything is made. Its name is the one a branch of the card would end in,
   # and anything at one of the card's names in the space's tasks is its task:
   # a folder, a link or a plain file, even a link that leads nowhere
@@ -585,7 +600,7 @@ task_new() {
   if [ "$kind" = research ]; then
     task_folders "$dir" "$card" any
     [ "${#TASK_FOLDERS[@]}" = 0 ] ||
-      die "$card has a task already, at ${TASK_FOLDERS[0]}, so no second agent was started. Its agent works there, or stopped before the card was closed and left it: go on in its tab, $card, or throw the task away and run this again (see guide/tasks/research-cards.md). Nothing was changed."
+      die "$card has a task already, at ${TASK_FOLDERS[0]}, so no second agent was started. Its research step works there, or it was left when the card's session stopped: go on in its tab, $card, or throw the task away and run this again (see guide/tasks/research-cards.md). Nothing was changed."
     while IFS= read -r repo; do repos+=("$repo"); done < <(space_repos "$dir")
     for repo in ${repos[@]+"${repos[@]}"}; do
       is_repo "$repo" || die "$repo is missing or is not a git repo (see: ocnus status)"
@@ -599,19 +614,14 @@ task_new() {
   # `space new` does this too. Here it covers a space made before it did,
   # or on a day Claude Code's file could not be written. It comes before the
   # tab, because the agent meets the trust question the moment it starts.
-  # A research card's task is inside the space's folder, so it is covered
-  # too, but for a worktree, which takes the trust of its repo's checkout.
   trust_space "$name"
-  # The tab starts in the space's folder, or in a research card's task: in
-  # the worktree with one repo, where git and the repo's own docs work as
-  # usual, and in the task folder above them otherwise. Until the tab is
+  # The tab starts in the space's folder, a researched card's too, whose
+  # research step works in its task by the task's path. Until the tab is
   # open, a failure removes the task (task_make).
   folder=$dir
   if [ "$kind" = research ]; then
-    say "Making task '$task' for $card in $tdir, on no branch: it is thrown away once the card is closed"
+    say "Making task '$task' for $card in $tdir, on no branch, for its research step: it is thrown away once the card is approved or closed"
     task_make "$tdir" '' ${repos[@]+"${repos[@]}"}
-    folder=$tdir
-    [ "${#repos[@]}" -ne 1 ] || folder=$tdir/${repos[0]##*/}
   fi
   # --quick puts the quick label on a card with none in the Flow group, now
   # that nothing but the tab can stop this, and the card starts whether or
@@ -643,7 +653,6 @@ task_new() {
     die "$AGENT_ERROR${tdir:+ The task made for it was removed.}"
   UNDO_DIR=''
   trap - EXIT INT TERM
-  [ "$kind" != research ] || [ "${#repos[@]}" -ne 1 ] || repo_trust_note "${repos[0]}"
   # Why the quick label was not written goes on the row with why the labels
   # were not read, after it.
   [ -z "$unmarked" ] || unread="${unread:+$unread }Did not put the quick label of the $FLOW_GROUP group on the card: $unmarked."
@@ -663,7 +672,7 @@ task_new() {
   # The write-up tab is open, so the task the build step handed back goes.
   [ "$back" = 0 ] || start_close "$name" "$card" "$dir" task
   case $kind in
-    research) say "The agent answers the card's question on the card, then asks you whether to close it." ;;
+    research) say "The agent researches the card's question on the card and asks you which of the things it found to do, then writes the card up from your choice and asks you to approve it." ;;
     quick) say "The agent writes the card up on the quick path, then asks you to approve it." ;;
     *) say "The agent writes the card up, then asks you to approve it." ;;
   esac
@@ -672,9 +681,9 @@ task_new() {
 # `task start` makes a folder in a space's tasks/ folder, named after its
 # branch's description, holding one git worktree per repo of the space:
 #   tasks/abc-122-short-title/api   a worktree of api on feat/abc-122-short-title
-# `task new` makes one the same way for a research card, named as a branch
-# of the card would be, with each worktree detached at its repo's default
-# branch, on no branch.
+# `task new` makes one the same way for a researched card's research step,
+# named as a branch of the card would be, with each worktree detached at its
+# repo's default branch, on no branch.
 
 # Branch names follow Conventional Branch 1.1.0 (https://conventionalbranch.org):
 # <type>/<description>. Trunk names (main, master, develop) have no type, so
@@ -709,7 +718,7 @@ short_name() {
 # title, as in abc-122-export-orders-as-csv, or its ID alone for a title with
 # no plain words. A card's branch is its type, a slash, then this, so the
 # name of a task `task start` makes is its branch's without the type; a
-# research card's task, which `task new` makes, has no branch.
+# researched card's research task, which `task new` makes, has no branch.
 #   task_slug <card ID> <title>
 task_slug() {
   local short
@@ -771,7 +780,6 @@ card_branch() {
     type=$(printf '%s' "$found" | jq -r '.type // empty')
     [ -n "$type" ] ||
       die "$card has no type in Linear, so its branch cannot be named. Write the card up first: ocnus task new $name $card"
-    [ "$type" != research ] || no_research_task "$name" "$card"
     title=$(printf '%s' "$found" | jq -r '.title')
     # Only a card ID: it is looked for among the space's tabs.
     parent=$(printf '%s' "$found" | jq -r '.parent // empty')
@@ -812,15 +820,6 @@ card_branch() {
   BRANCH=$branch
 }
 
-# A research card has no branch: `task new` makes its task, a worktree of
-# each repo on no branch, where its agent answers its question on the card.
-# So `task start` stops on one, before anything is made, and says how to
-# start it.
-#   no_research_task <space> <card ID, in upper case>
-no_research_task() {
-  die "$2 is a research card, which has no branch: task new makes its task, on no branch, where its agent answers its question on the card. Start it with: ocnus task new $1 $2"
-}
-
 has_origin() { git -C "$1" remote get-url origin >/dev/null 2>&1; }
 resolves() { git -C "$1" rev-parse -q --verify "$2^{commit}" >/dev/null 2>&1; }
 
@@ -845,7 +844,7 @@ base_ref() {
 # anything is made. The fetch comes first, so that the task starts from the
 # latest default branch, and so that the check on a branch sees what is on
 # the remote: with a branch given, it stops when a repo has it already, here
-# or on its remote. A research card's task has none.
+# or on its remote. A researched card's research task has none.
 #   task_bases <branch, or ''> <repo>...
 TASK_BASES=()
 task_bases() {
@@ -875,7 +874,8 @@ MADE=()   # the repos a worktree has been started in
 
 # Remove a half-made task. The task folder and the branch did not exist before
 # the run (task_start and task_new check both), so this never removes
-# someone's work. A research card's task has no branch to delete.
+# someone's work. A researched card's research task has no branch to
+# delete.
 task_undo() {
   local tdir=$UNDO_DIR branch=$UNDO_BRANCH repo
   [ -n "$tdir" ] || return 0
@@ -895,7 +895,7 @@ task_undo() {
 # below, that slice's branch (task_start). With several repos, or none, it
 # links to the space's doc, since the tab starts in the folder then. Each
 # worktree is on the branch given, new from that ref, or with none, detached
-# at it, as a research card's task is. From here until the caller turns it
+# at it, as a researched card's research task is. From here until the caller turns it
 # off, with UNDO_DIR='' and `trap - EXIT INT TERM`, any failure or
 # interruption removes what was made (task_undo).
 #   task_make <the task's folder> <branch, or ''> <repo>...
@@ -1152,7 +1152,6 @@ task_start() {
   done
   [ "$typed" = "$titled" ] ||
     die "give --type and --title together, or neither to have Linear name the branch. Usage: $usage"
-  [ "$given_type" != research ] || no_research_task "$name" "$card"
   # The check Linear's type gets, on the card's own branch.
   [ "$typed" = 0 ] || valid_branch "$given_type/$(printf '%s' "$card" | tr '[:upper:]' '[:lower:]')" ||
     die "'$given_type' is not a branch type, so the branch cannot be named. Give --type feat, fix or chore (see https://conventionalbranch.org)."
@@ -1210,6 +1209,11 @@ task_start() {
   branch=$BRANCH
   task=$(task_name "$branch")
   tdir=$dir/tasks/$task
+  # A researched card's research task has the name its task takes, and is
+  # thrown away at its approval: one left there is said for what it is.
+  if [ -e "$tdir" ] && research_task_left "$dir" "$card" "$tdir"; then
+    die "$card's research task is still at $tdir, where its task would be made: it is thrown away once the card is approved, and was left. Look at what is there, then remove it yourself (see guide/tasks/research-cards.md), and run this again. Nothing was changed."
+  fi
   [ ! -e "$tdir" ] || die "task '$task' already exists at $tdir"
   task_bases "$branch" "${repos[@]}"
   # A slice stacked on the slice below starts from the slice below's branch,
@@ -1307,6 +1311,11 @@ task_start() {
   # still needs the human, the move's too, joined by "; ".
   for note in ${START_NOTES[@]+"${START_NOTES[@]}"}; do notes=${notes:+$notes; }$note; done
   record_start "$name" "$card" start "$notes"
+  # The slice below is in a stack of slices now too, so its attachment in
+  # Linear says so, as at a hand-off of its own, though its last one came
+  # before: another machine's take refuses it then (holder_sync, in
+  # linear-holder.sh). It never fails the start.
+  [ -z "$STACK_BELOW" ] || holder_sync "$name" "$STACK_BELOW" >&2
   # The build phase has started, so the write-up sessions found above are put
   # away. This comes last, so that a task start that stops leaves them open.
   for writeup in ${WRITEUPS[@]+"${WRITEUPS[@]}"}; do start_close "$name" "$writeup" "$dir"; done
@@ -1517,8 +1526,9 @@ cmd_task() {
     restack) shift; task_restack "$@" ;;
     resume) shift; task_resume "$@" ;;
     restart) shift; task_restart "$@" ;;
+    shells) shift; task_shells "$@" ;;
     handover) shift; task_handover "$@" ;;
     pickup) shift; task_pickup "$@" ;;
-    *) die "usage: ocnus task ls <space> [--json], or: ocnus task ls --all [--json], or: ocnus task new <space> <card> [--quick] [--no-focus], or: ocnus task start <space> <card> $START_ARGS, or: ocnus task ready <space>, or: ocnus task build <space> <card> [--continue <message>], or: ocnus task close <space> <card> [--write-up] [--detach], or: ocnus task close <space> <card> --task, or: ocnus task close <space> <card> [--write-up] --asked <question>, or: ocnus task resume <space> <card> [--no-focus] [--] [<message>], or: ocnus task restart <space> <card>, or: ocnus task handover <space> <card>, or: ocnus task pickup <space> <card> [--take] [--no-focus], or: ocnus task finish <space> <card>, or: ocnus task merges [--once | --wake], or: ocnus task handoff <space> <card>, or: ocnus task log <space> [<card>] [--json], or: ocnus task log --all [--json], or: ocnus task report <space> [<period>] [--json], or: ocnus task report --all [<period>] [--json], or: ocnus task findings <space> <repo>, or: ocnus task miss <space> <card> --at <repo>/<path>:<line> (--fix <card> | --revert <commit>), or: ocnus task replay <space> [<card>] [--json], or: ocnus task replay --all [<card>] [--json], or: ocnus task flags <space> [--json], or: ocnus task swept <space> <through>, or: ocnus task asks <space> [--json], or: ocnus task asks --all [--json], or: ocnus task answer <space> <card> <question> <answer>, or: ocnus task brief <space> <card> [--json] [--refresh], or: ocnus task events <space> <card> [--step <step>] [--json], or: ocnus task stack <space> <card> [--json], or: ocnus task restack <space> <card> [--onto-default] (see: ocnus help)" ;;
+    *) die "usage: ocnus task ls <space> [--json], or: ocnus task ls --all [--json], or: ocnus task new <space> <card> [--quick | --research] [--no-focus], or: ocnus task start <space> <card> $START_ARGS, or: ocnus task ready <space>, or: ocnus task build <space> <card> [--continue <message>], or: ocnus task close <space> <card> [--write-up] [--detach], or: ocnus task close <space> <card> --task, or: ocnus task close <space> <card> [--write-up] --asked <question>, or: ocnus task resume <space> <card> [--no-focus] [--] [<message>], or: ocnus task restart <space> <card>, or: ocnus task shells <space> <card> [--json], or: ocnus task shells <space> <card> --end <pid>, or: ocnus task handover <space> <card>, or: ocnus task pickup <space> <card> [--take] [--no-focus], or: ocnus task finish <space> <card>, or: ocnus task merges [--once | --wake], or: ocnus task handoff <space> <card>, or: ocnus task log <space> [<card>] [--json], or: ocnus task log --all [--json], or: ocnus task report <space> [<period>] [--json], or: ocnus task report --all [<period>] [--json], or: ocnus task findings <space> <repo>, or: ocnus task miss <space> <card> --at <repo>/<path>:<line> (--fix <card> | --revert <commit>), or: ocnus task replay <space> [<card>] [--json], or: ocnus task replay --all [<card>] [--json], or: ocnus task flags <space> [--json], or: ocnus task swept <space> <through>, or: ocnus task asks <space> [--json], or: ocnus task asks --all [--json], or: ocnus task answer <space> <card> <question> <answer>, or: ocnus task brief <space> <card> [--json] [--refresh], or: ocnus task events <space> <card> [--step <step>] [--json], or: ocnus task stack <space> <card> [--json], or: ocnus task restack <space> <card> [--onto-default] (see: ocnus help)" ;;
   esac
 }

@@ -49,7 +49,7 @@ Shared setup for the [Herdr](https://herdr.dev) desktop app: mods (panels) and l
 - [Tasks](../guide/tasks/overview.md)
 - [Tasks: ocnus's watch on the merges](../guide/tasks/merge-watch.md)
 - [Tasks: permission prompts](../guide/tasks/permission-prompts.md)
-- [Tasks: research cards](../guide/tasks/research-cards.md)
+- [Tasks: research before the write-up](../guide/tasks/research-cards.md)
 - [Tasks: targets and branches](../guide/tasks/targets-and-branches.md)
 - [Tasks: `task answer`](../guide/tasks/task-answer.md)
 - [Tasks: `task asks`](../guide/tasks/task-asks.md)

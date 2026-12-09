@@ -48,12 +48,35 @@ status: done
 next: merged
 summary: https://github.com/acme/shop/pull/7 has merged into main.'
 
-# A research card's end, once the human has closed it, as sdlc-research
-# records it.
+# A researched card's end at its research step, once the human approved none
+# of the things it found, as sdlc-research records it.
 RESEARCH_END='step: research
 status: done
 next: merged
 summary: The export job writes the CSV, from the orders on screen.'
+
+# The card $1, ABC-122 when none is given, started at the research step, as
+# `task new --research` records it: its new row, with research next. The
+# store is made first when it has no hand-offs table, with nothing else left
+# in it: the file alone may be there, empty, since rows, which refused runs,
+# opens the store, and sqlite3 makes the file it opens.
+researched() {
+  if [ "$(q "select count(*) from sqlite_master where type = 'table' and name = 'handoffs'")" != 1 ]; then
+    printf '%s\n' "$DONE_BLOCK" | "$E" task handoff demo ABC-999 >/dev/null || fail "could not make the store"
+    q "delete from handoffs where card = 'ABC-999';"
+  fi
+  q "insert into handoffs (at, space, card, step, status, next)
+    values ('$(date -u +%Y-%m-%dT%H:%M:%SZ)', 'demo', '${1:-ABC-122}', 'new', 'done', 'research');"
+}
+
+# The card $1, ABC-122 when none is given, started at research, as
+# researched leaves it, with the human's answer to its research question
+# its latest row, as the agent records it before research hands on.
+research_answered() {
+  researched "${1:-ABC-122}"
+  q "insert into handoffs (at, space, card, step, status, answer)
+    values ('$(date -u +%Y-%m-%dT%H:%M:%SZ)', 'demo', '${1:-ABC-122}', 'research', 'answered', 'none of them');"
+}
 
 # --- the card and its slices move to not-started on approval ----------------
 

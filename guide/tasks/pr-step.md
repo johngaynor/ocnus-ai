@@ -3,6 +3,8 @@
 Then the pr step.
 `sdlc-pr` reads the Review on the card and opens nothing unless every item in it is met or left to you.
 Before it pushes anything, it checks with `ocnus pr check` that GitHub's command line tool is signed in and that each repo the work changed has an `origin` GitHub knows; when one is not, it hands off `failed` with the reason and what to run, and pushes nothing.
+For a stacked slice whose slice below has no pull request open yet, it pushes nothing and records a wait, `waiting`, which asks you nothing, and ocnus's watch resumes it once that pull request is open, or the slice below has merged, when the step runs from the top (see [Tasks: stacking slices](stacking-slices.md)).
+When the slice below has failed, or has no task on this machine, so that its pull request may never open, it asks you what to do instead, at that check or once the watch resumes it for it.
 Then, in each repo whose branch has commits ahead of its default branch, and no other, it brings the task's branch up to date before GitHub has it, so that each pull request opens with no conflict.
 When the default branch has commits the task's branch lacks, it merges them in, never by a rebase, settles each conflict, keeping both what the card's work does and what the default branch has done since, and runs the whole test suite on the merge, pushing nothing while a test fails; a branch that holds everything already gets no merge, and the whole suite runs on it unless a step saw it pass on that tree.
 A stacked slice's branch gets that whole run too, on the branch as `task restack` left it (see [Tasks: stacking slices](stacking-slices.md)).
