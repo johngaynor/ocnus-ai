@@ -1084,3 +1084,44 @@ question: Merge them?
 options: merged | stop here' 2>&1) || fail "the pr hand-off exited non-zero: $out"
   [ -z "$(wip_at)" ] || fail "the failing pre-push hook stopped the delete of the wip ref: $(wip_at): $out"
 }
+
+# A stand-in for git-lfs, which git runs for `git lfs`: it logs each call
+# in $TMP/git-lfs-calls.log, says its version, lists as the commit's files
+# in Git LFS what $TMP/lfs-files holds, or none, and at a push logs too the
+# commit origin's wip ref of feat/abc-122-x is at then, or none.
+stub_git_lfs() {
+  { printf '#!/usr/bin/env bash\nT=%q\nO=%q\n' "$TMP" "$HOME/Dev/api.origin.git"; cat <<'STUB'; } > "$TMP/bin/git-lfs"
+printf '%s\n' "$*" >> "$T/git-lfs-calls.log"
+case ${1:-} in
+  version) echo 'git-lfs/3.4.0 (stand-in)' ;;
+  ls-files) cat "$T/lfs-files" 2>/dev/null || true ;;
+  push) printf 'wip ref then: %s\n' "$(git --git-dir="$O" rev-parse -q --verify refs/ocnus/wip/feat/abc-122-x || echo none)" >> "$T/git-lfs-calls.log" ;;
+esac
+STUB
+  chmod +x "$TMP/bin/git-lfs"
+}
+
+# The repo's pre-push hook is how Git LFS uploads the objects of the
+# commits pushed, and the wip ref skips it, so ocnus uploads them itself,
+# with git lfs push, before it pushes a commit whose tree has files in Git
+# LFS: a pickup's checkout of that commit downloads them. A commit with
+# none uploads nothing.
+case_handoff_uploads_git_lfs_objects_before_the_wip_ref() {
+  holder_build_demo
+  local head out
+  failing_pre_push "$HOME/Dev/api"
+  stub_git_lfs
+  wt_commit one
+  out=$(hand "$BUILD_BLOCK" 2>&1) || fail "the hand-off exited non-zero: $out"
+  [ "$(wip_at)" = "$(git -C "$WT" rev-parse HEAD)" ] || fail "did not push the wip ref: $out"
+  ! grep -q '^push' "$TMP/git-lfs-calls.log" 2>/dev/null || fail "uploaded to Git LFS for a commit with no files there: $(cat "$TMP/git-lfs-calls.log")"
+  echo big.bin > "$TMP/lfs-files"
+  wt_commit two
+  head=$(git -C "$WT" rev-parse HEAD)
+  out=$(hand "$BUILD_BLOCK" 2>&1) || fail "the hand-off with a file in Git LFS exited non-zero: $out"
+  [ "$(wip_at)" = "$head" ] || fail "did not push the wip ref to the commit with a file in Git LFS: '$(wip_at)', not $head: $out"
+  grep -qx "push origin $head" "$TMP/git-lfs-calls.log" ||
+    fail "did not upload the commit's Git LFS objects with git lfs push: $(cat "$TMP/git-lfs-calls.log" 2>&1)"
+  grep -qx "wip ref then: $(git -C "$WT" rev-parse HEAD~1)" "$TMP/git-lfs-calls.log" ||
+    fail "did not upload the Git LFS objects before it moved the wip ref: $(cat "$TMP/git-lfs-calls.log" 2>&1)"
+}
