@@ -1343,9 +1343,12 @@ case_log_times_a_wait_for_the_pull_request_below() {
 # are how long it has waited, where it stands, in its own log and the list,
 # and the time of the row after the wait. Repos on one slice name it once,
 # with no repo, as before; a repo on its default branch, or on a slice
-# whose merge is recorded, is not named; a third repo is named in its sorted
-# place; and a stacks table from before the slice column names the slice
-# below, as before. Before this change the wait named ABC-102 alone.
+# whose merge is recorded, is not named, but a card with no repo left, as
+# once the slices below have merged and its repos moved to the default
+# branch, names the slice below, so that a finished wait keeps its name; a
+# third repo is named in its sorted place; and a stacks table from before
+# the slice column names the slice below, as before. Before this change the
+# wait named ABC-102 alone.
 case_log_names_the_slice_each_repo_waits_on() {
   pr_waits
   pr_tab closed
@@ -1383,7 +1386,13 @@ case_log_names_the_slice_each_repo_waits_on() {
     insert into handoffs (at, space, card, step, status, next, summary)
       values ('2026-01-01T11:30:00Z', 'demo', 'ABC-101', 'pr', 'done', 'merged', 'Merged on GitHub.');"
   wait_named "web on ABC-101, whose merge is recorded" "ABC-102's pull request"
-  q "delete from handoffs where card = 'ABC-101';"
+  q "update stacks set base = 'main', base_slice = '' where card = 'ABC-122';
+    insert into handoffs (at, space, card, step, status, next, summary)
+      values ('2026-01-01T11:40:00Z', 'demo', 'ABC-102', 'pr', 'done', 'merged', 'Merged on GitHub.');"
+  wait_named 'every repo moved to its default branch once the slices below merged' "ABC-102's pull request"
+  q "delete from handoffs where card in ('ABC-101', 'ABC-102');
+    update stacks set base = 'feat/abc-102-export', base_slice = 'ABC-102' where card = 'ABC-122' and repo = 'api';
+    update stacks set base = 'feat/abc-101-export', base_slice = 'ABC-101' where card = 'ABC-122' and repo = 'web';"
   stack_recorded demo ABC-122 ABC-102 docs feat/abc-102-export
   q "update stacks set base_slice = 'ABC-102' where card = 'ABC-122' and repo = 'docs';"
   wait_named 'three repos' "ABC-102's pull request in api, ABC-102's in docs and ABC-101's in web"

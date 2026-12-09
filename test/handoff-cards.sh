@@ -982,8 +982,9 @@ case_log_gives_a_wait_for_the_pull_request_below_its_own_word() {
 # ABC-101 do: ABC-102's pull request in api and ABC-101's in web, the text
 # its row in the card list shows after waiting on. Repos on one slice name
 # it once, with no repo, as before, and a repo on its default branch, or on
-# a slice whose merge is recorded, is not named. Before this change waits
-# was ABC-102 alone.
+# a slice whose merge is recorded, is not named, but a card with no repo
+# left, as once the slices below have merged, names the slice below. Before
+# this change waits was ABC-102 alone.
 case_log_gives_a_wait_the_slice_each_repo_waits_on() {
   pr_waits
   pr_tab closed
@@ -1007,6 +1008,11 @@ case_log_gives_a_wait_the_slice_each_repo_waits_on() {
       values ('2026-01-01T11:30:00Z', 'demo', 'ABC-101', 'pr', 'done', 'merged', 'Merged on GitHub.');"
   out=$("$E" task log demo --json) || fail "task log --json exited non-zero: $out"
   pr_is 'web on ABC-101, whose merge is recorded' "$CARD | .waits" "ABC-102's pull request"
+  q "update stacks set base = 'main', base_slice = '' where card = 'ABC-122';
+    insert into handoffs (at, space, card, step, status, next, summary)
+      values ('2026-01-01T11:40:00Z', 'demo', 'ABC-102', 'pr', 'done', 'merged', 'Merged on GitHub.');"
+  out=$("$E" task log demo --json) || fail "task log --json exited non-zero: $out"
+  pr_is 'every repo on its default branch once the slices below merged' "$CARD | .waits" "ABC-102's pull request"
 }
 
 # Read demo's list again, into $out, and fail unless ABC-122's closing and

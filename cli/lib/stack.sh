@@ -780,15 +780,19 @@ stack_below_sql() {
 # is that slice's pull request, as ABC-102's pull request; else each repo's,
 # in the order of the repos' names, as ABC-102's pull request in api and
 # ABC-101's in web, or ABC-102's pull request in api, ABC-102's in docs and
-# ABC-101's in web. It is null for a card with no repo left, and plain null
-# when the store has no stacks table, as stack_below_sql is.
+# ABC-101's in web. A card with no repo left, as once the slices below have
+# merged and its repos moved to the default branch, names the slice below
+# instead (stack_below_sql), as stack_below_of always keeps it, so that a
+# wait that has ended keeps the name it had. It is null when the stacks
+# table names no slice below either, and plain null when the store has no
+# stacks table, as stack_below_sql is.
 #   stack_waits_sql <space> <the SQL for the card>
 stack_waits_sql() {
   local slice='' merged=''
   if stack_has_table; then
     slice=$(stack_slice_sql s.)
     merged=$(stack_merged_slice_sql "$1" "$slice")
-    printf "(select case when count(distinct slice) = 1 then max(slice) || '''s pull request'
+    printf "coalesce((select case when count(distinct slice) = 1 then max(slice) || '''s pull request'
           else max(case when n = total then said end) end
         from (select slice, n, total,
             group_concat(case when n = 1 then slice || '''s pull request in '
@@ -797,8 +801,9 @@ stack_waits_sql() {
               over (order by n rows between unbounded preceding and current row) as said
           from (select repo, slice, row_number() over (order by repo) as n, count(*) over () as total
             from (select s.repo as repo, %s as slice from main.stacks s
-              where s.space = %s and s.card = %s and %s <> '' and %s = 0))))" \
-      "$slice" "$(sql_str "$1")" "$2" "$slice" "$merged"
+              where s.space = %s and s.card = %s and %s <> '' and %s = 0)))),
+        %s || '''s pull request')" \
+      "$slice" "$(sql_str "$1")" "$2" "$slice" "$merged" "$(stack_below_sql "$1" "$2")"
   else
     printf 'null'
   fi

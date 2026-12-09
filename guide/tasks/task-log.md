@@ -114,6 +114,7 @@ A stacked slice whose pr step waits for the pull request of the slice below to o
 Its row reads `pr  waiting`, and while the card still waits, the line under it says how long it has waited, naming the slice each repo sits on as the card's stack does: `waiting on ABC-101's pull request for 12m 20s`.
 Where its repos sit on different slices, each a repo's nearest slice down that changed it, it names each repo's in the order of their names, as `waiting on ABC-102's pull request in api and ABC-101's in web for 12m 20s`.
 A repo on its default branch, or on a slice whose merge is recorded, is not named, and repos that all sit on one slice name it once, with no repo.
+With no repo left, as once the slices below have merged and its repos have moved to the default branch, it names the slice below, so that a wait that has ended keeps the name it had.
 In `--json` that line is `waiting_below`, of the card, of its row and of its line in the list, and `waiting` stays `null`, since `waiting` is only ever a wait on you, which the Steps panel draws in the colour of a card that needs you.
 The list says where the card stands the same way, `waiting on ABC-101's pull request`, and never shows it as stuck or as an agent not running, whether its tab is open or the wait has parked it.
 The row after the wait, once ocnus's watch has resumed the card, is timed as that wait, `waited 30m 00s for ABC-101's pull request`, never as a wait on you or as a time that includes one, and in `--json` its `kind` is `below`.
