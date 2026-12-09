@@ -111,3 +111,40 @@ export function gb(bytes) {
 // The Mac's total as the readout writes it after memory used: / 16 GB. A
 // whole number of GB has no decimal.
 export const outOf = (total) => `/ ${Math.round((total / GB) * 10) / 10} GB`;
+
+// --- fseventsd ---------------------------------------------------------------
+//
+// macOS's file-event daemon, fseventsd, has a fault that heavy file churn,
+// such as ocnus's test runs, sets off: from then on it leaks memory for each
+// new path that changes, until it is restarted. So the mod reads what it
+// holds, and warns once that is more than a GB.
+
+// The pid of fseventsd, as ps writes it, from what `ps -axc -o pid=,comm=`
+// prints, or null when ps lists none.
+export const fseventsdPid = (ps = "") =>
+  byPid(ps).find(([, command]) => command === "fseventsd")?.[0] ?? null;
+
+// The units top writes MEM in, in bytes.
+const MEM_UNIT = { B: 1, K: 1024, M: 1024 ** 2, G: GB };
+
+// What the process holds, in bytes, from what
+// `top -l 1 -pid <pid> -stats pid,mem` prints: its line under top's header,
+// the pid and then MEM, the physical footprint, compressed memory included,
+// as 5520K, 1025M or 3.2G, with a + or - after it when top saw it grow or
+// shrink. null when top printed no such line for the pid, or no amount.
+export function topBytes(top = "", pid = null) {
+  if (pid == null) return null;
+  const line = byPid(top).find(([p]) => p === String(pid));
+  const m = line?.[1].match(/^(\d+(?:\.\d+)?)([BKMG])[+-]?$/);
+  return m ? Math.round(Number(m[1]) * MEM_UNIT[m[2]]) : null;
+}
+
+// Whether fseventsd has run away: it holds more than a GB. A healthy one
+// holds a few MB.
+export const runaway = (bytes) => bytes != null && bytes > GB;
+
+// The two lines the mod draws in its history's place while fseventsd has run
+// away: what it holds, in GB to one decimal, and the command that frees it.
+// null while it has not, or while what it holds is not known.
+export const warning = (bytes) =>
+  runaway(bytes) ? [`fseventsd holds ${(bytes / GB).toFixed(1)} GB`, "free it: sudo killall fseventsd"] : null;
