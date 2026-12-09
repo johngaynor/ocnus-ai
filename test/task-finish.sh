@@ -109,6 +109,52 @@ case_task_finish_removes_the_task() {
   case $out in *"Finished task 'abc-1-x'"*) ;; *) fail "did not say it finished: $out" ;; esac
 }
 
+# A build hand-off may have left the task's commits at
+# refs/ocnus/wip/<branch> on origin, as once its delete failed: finishing
+# the task deletes it too, past a pre-push hook that fails, saying so.
+case_task_finish_deletes_a_wip_ref_left_on_origin() {
+  finish_demo api
+  local wt=$T/abc-1-x/api out
+  commit_in "$wt" f.txt
+  git -C "$wt" push -q origin "HEAD:refs/ocnus/wip/feat/abc-1-x" || fail "could not push the wip ref"
+  merge_on_origin "$wt"
+  failing_pre_push "$API"
+  herdr_shows_the_task
+  out=$("$E" task finish demo ABC-1 2>&1) || fail "task finish exited non-zero: $out"
+  [ ! -e "$T/abc-1-x" ] || fail "the task folder is still there: $(ls -A "$T/abc-1-x" 2>&1)"
+  [ -z "$(git -C "$API.origin.git" for-each-ref refs/ocnus)" ] ||
+    fail "left the wip ref on origin: $(git -C "$API.origin.git" for-each-ref refs/ocnus): $out"
+  case $out in
+    *'branch    feat/abc-1-x deleted in api'*'wip ref   refs/ocnus/wip/feat/abc-1-x deleted on origin in api'*"Finished task 'abc-1-x'"*) ;;
+    *) fail "did not say it deleted the wip ref, then finish: $out" ;;
+  esac
+}
+
+# A wip ref at a commit neither the task's branch nor the default branch
+# has, as one a take left at a commit only the machine the card came from
+# had, holds work nothing else does: finishing the task leaves it, saying
+# so and how to delete it, and finishes all the same.
+case_task_finish_leaves_a_wip_ref_whose_commit_nothing_has() {
+  finish_demo api
+  local wt=$T/abc-1-x/api out lost
+  commit_in "$wt" lost.txt
+  lost=$(git -C "$wt" rev-parse HEAD)
+  git -C "$wt" push -q origin "HEAD:refs/ocnus/wip/feat/abc-1-x" || fail "could not push the wip ref"
+  git -C "$wt" reset -q --hard HEAD~1
+  commit_in "$wt" f.txt
+  merge_on_origin "$wt"
+  herdr_shows_the_task
+  out=$("$E" task finish demo ABC-1 2>&1) || fail "task finish exited non-zero: $out"
+  [ ! -e "$T/abc-1-x" ] || fail "the task folder is still there: $(ls -A "$T/abc-1-x" 2>&1)"
+  [ "$(git -C "$API.origin.git" for-each-ref --format='%(refname) %(objectname)' refs/ocnus)" = "refs/ocnus/wip/feat/abc-1-x $lost" ] ||
+    fail "did not leave the wip ref at the commit nothing else has: $(git -C "$API.origin.git" for-each-ref refs/ocnus): $out"
+  case $out in
+    *"origin's refs/ocnus/wip/feat/abc-1-x in api is at $lost, which none of these has"*'so it was left'*'push --no-verify origin :refs/ocnus/wip/feat/abc-1-x'*) ;;
+    *) fail "did not say it left the wip ref, and how to delete it: $out" ;;
+  esac
+  case $out in *'wip ref   refs/ocnus/wip/feat/abc-1-x deleted'*) fail "said it deleted the wip ref: $out" ;; esac
+}
+
 case_task_finish_removes_a_task_of_two_repos() {
   finish_demo api web
   local web=$HOME/Dev/web out

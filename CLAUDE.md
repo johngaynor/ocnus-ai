@@ -13,6 +13,8 @@ The `brainstorm` case that runs the brainstorm mod's `pills.js`, the `digest` ca
 The `banner` and `progress` cases run ocnus in a terminal, which `in_terminal` in `test/helpers/terminal.sh` makes with `script`.
 No test reaches Linear: a stand-in `curl` answers from canned files.
 Cases run side by side, each in a process of its own, so a case must not depend on another case or on anything outside its own throwaway folder.
+In a run, `setup` links the CLI, the skills, prompts, agents and the other read-only trees it gives each case to the run's one copy of them, rather than copying them into the case's folder.
+A case that changes one of them calls `own_copy <path>` first, for a copy of its own, or the run fails as it ends, naming what changed.
 Test runs going at the same time on one machine share its processors, through `test-runs` in ocnus's folder: together they run one case per processor, and a run alone runs one per processor.
 `OCNUS_TEST_JOBS` still sets how many cases a run runs at a time, however many others are going.
 To run one case at a time, set `OCNUS_TEST_JOBS=1`.
@@ -29,6 +31,20 @@ The `justfile` at the root has the `setup` recipe ocnus asks every repo for.
 It installs nothing today, since the tests need nothing installed in the checkout; anything a new worktree comes to need goes there.
 Its `made-by-setup` recipe lists the files `herdr-app check` writes into each mod folder it checks, `jsconfig.json` and the `.d.ts` files, so that `ocnus task finish` removes them with a task's worktree instead of counting them as work.
 They are the patterns of `herdr/.gitignore`, seen from the repo's root, and a case in `test/task-finish.sh` fails when that file has a pattern the recipe does not print.
+
+## Which test areas a change needs
+
+The build step and the review step run only the test areas a change needs, and the pr step runs the whole suite once before the first push (see [Tasks: test areas](guide/tasks/test-areas.md)).
+They take every file the task changed, find its areas by the rules below, and run them all in one command, as in `npm test -- task-close handoff`.
+
+- A file the tests read by its path or its name, such as a skill, a prompt, an agent profile, a doc, a mod or a layout, maps to the areas whose files in `test/` name it, as `git grep -l` finds for its path and for its name.
+  A hit in `test/shared/<family>.sh` counts for each area that sources that file.
+  A hit in a file in `test/helpers/` counts for each area that calls the function it is in.
+  A README or a file under `guide/` or `herdr/guide/` also needs the areas that call `docs_files`, as the Docs section says.
+- A changed `test/<area>.sh` maps to that area, and a changed `test/shared/<family>.sh` to each area that sources it.
+- A file under `cli/` maps to the area named for each command whose code the change touches, as `task-close` for `task close`, and to each area in whose file in `test/` `git grep -lw` finds a function the change adds, removes or renames.
+
+These need the whole suite: `test/run.sh`, a file in `test/helpers/`, `cli/ocnus`, `cli/lib/common.sh`, `package.json` and `justfile`, and any file whose areas the rules above can't tell.
 
 The CLI is `cli/ocnus`, which sets the paths and sources every file in `cli/lib/`, so a new file there needs no change to it.
 None of those files may run code as it loads that needs another of them loaded first: `case_each_lib_loads_alone` in `test/install.sh` fails, naming the file, until none does.

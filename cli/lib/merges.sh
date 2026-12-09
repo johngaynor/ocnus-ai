@@ -29,7 +29,10 @@
 #     says is working whose turn has ended since its question, as its turn
 #     file says (turn_over, in turns.sh), is idle, not working: a background
 #     shell its session started keeps Claude Code saying working after its
-#     turn, and would leave the card for as long as it runs.
+#     turn, and would leave the card for as long as it runs. The card's own
+#     Claude Code that reports no status is idle once its turn hooks say it
+#     is at rest (turn_rest, in turns.sh), as card_seen and close_doing read
+#     it, so its merge is recorded and its task finished.
 # A pull request closed without merging, or in conflict with its default
 # branch, wakes the card's agent (merge_wake_agent). An agent idle in the
 # task's tab is told what was seen, and to bring it up to date or to ask the
@@ -408,8 +411,11 @@ merges_stop() {
 # turn started since the pass looked is not waited on). end_agent is given the
 # card's turn, its space, card and the build phase, so that an agent hc says
 # is working whose turn has ended counts as idle there too, as card_seen read
-# it (turn_over, in turns.sh), and what its session left running, such as a
-# background shell, is stopped once it has exited (close_stop, in close.sh).
+# it (turn_over, in turns.sh), and so does the card's own Claude Code at rest
+# there, though it reports no status (turn_rest), and what its session left
+# running, such as a background shell, is stopped once it has exited
+# (close_stop, in close.sh). The merge rows the watch has just recorded are
+# not counted as the card's latest hand-off there (turn_handed).
 # Once no agent runs there, a worktree whose pull request is in a stack on
 # GitHub is brought in line with its head as GitHub merged it (stack_finish,
 # in stack.sh), and task_finish removes the task's worktrees, branch and
@@ -431,9 +437,10 @@ merge_finish() {
         case $name in "$low" | "$low"-*) all="$all $terms" ;; esac
       done <<< "$AGENT_TABS"
       # Before any agent is ended: a program in the tab that reports no
-      # status keeps the tab open, so the task is left whole.
+      # status, but for the card's own agent at rest there, keeps the tab
+      # open, so the task is left whole.
       for t in $all; do
-        [ "$(terminal_doing "$t")" != unknown ] || {
+        [ "$(close_doing "$t" "$space" "$card" build)" != unknown ] || {
           FINISH_LEFT="$t, in its tab, runs a program that reports no status, so it is left running"
           say "  agent     $FINISH_LEFT"
           return 0
@@ -855,7 +862,9 @@ agent_saw() {
 # The first terminal of the card's task tab, as card_seen found them, that
 # close_doing says is one of the words given: what hc says it is doing, but
 # idle where hc says working once the turn file of the card's build phase
-# says its agent's turn has ended (close.sh), as card_seen read the tab.
+# says its agent's turn has ended, and where hc reports no status while the
+# card's own agent is at rest there, as its turn hooks say (close.sh), as
+# card_seen read the tab.
 #   wake_terminal <space> <card ID, in upper case> <the card in lower case> <word>...
 wake_terminal() {
   local space=$1 card=$2 low=$3 sep=$'\x1f' name terms t doing

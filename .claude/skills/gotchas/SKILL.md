@@ -1,6 +1,6 @@
 ---
 name: gotchas
-description: The traps that fix commits paid for in ocnus's bash, jq, Linear and hc code, each with what goes wrong, what to do instead and the commit that paid for it. Use this whenever you write or change code or tests under cli/ or test/ in the ocnus repo, and when a commit fixes a bug that one of these traps, or one like them, caused.
+description: The traps that fix commits paid for in ocnus's bash, git, jq, Linear and hc code, each with what goes wrong, what to do instead and the commit that paid for it. Use this whenever you write or change code or tests under cli/ or test/ in the ocnus repo, and when a commit fixes a bug that one of these traps, or one like them, caused.
 paths:
   - cli/**
   - test/**
@@ -45,6 +45,15 @@ Each says what goes wrong, what to do instead, and the commit that paid for it, 
   Give such a command its text from a here-string, as in `grep -q x <<< "$text"`, or from a file, never from a pipe.
   `test/gotchas.sh` fails on each pipe into `grep -q` in the shell code, naming its file and line.
   (c66ac07, fce0697, 66255e0, fc4bfb9, 4613ae2, 32fe825)
+
+## Git
+
+- **A push runs the repo's pre-push hook, a push to a ref of ocnus's own too.**
+  A repo's pre-push hook, such as one that runs its tests or lint, runs for every push and every delete, whatever the ref, so it refused the build hand-off's push of the task's commits to `refs/ocnus/wip/<branch>` while the build step's work was part-done and its tests failed, with only a note, and a take then made the task without them.
+  Give each push and delete of a ref of ocnus's own `--no-verify`, as `wip_push` and `wip_drop` in `cli/lib/handover.sh` do, but never a push of a branch the human's pull request comes from, which the hook is there for.
+  But do what such a hook does that the push needs: Git LFS's pre-push hook is how the objects of the commits pushed reach its server, so `wip_push` uploads them first, with `git lfs push`, in `wip_lfs`.
+  `failing_pre_push`, in `test/helpers/git.sh`, gives a case's repo a hook that refuses every push.
+  (30e424c, 297d28d)
 
 ## jq
 

@@ -353,9 +353,12 @@ HOLDER_TAKE_OVER='def take_over($machine):
 # task handover do too (handover.sh). Nor does it write
 # when this machine released the card, nor when the attachment's log has
 # hand-offs this machine lacks, as once a pickup here stopped part way: the
-# write would lose them. It never fails: each thing that goes wrong is a
-# note on stderr, and a machine with no name or no key (holder_on) asks
-# Linear nothing.
+# write would lose them. Once it has written the attachment, the card's
+# Machine label follows it (holder_label, in linear-machine.sh): this
+# machine's, or none once the row written ends the card's run, done with
+# merged next. It never fails: each thing that goes wrong is a note on
+# stderr, and a machine with no name or no key (holder_on) asks Linear
+# nothing.
 #   holder_sync <space> <card ID, in upper case> [--new]
 holder_sync() {
   local name=$1 card=$2 new=0 me old='' holder='' released='' n row step='' status='' next='' log at meta said
@@ -433,8 +436,17 @@ holder_sync() {
     holder_note "could not put $card's attachment together, so it was not brought up to date in Linear."
     return 0
   fi
-  said=$(holder_write "$card" "$meta" 2>&1) ||
+  if ! said=$(holder_write "$card" "$meta" 2>&1); then
     holder_note "could not write $card's attachment in Linear, so it holds the card as an earlier hand-off left it: $(first_sentence "$said")."
+    return 0
+  fi
+  # The card's Machine label follows the attachment: this machine's while it
+  # holds the card, and none once the card's run has ended (linear-machine.sh).
+  if [ "$status $next" = 'done merged' ]; then
+    holder_label "$card" off
+  else
+    holder_label "$card" on
+  fi
   return 0
 }
 
@@ -450,8 +462,9 @@ holder_sync() {
 # (holder_sync --new). One question reads the card's sub-issues
 # (linear_read), one their attachments (holder_read_many), and one more
 # writes each that is open, neither completed nor canceled, and has none
-# (holder_write). One with an attachment, this machine's or another's, is
-# left as it is. Each sub-issue left without this machine's hold, as when
+# (holder_write), then puts this machine's Machine label on it
+# (holder_label, in linear-machine.sh). One with an attachment, this
+# machine's or another's, is left as it is. Each sub-issue left without this machine's hold, as when
 # Linear cannot be asked or refuses the write, or when another machine
 # holds it or released it there, is a note on stderr and a part of
 # HOLDER_UNHELD, `; ` between them, for the row's flags. It never fails, and
@@ -496,8 +509,11 @@ holder_approve() {
     at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
     meta=$(jq -cn --arg machine "$me" --arg at "$at" '{machine: $machine, released: false, at: $at,
       step: "breakdown", status: "done", next: "start", repos: [], log: "[]"}')
-    said=$(holder_write "$sub" "$meta" 2>&1) ||
+    if said=$(holder_write "$sub" "$meta" 2>&1); then
+      holder_label "$sub" on
+    else
       holder_unheld "$sub was not held for $me in Linear: its attachment could not be written: $(first_sentence "$said")"
+    fi
   done
   return 0
 }
@@ -517,13 +533,19 @@ holder_unheld() {
 # a branch origin does not have, in the default branch, has nothing to push,
 # and a wip ref an earlier hand-off left for it goes (wip_drop). Any other is
 # pushed to refs/ocnus/wip/<branch> (wip_push), unless the wip ref is at its
-# HEAD already. The list goes in HOLDER_REPOS, as JSON. It fails, saying why
+# HEAD already. A wip ref at a commit the branch here never had (wip_ours, in
+# handover.sh), as one a take left, is neither pushed over nor deleted.
+# When the worktree has commits to push, they are not pushed, saying so,
+# and the list names none of the task's repos, so that a take refuses the
+# card (task_pickup) rather than make its task without them, from the
+# default branch or with that repo left out; when it has none, its entry
+# is as it would be with no wip ref. The list goes in HOLDER_REPOS, as JSON. It fails, saying why
 # in HOLDER_WHY, at the first worktree it cannot read or push, having pushed
 # those before it.
 #   holder_repos <space> <card ID, in upper case>
 HOLDER_REPOS='[]' HOLDER_WHY=''
 holder_repos() {
-  local name=$1 card=$2 dir tdir f repo branch head out onorigin wip base on push repos='[]' n=0
+  local name=$1 card=$2 dir tdir f repo branch head out onorigin wip base on push repos='[]' n=0 left=0
   HOLDER_REPOS='[]' HOLDER_WHY=''
   if ! dir=$(cd -P "$SPACES/$name" 2>/dev/null && pwd); then
     HOLDER_WHY="there is no space called '$name' here"
@@ -571,7 +593,15 @@ holder_repos() {
         push=0
       fi
     fi
-    if [ "$push" = 1 ]; then
+    if ! wip_ours "$f" "$branch" "$wip" "$head"; then
+      if [ "$push" = 1 ]; then
+        left=1
+        holder_note "origin's refs/ocnus/wip/$branch is at $wip, a commit $branch here never had, as one a take left from the machine $card came from, so it was left, and ${f#"$dir"/}'s commits were not pushed there. Look at it with: git -C $repo fetch origin refs/ocnus/wip/$branch, then git -C $repo log FETCH_HEAD. Once it holds nothing you need, delete it with: git -C $repo push --no-verify origin :refs/ocnus/wip/$branch, and the next hand-off pushes them."
+      else
+        holder_note "origin's refs/ocnus/wip/$branch is at $wip, a commit $branch here never had, as one a take left from the machine $card came from, so it was left, though origin has every commit of ${f#"$dir"/}'s. Look at it with: git -C $repo fetch origin refs/ocnus/wip/$branch, then git -C $repo log FETCH_HEAD. Once it holds nothing you need, delete it with: git -C $repo push --no-verify origin :refs/ocnus/wip/$branch"
+      fi
+      push=0
+    elif [ "$push" = 1 ]; then
       if ! wip_push "$f" "$branch" "$wip" "$head"; then
         HOLDER_WHY="could not push ${f#"$dir"/}'s commits to refs/ocnus/wip/$branch on origin (git says why above)"
         return 1
@@ -590,6 +620,10 @@ holder_repos() {
   if [ "$n" = 0 ]; then
     HOLDER_WHY="$card's task, ${tdir#"$dir"/}, has no worktree"
     return 1
+  fi
+  if [ "$left" = 1 ]; then
+    holder_note "$card's attachment in Linear names none of its task's repos, as a worktree's commits were not pushed, so that a take refuses it rather than make its task without them."
+    repos='[]'
   fi
   HOLDER_REPOS=$repos
 }

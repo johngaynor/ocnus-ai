@@ -56,7 +56,7 @@ canceled card blocks has two more start rows: the question ocnus's watch
 asks the human about it, `start` `needs-human`, and the human's answer,
 `start` `answered`, which `task answer` records. Merged is where a card
 ends: it is only ever named as the next step.
-A researched card, one started with `task new --research` or one still typed `research`, asks a question first, which its research step answers on the card, before it lists the things worth doing that it found.
+A researched card, one started with `task new --research`, one with the `research` label of the `Flow` group, or one still typed `research`, asks a question first, which its research step answers on the card, before it lists the things worth doing that it found.
 Its research step names define next once the human has approved some of those things, which the card is written up from, or names merged next once the human approves none of them, which moves the card to Done in Linear, and `task log` shows that end as closed, since nothing merged.
 No step names research next: the human chooses the research step before the card's run starts.
 Define, plan and breakdown name merged next the same way when the human says the card is done before it is built, as when other cards have built what it asks, and `task log` shows that end as closed too.
@@ -223,6 +223,7 @@ Moving a card from the machine it is on to another, so that its work goes on the
 `ocnus task pickup` picks it up on another machine: it holds the card there in the same attachment, adds the log to that machine's hand-offs, and opens the card's tab with a fresh agent, which carries on from the card's latest hand-off.
 The holder is the machine the attachment names, by the name `ocnus install` gives each machine: the one that holds the card, or the one that released it last.
 Every hand-off on a machine with a name and a Linear key writes the attachment too, held by that machine, with the card's whole log, and in the build phase first pushes the card's commits that origin lacks to `refs/ocnus/wip/<branch>`, so that a card has its holder from its first hand-off on.
+The card's label from the `Machine` label group in Linear names the machine that holds it, so that Linear's board and list show it: it goes on with each write that holds the card, and comes off at a handover and when the card's run ends.
 Taking a card is a pickup with `--take`, of a card whose holder never released it, as one on a machine that is lost: it goes on from what the holder's last hand-off left in Linear and on origin.
 A machine a card was taken from records the card as handed over once it sees the new holder in Linear, and leaves it alone from then on, with its task left as it was.
 A machine named in the attachment took the card from this one only when the attachment says the card came from here, or its log holds a hand-off this machine recorded: any other holder is left alone with nothing recorded, and a holder whose run of the card has ended holds it for no machine.

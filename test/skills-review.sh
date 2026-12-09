@@ -19,23 +19,32 @@ case_review_pushes_nothing() {
   grep -qF 'changes no code' "$skill" || fail "sdlc-review does not say it changes no code"
 }
 
-# The review step runs the whole suite unless a step saw it pass on exactly
-# what the worktree holds now: the build step's last run, or the pr step's
-# after a conflict merge, in any session. The hand-off names the tree the run
-# passed on, and the review step compares it with the tree of HEAD, so a file
-# changed after the run, by a fix or a commit hook, means it runs again.
+# The review step runs the tests unless a step saw them pass on exactly what
+# the worktree holds now: the build step's last run, of the areas or of the
+# whole suite, or the pr step's after a conflict merge or after a whole run it
+# fixed before the first push, in any session. The hand-off names the tree the
+# run passed on, and the review step compares it with the tree of HEAD, so a
+# file changed after the run, by a fix or a commit hook, means it runs again.
+# When it runs them itself, it finds the areas by the build step's section 3,
+# and runs the whole suite only where that says to. A round after the pr
+# step's fix is one more than the last, and its round line says why. A later
+# round keeps the items met by the tests in section 2, not by the whole suite.
 case_review_runs_the_suite_unless_the_tree_passed() {
   local second want
   second=$(awk '/^## / { if (on) exit } /^## 2\. Run the tests/ { on = 1 } on' "$REPO/skills/sdlc-review/SKILL.md")
   [ -n "$second" ] || { fail "sdlc-review has no section 2 that runs the tests"; return; }
-  for want in "Run the repo's whole test suite in each worktree with commits, unless a step has already seen it pass on exactly what that worktree holds now." \
-      'take the last `done` hand-off from the build step, or from the pr step after a conflict merge' \
+  for want in "Run the tests each worktree with commits needs, unless a step has already seen them pass on exactly what that worktree holds now: the test areas the build step's section 3 picks, or the repo's whole test suite where it says to." \
+      '`The areas task-close and handoff passed on tree 4b825dc.`' \
+      'When that hand-off names areas, its run was those areas, not the whole suite, and it counts in the same way' \
+      'When you run the tests yourself, find what to run as the build step'"'"'s section 3 says' \
+      'map each to its areas by the repo'"'"'s docs, and run their union in one command, or the whole suite only where that section says to' \
+      'take the last `done` hand-off from the build step, or from the pr step after a conflict merge or after a whole run it fixed before the first push.' \
       'git rev-parse --short HEAD^{tree}' 'whichever session ran the tests' \
       'by a fix or by a commit hook, gives another tree and means the run no longer counts' \
       '`git status` shows no changes.' \
       "Then don't run it again, and say so on the Review's round line" \
       "When no hand-off names a tree, when the trees differ, or when you can't tell, run it yourself: the review step is what shows it." \
-      'every file the task'"'"'s commits change is documentation' \
+      'every file the task'"'"'s commits change is documentation and the repo'"'"'s docs give no way to map files to areas' \
       'When you run it, run it once, and keep what it prints'; do
     case $second in
       *"$want"*) ;;
@@ -45,6 +54,14 @@ case_review_runs_the_suite_unless_the_tree_passed() {
   case $second in
     *'though the build step said it passed'*) fail "sdlc-review's section 2 still runs the suite whatever its session saw" ;;
     *'This session ran the build step'*) fail "sdlc-review's section 2 still trusts only its own session's run" ;;
+  esac
+  case $(review_section 3) in
+    *'keep the others as the last Review has them: the tests, in section 2, and the defect pass'*) ;;
+    *) fail "sdlc-review's section 3 does not keep a later round's other items by the tests in section 2" ;;
+  esac
+  case $(awk '/^## / { if (on) exit } /^## 6\. / { on = 1 } on' "$REPO/skills/sdlc-review/SKILL.md") in
+    *'or after it fixed a test that failed in its whole run before the first push, the round is one more than the last as well'*'`Round <n>, on <the commit each worktree was at>, after the pr step fixed a test its whole run found failing.`'*) ;;
+    *) fail "sdlc-review's section 6 does not give a round after the pr step's fixed whole run its own round line" ;;
   esac
 }
 
@@ -217,6 +234,31 @@ case_a_later_round_checks_only_what_changed() {
   for want in 'Carry the findings of earlier rounds over as they were' \
       'Round <n>, sent back, fixed in round <n>.' 'never as a new finding'; do
     case $sixth in *"$want"*) ;; *) fail "sdlc-review's section 6 does not say: $want" ;; esac
+  done
+}
+
+# On a round after a send-back, the build step ran only the areas its round's
+# changes map to, on top of the tests at the commit the last Review checked.
+# The review step counts that run together with the one it builds on, and runs
+# no tests itself, only when that commit is the last Review's, the tests
+# passed there but for those it found failing, and the build step's rule finds
+# no area the run left out. Otherwise it runs what it would on a first round,
+# so the whole run does not move to it.
+case_review_counts_a_later_rounds_narrower_run() {
+  local second part='' want
+  second=$(review_section 2)
+  part=$(awk '/^\*\*A round after a send-back\.\*\*/ { on = 1 } on && /^If a test fails/ { exit } on' <<<"$second")
+  [ -n "$part" ] || { fail "sdlc-review's section 2 has no paragraph for a round after a send-back"; return; }
+  for want in '`Round 2: the areas handoff and task-close passed on tree 4b825dc, on top of the tests at a1b2c3d.`' \
+      'it counts together with the run it builds on only when all of these hold too' \
+      '- The commit it names is the one the last Review'"'"'s round line names for this worktree.' \
+      '- The last Review'"'"'s round line says the tests passed on that commit, but for the tests it found failing' \
+      'applied to `git diff --name-only <that commit> HEAD` with the areas of each test the last Review found failing, gives no area the run left out' \
+      'and no file that needs the whole suite or maps to no area that can be told, in a repo whose docs map a changed file to its areas and that can run less than the whole suite' \
+      '`The tests pass, in the build step'"'"'s run of the areas handoff and task-close on tree 4b825dc, on top of round 1'"'"'s at a1b2c3d.`' \
+      'When any of them does not hold, run the tests yourself as on a first round' \
+      'so that the whole run does not move here'; do
+    case $part in *"$want"*) ;; *) fail "sdlc-review's paragraph for a round after a send-back does not say: $want" ;; esac
   done
 }
 

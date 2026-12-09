@@ -310,7 +310,7 @@ $("$E" task ls other | sed 's/^  /  other  /')"
   # --all takes the space's place, and --json alone after it.
   rm -f "$TMP/curl-calls.log"
   out=$("$E" task ls --all demo 2>&1) && fail "task ls --all took a space too"
-  case $out in *'usage: ocnus task ls <space> [--json], or: ocnus task ls --all [--json]'*) ;; *) fail "no usage for --all with a space: $out" ;; esac
+  case $out in *'usage: ocnus task ls <space> [--json | --by-machine], or: ocnus task ls --all [--json | --by-machine]'*) ;; *) fail "no usage for --all with a space: $out" ;; esac
   "$E" task ls --all --yaml >/dev/null 2>&1 && fail "task ls --all took --yaml"
   [ "$(curl_count)" = 0 ] || fail "asked Linear before refusing what it was given: $(curl_calls)"
 }
@@ -1241,4 +1241,77 @@ case_task_ls_json_gives_the_machine_that_holds_each_card() {
   out=$("$E" task ls --all --json) || fail "task ls --all --json exited non-zero"
   [ "$(printf '%s' "$out" | jq -c '.spaces[0] | [.machine, ([.statuses[].cards[] | select(.id == "ABC-2")] | first | .holder.machine)]' 2>&1)" = \
     '["mac-a","mac-c"]' ] || fail "task ls --all --json does not give the space's part the machine and each card's holder: $out"
+}
+
+# `task ls <space> --by-machine` lists the open cards under the machine that
+# holds each: this machine first, marked as this machine, then the other
+# machines by name, then the cards held by no machine, a released card's line
+# saying which machine released it. Each held card's line says the step of
+# its latest hand-off, and the cards keep the plain list's order. On mac-a:
+# ABC-1, which mac-b released at its plan; ABC-2, which mac-c holds at its
+# build; ABC-3, which mac-a holds at its review; ABC-4, with no attachment;
+# and ABC-5, which mac-b holds at its pr. This machine is listed even when it
+# holds no card. With --json it is refused, since --json gives each holder.
+case_task_ls_by_machine_lists_the_cards_under_the_machine_that_holds_each() {
+  local page want
+  listed_demo
+  machine_named mac-a
+  page=$(detail_page "[$(attached "$(listed_card ABC-1 Backlog)" ABC-1 'ocnus: released by mac-b' 'plan done, then breakdown'),
+    $(attached "$(listed_card ABC-2 'In Progress')" ABC-2 'ocnus: held by mac-c' 'build needs-human'),
+    $(attached "$(listed_card ABC-3 'In Progress')" ABC-3 'ocnus: held by mac-a' 'review done, then pr'),
+    $(listed_card ABC-4 'In Progress'),
+    $(attached "$(listed_card ABC-5 'In Review')" ABC-5 'ocnus: held by mac-b' 'pr needs-human')]")
+  linear_answers "$page" "$page"
+  out=$("$E" task ls demo --by-machine) || fail "task ls --by-machine exited non-zero: $out"
+  want='mac-a, this machine (1)
+  ABC-3  Card ABC-3  (at review)
+mac-b (1)
+  ABC-5  Card ABC-5  (at pr)
+mac-c (1)
+  ABC-2  Card ABC-2  (at build)
+Held by no machine (2)
+  ABC-1  Card ABC-1  (released by mac-b at plan)
+  ABC-4  Card ABC-4'
+  [ "$out" = "$want" ] || fail "listed by machine: $out"
+
+  machine_named mac-z
+  out=$("$E" task ls demo --by-machine) || fail "task ls --by-machine exited non-zero on mac-z: $out"
+  [ "$(printf '%s\n' "$out" | head -n 1)" = 'mac-z, this machine (0)' ] ||
+    fail "a machine that holds no card is not listed first: $out"
+
+  rm -f "$TMP/curl-calls.log"
+  out=$("$E" task ls demo --by-machine --json 2>&1) && fail "task ls took --by-machine with --json"
+  case $out in *'usage: ocnus task ls <space> [--json | --by-machine]'*) ;; *) fail "no usage for --by-machine with --json: $out" ;; esac
+  "$E" task ls demo --json --by-machine >/dev/null 2>&1 && fail "task ls took --json with --by-machine"
+  [ "$(curl_count)" = 0 ] || fail "asked Linear before refusing --by-machine with --json: $(curl_calls)"
+}
+
+# `task ls --all --by-machine` lists every space's open cards together under
+# the machine that holds each, each card's line starting with its space, and
+# names a space it cannot list with what `task ls` says for it, after the
+# cards. It exits 0.
+case_task_ls_all_by_machine_lists_every_spaces_cards_under_each_machine() {
+  local abc xyz teamless want
+  spaces_with_teams demo:ABC other:XYZ teamless
+  machine_named mac-a
+  abc=$(detail_page "[$(attached "$(listed_card ABC-1 'In Progress')" ABC-1 'ocnus: held by mac-a' 'build done, then review'),
+    $(attached "$(listed_card ABC-2 'In Review')" ABC-2 'ocnus: held by mac-b' 'review needs-human')]")
+  xyz=$(detail_page "[$(attached "$(listed_card XYZ-1 Backlog)" XYZ-1 'ocnus: held by mac-b' 'plan done, then breakdown'),
+    $(listed_card XYZ-2 'In Progress')]")
+  linear_team_answers ABC "$abc"
+  linear_team_answers XYZ "${xyz//\"ABC\"/\"XYZ\"}"
+  teamless=$("$E" task ls teamless 2>&1) && fail "task ls teamless exited zero for a space with no team"
+  out=$("$E" task ls --all --by-machine) || fail "task ls --all --by-machine exited non-zero: $out"
+  want="mac-a, this machine (1)
+  demo  ABC-1  Card ABC-1  (at build)
+mac-b (2)
+  demo  ABC-2  Card ABC-2  (at review)
+  other  XYZ-1  Card XYZ-1  (at plan)
+Held by no machine (1)
+  other  XYZ-2  Card XYZ-2
+
+Could not list the cards in 'teamless': ${teamless#ocnus: }"
+  [ "$out" = "$want" ] || fail "listed every space by machine: $out"
+  "$E" task ls --all --by-machine --json >/dev/null 2>&1 && fail "task ls --all took --by-machine with --json"
+  return 0
 }
