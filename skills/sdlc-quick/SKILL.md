@@ -85,7 +85,7 @@ The command adds the heading and the folding, puts the section below the descrip
 A short Plan, by the rules of the `sdlc-plan` skill's Write the Plan: the approach in one sentence, one Changes line and one Tests line.
 
 - **The Changes line** names the one file the change is in, from the repo's root and starting with the repo's name, and says what changes there. Check that the path is real: the build step trusts it.
-- **The Tests line** says how each Done when item is shown: the existing test that covers the change, or the one new test case, with the file it goes in.
+- **The Tests line** says how each Done when item is shown: the existing test that covers the change, or the one new test case, with the file it goes in. A new case says what it checks that no case already in the repo checks. Where a case there already takes the same path and differs only in an input, such as a step name, a command or a bad value, the Tests line names a row of that case, not a case of its own: one table-driven case with a row for each input.
 
 ```
 ocnus linear section <card ID> Plan <<'EOF'
@@ -267,7 +267,7 @@ ocnus linear section ABC-140 Plan <<'EOF'
 - `shop/web/src/orders/OrdersPage.tsx`: the empty state says "No orders yet"
 
 **Tests:**
-1. The empty page's text, and a test that fails before: a case in `shop/web/src/orders/OrdersPage.test.tsx` that renders the page with no orders and finds "No orders yet", which fails before the change
+1. The empty page's text, and a test that fails before: a case in `shop/web/src/orders/OrdersPage.test.tsx` that renders the page with no orders and finds "No orders yet", which fails before the change, and is the first case there that renders the page with no orders
 EOF
 ```
 

@@ -8,6 +8,8 @@ Each round also runs a defect pass: the `ocnus-defects` subagent, which starts w
 Before anything else in a round, the review step checks that its session can start `ocnus-defects`, and a session whose tools were fixed before an `ocnus update` gave its profile `Agent(ocnus-defects)` stops there, changing nothing, and hands off `failed`, naming [`task restart`](task-restart.md) with the card's space and ID.
 The Review lists each finding under **Findings:**, with its grade, its file and line, its class of bug and a concrete failure scenario.
 A finding is Critical when it breaks a machine, loses data, leaks a secret or fails the tests, Important when it is a real bug or breaks a rule from the repo's docs, and Minor when it harms nothing yet.
+The defect pass also reports a new test case that repeats another, new or already there, and names the case it repeats.
+That finding is Minor unless the repo's `REVIEW.md` lists it under `## Failures`, as ocnus's does.
 A high-tier change gets a second defect pass, on its sensitive files alone, whose findings the Review lists under **Findings on sensitive files:**, graded and sent back the same way.
 A normal or a low one gets the usual defect pass alone.
 Both passes follow the rules the default branch's `REVIEW.md` gives for judging a finding: a kind of failure it lists is graded at least Important, a path it says to ignore gets no finding, and what it says not to nitpick is not reported (see [Tasks: a repo's `REVIEW.md`](review-md.md)).
