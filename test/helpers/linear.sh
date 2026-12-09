@@ -320,7 +320,8 @@ comments_sent() {
 # was given in $TMP/linear/attachment-<card>.json, in place of any kept
 # before, and a question about a card's
 # attachments with the metadata kept for that card, as attachment_answer
-# gives it, or with none. A question for a card, as `task pickup` asks it
+# gives it, or with none, and one about several cards' attachments, as
+# ocnus's watch asks it, with each of those cards that has one kept. A question for a card, as `task pickup` asks it
 # for a research card's title, is answered with $TMP/linear/card.json, as
 # linear_holder_card leaves it, or with no such card. Both homes of a case
 # ask the same stand-in, so what one writes is what the other reads. A
@@ -346,6 +347,14 @@ if [ -f "$T/linear/$n.json" ]; then
 fi
 card=$(printf '%s' "$body" | jq -r '.variables.input.issueId // .variables.card // ""')
 case $body in
+  *'issues('*'attachments('*)
+    # The attachments of several cards at once, by each card's team and
+    # number, as ocnus's watch asks for them: each card kept, with its own.
+    for c in $(printf '%s' "$body" | jq -r '.variables.filter.or[] | .team.key.eq + "-" + (.number.in[] | tostring)'); do
+      [ ! -f "$T/linear/attachment-$c.json" ] || jq -c --arg card "$c" '{identifier: $card,
+        attachments: {nodes: [{url: ("https://ocnus.invalid/card/" + $card), metadata: .}]}}' "$T/linear/attachment-$c.json"
+    done | jq -sc '{data: {issues: {nodes: .}}}'
+    ;;
   *attachmentCreate*)
     printf '%s' "$body" | jq -c '.variables.input.metadata' > "$T/linear/attachment-$card.json"
     jq -cn --arg card "$card" '{data: {attachmentCreate: {success: true,

@@ -491,6 +491,10 @@ task_new() {
   # The card's type picks the agent, so Linear is asked before the skills and
   # the profile of the agent are checked.
   check_card "$card"
+  # Nor is anything started for a card another machine holds in Linear: one
+  # taken from here is recorded as handed over here first, and a run of it
+  # that has ended there holds it for no machine (linear-holder.sh).
+  holder_check "$name" "$card" --new || die "$HOLDER_WHY Nothing was started."
   # The label set aside decides nothing.
   [ "$CARD_FLOW" != quick ] || ! quick_ran "$name" "$card" || aside=1
   if [ "$CARD_TYPE" = research ]; then
@@ -1147,6 +1151,11 @@ task_start() {
   local writeup
   # Not held: Linear could not say whether one of them is its slice below.
   [ -z "$STACK_UNASKED" ] || die "$card was not started: $STACK_UNASKED. Run this again once Linear answers."
+  # Nor is a card another machine holds in Linear, before anything is put
+  # away, fetched or made: one taken from here is recorded as handed over
+  # here first, and a run of it that has ended there holds it for no machine
+  # (linear-holder.sh).
+  holder_check "$name" "$card" --new || die "$card was not started: $HOLDER_WHY Nothing was made."
   if [ -n "$CARD_OPEN" ]; then
     printf 'ocnus: %s\n' "$(held_message "$card")" >&2
     writeups_open "$name" "$dir" "$card"
@@ -1466,6 +1475,6 @@ cmd_task() {
     restart) shift; task_restart "$@" ;;
     handover) shift; task_handover "$@" ;;
     pickup) shift; task_pickup "$@" ;;
-    *) die "usage: ocnus task ls <space> [--json], or: ocnus task ls --all [--json], or: ocnus task new <space> <card> [--quick] [--no-focus], or: ocnus task start <space> <card> $START_ARGS, or: ocnus task ready <space>, or: ocnus task build <space> <card> [--continue <message>], or: ocnus task close <space> <card> [--write-up] [--detach], or: ocnus task close <space> <card> --task, or: ocnus task close <space> <card> [--write-up] --asked <question>, or: ocnus task resume <space> <card> [--no-focus] [--] [<message>], or: ocnus task restart <space> <card>, or: ocnus task handover <space> <card>, or: ocnus task pickup <space> <card>, or: ocnus task finish <space> <card>, or: ocnus task merges [--once | --wake], or: ocnus task handoff <space> <card>, or: ocnus task log <space> [<card>] [--json], or: ocnus task log --all [--json], or: ocnus task report <space> [<period>] [--json], or: ocnus task report --all [<period>] [--json], or: ocnus task digest <space> [<day>] [--json], or: ocnus task digest --all [<day>] [--json], or: ocnus task findings <space> <repo>, or: ocnus task miss <space> <card> --at <repo>/<path>:<line> (--fix <card> | --revert <commit>), or: ocnus task replay <space> [<card>] [--json], or: ocnus task replay --all [<card>] [--json], or: ocnus task flags <space> [--json], or: ocnus task swept <space> <through>, or: ocnus task asks <space> [--json], or: ocnus task asks --all [--json], or: ocnus task answer <space> <card> <question> <answer>, or: ocnus task brief <space> <card> [--json] [--refresh], or: ocnus task events <space> <card> [--step <step>] [--json], or: ocnus task stack <space> <card> [--json], or: ocnus task restack <space> <card> [--onto-default] (see: ocnus help)" ;;
+    *) die "usage: ocnus task ls <space> [--json], or: ocnus task ls --all [--json], or: ocnus task new <space> <card> [--quick] [--no-focus], or: ocnus task start <space> <card> $START_ARGS, or: ocnus task ready <space>, or: ocnus task build <space> <card> [--continue <message>], or: ocnus task close <space> <card> [--write-up] [--detach], or: ocnus task close <space> <card> --task, or: ocnus task close <space> <card> [--write-up] --asked <question>, or: ocnus task resume <space> <card> [--no-focus] [--] [<message>], or: ocnus task restart <space> <card>, or: ocnus task handover <space> <card>, or: ocnus task pickup <space> <card> [--take], or: ocnus task finish <space> <card>, or: ocnus task merges [--once | --wake], or: ocnus task handoff <space> <card>, or: ocnus task log <space> [<card>] [--json], or: ocnus task log --all [--json], or: ocnus task report <space> [<period>] [--json], or: ocnus task report --all [<period>] [--json], or: ocnus task digest <space> [<day>] [--json], or: ocnus task digest --all [<day>] [--json], or: ocnus task findings <space> <repo>, or: ocnus task miss <space> <card> --at <repo>/<path>:<line> (--fix <card> | --revert <commit>), or: ocnus task replay <space> [<card>] [--json], or: ocnus task replay --all [<card>] [--json], or: ocnus task flags <space> [--json], or: ocnus task swept <space> <through>, or: ocnus task asks <space> [--json], or: ocnus task asks --all [--json], or: ocnus task answer <space> <card> <question> <answer>, or: ocnus task brief <space> <card> [--json] [--refresh], or: ocnus task events <space> <card> [--step <step>] [--json], or: ocnus task stack <space> <card> [--json], or: ocnus task restack <space> <card> [--onto-default] (see: ocnus help)" ;;
   esac
 }
