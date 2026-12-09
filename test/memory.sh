@@ -251,7 +251,7 @@ case_memory_warns_when_fseventsd_runs_away() {
 1074790400 true ["fseventsd holds 1.0 GB","free it: sudo killall fseventsd"]
 3435973837 true ["fseventsd holds 3.2 GB","free it: sudo killall fseventsd"]
 21474836480 true ["fseventsd holds 20.0 GB","free it: sudo killall fseventsd"]
-22655533875 true ["fseventsd holds 21.1 GB","free it: sudo killall fseventsd"]
+22655952486 true ["fseventsd holds 21.1 GB","free it: sudo killall fseventsd"]
 512 false null'
   [ "$out" = "$want" ] || fail "top's MEM for fseventsd is not read as wanted (< wanted, > read):
 $(diff <(printf '%s\n' "$want") <(printf '%s\n' "$out"))"
@@ -346,8 +346,11 @@ case_memory_reads_fseventsd_with_top_every_30_seconds() {
 # herdr/README.md's What's here has a row for the mod, which links to its
 # docs file, and that file says which processes count as claude, that the
 # figure is their footprint, with compressed and swapped memory, and not
-# their resident memory, and that it is for macOS only. The default layout's docs file names the mod. The
-# sentence on Linux in guide/what-is-still-off.md names it with the CPU mod.
+# their resident memory, and that it is for macOS only. It also says when
+# the mod warns, past 1 GB of fseventsd's, what the warning says, the
+# command that frees it, and that the mod reads it with top. The default
+# layout's docs file names the mod. The sentence on Linux in
+# guide/what-is-still-off.md names it with the CPU mod.
 # A sentence may wrap onto the next line, so each docs file is read as one.
 case_readmes_describe_the_memory_mod() {
   local f=$ROOT/herdr/guide/mods/memory.md text
@@ -364,8 +367,30 @@ case_readmes_describe_the_memory_mod() {
   case $text in *[Rr]esident*) fail "herdr/guide/mods/memory.md still speaks of resident memory" ;; esac
   case $text in *'`perl`'*) ;; *) fail "herdr/guide/mods/memory.md does not name perl among what the mod reads" ;; esac
   case $text in *'macOS only'*) ;; *) fail "herdr/guide/mods/memory.md does not say it is for macOS only" ;; esac
+  for want in 'more than 1 GB' '`fseventsd`' '`fseventsd holds 20.1 GB`' '`free it: sudo killall fseventsd`' \
+    '`top` every 30 seconds' '(../../../guide/file-events.md)'; do
+    case $text in *"$want"*) ;; *) fail "herdr/guide/mods/memory.md does not say when the mod warns, missing: $want" ;; esac
+  done
   text=$(tr '\n' ' ' < "$ROOT/herdr/guide/layouts/default.md")
   case $text in *'the Memory mod'*) ;; *) fail "herdr/guide/layouts/default.md does not name the Memory mod" ;; esac
   grep -qE 'On +Linux, .{0,200}the Memory mod' <<< "$(tr '\n' ' ' < "$ROOT/guide/what-is-still-off.md")" ||
     fail "guide/what-is-still-off.md's sentence on Linux does not name the Memory mod"
+}
+
+# guide/file-events.md is for anyone running ocnus on a Mac, and the README's
+# Status group links it. It says what heavy file churn, such as the test
+# runs, does to fseventsd, how to see it, by the Memory mod's warning, top or
+# its log line, that sudo killall fseventsd frees the memory, and that a
+# watchdog running as root can do the restart unattended. test/docs.sh checks
+# it is written one sentence per line, and its line in the index.
+case_guide_says_how_to_recover_fseventsd() {
+  local f=$ROOT/guide/file-events.md text status want
+  [ -f "$f" ] || { fail "there is no guide/file-events.md"; return; }
+  status=$(awk '/^## /{ on = ($0 == "## Status") } on' "$ROOT/README.md")
+  grep -qF "](guide/file-events.md)" <<< "$status" || fail "README.md's Status group does not link guide/file-events.md"
+  text=$(tr '\n' ' ' < "$f")
+  for want in 'on a Mac' 'test runs' 'Memory mod shows a warning' '`top -l 1 -pid' \
+    '`event table has grown too large`' '`sudo killall fseventsd` frees the memory' 'watchdog running as root'; do
+    case $text in *"$want"*) ;; *) fail "guide/file-events.md does not say: $want" ;; esac
+  done
 }

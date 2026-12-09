@@ -17,6 +17,7 @@ The words these docs use, such as step, phase and harness, are in [GLOSSARY.md](
 - [Skills](guide/skills.md)
 - [What a machine needs](guide/what-a-machine-needs.md)
 - [What is still off](guide/what-is-still-off.md)
+- [When macOS's file-event daemon holds too much memory](guide/file-events.md)
 
 ## Setting up a machine
 
