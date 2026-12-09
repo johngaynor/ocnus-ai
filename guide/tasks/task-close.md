@@ -59,6 +59,7 @@ ocnus task close <space> <card> [--write-up] --asked <question>
 - **The clean exit archives the session in the Claude app.**
   With Remote Control on, Claude Code archives its session in the Claude app's list as it exits.
   `hc kill` hangs up and then escalates, which can skip that, so it never ends a live agent: when the agent has not exited 30 seconds after `/exit`, has begun a turn on it or was not sent it, or a terminal in the tab runs a program that reports no status, or that hc cannot answer for, it ends nothing and leaves the tab open, saying so, and exits non-zero.
+  For a program that reports no status, it says to close the tab yourself once it is done with, and for one that shows only while it waits for the agent's turn to end, it says to look in the tab.
   The session's transcript is not touched, so `claude --resume` still opens it.
 - **A card that waits on you is parked once its tab has closed**, as one waiting on your answer, your approval or your merge, since ocnus can continue the session put away (see [Tasks: `task resume`](task-resume.md)).
   `task handoff` puts the session away at every such stop, once the agent has recorded its `needs-human` hand-off and its turn has ended, when ocnus can continue the session.
@@ -84,6 +85,7 @@ ocnus task close <space> <card> [--write-up] --asked <question>
   It throws away work that is not committed and commits that are not merged, since you chose the full write-up, whose approval starts a new task.
   It checks first, before it ends the agent, and changes nothing when a worktree of the task is locked, is not on the task's branch, or is on a branch that has an upstream or is on origin, which may be a pull request's: it says why and exits non-zero, and the task and its tab stay.
   It is refused for a card whose build step has not handed it back, since such a card's task holds the work its pull requests come from.
+  It is refused while a terminal in the task's tab runs a program that reports no status, or that hc cannot answer for, and says to close the tab yourself once it is done with, then run it again.
   It is refused with `--detach` too, since it waits for the build agent's turn.
   It is refused with `--write-up` as well, which keeps `task close` to the tab named after the card.
 - **With `--asked` and a question's id, it is the close that parks a card**, as `task handoff` starts it once the agent has recorded that question (see [Tasks: `task resume`](task-resume.md#parking-a-card-once-it-asks)).

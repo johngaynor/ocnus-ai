@@ -1331,6 +1331,13 @@ case_task_close_throws_away_only_a_task_handed_back() {
   before=$(machine_snapshot)
   out=$(HC_TERMINAL_ID=t1 "$E" task close demo ABC-1 --task 2>&1) && fail "task close --task exited zero in the task's own tab: $out"
   case $out in *"the tab of ABC-1's task"*'wait on its own turn'*) ;; *) fail "did not say why it refuses in the task's tab: $out" ;; esac
+  # A program in the task's tab that reports no status: it says what to do.
+  close_term t1 program
+  out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-1 --task 2>&1) && fail "task close --task exited zero with a program in the tab: $out"
+  case $out in
+    *"t1, in the tab of ABC-1's task, runs a program that reports no status"*'Close the tab abc-1-x yourself once it is done with, then run this again. Nothing was changed.') ;;
+    *) fail "did not say what to do about a program that reports no status: $out" ;;
+  esac
   out=$("$E" task close demo ABC-1 --tsk 2>&1) && fail "took an option it does not know: $out"
   case $out in *'usage: ocnus task close <space> <card> [--write-up] [--detach], or: ocnus task close <space> <card> --task'*) ;; *) fail "did not give the usage: $out" ;; esac
   out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-1 --task --detach 2>&1) && fail "took --task with --detach: $out"

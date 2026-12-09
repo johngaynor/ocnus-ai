@@ -961,9 +961,10 @@ stand_sql() {
 #   - needs-human  its agent is blocked on a prompt in its tab
 #   - stuck        its agent has any other state, as the log says it: it hit
 #                  an error, stopped without handing off, had its question
-#                  dismissed, is not running or is still working 10 minutes
-#                  after it asked, or a pull request of the card's is
-#                  closed, in conflict or unwatched; or its step failed
+#                  dismissed, is not running, can't be read or is still
+#                  working 10 minutes after it asked, or a pull request of
+#                  the card's is closed, in conflict or unwatched; or its
+#                  step failed
 #   - ready        it waits on the human at pr, and ocnus's watch says its
 #                  pull requests are ready to merge (the agents table's ready)
 #   - needs-human  it waits on the human
@@ -1045,7 +1046,8 @@ counts_none() {
 # its mark, the colour the counts give it, and its need, its place in the
 # order of need, from 0, the most urgent:
 #   Stuck       stuck        0  its agent has any state but blocked or asked,
-#                               as the log says it, or its step failed
+#                               as the log says it, one that can't be read
+#                               among them, or its step failed
 #   Permission  needs-human  1  its agent is blocked on a permission prompt
 #   Approve?    needs-human  1  breakdown, or quick for a quick card, asks
 #                               the human to approve the card
@@ -1065,7 +1067,8 @@ counts_none() {
 # its agent's session away (`task close --detach`, in close.sh): the card is
 # running, in its write-up phase, for research or in its build phase, its
 # agent looked for in the tab its step says (card_seen, in agents.sh), and it
-# is Stuck, or its agent's turn has ended there, idle or done, as while its
+# is Stuck, but for an agent that can't be read, which ocnus cannot tell is
+# safe to end, or its agent's turn has ended there, idle or done, as while its
 # pull requests wait on the human to merge them, or no agent runs there, or a
 # close already waits for it. closing is 1 while such a close waits in
 # herdr-core for the agent's turn to end (the agents table's closing), when
@@ -1078,7 +1081,8 @@ cards_sql() {
           else 'needs-human' end as mark,
         case word when 'Stuck' then 0 when 'Permission' then 1 when 'Approve?' then 1
           when 'Asking' then 1 when 'Merge?' then 2 when 'Working' then 3 end as need,
-        coalesce(running and (word = 'Stuck' or seen in ('idle', 'done', 'none') or closing), 0) as close,
+        coalesce(running and ((word = 'Stuck' and coalesce(doing, '') <> 'unread')
+          or seen in ('idle', 'done', 'none') or closing), 0) as close,
         closing
       from (
         select *,
@@ -1112,6 +1116,8 @@ cards_sql() {
 # whether its agent is out of date, outdated, true when an agent in its tab
 # started before its phase's profile last changed (agents_table), which the
 # plain list says after where the card stands, as `, out of date`;
+# the label of its agent when it can't be read, unread, null for any other
+# card, which the card list shows under the card's title;
 # the card it is built on, below, the slice below a stacked slice and null
 # for any other card (stack_below_sql, in stack.sh), which the card list
 # draws its row under; and then counts: the nine steps in order, each with
@@ -1141,7 +1147,8 @@ log_cards() {
             'below', $(stack_below_sql "$name" latest.card),
             'close', json(case when s.close then 'true' else 'false' end),
             'closing', json(case when s.closing then 'true' else 'false' end),
-            'outdated', json(case when coalesce(agents.outdated, 0) <> 0 then 'true' else 'false' end)) as c
+            'outdated', json(case when coalesce(agents.outdated, 0) <> 0 then 'true' else 'false' end),
+            'unread', case when json_extract(agent, '\$.state') = 'unread' then json_extract(agent, '\$.label') end) as c
           from latest left join agents using (card) join told t on t.part = 2 and t.card = latest.card
             join shows s on s.card = latest.card
           order by at desc, latest.id desc)),

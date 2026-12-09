@@ -6,6 +6,7 @@ In Linear, a card another machine has released has Pick up, and one another mach
 In Agents, a card built on another running card, as a stacked slice is on the slice below, is drawn under it.
 In Linear, a slice in a stack says how its stack stands, and the one that can be merged now says so.
 A row in Agents has Close once the card's session has nothing left to do, in its write-up phase, at research or in its build phase.
+A running card whose agent can't be read says so under its title, with what you can do.
 A running card whose agent is out of date says so under its title, naming `ocnus task restart`.
 A click on a running card opens its agent on the right, and a click on a parked card resumes its agent first.
 A search box at its top narrows the view to the cards whose ID, title or row has what you type.
@@ -63,7 +64,7 @@ It shows the cards of the space that is showing in two views, so that you can te
 
   | Status | Colour | The card |
   |---|---|---|
-  | Stuck | Red | `task log` says its agent is stuck or has stopped: it hit an error, stopped without handing off, had its question dismissed, is not running or is still working 10 minutes after it asked, or a pull request of the card's is closed, in conflict or unwatched |
+  | Stuck | Red | `task log` says its agent is stuck or has stopped: it hit an error, stopped without handing off, had its question dismissed, is not running, can't be read or is still working 10 minutes after it asked, or a pull request of the card's is closed, in conflict or unwatched |
   | Permission | Amber | Its agent waits on a permission prompt in its tab |
   | Approve? | Amber | `sdlc-breakdown` asks you to approve the card |
   | Asking | Amber | It waits on you for anything else: a question its step asked, its agent asking in its tab or waiting for a sign-in, or the question ocnus's watch asks about a card a canceled card holds (see [Tasks: the chain](../../../guide/tasks/the-chain.md)) |
@@ -114,6 +115,9 @@ It shows the cards of the space that is showing in two views, so that you can te
 - **Take asks before it takes a card from the machine that holds it**, as from a machine that is lost: a click turns it into `Take from <machine>?`, with an amber border, and only a second click within 5 seconds runs `ocnus task pickup <space> <card> --take`, and reads Taking… until it is done.
   Without the second click, it reads Take again.
   A long machine name is cut short in the button, and its tooltip has it whole.
+- **A row says when its card's agent can't be read**, in either view: a program in its tab reports no status, so that ocnus cannot tell what the agent is doing, while its step is under way or it waits on your answer.
+  The line under its title then starts with the agent's label from `task log`, which says what you can do, such as `agent can't be read: answer it in its tab, or end what runs there so ocnus can resume it with your answer` (see [Hand-offs: stuck and stopped agents](../hand-offs/stuck-agents.md)), before the out of date mark, the note naming the card it is built on and the line about its parent.
+  The row is Stuck, but has no Close, since ocnus cannot tell whether what runs there is safe to end.
 - **A row says when its card's agent is out of date**, in either view: its agent is in its tab and started before its phase's profile last changed, as after an `ocnus update` that changed what the profile gives an agent.
   The line under its title then starts with `out of date: ocnus task restart <space> <card>`, the command that starts the card's session afresh on the profile as it is now (see [Tasks: `task restart`](../../../guide/tasks/task-restart.md)), before the note naming the card it is built on and the line about its parent.
   An update that leaves the profile as it was marks no row, and the mark goes once a fresh session starts, or the session is continued, on the profile as it is now, as `task log` tells it (see [Tasks: `task log`](../../../guide/tasks/task-log.md)).

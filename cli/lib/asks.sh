@@ -794,7 +794,7 @@ answer_send() {
         die "$card's agent hit an error in its tab, so nothing was sent. Look in its tab."
         ;;
       *)
-        die "what $card's agent is doing is not known: its tab runs a program that reports no status, or hc cannot answer for it. Nothing was sent."
+        die "what $card's agent is doing is not known: its tab $AGENT_TAB runs a program that reports no status, or hc cannot answer for it. Nothing was sent. Type the answer in that tab yourself, or end what runs there and run this again, which then resumes the card with the answer."
         ;;
     esac
     [ "$n" -lt "$ANSWER_TURN_WAIT" ] ||

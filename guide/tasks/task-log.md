@@ -77,8 +77,10 @@ Among them too is its `below`, the card it is built on, which is the slice below
 And among them is its `parked`, `true` while the card waits on you with no agent running and a session ocnus can continue, as [`task resume`](task-resume.md) continues one, so that the card list keeps its row in Agents, and a click on it resumes the card.
 A parked card is not running, and shows as waiting on you, with the word of its question, Asking, Approve? or Merge?, never as an agent not running, but for its pull requests, as below.
 And among them is its `outdated`, `true` while its agent is out of date, as below, so that the card list can say so on its row.
+So is its `unread`, the label of its agent while the agent can't be read, as below, and `null` otherwise, which the card list shows on its row.
 
 It also asks Herdr what each card's agent is doing, and says so when the agent needs you or is not getting on with its step: waiting in its tab on a permission prompt, a question or a sign-in, hit an error, stopped without handing off, waiting on you in its chat since you dismissed its question, not running, or still working 10 minutes after it asked you a question.
+When a program in the card's tab reports no status, so that ocnus cannot tell what its agent is doing, while its step is under way or it waits on your answer to its agent's question, it says that its agent can't be read, and what you can do: answer the question in its tab, or look there, or end what runs there so that the card can be resumed.
 That shows in place of where the card stands, and as the last line of the card's own log.
 It is read from herdr-core each time and never stored, so it shows with the Herdr app closed too.
 See [herdr/guide/hand-offs/stuck-agents.md](../../herdr/guide/hand-offs/stuck-agents.md).

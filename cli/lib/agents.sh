@@ -1,7 +1,7 @@
 # The agent on each card's current step, as Herdr sees it: waiting on a
-# person in its tab, hit an error, stopped without handing off, or not
-# running. `task log` reads it each time it runs and stores none of it, with
-# the Herdr app open or closed. Sourced by cli/ocnus.
+# person in its tab, hit an error, stopped without handing off, not running,
+# or not to be read. `task log` reads it each time it runs and stores none of
+# it, with the Herdr app open or closed. Sourced by cli/ocnus.
 #
 # A card's agent is the one running its current phase. That is the write-up
 # phase, in the tab `task new` names after the card, until the work starts,
@@ -48,10 +48,15 @@
 #     have their own shell in the foreground and no status, has no agent
 #     running: it has exited, or never started.
 #   - A program other than the shell that reports no status, or a terminal hc
-#     cannot answer for, says nothing: what it is doing is not known.
+#     cannot answer for: what it is doing is not known. While a step is under
+#     way, or the card waits on its agent's question (needs-human, but for
+#     the pr step's wait for the merge, which is the human's alone), its
+#     agent can't be read, as unread, labelled with what the human can do:
+#     answer the question in its tab, or look there, or end what runs there,
+#     so that the card can be resumed. Otherwise it says nothing.
 #   - For the first 15 seconds after `task new` or `task start` records its
-#     start, the agent is still starting, so it is neither stopped nor not
-#     running yet.
+#     start, the agent is still starting, so it is neither stopped, not
+#     running nor unread yet.
 #   - While a card waits on its agent's question (its latest hand-off is
 #     needs-human, but for the watch's), a tab that has read as working for
 #     10 minutes or more since the question was recorded, and since hc says
@@ -290,9 +295,9 @@ card_seen() {
 # Work out a card's agent from its latest hand-off, as AGENT_JSON: null when
 # there is nothing to say, or one line of JSON, {state, kind, tab, label,
 # for, seconds, pulls}. state is blocked, error, stopped, dismissed, not
-# running, busy, closed, conflict, unwatched or asked; kind is permission,
-# question, auth or null; tab is the tab's name, or null when it is closed or
-# there is no agent; pulls are the URLs of the pull requests the label
+# running, unread, busy, closed, conflict, unwatched or asked; kind is
+# permission, question, auth or null; tab is the tab's name, or null when it
+# is closed or there is no agent; pulls are the URLs of the pull requests the label
 # names, a list that is empty for any state but closed and conflict. for and
 # seconds count from when hc says the status last changed, or from the
 # hand-off when it gives no time, and always from the hand-off for closed,
@@ -368,10 +373,18 @@ card_agent() {
     blocked | error) state=$seen ;;
     done | idle) [ "$under" = 0 ] || state=stopped ;;
     none | closed) [ "$under" = 0 ] || state='not running' ;;
+    # Nothing ocnus does with the agent can be relied on while it cannot be
+    # read, when the card waits on it, or on the human's answer to its
+    # question. The pr step's wait for the merge is the human's alone.
+    unknown)
+      if [ "$under" = 1 ] || { [ "$status" = needs-human ] && [ "$step" != pr ]; }; then
+        state=unread
+      fi
+      ;;
   esac
   # An agent that `task new` or `task start` has only just started.
   case $state in
-    stopped | 'not running')
+    stopped | 'not running' | unread)
       case $step in new | start) [ "$since" -ge "$AGENT_START_GRACE" ] || state='' ;; esac
       ;;
   esac
@@ -432,6 +445,14 @@ card_agent() {
     stopped) kind='' label='agent stopped without handing off' ;;
     dismissed) kind='' label='question dismissed: waiting on you in its chat' ;;
     'not running') kind='' label='agent not running' ;;
+    unread)
+      kind=''
+      if [ "$status" = needs-human ]; then
+        label="agent can't be read: answer it in its tab, or end what runs there so ocnus can resume it with your answer"
+      else
+        label="agent can't be read: look in its tab, or end what runs there, then run: ocnus task resume $space $card"
+      fi
+      ;;
     busy) kind='' label='agent still working since it asked' ;;
     closed) kind='' label="$names closed without merging, no agent running" ;;
     conflict) kind='' label="$names in conflict, no agent running" ;;
