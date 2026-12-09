@@ -19,6 +19,14 @@ On a machine with no name, both refuse the card and say to run `ocnus install`.
   When that machine took the card from this one, it records the card as moved, as [the machine a card was taken from](#the-machine-a-card-was-taken-from) says, and when it took nothing from here, it records nothing and says how to pick the card up here.
   But a run of the card that has ended on another machine holds it for no machine: a run that `task new` or `task start` begins here holds the card from then on, as does any hand-off here of a card that machine took nothing from, and the attachment carries this machine's log alone, as at any hand-off here.
   Nor does it write when this machine released the card, or when the attachment has hand-offs this machine's log lacks, as once a pickup here stopped part way.
+- **The approval at breakdown holds each of the card's open sub-issues for this machine too**, before it moves them to Todo, since a sub-issue has no hand-off of its own until it starts.
+  Each sub-issue that is neither done nor canceled, and has no attachment yet, gets one held by this machine, at the approval, with no repos and an empty log, which its start here fills in.
+  A sub-issue that has one already, this machine's or another's, is left as it is.
+  Each sub-issue left without this machine's hold, as when Linear cannot be asked or refuses the write, or when another machine holds it, is a note, and the approval's flags name it, so that `task log` shows it.
+  A quick card has no sub-issues, so its approval holds the card alone, as any hand-off does.
+- **A card another machine approved is that machine's to start**: ocnus's watch here, at a merge and at its catch-up, and `task start` here leave the card and each of its sub-issues alone, and say that the machine named in Linear approved it and starts it once it is ready.
+  That machine starts them as it starts any card it holds: at once when nothing blocks them, or from its watch once their blockers are done.
+  A card or sub-issue with no attachment, such as one approved by hand in Linear or one the approval could not hold, starts on any machine.
 - **In the build phase, each hand-off pushes the task's commits that origin lacks** to `refs/ocnus/wip/<branch>` on origin first, as a handover pushes them, and names each repo of the task in the attachment, with the commit pushed.
   A worktree whose commits are all in origin's branch of its name, or in its default branch for a branch origin does not have, has nothing to push, and a wip ref an earlier hand-off left for it is deleted from origin.
   A wip ref is pushed in place of the one an earlier hand-off pushed, though the branch was rebased since, but not of one that has moved since that machine last saw it.
@@ -113,7 +121,7 @@ On a machine with no name, both refuse the card and say to run `ocnus install`.
   It records the card as moved, a row of the card's own, its handover, whose summary names the machine that took it and when, and whose flags name what of it is left here: the task's folder, and in each worktree the commits origin lacks and the changes not committed.
   Then the command stops, saying where the card is now, and from then on this machine leaves the card alone, as it leaves a card it handed over, until it is picked up here again.
 - **A machine named in the attachment took the card from here only when the attachment shows it**: it says the card came from this machine, or its log holds a hand-off this machine recorded, which a take carries.
-  A card another machine holds that it took nothing from here, as one that machine wrote up while this one never held it in Linear, is left alone with nothing recorded: the command stops, saying how to go on with the card here, by a handover there and a pickup here.
+  A card another machine holds that it took nothing from here, as one that machine wrote up while this one never held it in Linear, is left alone with nothing recorded: the command stops, saying how to go on with the card here, by a handover there and a pickup here, or, for a card that machine approved and has not started, that it starts the card once it is ready.
   Ocnus's watch leaves such a card out of its pass, with a note, and asks again at the next.
 - **A run of the card that has ended on another machine holds it for no machine**: its attachment says its work has merged there, or that it was closed.
   `task new`, `task start` and the chain start such a card here, even one taken from here, and the start holds it here in Linear.

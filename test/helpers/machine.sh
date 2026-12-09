@@ -92,3 +92,18 @@ held_says() {
   printf '%s is held by mac-b in Linear, which has not released it, and this machine never held it there, so this machine leaves it alone. To go on with it here, hand it over on mac-b with: ocnus task handover <space> %s, then pick it up here with: ocnus task pickup demo %s.' \
     "$1" "$1" "$1"
 }
+
+# --- a card another machine approved, which it has not started -------------
+
+# The metadata of an attachment that has a card held by mac-b at its
+# approval, as mac-b's approval writes it on each open sub-issue
+# (holder_approve): written at 2026-12-08T10:00:00Z, breakdown done with
+# start next, with no repos and an empty log. mac-b took nothing from mac-a.
+b_approval() {
+  printf '%s\n' '{"machine":"mac-b","released":false,"at":"2026-12-08T10:00:00Z","step":"breakdown","status":"done","next":"start","repos":[],"log":"[]"}'
+}
+# What a command says of the card $1 once it finds mac-b holds it, as
+# b_approval has it, recording nothing.
+approved_says() {
+  printf '%s is held by mac-b in Linear, which approved it and starts it once it is ready, and this machine never held it there, so this machine leaves it alone.' "$1"
+}

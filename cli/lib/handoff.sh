@@ -448,7 +448,12 @@ task_handoff() {
   #     that said so has gone (handoff_move). sdlc-quick's approval of a
   #     quick card, quick done with start next, moves it the same way: it has
   #     no sub-issues. Each card goes by its own team's map for approved,
-  #     when it has one, and to the status above when it has none.
+  #     when it has one, and to the status above when it has none. Before
+  #     breakdown's moves, each open sub-issue is held for this machine in
+  #     Linear (holder_approve, in linear-holder.sh), so that none is in Todo
+  #     with no machine holding it; the card itself is held at the end, as at
+  #     any hand-off. Each sub-issue left without that hold is added to the
+  #     row's flags as a card not moved is, before them.
   #   - The build step has handed off done, or the review step has handed on
   #     to pr: built and reviewed. Only a team's map moves a card then
   #     (moves.sh), so the card moves only when its team maps the move, and
@@ -478,6 +483,10 @@ task_handoff() {
   # (handoff_park): its session is put away once the turn that asked ends,
   # with the card's task left as it is, and an answer brings it back.
   if [ "$status" = done ] && [ "$next" = start ] && { [ "$step" = breakdown ] || [ "$step" = quick ]; }; then
+    if [ "$step" = breakdown ]; then
+      holder_approve "$card" >&2
+      handoff_keep "$id" "$HOLDER_UNHELD" 'which sub-issues were not held for this machine'
+    fi
     handoff_move "$card" approved "$id"
   elif [ "$status" = done ] && [ "$next" = merged ] && in_list "$step" "$CLOSED_STEPS"; then
     local session=write-up to=completed
@@ -565,11 +574,21 @@ handoff_move() {
     [[ $line =~ $NOT_MOVED_RE ]] || continue
     kept=${kept:+$kept; }$(plain_note "$line")
   done <<< "$moves"
+  handoff_keep "$id" "$kept" 'which cards were not moved'
+}
+
+# Add the text $2 to the flags of the row whose id is $1, after any there,
+# `; ` between them, so that `task log` shows it under the row once the tab
+# that said it has gone, or say on stderr that it could not, naming what the
+# text says as $3. Nothing, when the text is empty.
+#   handoff_keep <the row's id> <the text> <what it says>
+handoff_keep() {
+  local id=$1 kept=$2
   # The id is this row's, from sqlite3 itself; anything else is not used.
-  case $id in '' | *[!0-9]*) kept='' ;; esac
+  case $id in '' | *[!0-9]*) return 0 ;; esac
   [ -z "$kept" ] ||
     store "$STORE" "update handoffs set flags = coalesce(flags || '; ', '') || $(sql_str "$kept") where id = $id;" ||
-    printf 'could not add to the hand-off which cards were not moved, so task log does not show them\n' >&2
+    printf 'could not add to the hand-off %s, so task log does not show them\n' "$3" >&2
 }
 
 # Once every pull request for a card has merged and that is recorded, by
