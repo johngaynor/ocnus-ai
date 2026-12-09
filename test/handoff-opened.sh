@@ -410,8 +410,8 @@ mod_function() { printf '%s\n' "$1" | awk -v m="$2" 'index($0, m) == 1 { on = 1 
 # failed. The mod may take the keyboard; Escape on its root, and "← Needs
 # you", clear ocnus.open; and Next opens the card of the entry after the
 # open card's in the list's order, going round from the last to the first.
-# While the open card's questions stand alone, its terminal is none, so the
-# window closes, and a change only in whether a question's agent runs draws
+# While the open card's questions stand alone, Conversation's terminal is
+# none, by tabTerminal() in fold.js, so the window closes, and a change only in whether a question's agent runs draws
 # again, so that the terminal comes back once it runs.
 case_opened_agent_asks_ocnus() {
   local dir=$ROOT/herdr/mods/needs-you main opened trace both body want
@@ -459,11 +459,11 @@ $trace"
   for want in 'const terminal = view.terminal();' 'window.viewport_size()' 'settings().zoom' 'terminal,'; do
     case $body in *"$want"*) ;; *) fail "spot() does not have: $want" ;; esac
   done
-  case $(mod_method "$main" 'terminal(') in *'const t = this.log?.terminal;'*) ;;
+  case $(mod_method "$main" 'terminal(') in *'this.log?.terminal'*) ;;
     *) fail "the terminal's window does not show the terminal task log gives" ;; esac
   case $(mod_method "$main" 'terminal(') in
-    *'if (standsAlone(ofCard(this.questions, open.card))) return null;'*'const t = this.log?.terminal;'*) ;;
-    *) fail "terminal() gives the terminal while the open card's questions stand alone, with no agent in it" ;; esac
+    *'return tabTerminal(this.tab, this.log?.terminal, ofCard(this.questions, open.card));'*) ;;
+    *) fail "terminal() does not go through tabTerminal(), which gives Conversation none while the open card's questions stand alone, with no agent in it" ;; esac
   case $(mod_method "$main" 'redraw(') in *'q.running ?? null,'*) ;;
     *) fail "redraw() leaves out whether a question's agent runs, so the terminal would not come back at once" ;; esac
   for want in "export const ENDED = \"Session ended: the card merged and ocnus's watch finished its task.\";" \
@@ -606,13 +606,14 @@ $trace"
 # question off with nothing to scroll. So the box is drawn as Herdr's own
 # mods draw a capped list: a plain overflow_y_scroll() area, capped at
 # 320 px, round a column of the entries that keeps their height, in a box
-# with the bar laid over it. The slot under the box still takes the rest of
-# the tab, and is measured for the terminal's window, which follows it.
+# with the bar laid over it. The slot under the box, drawn by slot(), as
+# Terminal draws it, still takes the rest of the tab, and is measured for the
+# terminal's window, which follows it.
 # While the questions stand alone, the box is drawn the same way but takes
 # the whole tab, with no cap, and scrolls only what the tab cannot hold, and
 # there is no slot under it, for the terminal's window or its line.
 case_opened_questions_box_scrolls() {
-  local file=$ROOT/herdr/mods/needs-you/opened.js body want alone
+  local file=$ROOT/herdr/mods/needs-you/opened.js body slot want alone
   # conversation()'s code on one line, without comments, each call of a
   # chain straight after the one before it.
   body=$(mod_function "$(grep -v '^ *//' "$file")" 'function conversation(' | sed 's/^ *//' | tr -d '\n')
@@ -623,13 +624,17 @@ case_opened_questions_box_scrolls() {
   for want in '.when(o.entries.length > 0, (el) => el.child(div().relative().flex_none()' \
     '.child(v_flex().id("opened-entries").max_h(320).overflow_y_scroll().child(v_flex().flex_none()' \
     '.children(o.entries))).child(Scrollbar.vertical("opened-entries").mode("always").absolute().inset_0())))' \
-    '.child(v_flex().id("opened-slot").flex_1().min_h(0)' \
-    '.when(o.measure, (el) => el.on_size_change((size, cx) => view.slotSized(size, cx)))'; do
+    '.child(slot(view, o, t));'; do
     case $body in *"$want"*) ;; *) fail "conversation() does not have: $want" ;; esac
+  done
+  slot=$(mod_function "$(grep -v '^ *//' "$file")" 'function slot(' | sed 's/^ *//' | tr -d '\n')
+  for want in 'return v_flex().id("opened-slot").flex_1().min_h(0)' \
+    '.when(o.measure, (el) => el.on_size_change((size, cx) => view.slotSized(size, cx)))'; do
+    case $slot in *"$want"*) ;; *) fail "slot() does not have: $want" ;; esac
   done
   grep -qE '^import [{] ([^}]*, )?Scrollbar(, [^}]*)? [}] from "gpui-base";$' "$file" ||
     fail "opened.js does not import Scrollbar from gpui-base"
-  case ${body%%opened-slot*} in *'if (o.alone) {'*) ;;
+  case ${body%%slot(view, o, t)*} in *'if (o.alone) {'*) ;;
     *) fail "conversation() has no branch for questions that stand alone, before the slot: $body" ;; esac
   alone=${body#*if (o.alone) \{}
   alone=${alone%%\}*}
@@ -790,8 +795,8 @@ false' ] || fail "stillFolded() does not keep the box minimized only while every
   ! grep -qE '^import |require\(|process\.' <<<"$(grep -v '^ *//' "$ROOT/herdr/mods/needs-you/fold.js")" ||
     fail "fold.js imports something, or reads the process it runs in, so node cannot run it as Herdr does"
   main=$(needs_you_main)
-  grep -qxF 'import { stillFolded, standsAlone } from "./fold.js";' <<<"$main" ||
-    fail "main.js does not import stillFolded and standsAlone from fold.js"
+  grep -qxF 'import { stillFolded, standsAlone, tabTerminal } from "./fold.js";' <<<"$main" ||
+    fail "main.js does not import stillFolded, standsAlone and tabTerminal from fold.js"
   case $(mod_method "$main" 'lookOpen(') in
     *'if (this.folded !== null && !stillFolded(this.folded, idsOf(ofCard(this.questions, open.card)))) {'*'this.folded = null;'*) ;;
     *) fail "lookOpen() does not open the box for good once a question it did not hold is listed" ;;
@@ -850,7 +855,10 @@ false' ] || fail "standsAlone() does not hold only while a question waits and no
 # lookOpen() opens both when another card opens, or none, and so do
 # ← Needs you and Esc, by back(), and Next needing you, so that a card left
 # and opened again within one look starts open too. The opened agent draws
-# them minimized only for the card they were minimized on.
+# them minimized only for the card they were minimized on. Each card opens
+# on Conversation, whichever tab showed before: init() starts there,
+# lookOpen() goes back to it when another card opens, or none, and the
+# opened agent shows it for a card other than the one last looked at.
 case_opened_agent_starts_open_again() {
   local main body name want
   main=$(needs_you_main)
@@ -858,9 +866,13 @@ case_opened_agent_starts_open_again() {
     *) fail "init() does not start with the box and the brief open" ;; esac
   body=$(mod_method "$main" 'lookOpen(' | awk '/^    if \(key !== this.openKey\) \{$/{ on = 1 } on { print } on && /^    }$/{ exit }')
   [ -n "$body" ] || { fail "lookOpen() has no branch for another card opening"; return; }
-  for want in 'this.folded = null;' 'this.briefFolded = false;'; do
+  for want in 'this.folded = null;' 'this.briefFolded = false;' 'this.tab = "conversation";'; do
     case $body in *"$want"*) ;; *) fail "lookOpen() does not have, when another card opens: $want" ;; esac
   done
+  case $(mod_method "$main" 'init(') in *'this.tab = "conversation";'*) ;;
+    *) fail "init() does not start on Conversation" ;; esac
+  case $(mod_method "$main" 'openedOf(') in *'tab: mine ? this.tab : "conversation",'*) ;;
+    *) fail "openedOf() does not show Conversation for a card other than the one last looked at" ;; esac
   for name in back openNext; do
     case $(mod_method "$main" "$name(") in *'this.folded = null;'*'this.briefFolded = false;'*) ;;
       *) fail "$name() does not open the box and the brief" ;; esac
@@ -874,8 +886,8 @@ case_opened_agent_starts_open_again() {
 
 # The opened agent's part of the needs-you mod's docs file,
 # herdr/guide/mods/needs-you.md, says how to open an agent, what its header,
-# brief, Conversation and Trace show, how tall Conversation's questions get
-# before they scroll, how Minimize and Expand fold them and the brief, what
+# brief, Conversation, Trace and Terminal show, how tall Conversation's
+# questions get before they scroll, how Minimize and Expand fold them and the brief, what
 # Esc does, and what shows for a step the card has not reached or its log
 # has nothing for. It names linear place, which the
 # slices under the brief come from. It names every key of the Trace, as the
@@ -891,7 +903,7 @@ case_herdr_readme_says_what_the_opened_agent_shows() {
     case $handoffs in *"\`$want\`"*) ;; *) fail "herdr/guide/hand-offs/stuck-agents.md does not name \`$want\`" ;; esac
   done
   [ -n "$part" ] || { fail "$doc has no part called The opened agent"; return; }
-  for want in 'Brief me & open →' 'ocnus.open' 'header' 'Brief' 'Refresh' 'Conversation' 'Trace' 'Esc' \
+  for want in 'Brief me & open →' 'ocnus.open' 'header' 'Brief' 'Refresh' 'Conversation' 'Trace' 'Terminal' 'Esc' \
     '← Needs you' 'Next needing you →' 'not reached' 'not logged' 'No PR yet' 'Making a brief…' 'linear place' '320 px' \
     'Minimize' 'Expand' \
     'No agent is running for this card.' "Session ended: the card merged and ocnus's watch finished its task." \
@@ -930,4 +942,90 @@ case_opened_pull_name_names_github_and_gitlab_links() {
 acme/sub/api!12
 acme/api!3
 https://example.com/acme/api' ] || fail "pullName gave: $out"
+}
+
+# The opened agent has a third tab, Terminal, after Conversation and Trace,
+# which shows the card's terminal over the whole tab, with no question box,
+# in the one window Conversation lays over its slot. Which terminal each tab
+# shows is tabTerminal() in fold.js, which node runs here: Trace none,
+# Conversation none while its questions stand alone and otherwise the
+# terminal, and Terminal the terminal task log gives, whatever the
+# questions, so a running agent's while a question waits, and the tab's own
+# shell while no agent runs and the tab is open. With none, as once the tab
+# is closed, Terminal draws the same slot as Conversation, with its line.
+# terminal() in main.js gives what tabTerminal() says, show() keeps
+# "terminal", and leaving the card from any tab closes the window. The
+# sample `herdr-app check` draws has Terminal on a card that asks, on a
+# parked card with its tab's shell, on one with its tab closed and on a
+# merged one.
+case_opened_terminal_tab_shows_the_terminal_alone() {
+  local dir=$ROOT/herdr/mods/needs-you out main opened body want name sample at_c at_tr at_te
+  out=$(fold_js '
+const asking = [{ id: "44", running: true, parked: false }];
+const parked = [{ id: "48", running: false, parked: true }];
+console.log(tabTerminal("terminal", "t4", asking));
+console.log(tabTerminal("terminal", "t4", []));
+console.log(tabTerminal("terminal", "t17", parked));
+console.log(tabTerminal("conversation", "t17", parked));
+console.log(tabTerminal("terminal", null, parked));
+console.log(tabTerminal("terminal", "", asking));
+console.log(tabTerminal("terminal", "t5", asking));
+console.log(tabTerminal("trace", "t4", asking));
+console.log(tabTerminal("conversation", "t4", asking));
+console.log(tabTerminal("conversation", "t4", []));
+console.log(tabTerminal("conversation", null, asking));') || { fail "$out"; return; }
+  [ "$out" = 't4
+t4
+t17
+null
+null
+null
+t5
+null
+t4
+t4
+null' ] || fail "tabTerminal() does not give Terminal the terminal whatever the questions, Trace none, and Conversation none while its questions stand alone: $out"
+
+  main=$(needs_you_main)
+  grep -qxF 'import { stillFolded, standsAlone, tabTerminal } from "./fold.js";' <<<"$main" ||
+    fail "main.js does not import tabTerminal from fold.js"
+  case $(mod_method "$main" 'terminal(') in
+    *'return tabTerminal(this.tab, this.log?.terminal, ofCard(this.questions, open.card));'*) ;;
+    *) fail "terminal() does not give the terminal tabTerminal() says the tab showing has" ;; esac
+  case $(mod_method "$main" 'show(') in
+    *'this.tab = tab === "trace" || tab === "terminal" ? tab : "conversation";'*'place(this);'*) ;;
+    *) fail "show() does not keep \"terminal\" and put the window where it goes" ;; esac
+  for name in back openNext close; do
+    case $(mod_method "$main" "$name(") in *'shut(this);'*) ;; *) fail "$name() does not close the terminal's window" ;; esac
+  done
+
+  opened=$(grep -v '^ *//' "$dir/opened.js")
+  # Conversation, Trace and Terminal, in that order, each lit by its name.
+  body=$(mod_function "$opened" 'function tabs(')
+  at_c=$(printf '%s\n' "$body" | grep -nF '.child(tab("opened-tab-conversation", "Conversation", on === "conversation", "conversation"))' | cut -d: -f1)
+  at_tr=$(printf '%s\n' "$body" | grep -nF '.child(tab("opened-tab-trace", "Trace", on === "trace", "trace"))' | cut -d: -f1)
+  at_te=$(printf '%s\n' "$body" | grep -nF '.child(tab("opened-tab-terminal", "Terminal", on === "terminal", "terminal"))' | cut -d: -f1)
+  [ -n "$at_c" ] && [ -n "$at_tr" ] && [ -n "$at_te" ] && [ "$at_c" -lt "$at_tr" ] && [ "$at_tr" -lt "$at_te" ] ||
+    fail "tabs() does not draw Conversation, Trace and Terminal in that order, each lit by its own name: $body"
+  # Terminal's body is the slot alone, the one Conversation draws.
+  body=$(mod_function "$opened" 'export function opened(')
+  case $body in *'if (o.tab === "terminal") body = slot(view, o, t);'*) ;;
+    *) fail "opened() does not draw the slot alone as Terminal's body: $body" ;; esac
+  case $(mod_function "$opened" 'function conversation(') in *'.child(slot(view, o, t));'*) ;;
+    *) fail "conversation() does not draw the same slot() as Terminal" ;; esac
+  [ "$(printf '%s\n' "$opened" | grep -c 'id("opened-slot")')" = 1 ] || fail "opened.js draws opened-slot other than in slot()"
+  body=$(mod_function "$opened" 'function slot(')
+  for want in 'v_flex().id("opened-slot").flex_1().min_h(0)' \
+    '.when(o.measure, (el) => el.on_size_change((size, cx) => view.slotSized(size, cx)))' \
+    'line = log.word === MERGED ? ENDED : log.word === CLOSED ? CLOSED_ENDED : NO_AGENT;'; do
+    case $body in *"$want"*) ;; *) fail "slot() does not have: $want" ;; esac
+  done
+  case $body in *entries*) fail "slot() draws the card's questions: $body" ;; esac
+
+  sample=$(awk '/^const SAMPLE = /{ on = 1 } on { print } on && /^};/{ exit }' "$dir/main.js")
+  for want in '{ card: "ABC-4", log: "asking", tab: "terminal", brief: "made", slices: "slice" }' \
+    '{ card: "ABC-17", log: "parked", tab: "terminal" }' '{ card: "ABC-17", log: "closed", tab: "terminal" }' \
+    '{ card: "ABC-9", log: "merged", tab: "terminal",'; do
+    case $sample in *"$want"*) ;; *) fail "the sample does not have: $want" ;; esac
+  done
 }
