@@ -271,18 +271,16 @@ STACK_NEEDS_QUERY='query($filter: IssueFilter, $first: Int) {
 # The cards that block each of some cards, as $needs is for STACK_BELOW_DEF,
 # or a failure, saying why on stderr, when Linear cannot be asked or its
 # answer read. It asks Linear once, for no more than STACK_NEEDS_CARDS of
-# them, and leaves out an ID that is not a card ID.
+# them, by their IDs (CARDS_NAMED_DEF, in linear.sh), and leaves out an ID
+# that is not a card ID.
 #   stack_needs <the card IDs, as a JSON list>
 stack_needs() {
   local key vars data
   key=$(linear_saved_key) || return 1
-  vars=$(jq -c --argjson first "$STACK_NEEDS_CARDS" '
+  vars=$(jq -c --argjson first "$STACK_NEEDS_CARDS" "$CARDS_NAMED_DEF"'
     [.[] | strings | ascii_upcase | select(test("^[A-Z][A-Z0-9]*-[0-9]+$"))] | unique | .[:$first]
     | select(length > 0)
-    | {first: $first,
-       filter: {or: (group_by(sub("-[0-9]+$"; ""))
-         | map({team: {key: {eq: (.[0] | sub("-[0-9]+$"; ""))}},
-                number: {in: map(sub("^.*-"; "") | tonumber)}}))}}' <<< "$1" 2>/dev/null) || return 1
+    | {first: $first, filter: cards_named}' <<< "$1" 2>/dev/null) || return 1
   [ -n "$vars" ] || { printf '{}\n'; return 0; }
   data=$(linear_ask "$key" "$STACK_NEEDS_QUERY" "$vars") || return 1
   printf '%s' "$data" | jq -ce '
