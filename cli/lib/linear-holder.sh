@@ -35,6 +35,13 @@
 #             none. A handover, which refuses such a card, writes none
 #   log       the card's hand-offs, oldest first, as one string of JSON
 #             (log_export), so that Linear keeps it as it was given
+#   from      the machine the holder picked the card up from, or took it
+#             from with task pickup --take (handover.sh)
+#   taken     the machines the card was taken from before a run took over
+#             one that had ended, which keeps them in place of from and of
+#             the log's rows, so that each of them still sees the card was
+#             taken from it (holder_sync, holder_took); each later write
+#             keeps it, a handover's too
 #
 # The attachment is the only thing ocnus writes on a card for a handover:
 # no comment, no status and nothing else on it changes.
@@ -264,14 +271,17 @@ holder_ended() {
 
 # Whether the machine the attachment's metadata $1 names took the card from
 # this one, named $2, or from a machine that had it from this one: the
-# attachment says it came from here, or its log holds a row first recorded
-# here, as a take carries the whole log of the machine it took the card
-# from. A machine named in an attachment that holds neither had the card
-# from somewhere else, as one that wrote it up while this one never held it
-# in Linear, and took nothing from here.
+# attachment says it came from here, or names this machine in taken, as a
+# run that took over one that had ended keeps the machines the card was
+# taken from (holder_sync), or its log holds a row first recorded here, as
+# a take carries the whole log of the machine it took the card from. A
+# machine named in an attachment that holds none of them had the card from
+# somewhere else, as one that wrote it up while this one never held it in
+# Linear, and took nothing from here.
 #   holder_took <the attachment's metadata> <this machine's name>
 holder_took() {
   [ "$(jq -r --arg me "$2" '.from == $me
+    or ((.taken // []) | if type == "array" then any(.[]; . == $me) else false end)
     or ((.log // "[]") | (fromjson? // []) | if type == "array" then any(.[]; type == "object" and .origin == $me) else false end)' \
     <<< "$1" 2>/dev/null)" = true ]
 }
@@ -302,6 +312,21 @@ holder_elsewhere() {
   fi
 }
 
+# The jq of a run that takes the card over from one that has ended, on the
+# ended run's metadata, for the machine $machine that takes it over: it
+# comes from nowhere, but keeps the machines the card was taken from, in
+# taken, without repeats. They are each that holder_took counts, by its
+# from, its taken and the origins of its log's rows, but the machine whose
+# run ended, which gave the card up when its run ended, and the one that
+# takes it over, which holds it now. Both holder_sync and task_handover
+# (handover.sh) take a card over so.
+HOLDER_TAKE_OVER='def take_over($machine):
+  .machine as $ended
+  | ((.taken // [] | if type == "array" then . else [] end) + [.from]
+      + ((.log // "[]") | (fromjson? // []) | if type == "array" then map(objects | .origin) else [] end)
+    | map(select(type == "string" and length > 0 and . != $machine and . != $ended)) | unique) as $taken
+  | del(.from, .taken) + (if $taken == [] then {} else {taken: $taken} end);'
+
 # Bring the card's attachment up to date once a row of it is recorded here:
 # held by this machine, at the card's latest hand-off, with its whole log
 # (log_export), and in the build phase with each repo of its task, its
@@ -318,7 +343,14 @@ holder_elsewhere() {
 # even when the run that ended had taken the card from here. The attachment
 # then carries this machine's log alone, as at any hand-off here, since the
 # rows of the run that ended are no part of this run's, and a log with rows
-# this machine lacks would stop each hand-off after it. Nor does it write
+# this machine lacks would stop each hand-off after it. So it keeps the
+# machines the card was taken from in taken instead: each that holder_took
+# counts in the run that ended, by its from, any taken it had and each
+# machine with a row in its log, but the machine whose run ended, which
+# gave the card up when its run ended, and this one, which holds it now.
+# Each of them still sees that the card was taken from it, though the log
+# holds none of its rows, and later writes keep taken, as task pickup and
+# task handover do too (handover.sh). Nor does it write
 # when this machine released the card, nor when the attachment's log has
 # hand-offs this machine lacks, as once a pickup here stopped part way: the
 # write would lose them. Once it has written the attachment, the card's
@@ -393,11 +425,12 @@ holder_sync() {
     ! handover_stacked "$name" "$card" || stack=$HANDOVER_WHY
   fi
   at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-  # A run that took the card over from one that ended comes from nowhere.
+  # A run that took the card over from one that ended (HOLDER_TAKE_OVER).
   if ! meta=$(jq -cn --argjson old "${old:-null}" --arg machine "$me" --arg at "$at" --arg step "$step" \
       --arg status "$status" --arg next "$next" --argjson repos "$repos" --arg log "$log" --argjson claim "$claim" \
       --arg stack "$stack" '
-      ($old // {} | if $claim then del(.from) else . end | del(.stack)) + {machine: $machine, released: false, at: $at,
+      '"$HOLDER_TAKE_OVER"'
+      ($old // {} | if $claim then take_over($machine) else . end | del(.stack)) + {machine: $machine, released: false, at: $at,
         step: $step, status: $status, next: (if $next == "" then null else $next end), repos: $repos}
         + (if $stack == "" then {} else {stack: $stack} end) + {log: $log}' 2>/dev/null); then
     holder_note "could not put $card's attachment together, so it was not brought up to date in Linear."
@@ -500,13 +533,19 @@ holder_unheld() {
 # a branch origin does not have, in the default branch, has nothing to push,
 # and a wip ref an earlier hand-off left for it goes (wip_drop). Any other is
 # pushed to refs/ocnus/wip/<branch> (wip_push), unless the wip ref is at its
-# HEAD already. The list goes in HOLDER_REPOS, as JSON. It fails, saying why
+# HEAD already. A wip ref at a commit the branch here never had (wip_ours, in
+# handover.sh), as one a take left, is neither pushed over nor deleted.
+# When the worktree has commits to push, they are not pushed, saying so,
+# and the list names none of the task's repos, so that a take refuses the
+# card (task_pickup) rather than make its task without them, from the
+# default branch or with that repo left out; when it has none, its entry
+# is as it would be with no wip ref. The list goes in HOLDER_REPOS, as JSON. It fails, saying why
 # in HOLDER_WHY, at the first worktree it cannot read or push, having pushed
 # those before it.
 #   holder_repos <space> <card ID, in upper case>
 HOLDER_REPOS='[]' HOLDER_WHY=''
 holder_repos() {
-  local name=$1 card=$2 dir tdir f repo branch head out onorigin wip base on push repos='[]' n=0
+  local name=$1 card=$2 dir tdir f repo branch head out onorigin wip base on push repos='[]' n=0 left=0
   HOLDER_REPOS='[]' HOLDER_WHY=''
   if ! dir=$(cd -P "$SPACES/$name" 2>/dev/null && pwd); then
     HOLDER_WHY="there is no space called '$name' here"
@@ -554,7 +593,15 @@ holder_repos() {
         push=0
       fi
     fi
-    if [ "$push" = 1 ]; then
+    if ! wip_ours "$f" "$branch" "$wip" "$head"; then
+      if [ "$push" = 1 ]; then
+        left=1
+        holder_note "origin's refs/ocnus/wip/$branch is at $wip, a commit $branch here never had, as one a take left from the machine $card came from, so it was left, and ${f#"$dir"/}'s commits were not pushed there. Look at it with: git -C $repo fetch origin refs/ocnus/wip/$branch, then git -C $repo log FETCH_HEAD. Once it holds nothing you need, delete it with: git -C $repo push --no-verify origin :refs/ocnus/wip/$branch, and the next hand-off pushes them."
+      else
+        holder_note "origin's refs/ocnus/wip/$branch is at $wip, a commit $branch here never had, as one a take left from the machine $card came from, so it was left, though origin has every commit of ${f#"$dir"/}'s. Look at it with: git -C $repo fetch origin refs/ocnus/wip/$branch, then git -C $repo log FETCH_HEAD. Once it holds nothing you need, delete it with: git -C $repo push --no-verify origin :refs/ocnus/wip/$branch"
+      fi
+      push=0
+    elif [ "$push" = 1 ]; then
       if ! wip_push "$f" "$branch" "$wip" "$head"; then
         HOLDER_WHY="could not push ${f#"$dir"/}'s commits to refs/ocnus/wip/$branch on origin (git says why above)"
         return 1
@@ -574,6 +621,10 @@ holder_repos() {
     HOLDER_WHY="$card's task, ${tdir#"$dir"/}, has no worktree"
     return 1
   fi
+  if [ "$left" = 1 ]; then
+    holder_note "$card's attachment in Linear names none of its task's repos, as a worktree's commits were not pushed, so that a take refuses it rather than make its task without them."
+    repos='[]'
+  fi
   HOLDER_REPOS=$repos
 }
 
@@ -592,12 +643,19 @@ holder_repos() {
 # handover is left to the command's own checks, which refuse it; but with
 # --new, which begins a run of the card whatever its rows say, it stops,
 # as handed over (handed_over_why), unless Linear says the run of it there
-# has ended, asking nothing more and recording nothing.
+# has ended, asking nothing more and recording nothing. The attachment's
+# metadata it read goes in HOLDER_META, or nothing when it read none, so
+# that a command that writes the attachment next, as task handover does,
+# keeps what it does not change without asking Linear again. HOLDER_UNREAD
+# is 1 when it asked Linear and got no answer, and 0 otherwise, so that
+# such a command can tell a card with no attachment from one whose
+# attachment could not be read.
 #   holder_check <space> <card ID, in upper case> [--new]
+HOLDER_META='' HOLDER_UNREAD=0
 holder_check() {
   local name=$1 card=$2 new=0 me='' meta='' holder=''
   [ "${3:-}" != --new ] || new=1
-  HOLDER_WHY=''
+  HOLDER_WHY='' HOLDER_META='' HOLDER_UNREAD=0
   if handed_over "$name" "$card"; then
     [ "$new" = 1 ] || return 0
     HOLDER_WHY="$(handed_over_why "$name" "$card")"
@@ -607,10 +665,12 @@ holder_check() {
   fi
   me=$(holder_on) || return 0
   if ! meta=$(holder_read "$card" 2>&1); then
+    HOLDER_UNREAD=1
     holder_note "could not ask Linear who holds $card, so it is taken to be this machine's still: $(first_sentence "$meta")."
     return 0
   fi
   [ -n "$meta" ] || return 0
+  HOLDER_META=$meta
   holder=$(jq -r '.machine' <<< "$meta" 2>/dev/null) || holder=''
   [ "$holder" != "$me" ] || return 0
   if holder_ended "$meta" && { [ "$new" = 1 ] || ! holder_took "$meta" "$me"; }; then

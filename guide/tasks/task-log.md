@@ -19,6 +19,8 @@ Its breakdown row has a line under it that says the setting approved it:
     approved: by the setting (ocnus approval --breakdown off), not the human
 ```
 
+A send-back to the build step that the setting made, with the rebuild approval off, has a line under its review row the same way, which names the rebuild approval: `approved: by the setting (ocnus approval --rebuild off), not the human` (see [Setting up a machine: the rebuild approval](../setting-up/rebuild-approval.md)).
+
 Under each row, `task log` also says what the card's agents used in the step that row ended.
 At the end it says what the step the card is in has used so far, and what the card has used in all:
 
@@ -74,11 +76,14 @@ With `--json` it prints one line, `{"spaces": [...]}`: each space's part is what
 
 With `--json`, each card also has what the card list shows of it, among them `close`, whether its row in Agents has Close, and `closing`, whether a close waits for the card in herdr-core (see [The card list](../../herdr/guide/mods/card-list.md#the-card-list) and [Hand-offs: stuck and stopped agents](../../herdr/guide/hand-offs/stuck-agents.md)).
 Among them too is its `below`, the card it is built on, which is the slice below a stacked slice (see [Tasks: stacking slices](stacking-slices.md)) and `null` for any other card, so that the card list can draw it under that card.
+And among them is its `waits`, the slice below whose pull request the card's pr step waits on, as below, and `null` for any other card, so that the card list can name it on the card's row.
 And among them is its `parked`, `true` while the card waits on you with no agent running and a session ocnus can continue, as [`task resume`](task-resume.md) continues one, so that the card list keeps its row in Agents, and a click on it resumes the card.
 A parked card is not running, and shows as waiting on you, with the word of its question, Asking, Approve? or Merge?, never as an agent not running, but for its pull requests, as below.
 And among them is its `outdated`, `true` while its agent is out of date, as below, so that the card list can say so on its row.
+So is its `unread`, the label of its agent while the agent can't be read, as below, and `null` otherwise, which the card list shows on its row.
 
 It also asks Herdr what each card's agent is doing, and says so when the agent needs you or is not getting on with its step: waiting in its tab on a permission prompt, a question or a sign-in, hit an error, stopped without handing off, waiting on you in its chat since you dismissed its question, not running, or still working 10 minutes after it asked you a question.
+When a program in the card's tab reports no status, so that ocnus cannot tell what its agent is doing, while its step is under way or it waits on your answer to its agent's question, it says that its agent can't be read, and what you can do: answer the question in its tab, or look there, or end what runs there so that the card can be resumed.
 That shows in place of where the card stands, and as the last line of the card's own log.
 It is read from herdr-core each time and never stored, so it shows with the Herdr app closed too.
 See [herdr/guide/hand-offs/stuck-agents.md](../../herdr/guide/hand-offs/stuck-agents.md).
@@ -99,6 +104,14 @@ Nor is a card that `task restart` would refuse, since the mark names it: one tha
 
 A card that ocnus's watch asked you about, because a canceled card holds it (see [Tasks: the chain](the-chain.md)), has no agent: its question shows in place of where it stands, as `waiting on the human:` and the question, in the list, in the card's own log and in the Steps and Cards panels, until the card starts or you answer it.
 
+A stacked slice whose pr step waits for the pull request of the slice below to open, `pr` `waiting` (see [Tasks: stacking slices](stacking-slices.md)), waits on that slice, not on you.
+Its row reads `pr  waiting`, and while the card still waits, the line under it says how long it has waited, naming the slice below as the card's stack does: `waiting on ABC-101's pull request for 12m 20s`.
+In `--json` that line is `waiting_below`, of the card, of its row and of its line in the list, and `waiting` stays `null`, since `waiting` is only ever a wait on you, which the Steps panel draws in the colour of a card that needs you.
+The list says where the card stands the same way, `waiting on ABC-101's pull request`, and never shows it as stuck or as an agent not running, whether its tab is open or the wait has parked it.
+The row after the wait, once ocnus's watch has resumed the card, is timed as that wait, `waited 30m 00s for ABC-101's pull request`, never as a wait on you or as a time that includes one, and in `--json` its `kind` is `below`.
+The pr step stays open while the card waits, as `task events` and `host report --card` count a step's time, and the Trace in the opened agent gives the wait no room, as it gives none to the time before `task start`.
+Once the card's stack no longer names the slice below, the wait is for `the pull request below`.
+
 While a card's pull requests wait on you to merge them, `task log` also says when what should happen for them cannot.
 When one is closed without merging, or in conflict with its default branch, and the card has no agent running to wake, since its tab is closed or its shell is back in the foreground, it names the pull request and says so: `acme/api#7 in conflict, no agent running`.
 A parked card says so too, until ocnus's watch has resumed it with what it saw.
@@ -116,12 +129,18 @@ Its `summary:` says which path it took and what decided it:
 | `Took the quick path, since task new was given --quick.` | `task new` was run with `--quick`. |
 | `Took the quick path, since task new was given --quick. Put the quick label of the Flow group on the card.` | `task new` was run with `--quick` on a card with no label in the `Flow` group, and put the `quick` label on it in Linear (see [Tasks: quick cards](quick-cards.md#the-quick-label)). |
 | `Took the quick path, since task new was given --quick and the card's Flow label is quick.` | `task new` was run with `--quick` on a card with the `quick` label of the `Flow` group. |
+| `Took the quick path, since task new was given --quick, which wins over the card's Flow label, research.` | `task new` was run with `--quick` on a card with the `research` label of the `Flow` group. |
 | `Took the quick path, since the card's Flow label is quick.` | The card has the `quick` label of the `Flow` group, and `task new` was run without `--quick`, as Start runs it (see [Tasks: quick cards](quick-cards.md#the-quick-label)). |
 | `Took the full write-up, since its build step handed it back for one.` | The card's build step handed it back for the full write-up, whatever its label says. |
-| `Took the full write-up, since the quick path was taken for it already, and only --quick takes it again.` | The card has the `quick` label of the `Flow` group, and the quick path was taken for it since its last start, which sets the label aside (see [Tasks: quick cards](quick-cards.md#the-quick-label)). |
+| `Took the full write-up, since the quick path was taken for it already, and only --quick takes it again.` | The card has a label of the `Flow` group, or is typed `research`, and the quick path was taken for it since its last start, which sets the label and the type aside (see [Tasks: quick cards](quick-cards.md#the-quick-label)). |
+| `Took the full write-up, since its research step was taken already, and only --research takes it again.` | The card has a label of the `Flow` group, or is typed `research`, its research step handed it on to define since its last start, which sets the label and the type aside, and its research task is gone (see [Tasks: research before the write-up](research-cards.md)). |
 | `Took the full write-up, since neither the card's Flow label nor --quick asked for the quick path.` | Neither did. |
 | `Took the research step first, since task new was given --research.` | `task new` was run with `--research` (see [Tasks: research before the write-up](research-cards.md)). |
-| `Took the research step first, since the card is typed research.` | The card is typed `research` in Linear, and `task new` was run without `--quick` or `--research`. |
+| `Took the research step first, since task new was given --research. Put the research label of the Flow group on the card.` | `task new` was run with `--research` on a card with no label in the `Flow` group, and put the `research` label on it in Linear. |
+| `Took the research step first, since task new was given --research and the card's Flow label is research.` | `task new` was run with `--research` on a card with the `research` label of the `Flow` group. |
+| `Took the research step first, since task new was given --research, which wins over the card's Flow label, quick.` | `task new` was run with `--research` on a card with the `quick` label of the `Flow` group. |
+| `Took the research step first, since the card's Flow label is research.` | The card has the `research` label of the `Flow` group, and `task new` was run without `--quick` or `--research`, as Start runs it. |
+| `Took the research step first, since the card is typed research.` | The card is typed `research` in Linear, with no `research` label, and `task new` was run without `--quick` or `--research`. |
 
 When `task new` could not read the card's labels, the row's `flags:` say why, and its label decided nothing:
 

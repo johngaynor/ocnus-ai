@@ -8,6 +8,7 @@
   While the app is open, its tabs in the space are read too, so a tab opened before ocnus labelled its terminals is still found.
   For each terminal in the tab, `hc` says what the agent last reported.
   When the tab has several, the most urgent counts.
+  While the card waits on its agent's question, or on the pull request below, an agent whose turn has ended since, as its turn file says, counts as idle, though `hc` says it is working while a background shell its session started runs (see [Tasks: the turn hooks](../../../guide/tasks/turn-ends.md)).
   What `task log` says:
 
   | When | It shows |
@@ -17,7 +18,9 @@
   | A step is under way, and the agent's turn has ended without a hand-off | agent stopped without handing off |
   | You dismissed the agent's question with `Something else / dismiss` in Needs you, the latest hand-off is that answer, and the agent's turn has ended, as it waits for you to type in its chat | question dismissed: waiting on you in its chat |
   | A step is under way, and the tab is closed, or its shell is back in the foreground: the agent has exited or never started | agent not running |
-  | The card waits on its agent's question, and its tab has read as working for 10 minutes or more since the agent asked, by when hc says its status last changed, whatever keeps it so, such as a shell its session left running | agent still working since it asked |
+  | A step is under way, and a program in the tab reports no status, or hc cannot answer for a terminal there, so that ocnus cannot tell what the agent is doing | `agent can't be read: look in its tab, or end what runs there, then run: ocnus task resume <space> <card>` |
+  | The card waits on its agent's question, but for the `pr` step's wait for the merge, and the same holds | `agent can't be read: answer it in its tab, or end what runs there so ocnus can resume it with your answer` |
+  | The card waits on its agent's question, and its tab has read as working for 10 minutes or more since the agent asked, by when hc says its status last changed, whatever keeps it so, such as a shell left running by a session with no turn file to say its turn has ended | agent still working since it asked |
   | The pull requests wait on you, ocnus's watch saw one closed without merging, and no agent is running to wake: the tab is closed, or its shell is back in the foreground, and the watch has not resumed the card, as it resumes a parked one | `acme/api#7 closed without merging, no agent running`, naming each one closed |
   | The same, with one in conflict with its default branch | `acme/api#7 in conflict, no agent running`, naming each one in conflict |
   | The pull requests wait on you, and nothing can watch them: ocnus's watch is not running, or it cannot ask GitHub | `nothing watching its pull requests:` and why: `herdr-core not running`, `Herdr's hc not installed`, `ocnus's watch not running`, or what `gh` said, such as that it needs signing in |
@@ -25,6 +28,7 @@
 
   A step is under way when the latest hand-off is an answer, but for an answer to the watch's question, which no agent takes, or `done` with a step an agent runs next.
   An answer of `Something else / dismiss` counts in any case and with spaces around it, and once you type in the agent's chat, the agent shows as for any other step under way: nothing while it works, and stopped without handing off if its turn ends after it records your words as another answer.
+  A stacked slice whose pr step waits for the pull request of the slice below to open, its latest hand-off `pr` `waiting`, is not taken for a step under way, since it waits on that slice alone, so it is never called stopped or not running, whether its tab is open or the wait has parked it, and it shows as waiting on that slice's pull request, as `waiting on ABC-101's pull request` (see [Tasks: `task log`](../../../guide/tasks/task-log.md)).
   A card waiting on you, failed, approved and not yet started, or merged has none, so it shows as before unless its agent is blocked or hit an error.
   One exception is a card waiting on its agent's question whose tab has read as working for 10 minutes since its agent asked, which shows so, even when its pull requests wait on you.
   The Orchestrate chat names what holds such a card with [`task shells`](../../../guide/tasks/task-shells.md), and ends a shell its session left running once you say yes (see [Tasks: the Orchestrate chat](../../../guide/tasks/the-orchestrate-chat.md)).
@@ -38,11 +42,11 @@
   The next pass whose call works, or that asks GitHub nothing, removes it, and it goes with the others once no card waits.
   `~/.config/ocnus/merges/.ready`, the time the watch's last catch-up began, stays.
   A watch that has not begun a pass in the last 3 minutes is not running, and what it saw longer ago than that is not counted.
-  For 15 seconds after `task new` or `task start` records its start the agent is still starting, so it is not yet called stopped or not running.
-  A program in the tab that reports nothing, or a terminal hc cannot answer for, says nothing either way.
+  For 15 seconds after `task new` or `task start` records its start the agent is still starting, so it is not yet called stopped, not running or can't be read.
+  On a card that is failed, approved and not yet started, or merged, or whose pull requests wait on you, a program in the tab that reports nothing, or a terminal hc cannot answer for, says nothing either way.
   The plain list shows it in place of where the card stands, with how long it has been so, counted from when the agent's status last changed, or else from the latest hand-off, and for the pull requests and an agent still working since it asked always from the latest hand-off.
   A card's own log ends with `now:` and the same.
-  `--json` gives each card an `agent`: null, or its `state` (`blocked`, `error`, `stopped`, `dismissed`, `not running`, `busy`, still working since it asked, `closed`, `conflict`, `unwatched` or `asked`, the watch's question), its `kind` (`permission`, `question`, `auth` or null), its `tab` (null when closed, and for `asked`, which has no agent), its `label`, `for`, `seconds` and `pulls`: the URLs of the pull requests its label names, an empty list for any state but `closed` and `conflict`.
+  `--json` gives each card an `agent`: null, or its `state` (`blocked`, `error`, `stopped`, `dismissed`, `not running`, `unread`, its agent can't be read, `busy`, still working since it asked, `closed`, `conflict`, `unwatched` or `asked`, the watch's question), its `kind` (`permission`, `question`, `auth` or null), its `tab` (null when closed, and for `asked`, which has no agent), its `label`, `for`, `seconds` and `pulls`: the URLs of the pull requests its label names, an empty list for any state but `closed` and `conflict`.
   The card's own `state`, `for` and `seconds` keep their meaning.
   With no card, `--json` gives `counts` too, beside `cards`: the nine steps in order, from `research` to `pr`, each with its `step`, its `count`, how many cards stand on it, its `marks`, one for each of those cards (`stuck`, `needs-human`, `ready` or `working`, most urgent first, and none at `start`), and its `text`, the count as the Step counts section shows it, such as `2 held` at `start` (see [The Step counts section](../mods/step-counts.md#the-step-counts-section)).
   Each of its `cards` has what the card list shows of it too (see [The card list](../mods/card-list.md#the-card-list)):
@@ -51,14 +55,16 @@
   |---|---|
   | `stand` | The step the card stands on, as the counts place it, so the card's row and its dot are on the same step: the step that comes next after one that is done, or the step that asked, was answered or failed |
   | `running` | `true` while a tab ocnus opened for the card is open for the phase going on: the tab its agent is looked for in, until the card has merged |
-  | `parked` | `true` while the card waits on you with no agent running and a session ocnus can continue, as `ocnus task resume` continues one: its latest hand-off is a question of its agent's, and the tab its agent is looked for in is closed or holds only its own shell |
-  | `word` | Its status in the card list, the first of these that holds: `Stuck` (any agent state but `blocked` and `asked`, or a step that failed), `Permission` (`blocked` on a permission prompt), `Approve?` (breakdown's question for the approval), `Asking` (`blocked` otherwise, or any other question but the wait for the merge, the watch's among them), `Merge?` (the pr step's wait for the merge) and `Working` (the card is running) |
-  | `mark` | The word's colour, as the marks of `counts` name them: `stuck` for Stuck, `ready` for a Merge? that is ready to merge, `working` for Working, and `needs-human` for the rest; `null` with no word |
-  | `need` | The word's place in the order of need: 0 for Stuck, 1 for Permission, Approve? and Asking, 2 for Merge? and 3 for Working; `null` with no word |
+  | `parked` | `true` while the card waits on you with no agent running and a session ocnus can continue, as `ocnus task resume` continues one: its latest hand-off is a question of its agent's, or the pr step's wait for the pull request of the slice below, and the tab its agent is looked for in is closed or holds only its own shell |
+  | `word` | Its status in the card list, the first of these that holds: `Stuck` (any agent state but `blocked` and `asked`, or a step that failed), `Permission` (`blocked` on a permission prompt), `Approve?` (breakdown's question for the approval), `Asking` (`blocked` otherwise, or any other question but the wait for the merge, the watch's among them), `Merge?` (the pr step's wait for the merge), `Waiting` (the pr step's wait for the pull request of the slice below to open) and `Working` (the card is running) |
+  | `mark` | The word's colour, as the marks of `counts` name them: `stuck` for Stuck, `ready` for a Merge? that is ready to merge, `working` for Waiting and Working, and `needs-human` for the rest; `null` with no word |
+  | `need` | The word's place in the order of need: 0 for Stuck, 1 for Permission, Approve? and Asking, 2 for Merge? and 3 for Waiting and Working; `null` with no word |
   | `below` | The ID of the card it is built on, the slice below a stacked slice, as `ocnus task stack` names it, which Agents draws the card's row under while both are running (see [Stacking slices](../../../guide/tasks/stacking-slices.md)); `null` for a card built on no other |
-  | `close` | `true` when the card's row in Agents has Close: the card is running, in its write-up phase, at research or in its build phase, and it is Stuck, or its agent's turn has ended in the tab it is looked for in (`idle` or `done`, or no agent running in the tab), or `closing` is `true` |
+  | `waits` | The ID of the slice below whose pull request a Waiting card waits on, as the card's stack names it, which its row in the card list names under its title; `null` for any other card |
+  | `close` | `true` when the card's row in Agents has Close: the card is running, in its write-up phase, at research or in its build phase, and it is Stuck, but for an agent that can't be read, or its agent's turn has ended in the tab it is looked for in (`idle` or `done`, or no agent running in the tab), or `closing` is `true` |
   | `closing` | `true` while a `task close` that ocnus started in herdr-core waits for the card's agent's turn to end: a live terminal named `ocnus-close-<card>` for a card in its write-up phase or for research, or `ocnus-close-build-<card>` for a card in its build phase, with the card in lower case, or `ocnus-close-asked-<id>` or `ocnus-close-build-asked-<id>` for the one that parks the card once its agent asks the question with that id (see [Tasks: `task close`](../../../guide/tasks/task-close.md)) |
   | `outdated` | `true` while an agent is in the tab the card's agent is looked for in, `working`, `blocked`, `idle`, `done` or with an `error`, and the session of the card's phase started before its phase's profile last changed, so that its row in the card list names `ocnus task restart` (see [Tasks: `task log`](../../../guide/tasks/task-log.md)) |
+  | `unread` | The agent's `label` while its `state` is `unread`, which says what you can do, for the card list to show under the card's title; `null` for any other card |
 
   - `stand`: `null` once its pull requests have merged, or once you have closed the card before it was built, at research or during its write-up (see [Hand-offs: cards closed before they are built](closed-cards.md)).
     A card at its research step stands on `research`, the first of the steps, and is counted there.
@@ -66,7 +72,7 @@
     `false` with no tab to look in.
     A researched card is running while its write-up tab is open, as any card in its write-up phase is.
     `false` for a parked card, though its tab may hold its own shell.
-  - `parked`: A parked card has no agent state but for its pull requests, as for any card with no agent running, `unwatched`, `closed` or `conflict`, so its `word` is otherwise its question's, Asking, Approve? or Merge?, and it has no Close.
+  - `parked`: A parked card has no agent state but for its pull requests, as for any card with no agent running, `unwatched`, `closed` or `conflict`, so its `word` is otherwise its question's, Asking, Approve? or Merge?, or Waiting for the pr step's wait for the pull request below, and it has no Close.
     Agents in the card list keeps its row, and a click on it resumes the card with `ocnus task resume` (see [The card list](../mods/card-list.md#the-card-list)).
     `false` with no tab to look in, for the watch's question, which no agent takes, and when Claude Code no longer keeps the session's transcript, or `claude` is not on the `PATH`.
   - `word`: `null` when none holds.

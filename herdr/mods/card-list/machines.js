@@ -1,0 +1,77 @@
+// The rows of Machines, the card list's view of the open cards under the
+// machine that holds each. It is apart from main.js, and imports nothing, so
+// that the tests can run it with node (test/handoff-cards.sh), as order.js
+// and search.js are. So it uses only what any JavaScript has: nothing of
+// Herdr's, and nothing of node's.
+//
+// A machine holds a card while `ocnus task ls --json` gives the card a
+// holder that has not released it. The view has a head row for each machine
+// that holds a card, this machine's first, then the others by name, each
+// followed by the cards it holds, and then the line No machine, followed by
+// the rest: the cards a machine has released, and those no machine holds.
+// The cards under a head, and under the line, come by ID, the highest number
+// first, as Linear's cards with no parent do.
+//
+// On the Dashboard, the cards are every space's, each with its space, so
+// that a machine's cards from every space come together under its head. Two
+// cards of one ID, in two spaces, come in the order of their spaces' names.
+
+// A card ID's team key and number.
+function idParts(id) {
+  const text = String(id ?? "").toUpperCase();
+  const m = text.match(/^(.*)-([0-9]+)$/);
+  return m ? [m[1], Number(m[2])] : [text, 0];
+}
+// Cards in the order of their rows: by team key, the highest first, then by
+// number, read as a number, the highest first, then by space.
+function cardOrder(a, b) {
+  const [ka, na] = idParts(a.id);
+  const [kb, nb] = idParts(b.id);
+  if (ka !== kb) return ka < kb ? 1 : -1;
+  if (na !== nb) return nb - na;
+  const sa = String(a.space ?? "");
+  const sb = String(b.space ?? "");
+  return sa < sb ? -1 : sa > sb ? 1 : 0;
+}
+
+// The machine that holds the card `k`, as `task ls` gives its holder, or
+// null when none does: no holder, or one that has released it.
+export function holderOf(k) {
+  const h = k?.holder;
+  return h && typeof h.machine === "string" && h.machine !== "" && h.released !== true ? h.machine : null;
+}
+
+// Machines' rows, from the open cards `cards`, as `task ls` lists them, each
+// with its space on the Dashboard, and `me`, this machine's name, as `task
+// ls` gives it, or null. `row` makes a card's row, as main.js draws it.
+//   - A head row for each machine that holds a card: { head, machine, title,
+//     word, holds }, with the machine's name as its title, so that a search
+//     for it finds its cards, "this machine" as its word for this machine's,
+//     and how many cards it holds, as "2 cards".
+//   - Under it, the row of each card it holds.
+//   - Then, when any card is left, { loose, text } with No machine, and the
+//     row of each card left.
+// The cards given are left as they are.
+export function machineRows(cards, me, row) {
+  const list = (Array.isArray(cards) ? cards : []).filter((k) => typeof k?.id === "string");
+  const held = new Map();
+  const loose = [];
+  for (const k of list) {
+    const m = holderOf(k);
+    if (m === null) loose.push(k);
+    else held.set(m, [...(held.get(m) ?? []), k]);
+  }
+  const names = [...held.keys()].sort((a, b) => (a === me ? -1 : b === me ? 1 : a < b ? -1 : a > b ? 1 : 0));
+  const rows = [];
+  for (const name of names) {
+    const mine = held.get(name).sort(cardOrder);
+    rows.push({ head: true, machine: name, title: name, word: name === me ? "this machine" : "",
+      holds: mine.length === 1 ? "1 card" : `${mine.length} cards` });
+    for (const k of mine) rows.push(row(k));
+  }
+  if (loose.length) {
+    rows.push({ loose: true, text: "No machine" });
+    for (const k of loose.sort(cardOrder)) rows.push(row(k));
+  }
+  return rows;
+}

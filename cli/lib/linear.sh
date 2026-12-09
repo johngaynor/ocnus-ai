@@ -655,8 +655,9 @@ CARD_QUERY='query($team: String!, $number: Float!) {
 # The label group a card's type is in. sdlc-define sets the type there.
 TYPE_GROUP=Type
 # The label group that says which path a card's write-up takes: its quick
-# label has `task new` take the quick path (task_new, in task.sh). The human
-# makes the group and its label in Linear, as they make the Type group.
+# label has `task new` take the quick path, and its research label start the
+# card at the research step (task_new, in task.sh). The human makes the
+# group and its labels in Linear, as they make the Type group.
 FLOW_GROUP=Flow
 # Turn Linear's answer to CARD_QUERY into the card, {id, title, type, flow,
 # parent, status, blockers, blockersCut}, or "none" when Linear has no such

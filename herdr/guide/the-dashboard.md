@@ -49,8 +49,9 @@ In the card list and Needs you, only a click that opens a card's agent leaves th
   The layouts give the section room for one space, so on the Dashboard it scrolls.
 - **The card list**, on `vibe` and `showcase`, has each space's cards under its name, as that space's own card list has them (see [The `card-list` mod](mods/card-list.md)).
   Agents has the cards running or parked in each space, and leaves out a space with none; Linear has each space's open cards, or why they could not be listed, in the words of `task ls`.
+  Machines has every space's open cards in one list, under the machine that holds each, each row with its space before its ID.
   The toggle's counts are every space's added up.
-  Start starts a card in its own space and Close puts its session away there.
+  Start starts a card in its own space, Pick up and Take pick it up there, and Close puts its session away there.
   A click on a running card's row shows the card's space with its agent opened, and a click on a parked card's row resumes its agent first.
 - **Needs you**, on `vibe` and `showcase`, has the questions that wait on you in every space, from `ocnus task asks --all --json`, each space's under its name, as that space's own Needs you has them, and leaves out a space with none (see [The `needs-you` mod](mods/needs-you.md)).
   A click on an option answers the question in its own space and shows `✓ Sent:` as it does there.
@@ -75,7 +76,7 @@ There, Needs you shows the opened agent, and `← Needs you` or Esc goes back to
 A space that is not open in Herdr is opened first, with `ocnus space open`, and shown a moment after the command has answered.
 When it cannot be opened, a notification says what ocnus said, and the Dashboard stays.
 
-Every other click in the card list and Needs you stays on the Dashboard: an option that answers a question, Start, Close, Open PR and the toggle between Agents and Linear.
+Every other click in the card list and Needs you stays on the Dashboard: an option that answers a question, Start, Close, Open PR and the toggle between Agents, Linear and Machines.
 `Something else / dismiss` answers its question as any option does, so it stays on the Dashboard too.
 To come back to the Dashboard, click the Dashboard button.
 

@@ -165,9 +165,11 @@ sliced_card_answer() {
 # label on the card: the card, whose id is uuid-<card>, with $2 as its
 # labels, as JSON objects, or none when $2 is empty or left out, and team
 # ABC's quick label of the Flow group, abc-quick, or no such label anywhere
-# when $3 is none.
+# when $3 is none. $4 names another label of the group in quick's place, as
+# research for `task new --research`, whose id is abc-<the label>.
 flow_read() {
-  local found='{"id":"abc-quick","name":"quick","team":{"key":"ABC"}}'
+  local label=${4:-quick} found
+  found="{\"id\":\"abc-$label\",\"name\":\"$label\",\"team\":{\"key\":\"ABC\"}}"
   [ "${3:-}" != none ] || found=''
   printf '{"data":{"issues":{"nodes":[{"id":"uuid-%s","identifier":"%s","labels":{"nodes":[%s]}}]},"issueLabels":{"nodes":[%s]}}}' \
     "$1" "$1" "${2:-}" "$found"

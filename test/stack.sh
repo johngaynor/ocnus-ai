@@ -3075,7 +3075,8 @@ case_stack_shows_in_task_ls_that_a_slice_with_no_pull_request_cannot_be_merged()
 # In ocnus's own code, --force is only ever given to git with lease: to push
 # a stacked slice's own branch, once, in stack.sh, and to push a card's
 # work to its refs/ocnus/wip/<branch> on origin, and delete it from there,
-# in handover.sh, once each (wip_push and wip_drop), beside five worktree
+# in handover.sh, once each (wip_push and wip_drop), both past the repo's
+# pre-push hook, with --no-verify, beside five worktree
 # remove --force: task.sh's, which it had before it, for a half-made task,
 # finish.sh's two, which throw a research card's task away, and the task
 # of a quick card that its build step handed back for the full write-up,
@@ -3095,9 +3096,9 @@ case_stack_forces_only_with_lease() {
   [ "$(printf '%s\n' "$hits" | grep -c '')" = 7 ] || fail "--force is in more or fewer places than seven: $hits"
   grep -q '^cli/lib/stack\.sh:[0-9]*:.*git -C "\$wt" push -q --force-with-lease="\$branch:\$lease" origin "\$branch"' <<<"$hits" ||
     fail "stack.sh does not push with lease, against the commit it last saw: $hits"
-  grep -q '^cli/lib/handover\.sh:[0-9]*:.*git -C "\$1" push -q --force-with-lease="refs/ocnus/wip/\$2:\$3" origin "\$4:refs/ocnus/wip/\$2"' <<<"$hits" ||
+  grep -q '^cli/lib/handover\.sh:[0-9]*:.*git -C "\$1" push -q --no-verify --force-with-lease="refs/ocnus/wip/\$2:\$3" origin "\$4:refs/ocnus/wip/\$2"' <<<"$hits" ||
     fail "handover.sh does not push the wip ref with lease, against the commit it last saw: $hits"
-  grep -q '^cli/lib/handover\.sh:[0-9]*:.*git -C "\$1" push -q --force-with-lease="refs/ocnus/wip/\$2:\$3" origin ":refs/ocnus/wip/\$2"' <<<"$hits" ||
+  grep -q '^cli/lib/handover\.sh:[0-9]*:.*git -C "\$1" push -q --no-verify --force-with-lease="refs/ocnus/wip/\$2:\$3" origin ":refs/ocnus/wip/\$2"' <<<"$hits" ||
     fail "handover.sh does not delete the wip ref with lease, against the commit it last saw: $hits"
   grep -q '^cli/lib/task\.sh:[0-9]*:.*git -C "\$repo" worktree remove --force ' <<<"$hits" ||
     fail "task.sh's worktree remove --force is not one of the others: $hits"
