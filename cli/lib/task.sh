@@ -1291,9 +1291,14 @@ task_start() {
   [ ! -e "$tdir" ] || die "task '$task' already exists at $tdir"
   task_bases "$branch" "${repos[@]}"
   # A slice stacked on the slice below starts from the slice below's branch,
-  # as its task's worktree has it, in each repo that has one (stack.sh), in
-  # place of the default branch task_bases found.
-  local below_dir='' below_wt below_branch base stack_bases=() stack_shas=()
+  # as its task's worktree has it, in each repo that has one, in place of the
+  # default branch task_bases found; but only where the slice below has
+  # commits of its own in the repo (stack_below_changed, in stack.sh). In a
+  # repo the slice below has not changed, though a slice further down may
+  # have, the slice below opens no pull request, so GitHub never gets its
+  # branch there: the repo starts from the default branch, and is stacked
+  # once the slice below changes it (stack_adopt).
+  local below_dir='' below_wt below_branch base stack_bases=() stack_shas=() on=() off=() verb=starts
   if [ -n "$STACK_BELOW" ]; then
     below_dir=$(task_folder "$dir" "$STACK_BELOW" 2>/dev/null) || below_dir=''
   fi
@@ -1304,11 +1309,15 @@ task_start() {
     if [ -n "$below_dir" ] && [ -f "$below_wt/.git" ]; then
       below_branch=$(git -C "$below_wt" symbolic-ref -q --short HEAD 2>/dev/null) && resolves "$repo" "refs/heads/$below_branch" ||
         die "$STACK_BELOW's worktree of ${repo##*/}, $below_wt, is not on a branch, as while a rebase or a merge is under way there, so $card cannot start on it. Run this again once it is."
+    fi
+    if [ -n "$below_dir" ] && [ -f "$below_wt/.git" ] && stack_below_changed "$name" "$dir" "$STACK_BELOW" "${repo##*/}"; then
       base=$below_branch
       TASK_BASES[$i]=$base
       stack_bases+=("$below_branch")
+      on+=("${repo##*/}")
     else
       stack_bases+=("${base#origin/}")
+      off+=("${repo##*/}")
     fi
     stack_shas+=("$(git -C "$repo" rev-parse "$base^{commit}")")
     i=$((i + 1))
@@ -1316,8 +1325,16 @@ task_start() {
   sync_links "$dir"
 
   say "Making task '$task' for $card on branch $branch, in $tdir"
-  [ -z "$STACK_BELOW" ] ||
-    say "  stacked   on $STACK_BELOW, which has passed its review step: each repo's branch starts from $STACK_BELOW's branch, where it has one"
+  if [ -n "$STACK_BELOW" ]; then
+    if [ "${#off[@]}" = 0 ]; then
+      say "  stacked   on $STACK_BELOW, which has passed its review step: each repo's branch starts from $STACK_BELOW's branch"
+    elif [ "${#on[@]}" = 0 ]; then
+      say "  stacked   on $STACK_BELOW, which has passed its review step, in no repo yet: each repo's branch starts from the default branch, as $STACK_BELOW has no work of its own there"
+    else
+      [ "${#on[@]}" = 1 ] || verb=start
+      say "  stacked   on $STACK_BELOW, which has passed its review step: $(and_list "${on[@]}") $verb from $STACK_BELOW's branch, and $(and_list "${off[@]}") from the default branch, as $STACK_BELOW has no work of its own there"
+    fi
+  fi
   START_NOTES=()
   for note in ${BRANCH_NOTES[@]+"${BRANCH_NOTES[@]}"}; do start_note "$note"; done
   # Once the worktrees and links are all made, the task is there to keep.
