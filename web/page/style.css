@@ -342,6 +342,18 @@ main li,
   white-space: pre-wrap;
 }
 
+/* What ocnus said of a card another machine holds, in the card's place. */
+.said.away {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.said.away .space,
+.said.away .card,
+.said.away .id {
+  font-weight: 600;
+}
+
 .status {
   font-weight: 600;
 }

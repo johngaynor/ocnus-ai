@@ -34,23 +34,23 @@ case_profile_ls_shows_each_profile() {
   out=$("$E" profile ls) || fail "profile ls exited non-zero: $out"
   grep -Eq '^write-up +opus +xhigh +task new$' <<<"$out" || fail "no line for the write-up: $out"
   grep -Eq '^build +opus +xhigh +task build$' <<<"$out" || fail "no line for the build: $out"
-  grep -Eq '^research +opus +xhigh +task new, for a research card$' <<<"$out" || fail "no line for the research: $out"
+  ! grep -Eq '^research ' <<<"$out" || fail "a line for the research profile, which is no more: $out"
   grep -Eq '^reviewer +opus +xhigh +the ocnus-reviewer subagent$' <<<"$out" || fail "no line for the reviewer: $out"
   grep -Eq '^verifier +opus +xhigh +the ocnus-verifier subagent$' <<<"$out" || fail "no line for the verifier: $out"
-  [ "$(printf '%s\n' "$out" | grep -c '')" = 5 ] || fail "expected five lines: $out"
+  [ "$(printf '%s\n' "$out" | grep -c '')" = 4 ] || fail "expected four lines: $out"
 }
 
-# The settings button draws this list as it comes, so the research profile
-# it lists is in the button's popup too.
+# The settings button draws this list as it comes, so the popup has no row
+# for the research profile either.
 case_profile_ls_json_lists_profiles_models_and_efforts() {
   "$E" install >/dev/null
   out=$("$E" profile ls --json) || fail "profile ls --json exited non-zero: $out"
   [ "$(printf '%s\n' "$out" | grep -c '')" = 1 ] || fail "not one line: $out"
   printf '%s' "$out" | jq -e --arg f "$(settings)" '
     .file == $f
-    and ([.profiles[] | .name] == ["write-up", "build", "research", "reviewer", "verifier"])
+    and ([.profiles[] | .name] == ["write-up", "build", "reviewer", "verifier"])
     and ([.profiles[] | .model + " " + .effort] | unique == ["opus xhigh"])
-    and ([.profiles[] | .for] == ["task new", "task build", "task new, for a research card", "the ocnus-reviewer subagent", "the ocnus-verifier subagent"])
+    and ([.profiles[] | .for] == ["task new", "task build", "the ocnus-reviewer subagent", "the ocnus-verifier subagent"])
     and .models == ["fable", "opus", "sonnet", "haiku"]
     and .efforts == ["low", "medium", "high", "xhigh", "max"]' >/dev/null ||
     fail "the JSON does not list the profiles, models and efforts: $out"
@@ -59,27 +59,25 @@ case_profile_ls_json_lists_profiles_models_and_efforts() {
 # With no file, every profile is on the default, and the list says so.
 case_profile_ls_defaults_with_no_file() {
   out=$("$E" profile ls) || fail "profile ls exited non-zero: $out"
-  [ "$(printf '%s\n' "$out" | grep -Ec '^[a-z-]+ +opus +xhigh ')" = 5 ] || fail "not every profile is on opus at xhigh: $out"
+  [ "$(printf '%s\n' "$out" | grep -Ec '^[a-z-]+ +opus +xhigh ')" = 4 ] || fail "not every profile is on opus at xhigh: $out"
   case $out in *"no $(settings)"*"ocnus update"*) ;; *) fail "did not say there is no file: $out" ;; esac
   out=$("$E" profile ls --json) || fail "profile ls --json exited non-zero: $out"
-  printf '%s' "$out" | jq -e '[.profiles[] | .model + " " + .effort] == ["opus xhigh", "opus xhigh", "opus xhigh", "opus xhigh", "opus xhigh"]' >/dev/null ||
+  printf '%s' "$out" | jq -e '[.profiles[] | .model + " " + .effort] == ["opus xhigh", "opus xhigh", "opus xhigh", "opus xhigh"]' >/dev/null ||
     fail "the JSON does not give the defaults: $out"
   [ ! -e "$(settings)" ] || fail "profile ls made the file"
 }
 
-# A profile, or a value, the file leaves out is the default: the research
-# profile, in a file made before there was one, among them.
+# A profile, or a value, the file leaves out is the default.
 case_profile_ls_defaults_a_missing_field() {
   settings_file '{"profiles":{"build":{"effort":"high"},"reviewer":{"model":"sonnet"}}}'
   out=$("$E" profile ls) || fail "profile ls exited non-zero: $out"
   grep -Eq '^build +opus +high ' <<<"$out" || fail "the build is not on opus at high: $out"
   grep -Eq '^reviewer +sonnet +xhigh ' <<<"$out" || fail "the reviewer is not on sonnet at xhigh: $out"
   grep -Eq '^write-up +opus +xhigh ' <<<"$out" || fail "the write-up is not on the defaults: $out"
-  grep -Eq '^research +opus +xhigh ' <<<"$out" || fail "the research is not on the defaults: $out"
   grep -Eq '^verifier +opus +xhigh ' <<<"$out" || fail "the verifier is not on the defaults: $out"
   settings_file '{}'
   out=$("$E" profile ls) || fail "profile ls exited non-zero with {}: $out"
-  [ "$(printf '%s\n' "$out" | grep -Ec '^[a-z-]+ +opus +xhigh ')" = 5 ] || fail "{} is not every profile on the defaults: $out"
+  [ "$(printf '%s\n' "$out" | grep -Ec '^[a-z-]+ +opus +xhigh ')" = 4 ] || fail "{} is not every profile on the defaults: $out"
 }
 
 # A file that is not valid settings stops it, saying what is wrong.
@@ -93,7 +91,7 @@ case_profile_ls_says_what_is_wrong_with_the_file() {
 not json|it is not JSON
 [1, 2]|it is not a JSON object
 {"profiles":[]}|its "profiles" is not an object
-{"profiles":{"planner":{"model":"opus"}}}|it names the profile "planner", which is not one of write-up, build, research, reviewer or verifier
+{"profiles":{"planner":{"model":"opus"}}}|it names the profile "planner", which is not one of write-up, build, reviewer or verifier
 {"profiles":{"build":"opus"}}|its profile "build" is a string, not an object
 {"profiles":{"build":{"model":"gpt-5"}}}|the model of build is "gpt-5", which is not an alias (fable, opus, sonnet or haiku) or a full model name
 {"profiles":{"build":{"model":7}}}|the model of build is 7
@@ -122,33 +120,51 @@ case_profile_set_changes_one_value() {
   grep -Eq '^build +opus +high ' <<<"$out" || fail "the second change undid the first: $out"
 }
 
-# The research profile changes as the others do, and only it, and the
-# change reaches the next research card's agent, which task new starts.
-# Unlike the reviewer's and the verifier's, nothing is written for it.
-case_profile_set_changes_the_research_profile() {
+# The research profile is no more: a researched card runs on the
+# write-up's. Setting it is refused, saying so, whether the file still
+# names it, as every file install made before it went does, or not, and
+# the file is left as it was.
+case_profile_set_refuses_the_research_profile() {
+  local want="There is no research profile any more: a researched card's research step runs in its write-up session, on the write-up profile."
   "$E" install >/dev/null
-  local before want
-  before=$(all_values)
-  out=$("$E" profile set research model sonnet) || fail "profile set exited non-zero: $out"
-  want="The research profile's model is sonnet now.
-The next ocnus task new for a research card starts with it."
-  [ "$out" = "$want" ] || fail "did not say what changed and what it reaches, and that alone: $out"
-  want=$(printf '%s\n' "$before" | sed 's/^research opus xhigh$/research sonnet xhigh/')
-  [ "$(all_values)" = "$want" ] || fail "the file is not the research on sonnet with the rest as it was: $(cat "$(settings)")"
-  "$E" profile set research effort high >/dev/null || fail "profile set of the research's effort exited non-zero"
-  out=$("$E" profile ls)
-  grep -Eq '^research +sonnet +high +task new, for a research card$' <<<"$out" ||
-    fail "profile ls does not show the research on sonnet at high: $out"
-  grep -Eq '^write-up +opus +xhigh +task new$' <<<"$out" || fail "the write-up changed with the research: $out"
-  out=$("$E" profile ls --json)
-  printf '%s' "$out" | jq -e '[.profiles[] | select(.name == "research") | .model + " " + .effort] == ["sonnet high"]' >/dev/null ||
-    fail "profile ls --json does not show the research on sonnet at high: $out"
+  refuses_set "$want" research model opus
+  refuses_set "$want" research effort high
+  settings_file '{"profiles":{"write-up":{"model":"sonnet","effort":"high"},"research":{"model":"haiku","effort":"low"}}}'
+  refuses_set "$want" research model opus
+  refuses_set 'ocnus profile set write-up' research effort high
+}
+
+# A settings file made before the research profile went still names it.
+# It loads as before: the entry is read past, never refused, and left in
+# the file, which a change to another profile keeps as it is.
+case_profile_an_old_file_with_research_loads() {
+  local out
+  settings_file '{
+  "profiles": {
+    "write-up": { "model": "opus", "effort": "xhigh" },
+    "build": { "model": "sonnet", "effort": "high" },
+    "research": { "model": "haiku", "effort": "low" },
+    "reviewer": { "model": "opus", "effort": "xhigh" },
+    "verifier": { "model": "opus", "effort": "xhigh" }
+  }
+}'
+  out=$("$E" profile ls 2>&1) || fail "profile ls refused a file that still names research: $out"
+  [ "$(printf '%s\n' "$out" | grep -c '')" = 4 ] || fail "expected four lines: $out"
+  ! grep -Eq '^research ' <<<"$out" || fail "a line for the research profile, which is no more: $out"
+  grep -Eq '^write-up +opus +xhigh +task new$' <<<"$out" || fail "the write-up is not as the file has it: $out"
+  grep -Eq '^build +sonnet +high +task build$' <<<"$out" || fail "the build is not as the file has it: $out"
+  out=$("$E" profile ls --json 2>&1) || fail "profile ls --json refused the file: $out"
+  printf '%s' "$out" | jq -e '[.profiles[] | .name] == ["write-up", "build", "reviewer", "verifier"]' >/dev/null ||
+    fail "profile ls --json does not list the four profiles: $out"
+  "$E" profile set write-up effort high >/dev/null || fail "profile set refused a file that still names research"
+  [ "$(all_values)" = "$(printf '%s\n' 'build sonnet high' 'research haiku low' 'reviewer opus xhigh' 'verifier opus xhigh' 'write-up opus high')" ] ||
+    fail "the file is not the write-up at high with the research entry kept: $(cat "$(settings)")"
 }
 
 # With no file yet, the change makes one that names every profile.
 case_profile_set_makes_a_missing_file() {
   "$E" profile set verifier effort low >/dev/null || fail "profile set exited non-zero with no file"
-  [ "$(all_values)" = "$(printf '%s\n' 'build opus xhigh' 'research opus xhigh' 'reviewer opus xhigh' 'verifier opus low' 'write-up opus xhigh')" ] ||
+  [ "$(all_values)" = "$(printf '%s\n' 'build opus xhigh' 'reviewer opus xhigh' 'verifier opus low' 'write-up opus xhigh')" ] ||
     fail "the file made is not the defaults with the verifier at low: $(cat "$(settings)" 2>&1)"
 }
 
@@ -183,7 +199,7 @@ case_profile_set_refuses_an_unknown_profile() {
   "$E" install >/dev/null
   local p
   for p in planner Build '' 'write-up build' ocnus-build Research ocnus-research defects ocnus-defects; do
-    refuses_set 'write-up, build, research, reviewer or verifier' "$p" effort high
+    refuses_set 'write-up, build, reviewer or verifier' "$p" effort high
   done
   refuses_set 'model or effort' build temperature high
   refuses_set 'usage: ocnus profile set' build effort
@@ -285,7 +301,7 @@ case_linear_archive_on_and_off_keep_the_profiles() {
 case_linear_archive_on_makes_a_missing_file() {
   "$E" linear archive on >/dev/null || fail "linear archive on exited non-zero with no file"
   [ "$(jq -c '.archive' "$(settings)" 2>&1)" = true ] || fail "the file made does not hold \"archive\": true: $(cat "$(settings)" 2>&1)"
-  [ "$(all_values)" = "$(printf '%s\n' 'build opus xhigh' 'research opus xhigh' 'reviewer opus xhigh' 'verifier opus xhigh' 'write-up opus xhigh')" ] ||
+  [ "$(all_values)" = "$(printf '%s\n' 'build opus xhigh' 'reviewer opus xhigh' 'verifier opus xhigh' 'write-up opus xhigh')" ] ||
     fail "the file made does not name every profile on the defaults: $(cat "$(settings)" 2>&1)"
   archive_says on
 }
@@ -648,7 +664,7 @@ case_tests_share_and_queue_keep_the_rest() {
 case_tests_queue_makes_a_missing_file() {
   "$E" tests queue >/dev/null || fail "tests queue exited non-zero with no file"
   [ "$(jq -c '.tests' "$(settings)" 2>&1)" = '"queue"' ] || fail "the file made does not hold \"tests\": \"queue\": $(cat "$(settings)" 2>&1)"
-  [ "$(all_values)" = "$(printf '%s\n' 'build opus xhigh' 'research opus xhigh' 'reviewer opus xhigh' 'verifier opus xhigh' 'write-up opus xhigh')" ] ||
+  [ "$(all_values)" = "$(printf '%s\n' 'build opus xhigh' 'reviewer opus xhigh' 'verifier opus xhigh' 'write-up opus xhigh')" ] ||
     fail "the file made does not name every profile on the defaults: $(cat "$(settings)" 2>&1)"
   tests_says queue
 }
@@ -705,20 +721,24 @@ case_tests_needs_jq() {
   refuses_tests 'jq is not installed' queue
 }
 
-# --- the breakdown approval -------------------------------------------------
+# --- the breakdown approval and the rebuild approval -------------------------
 
 # Whether `approval` and its --json form both say the breakdown approval is
-# $1 (on or off), the JSON naming the settings file.
+# $1 and the rebuild approval is $2, on when it is not given (on or off), the
+# JSON naming the settings file. The plain form says the breakdown approval
+# first, then the rebuild approval.
 approval_says() {
-  local want=$1 json=false out
-  [ "$want" = off ] || json=true
+  local breakdown=$1 rebuild=${2:-on} b=false r=false out
+  [ "$breakdown" = off ] || b=true
+  [ "$rebuild" = off ] || r=true
   out=$("$E" approval 2>&1) || { fail "approval exited non-zero: $out"; return; }
-  case $out in "The breakdown approval is $want:"*) ;; *) fail "approval did not say the breakdown approval is $want: $out" ;; esac
+  case $out in "The breakdown approval is $breakdown:"*) ;; *) fail "approval did not say the breakdown approval is $breakdown: $out" ;; esac
+  grep -q "^The rebuild approval is $rebuild: " <<<"$out" || fail "approval did not say the rebuild approval is $rebuild: $out"
   out=$("$E" approval --json 2>&1) || { fail "approval --json exited non-zero: $out"; return; }
   [ "$(printf '%s\n' "$out" | grep -c '')" = 1 ] || fail "approval --json is not one line: $out"
-  printf '%s' "$out" | jq -e --arg f "$(settings)" --argjson on "$json" \
-    '.file == $f and .approval == {"breakdown": $on}' >/dev/null ||
-    fail "approval --json does not say $json for $(settings): $out"
+  [ "$(printf '%s' "$out" | jq -c --arg f "$(settings)" --argjson b "$b" --argjson r "$r" \
+    '.file == $f and .approval == {"breakdown": $b, "rebuild": $r}' 2>&1)" = true ] ||
+    fail "approval --json does not say breakdown $b and rebuild $r for $(settings): $out"
 }
 
 # Run `approval` with the arguments given, which it must refuse with a
@@ -732,8 +752,9 @@ refuses_approval() {
   [ "$(cksum < "$(settings)")" = "$before" ] || fail "approval $* changed the file: $(cat "$(settings)")"
 }
 
-# The breakdown approval is on with no file, and with the file install
-# makes, which has no "approval" in it; update adds none either.
+# The breakdown approval and the rebuild approval are on with no file, and
+# with the file install makes, which has no "approval" in it; update adds
+# none either.
 case_approval_is_on_by_default() {
   approval_says on
   [ ! -e "$(settings)" ] || fail "approval made the file"
@@ -771,41 +792,99 @@ case_approval_off_and_on_keep_the_rest() {
   tests_says queue
 }
 
+# --rebuild off and on set "rebuild" beside "breakdown" in the file's
+# "approval", and the profiles, "archive", "tests" and the breakdown approval
+# stay as they were. Each says what it set.
+case_rebuild_off_and_on_keep_the_rest() {
+  "$E" install >/dev/null
+  "$E" profile set build effort high >/dev/null || fail "could not set the build's effort to start from"
+  "$E" linear archive on >/dev/null || fail "could not turn archiving on to start from"
+  "$E" tests queue >/dev/null || fail "could not have the test runs queue to start from"
+  "$E" approval --breakdown off >/dev/null || fail "could not turn the breakdown approval off to start from"
+  local before
+  before=$(jq -c '{profiles, archive, tests}' "$(settings)")
+  out=$("$E" approval --rebuild off) || fail "approval --rebuild off exited non-zero: $out"
+  case $out in "The rebuild approval is off now."*) ;; *) fail "approval --rebuild off did not say it is off: $out" ;; esac
+  [ "$(jq -c '.approval' "$(settings)")" = '{"breakdown":false,"rebuild":false}' ] ||
+    fail "the file does not hold \"rebuild\": false beside \"breakdown\": false: $(cat "$(settings)")"
+  [ "$(jq -c '{profiles, archive, tests}' "$(settings)")" = "$before" ] || fail "approval --rebuild off changed the rest: $(cat "$(settings)")"
+  approval_says off off
+  out=$("$E" approval --rebuild on) || fail "approval --rebuild on exited non-zero: $out"
+  case $out in "The rebuild approval is on now."*) ;; *) fail "approval --rebuild on did not say it is on: $out" ;; esac
+  [ "$(jq -c '.approval' "$(settings)")" = '{"breakdown":false,"rebuild":true}' ] ||
+    fail "the file does not hold \"rebuild\": true beside \"breakdown\": false: $(cat "$(settings)")"
+  [ "$(jq -c '{profiles, archive, tests}' "$(settings)")" = "$before" ] || fail "approval --rebuild on changed the rest: $(cat "$(settings)")"
+  approval_says off on
+  # Turning the breakdown approval on leaves the rebuild approval as it is.
+  "$E" approval --rebuild off >/dev/null || fail "could not turn the rebuild approval off again"
+  "$E" approval --breakdown on >/dev/null || fail "could not turn the breakdown approval on"
+  [ "$(jq -c '.approval' "$(settings)")" = '{"breakdown":true,"rebuild":false}' ] ||
+    fail "approval --breakdown on changed the rebuild approval: $(cat "$(settings)")"
+  approval_says on off
+  "$E" profile ls >/dev/null || fail "profile ls exited non-zero after the changes"
+  archive_says on
+  tests_says queue
+}
+
 # With no file yet, turning it off makes one, with every profile on the
 # defaults.
 case_approval_off_makes_a_missing_file() {
   "$E" approval --breakdown off >/dev/null || fail "approval --breakdown off exited non-zero with no file"
   [ "$(jq -c '.approval' "$(settings)" 2>&1)" = '{"breakdown":false}' ] ||
     fail "the file made does not hold \"approval\": {\"breakdown\": false}: $(cat "$(settings)" 2>&1)"
-  [ "$(all_values)" = "$(printf '%s\n' 'build opus xhigh' 'research opus xhigh' 'reviewer opus xhigh' 'verifier opus xhigh' 'write-up opus xhigh')" ] ||
+  [ "$(all_values)" = "$(printf '%s\n' 'build opus xhigh' 'reviewer opus xhigh' 'verifier opus xhigh' 'write-up opus xhigh')" ] ||
     fail "the file made does not name every profile on the defaults: $(cat "$(settings)" 2>&1)"
   approval_says off
+  # Turning the rebuild approval off makes the same file, but for its
+  # approval: every profile on the defaults, as checked just above.
+  local defaults
+  defaults=$(all_values)
+  rm -f "$(settings)"
+  "$E" approval --rebuild off >/dev/null || fail "approval --rebuild off exited non-zero with no file"
+  [ "$(jq -c '.approval' "$(settings)" 2>&1)" = '{"rebuild":false}' ] ||
+    fail "the file made does not hold \"approval\": {\"rebuild\": false}: $(cat "$(settings)" 2>&1)"
+  [ "$(all_values)" = "$defaults" ] ||
+    fail "the file made does not name every profile on the defaults: $(cat "$(settings)" 2>&1)"
+  approval_says on off
 }
 
-# Anything but --breakdown on or off, --json or nothing is refused, naming
-# what it takes, and the file is left as it was.
+# Anything but --breakdown on or off, --rebuild on or off, --json or nothing
+# is refused, naming what it takes, and the file is left as it was.
 case_approval_refuses_anything_else() {
   "$E" install >/dev/null
-  local takes='--breakdown on or --breakdown off, or nothing'
+  local takes='--breakdown on or --breakdown off, --rebuild on or --rebuild off, or nothing'
   local v
-  for v in On ON yes true 1 Off '' 'on off'; do refuses_approval "$takes" --breakdown "$v"; done
-  for v in on off yes --breakdown --on --Breakdown --plan --define nonsense ''; do refuses_approval "$takes" "$v"; done
+  for v in On ON yes true 1 Off '' 'on off' maybe; do
+    refuses_approval "$takes" --breakdown "$v"
+    refuses_approval "$takes" --rebuild "$v"
+  done
+  for v in on off yes --breakdown --rebuild --on --Breakdown --Rebuild --plan --define nonsense ''; do refuses_approval "$takes" "$v"; done
   refuses_approval "$takes" --plan on
   refuses_approval "$takes" --plan off
   refuses_approval "$takes" on --breakdown
+  refuses_approval "$takes" on --rebuild
   refuses_approval "$takes" --json --breakdown
+  refuses_approval "$takes" --json --rebuild
   refuses_approval "$takes" --breakdown off --json
   refuses_approval "$takes" --json --breakdown off
+  refuses_approval "$takes" --rebuild off --json
+  refuses_approval "$takes" --json --rebuild off
   refuses_approval "$takes" --breakdown off --plan on
+  refuses_approval "$takes" --breakdown off --rebuild off
+  refuses_approval "$takes" --rebuild off --breakdown off
   refuses_approval "$takes" --breakdown off extra
+  refuses_approval "$takes" --rebuild off extra
   "$E" approval --breakdown off >/dev/null
+  "$E" approval --rebuild off >/dev/null
   refuses_approval "$takes" --breakdown yes
-  [ "$(jq -c '.approval' "$(settings)")" = '{"breakdown":false}' ] || fail "a refusal undid the setting: $(cat "$(settings)")"
+  refuses_approval "$takes" --rebuild maybe
+  [ "$(jq -c '.approval' "$(settings)")" = '{"breakdown":false,"rebuild":false}' ] || fail "a refusal undid the settings: $(cat "$(settings)")"
 }
 
 # An "approval" that is not an object, names an approval other than
-# breakdown, or holds anything but true or false makes the file not valid
-# settings: approval and status say so, and nothing mends it on top.
+# breakdown and rebuild, or holds anything but true or false makes the file
+# not valid settings: approval, its --json form and status say so, and
+# nothing mends it on top.
 case_approval_says_a_broken_value() {
   stub_core
   "$E" install >/dev/null
@@ -815,28 +894,37 @@ case_approval_says_a_broken_value() {
     if out=$("$E" approval 2>&1); then fail "approval exited zero with the file '$body': $out"; continue; fi
     case $out in *"$(settings) is not valid settings: $want"*) ;; *) fail "the file '$body' did not give '$want': $out" ;; esac
     if out=$("$E" approval --json 2>&1); then fail "approval --json exited zero with the file '$body': $out"; fi
+    case $out in *"$(settings) is not valid settings: $want"*) ;; *) fail "approval --json with the file '$body' did not give '$want': $out" ;; esac
     if out=$("$E" status 2>&1); then fail "status exited zero with the file '$body'"; fi
     case $out in *"problem    $(settings) is not valid settings: $want"*) ;; *) fail "status did not report '$want': $out" ;; esac
     refuses_approval "$want" --breakdown off
+    refuses_approval "$want" --rebuild off
   done <<'EOF'
 {"approval":"off"}|its "approval" is "off", which is not an object like {"breakdown":false}
 {"approval":false,"profiles":{}}|its "approval" is false, which is not an object like {"breakdown":false}
 {"approval":null}|its "approval" is null, which is not an object like {"breakdown":false}
 {"approval":["breakdown"]}|its "approval" is ["breakdown"], which is not an object like {"breakdown":false}
-{"approval":{"plan":false}}|its "approval" names "plan", which is not an approval: breakdown is the only one
-{"approval":{"breakdown":false,"Breakdown":true}}|its "approval" names "Breakdown", which is not an approval: breakdown is the only one
+{"approval":{"plan":false}}|its "approval" names "plan", which is not an approval: breakdown and rebuild are the only ones
+{"approval":{"breakdown":false,"Breakdown":true}}|its "approval" names "Breakdown", which is not an approval: breakdown and rebuild are the only ones
+{"approval":{"rebuild":false,"Rebuild":true}}|its "approval" names "Rebuild", which is not an approval: breakdown and rebuild are the only ones
 {"approval":{"breakdown":"off"}}|its "approval" has "breakdown": "off", which is not true or false
 {"approval":{"breakdown":0}}|its "approval" has "breakdown": 0, which is not true or false
 {"approval":{"breakdown":null}}|its "approval" has "breakdown": null, which is not true or false
+{"approval":{"rebuild":"off"}}|its "approval" has "rebuild": "off", which is not true or false
+{"approval":{"breakdown":false,"rebuild":1}}|its "approval" has "rebuild": 1, which is not true or false
+{"approval":{"rebuild":null}}|its "approval" has "rebuild": null, which is not true or false
 EOF
   settings_file '{"approval":{},"profiles":{}}'
-  approval_says on
+  approval_says on on
   settings_file '{"approval":{"breakdown":false},"tests":"queue","archive":true,"profiles":{"build":{"effort":"high"}}}'
   "$E" status >/dev/null || fail "status reported a file with \"approval\": {\"breakdown\": false}"
   "$E" profile ls >/dev/null || fail "profile ls refused a file with \"approval\": {\"breakdown\": false}"
   archive_says on
   tests_says queue
-  approval_says off
+  approval_says off on
+  settings_file '{"approval":{"rebuild":false},"profiles":{}}'
+  "$E" status >/dev/null || fail "status reported a file with \"approval\": {\"rebuild\": false}"
+  approval_says on off
 }
 
 case_approval_needs_jq() {
@@ -847,6 +935,7 @@ case_approval_needs_jq() {
   out=$("$E" approval --json 2>&1) && fail "approval --json exited zero without jq: $out"
   case $out in *"jq is not installed"*) ;; *) fail "--json did not say jq is missing: $out" ;; esac
   refuses_approval 'jq is not installed' --breakdown off
+  refuses_approval 'jq is not installed' --rebuild off
 }
 
 # --- billing ----------------------------------------------------------------
@@ -1009,7 +1098,7 @@ case_billing_api_and_subscription_keep_the_rest() {
 case_billing_api_makes_a_missing_file() {
   "$E" billing api >/dev/null || fail "billing api exited non-zero with no file"
   [ "$(jq -c '.billing' "$(settings)" 2>&1)" = '"api"' ] || fail "the file made does not hold \"billing\": \"api\": $(cat "$(settings)" 2>&1)"
-  [ "$(all_values)" = "$(printf '%s\n' 'build opus xhigh' 'research opus xhigh' 'reviewer opus xhigh' 'verifier opus xhigh' 'write-up opus xhigh')" ] ||
+  [ "$(all_values)" = "$(printf '%s\n' 'build opus xhigh' 'reviewer opus xhigh' 'verifier opus xhigh' 'write-up opus xhigh')" ] ||
     fail "the file made does not name every profile on the defaults: $(cat "$(settings)" 2>&1)"
   billing_says api
 }
@@ -1180,7 +1269,7 @@ case_chain_off_and_on_keep_the_rest() {
 case_chain_off_makes_a_missing_file() {
   "$E" chain off >/dev/null || fail "chain off exited non-zero with no file"
   [ "$(jq -c '.chain' "$(settings)" 2>&1)" = false ] || fail "the file made does not hold \"chain\": false: $(cat "$(settings)" 2>&1)"
-  [ "$(all_values)" = "$(printf '%s\n' 'build opus xhigh' 'research opus xhigh' 'reviewer opus xhigh' 'verifier opus xhigh' 'write-up opus xhigh')" ] ||
+  [ "$(all_values)" = "$(printf '%s\n' 'build opus xhigh' 'reviewer opus xhigh' 'verifier opus xhigh' 'write-up opus xhigh')" ] ||
     fail "the file made does not name every profile on the defaults: $(cat "$(settings)" 2>&1)"
   chain_says off
 }
@@ -1316,7 +1405,7 @@ case_stack_on_and_off_keep_the_rest() {
 case_stack_on_makes_a_missing_file() {
   "$E" stack on >/dev/null || fail "stack on exited non-zero with no file"
   [ "$(jq -c '.stack' "$(settings)" 2>&1)" = true ] || fail "the file made does not hold \"stack\": true: $(cat "$(settings)" 2>&1)"
-  [ "$(all_values)" = "$(printf '%s\n' 'build opus xhigh' 'research opus xhigh' 'reviewer opus xhigh' 'verifier opus xhigh' 'write-up opus xhigh')" ] ||
+  [ "$(all_values)" = "$(printf '%s\n' 'build opus xhigh' 'reviewer opus xhigh' 'verifier opus xhigh' 'write-up opus xhigh')" ] ||
     fail "the file made does not name every profile on the defaults: $(cat "$(settings)" 2>&1)"
   stack_says on
 }
@@ -1497,7 +1586,7 @@ case_channel_next_and_release_keep_the_rest() {
 case_channel_next_makes_a_missing_file() {
   "$E" channel next >/dev/null || fail "channel next exited non-zero with no file"
   [ "$(jq -c '.channel' "$(settings)" 2>&1)" = '"next"' ] || fail "the file made does not hold \"channel\": \"next\": $(cat "$(settings)" 2>&1)"
-  [ "$(all_values)" = "$(printf '%s\n' 'build opus xhigh' 'research opus xhigh' 'reviewer opus xhigh' 'verifier opus xhigh' 'write-up opus xhigh')" ] ||
+  [ "$(all_values)" = "$(printf '%s\n' 'build opus xhigh' 'reviewer opus xhigh' 'verifier opus xhigh' 'write-up opus xhigh')" ] ||
     fail "the file made does not name every profile on the defaults: $(cat "$(settings)" 2>&1)"
   channel_says next
 }
@@ -1685,7 +1774,7 @@ case_forge_gitlab_and_github_keep_the_rest() {
 case_forge_gitlab_makes_a_missing_file() {
   "$E" forge gitlab >/dev/null || fail "forge gitlab exited non-zero with no file"
   [ "$(jq -c '.forge' "$(settings)" 2>&1)" = '"gitlab"' ] || fail "the file made does not hold \"forge\": \"gitlab\": $(cat "$(settings)" 2>&1)"
-  [ "$(all_values)" = "$(printf '%s\n' 'build opus xhigh' 'research opus xhigh' 'reviewer opus xhigh' 'verifier opus xhigh' 'write-up opus xhigh')" ] ||
+  [ "$(all_values)" = "$(printf '%s\n' 'build opus xhigh' 'reviewer opus xhigh' 'verifier opus xhigh' 'write-up opus xhigh')" ] ||
     fail "the file made does not name every profile on the defaults: $(cat "$(settings)" 2>&1)"
   forge_says gitlab
 }
@@ -1758,7 +1847,7 @@ case_forge_needs_jq() {
 # the writes fail, for the messages.
 every_write_fails() {
   local why=$1 args before out f
-  for args in 'approval --breakdown off' 'linear archive on' 'billing api' 'chain off' 'channel next' \
+  for args in 'approval --breakdown off' 'approval --rebuild off' 'linear archive on' 'billing api' 'chain off' 'channel next' \
     'forge gitlab' 'linear moves ABC prs-open leave' 'profile set build effort high' 'stack on' 'tests queue'; do
     before=$(file_sum "$(settings)")
     # shellcheck disable=SC2086
@@ -1782,7 +1871,7 @@ case_every_setter_checks_the_file_it_wrote() {
   { printf '#!/usr/bin/env bash\nreal=%q\n' "$(command -v jq)"; cat <<'EOF'; } > "$TMP/bin/jq"
 for a in "$@"; do
   case $a in
-    '.approval.breakdown = $on' | '.archive = $on' | '.billing = $v' | '.chain = $on' | '.channel = $v' | '.forge = $v' | \
+    '.approval[$k] = $on' | '.archive = $on' | '.billing = $v' | '.chain = $on' | '.channel = $v' | '.forge = $v' | \
       '.profiles[$p][$f] = $v' | '.stack = $on' | '.tests = $v' | *'.teams[$team].moves[$move] = $to'*) exec cat ;;
   esac
 done

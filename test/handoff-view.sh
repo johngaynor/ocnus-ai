@@ -446,6 +446,50 @@ case_log_shows_an_agent_that_stopped() {
   out=$("$E" task log demo ABC-122 --json); j_is .agent.state stopped
 }
 
+# An agent whose question the human dismissed, with Something else / dismiss
+# in Needs you (ASK_DISMISS, in asks.sh), records that as its answer and then
+# waits for them in its chat, its turn over. So with that answer the latest
+# hand-off, an agent idle or done has the state dismissed, not stopped, and
+# its label says why it waits, in the plain list, in the JSON and on the
+# card's own now: line. The answer counts in any case and with spaces around
+# it. A working agent has none, as once the human types; a closed tab is an
+# agent not running, as for any step under way; and any other answer, or a
+# later hand-off, is as it was. Before this change it showed as stopped.
+case_log_shows_an_agent_whose_question_was_dismissed() {
+  planning
+  stub_hc_status
+  herdr_tabs ABC-122:t1
+  put 2026-01-01T10:02:00Z plan needs-human
+  put 2026-01-01T10:04:00Z plan answered '' 'Something else / dismiss'
+  local state label='question dismissed: waiting on you in its chat'
+  for state in done idle; do
+    hc_term t1 "$state"
+    out=$("$E" task log demo) || fail "task log exited non-zero"
+    log_has "^ABC-122 +$label +for 2m [0-5][0-9]s, tokens not recorded\$"
+    out=$("$E" task log demo ABC-122 --json) || fail "task log --json exited non-zero"
+    j_is .agent.state dismissed; j_is .agent.kind null; j_is .agent.tab ABC-122; j_is .agent.label "$label"
+    out=$("$E" task log demo ABC-122) || fail "the card's task log exited non-zero"
+    grep -Eq "^    now: $label, for 2m [0-5][0-9]s\$" <<<"$(tail -n 1 <<<"$out")" ||
+      fail "the card's log does not end with now: and its label: $out"
+  done
+  put 2026-01-01T10:05:00Z plan needs-human
+  put 2026-01-01T10:06:00Z plan answered '' '  something ELSE / Dismiss '
+  out=$("$E" task log demo ABC-122 --json); j_is .agent.state dismissed
+  hc_term t1 working
+  out=$("$E" task log demo ABC-122 --json); j_is .agent null
+  herdr_tabs 1:t5
+  out=$("$E" task log demo ABC-122 --json); j_is .agent.state 'not running'
+  herdr_tabs ABC-122:t1
+  hc_term t1 idle
+  for state in 'Something else' 'Something else / dismiss, then show them'; do
+    put 2026-01-01T10:07:00Z plan answered '' "$state"
+    out=$("$E" task log demo ABC-122 --json); j_is .agent.state stopped
+  done
+  put 2026-01-01T10:08:00Z plan answered '' 'Something else / dismiss'
+  put 2026-01-01T10:09:00Z plan done breakdown
+  out=$("$E" task log demo ABC-122 --json); j_is .agent.state stopped
+}
+
 # A card still waiting on its agent's question, whose tab has read as
 # working for 10 minutes since the agent asked, is busy, whatever keeps it
 # so, as when the turn that asked never ends: the log says so in place of
@@ -536,6 +580,62 @@ case_log_shows_an_agent_working_under_10_minutes_since_it_asked_as_today() {
   j_is .agent null
   out=$("$E" task log demo ABC-122) || fail "task log for the card exited non-zero"
   case $out in *'now:'*) fail "an answered card's log says what its agent is doing: $out" ;; esac
+}
+
+# A card still waiting on its agent's question, whose tab hc has read as
+# working for 15 minutes, as a background shell its session started keeps
+# it, but whose agent has ended its turn since the question, as the turn
+# file of its write-up phase says for t1 (turns.sh): its agent is idle, not
+# busy, so the log shows the card waiting on the human, as with an agent
+# idle in its tab, and its row has Close. A stop older than the question, or
+# written from another terminal, is a turn that goes on, which still shows
+# as busy. Before this change it showed as an agent still working since it
+# asked for as long as the shell ran.
+case_log_reads_an_agent_whose_turn_has_ended_as_idle() {
+  planning
+  stub_hc_status
+  herdr_tabs ABC-122:t1
+  hc_term t1 working '' agent 900
+  asks_at 2026-01-01T10:02:00Z plan 'this | that'
+  latest_ago 660
+  local f=$HOME/.config/ocnus/turns/demo/ABC-122.write-up
+  mkdir -p "${f%/*}"
+  printf 'stop %s t1\n' "$(($(date +%s) - 600))" > "$f"
+  out=$("$E" task log demo) || fail "task log exited non-zero"
+  log_has '^ABC-122 +waiting on the human +for 11m [0-5][0-9]s, tokens not recorded$'
+  out=$("$E" task log demo --json) || fail "task log --json exited non-zero"
+  j_is "$CARD | .agent" null
+  j_is "$CARD | .close" true
+  out=$("$E" task log demo ABC-122) || fail "task log for the card exited non-zero"
+  case $out in *'now:'*) fail "the card's log says what its idle agent is doing: $out" ;; esac
+  printf 'stop %s t1\n' "$(($(date +%s) - 700))" > "$f"
+  out=$("$E" task log demo ABC-122 --json); j_is .agent.state busy
+  printf 'stop %s t2\n' "$(($(date +%s) - 600))" > "$f"
+  out=$("$E" task log demo ABC-122 --json); j_is .agent.state busy
+  # A step under way is read as hc says, as for an agent that ended its turn
+  # to wait for a command it started in the background, which Claude Code
+  # begins its next turn on once it ends: it has not stopped without handing
+  # off, and its row has no Close.
+  put 2026-01-01T10:04:00Z plan answered '' this
+  latest_ago 300
+  printf 'stop %s t1\n' "$(($(date +%s) - 60))" > "$f"
+  out=$("$E" task log demo --json) || fail "task log --json exited non-zero with a step under way"
+  j_is "$CARD | .agent" null
+  j_is "$CARD | .close" false
+  # The pr step's wait for the pull request below parks the card as a
+  # question does, so an agent whose turn has ended since is idle there too.
+  q 'delete from handoffs'
+  put 2026-01-01T11:00:00Z start done build
+  put 2026-01-01T11:26:30Z pr waiting
+  latest_ago 660
+  herdr_tabs abc-122-fix-it:t2
+  hc_term t2 working '' agent 900
+  f=$HOME/.config/ocnus/turns/demo/ABC-122.build
+  printf 'stop %s t2\n' "$(($(date +%s) - 600))" > "$f"
+  out=$("$E" task log demo --json) || fail "task log --json exited non-zero with the pr step waiting"
+  j_is "$CARD | .close" true
+  printf 'stop %s t2\n' "$(($(date +%s) - 700))" > "$f"
+  out=$("$E" task log demo --json); j_is "$CARD | .close" false
 }
 
 # Once the work has started, the card's agent is the build phase's, in the
@@ -1024,4 +1124,60 @@ case_log_shows_a_watched_pull_request_as_today() {
     fail "with no jq, the list does not show the card as waiting on the human: $list"
   case $log in *'now:'*) fail "with no jq, the card's log says what its agent is doing: $log" ;; esac
   out=$json; pr_is 'no jq' .agent null
+}
+
+# --- a stacked slice's wait for the pull request below ----------------------
+
+# A stacked slice whose pr step waits for the pull request of the slice
+# below to open, as pr waiting, waits on that slice, not on the human. While
+# it waits, its log says so, naming the slice below, ABC-101, as the stacks
+# table does: the row is pr waits for ABC-101's pull request, under it how
+# long it has waited, the card's state is waiting on ABC-101's pull request,
+# and its pr step is open, so that `task events` runs it to now. That time
+# is in the JSON as waiting_below, of the card, of its row and of the list,
+# never as waiting, which the mods read as a wait on the human. The row
+# after the wait, once ocnus's watch has resumed the card, is timed as that
+# wait, waited 30m 00s for ABC-101's pull request, its kind below: neither a
+# wait on the human nor a time that includes one. With no slice below in
+# the stacks table, the wait is for the pull request below. Before this
+# change the log said pr waiting, with no time, and timed the row after it
+# as the pr step's work.
+case_log_times_a_wait_for_the_pull_request_below() {
+  pr_waits
+  pr_tab closed
+  q "delete from handoffs where card = 'ABC-122' and step = 'pr';
+    insert into handoffs (at, space, card, step, status, summary)
+      values ('2026-01-01T11:26:30Z', 'demo', 'ABC-122', 'pr', 'waiting', 'The pull request below is not open yet.');"
+  stack_recorded demo ABC-122 ABC-101 api feat/abc-101-export
+  latest_ago 125
+  out=$("$E" task log demo ABC-122) || fail "task log exited non-zero: $out"
+  log_has '^[0-9TZ:-]+  pr +waiting +[0-9]'
+  log_has "^    waiting on ABC-101's pull request for 2m 0[5-9]s$"
+  case $out in *'waiting on the human'*) fail "the wait is said to be on the human: $out" ;; esac
+  out=$("$E" task log demo ABC-122 --json) || fail "task log --json exited non-zero: $out"
+  j_is .state "waiting on ABC-101's pull request"
+  [[ $(j .waiting_below) =~ ^"waiting on ABC-101's pull request for 2m 0"[5-9]s$ ]] ||
+    fail "the card's waiting_below is '$(j .waiting_below)'"
+  j_is .waiting null; j_is '.steps[-1].waiting' null
+  [ "$(j '.steps[-1].waiting_below')" = "$(j .waiting_below)" ] || fail "the row's waiting_below is '$(j '.steps[-1].waiting_below')'"
+  j_is '.steps[-1] | [.label, .kind] | join(" / ")' "pr waits for ABC-101's pull request / step"
+  out=$("$E" task log demo --json) || fail "task log --json exited non-zero: $out"
+  j_is "$CARD | .waiting" null
+  [[ $(j "$CARD | .waiting_below") =~ ^"waiting on ABC-101's pull request for 2m" ]] ||
+    fail "the list's waiting_below is '$(j "$CARD | .waiting_below")'"
+  out=$("$E" task events demo ABC-122 --json) || fail "task events --json exited non-zero: $out"
+  j_is '.steps[-1] | [.step, .open] | join(" ")' 'pr true'
+  q "update handoffs set at = '2026-01-01T11:26:30Z' where card = 'ABC-122' and status = 'waiting';
+    insert into handoffs (at, space, card, step, status, question, options)
+      values ('2026-01-01T11:56:30Z', 'demo', 'ABC-122', 'pr', 'needs-human', 'Merge it?', '$MERGE');"
+  out=$("$E" task log demo ABC-122) || fail "task log exited non-zero: $out"
+  log_has "^2026-01-01T11:56:30Z  pr +needs-human +waited 30m 00s for ABC-101's pull request$"
+  case $out in *'includes waiting on the human'*) fail "the wait is said to include waiting on the human: $out" ;; esac
+  out=$("$E" task log demo ABC-122 --json) || fail "task log --json exited non-zero: $out"
+  j_is '.steps[-1] | [.kind, .took, .seconds] | join(" / ")' "below / waited 30m 00s for ABC-101's pull request / 1800"
+  j_is .state 'waiting on the human'
+  q "delete from stacks where card = 'ABC-122';"
+  out=$("$E" task log demo ABC-122 --json) || fail "task log --json exited non-zero: $out"
+  j_is '.steps[-1].took' 'waited 30m 00s for the pull request below'
+  j_is '.steps[-2].label' 'pr waits for the pull request below'
 }

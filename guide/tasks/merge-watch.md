@@ -19,10 +19,12 @@ With `gh` signed out, or its token refused, no card's pull requests can be seen,
 Once every pull request of a card has merged, it records the merge: your answer, `merged on GitHub, seen by ocnus's watch`, so `task log` shows how long the pull requests waited on you, then `done` with `merged` next, naming each pull request, which moves the card to Done in Linear.
 A card that could not be moved is added to the merge's flags, so `task log` shows why.
 It does so when the task's tab is closed, when the agent has exited and left its shell, and when the agent is idle in the tab, its turn over, without a turn from it.
+An agent whose turn has ended since it asked, as its turn file says, counts as idle, though Herdr says it is working while a background shell its session started still runs (see [Tasks: the turn hooks](turn-ends.md)).
 A parked card, which waits on you with no agent running and a session that can be continued, is not resumed for its merge: the merge is recorded and the task finished all the same.
 So the merge is recorded within a few minutes, with the Herdr app open or closed, while herdr-core is running.
 It leaves the card for a later pass while the agent is busy or runs a program that reports no status, and records nothing while a pull request is open, closed without merging or in conflict; it pushes nothing.
 Once it has recorded the merge, it finishes the task, which no agent does: an agent idle in the task's tab is ended first, as `task close` ends one, with `/exit` and up to 30 seconds for its shell to come back, never killed, then `task finish` (see [Tasks: `task finish`](task-finish.md)) removes the task and closes its tab, with the Herdr app open or closed.
+What the agent's session left running, such as that background shell, is stopped once the agent has exited, as `task close` stops it (see [Tasks: `task close`](task-close.md)).
 When `task finish` refuses, as for work it would lose, or the agent does not exit, the task is left as it is, and `task log` shows why, as `task not finished: …` in the merge's flags; run `task finish` yourself once you have dealt with it.
 Then it starts the cards the merged card was blocking that are ready, as the chain's paragraphs in [Tasks: the chain](the-chain.md) say, and adds each card it started, and each one it left with why, to the merge's flags.
 It ends once no card waits, and `--once` checks once.

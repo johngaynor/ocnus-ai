@@ -468,7 +468,7 @@ case_asks_lists_a_permission_prompt() {
   [ "$(printf '%s' "$ASKS" | jq -c '[.questions[] | has("pulls")]')" = '[false,false]' ] ||
     fail "a permission prompt has pull requests: $ASKS"
   [ "$(printf '%s' "$ASKS" | jq -c '[.questions[] | keys] | add | unique')" = \
-    '["at","card","id","kind","options","parked","rules","running","seconds","step","summary","text","tool","words"]' ] ||
+    '["at","card","dismiss","id","kind","options","parked","rules","running","seconds","step","summary","text","tool","words"]' ] ||
     fail "a permission prompt has other fields than the list's: $ASKS"
   [[ $with =~ ^p[0-9a-f]{8}$ ]] || fail "the prompt's id is not p and eight hex digits: $with"
   # The question copies a command, so only the human can read it.
@@ -634,10 +634,11 @@ answer: build again'
   [ "$(printf '%s' "$ASKS" | jq -c '[.questions[] | [.card, .kind, .step]] | sort')" = \
     '[["ABC-1","approval","breakdown"],["ABC-2","choice","plan"],["ABC-3","merge","pr"],["ABC-4","permission","review"],["ABC-5","permission","review"],["ABC-6","permission","start"],["ABC-7","permission",null]]' ] ||
     fail "wrong steps: $(printf '%s' "$ASKS" | jq -c '[.questions[] | [.card, .kind, .step]]')"
-  # Only the step is new, and a merge's used: what only task answer reads is
-  # still left out.
+  # Only the step is new, with a merge's used and dismiss
+  # (case_asks_gives_an_agents_choice_its_dismiss_row): what only task
+  # answer reads is still left out.
   [ "$(printf '%s' "$ASKS" | jq -c '[.questions[] | select(.kind != "permission") | keys] | add | unique')" = \
-    '["at","card","id","kind","options","parked","pulls","running","seconds","step","summary","text","used","words"]' ] ||
+    '["at","card","dismiss","id","kind","options","parked","pulls","running","seconds","step","summary","text","used","words"]' ] ||
     fail "a hand-off's question has other fields than the list's: $ASKS"
   out=$("$E" task asks demo 2>&1) || fail "task asks exited non-zero: $out"
   grep -Eq '^ABC-4  permission  p[0-9a-f]{8}  asked [0-9T:Z-]+, [0-9]+s ago$' <<<"$out" ||
@@ -645,6 +646,45 @@ answer: build again'
   ! grep -Eq 'step|review' <<<"$out" || fail "the plain list shows the step: $out"
   # shellcheck disable=SC2086
   hold_stop $pids
+}
+
+# ASK_DISMISS, in cli/lib/asks.sh: the last row Needs you draws under an
+# agent's own list of options.
+ask_dismiss() { sed -n "s/^ASK_DISMISS='\([^']*\)'\$/\1/p" "$ROOT/cli/lib/asks.sh"; }
+
+# An agent's own list of options has a last row of ocnus's own, dismiss,
+# which reads Something else / dismiss (ASK_DISMISS) and turns down every
+# option: Needs you draws it and answers with it as with any option. Only an
+# agent's choice has it. It is null for an approval, a merge, a permission
+# prompt and the question ocnus's watch asks about a card a canceled card
+# holds, which has no agent and no chat to wait in. It is not among the
+# options, and the plain list is as it was. Before this change no question
+# had it.
+case_asks_gives_an_agents_choice_its_dismiss_row() {
+  asks_demo
+  approval_waits
+  choice_waits
+  merge_waits
+  watch_asks ABC-12 5
+  core_terminals abc-4-x:t4
+  hc_term t4 blocked permission
+  hold_start ABC-4 t4 "$(permission_input 'npm test')"
+  local pid=$HOOK_PID out
+  [ "$(ask_dismiss)" = 'Something else / dismiss' ] || fail "ASK_DISMISS in cli/lib/asks.sh is '$(ask_dismiss)'"
+  asks_json
+  [ "$(printf '%s' "$ASKS" | jq -c '[.questions[] | [.card, .kind, .dismiss]] | sort')" = \
+    '[["ABC-1","approval",null],["ABC-12","choice",null],["ABC-2","choice","Something else / dismiss"],["ABC-3","merge",null],["ABC-4","permission",null]]' ] ||
+    fail "wrong dismiss rows: $(printf '%s' "$ASKS" | jq -c '[.questions[] | [.card, .kind, .dismiss]]')"
+  [ "$(printf '%s' "$ASKS" | jq -c '[.questions[] | has("dismiss")] | all')" = true ] ||
+    fail "a question has no dismiss: $ASKS"
+  [ "$(ask_of ABC-2 .options)" = '["keep both exports","keep main'"'"'s","stop here"]' ] ||
+    fail "the dismiss row is among the choice's options: $(ask_of ABC-2 .options)"
+  out=$("$E" task asks --all --json 2>&1) || fail "task asks --all --json exited non-zero: $out"
+  [ "$(printf '%s' "$out" | jq -c '[.spaces[].questions[] | select(.card == "ABC-2") | .dismiss]')" = '["Something else / dismiss"]' ] ||
+    fail "task asks --all --json does not give the choice its dismiss row: $out"
+  out=$("$E" task asks demo 2>&1) || fail "task asks exited non-zero: $out"
+  ! grep -qiF 'dismiss' <<<"$out" || fail "the plain list shows the dismiss row: $out"
+  hold_stop "$pid"
 }
 
 # --- what a merge's card cost -------------------------------------------------
@@ -1046,6 +1086,36 @@ answer: keep main'"'"'s'
   [ "$(hc_sends | tail -n 1)" = 't2 stop here' ] || fail "the option was not sent: $(hc_sends)"
 }
 
+# The dismiss row of an agent's choice, as `task asks --json` gives it, is
+# answered as any option is: `task answer` sends it whole to the agent whose
+# turn has ended, as if typed in its tab, and records nothing. Once the agent
+# has recorded it as its answer, the question is no longer listed, so it
+# leaves Needs you. Before this change Needs you's last row answered nothing.
+case_answer_sends_the_dismiss_row_to_the_agent() {
+  asks_demo
+  choice_waits
+  tabs_open
+  local c d
+  c=$(row_id ABC-2)
+  asks_json
+  d=$(printf '%s' "$ASKS" | jq -r '.questions[] | select(.card == "ABC-2") | .dismiss')
+  [ "$d" = "$(ask_dismiss)" ] || { fail "the choice's dismiss row is '$d'"; return; }
+  hc_after t2 send working
+  answer demo ABC-2 "$c" "$d"
+  [ "$CODE" = 0 ] || fail "answering with the dismiss row exited $CODE: $OUT"
+  [ "$(hc_sends)" = "t2 $d" ] || fail "the dismiss row was not sent whole, once, to t2: $(hc_calls)"
+  case $OUT in *"ABC-2's agent, in t2, took the answer: $d"*) ;; *) fail "did not say the agent took it: $OUT" ;; esac
+  [ "$(store_q 'select count(*) from handoffs')" = 1 ] || fail "task answer recorded a row: $(store_q 'select step, status from handoffs')"
+  asks_json
+  [ "$(ask_of ABC-2 .id)" = "\"$c\"" ] || fail "the question went before its agent recorded the answer: $ASKS"
+  hand ABC-2 "step: pr
+status: answered
+answer: $d"
+  asks_json
+  [ -z "$(ask_of ABC-2 .id)" ] || fail "the question is still listed once its agent recorded the dismiss row: $ASKS"
+  [ "$(printf '%s' "$ASKS" | jq -c '.questions')" = '[]' ] || fail "a question is listed: $ASKS"
+}
+
 # A researched card's question, which sdlc-research asks once the Research
 # section is on the card, which of the things it found the card should do,
 # is a choice, as `task asks` lists it, and an answer in your own words,
@@ -1147,6 +1217,48 @@ EOF
   [ "$(hc_sends)" = 't2 stop here' ] || fail "the answer was not sent once the turn ended: $(hc_calls)"
   [ "$(sleeps)" = '1 1' ] || fail "did not stop waiting once the turn ended: $(sleeps)"
   case $OUT in *'still ending its turn'*) ;; *) fail "did not say it was waiting for the turn to end: $OUT" ;; esac
+}
+
+# An agent that ended its turn after its question, while a background shell
+# its session started keeps hc saying working, is sent the answer at once:
+# the turn file of its build phase says stop from t2 after the question
+# (turns.sh), so the answer goes to t2 without waiting for the turn to end.
+# It counts as taken once the turn file says go, as the agent's prompt hook
+# writes it on taking the answer, though hc says working throughout. While
+# the file still says stop, the answer has not been taken, as when it is
+# still in the prompt box, and the command says so. Before this change it
+# waited 30 seconds for hc to say the turn had ended, and sent nothing.
+case_answer_goes_to_an_agent_whose_turn_has_ended_while_a_shell_runs() {
+  asks_demo
+  choice_waits
+  tabs_open
+  local c f=$HOME/.config/ocnus/turns/demo/ABC-2.build
+  c=$(row_id ABC-2)
+  hc_term t2 working
+  mkdir -p "${f%/*}"
+  printf 'stop %s t2\n' "$(/bin/date +%s)" > "$f"
+  # The agent takes the answer by the first look after the send: the sleep
+  # stand-in writes go, as its prompt hook would.
+  cat > "$TMP/bin/sleep" <<EOF
+#!/usr/bin/env bash
+echo "\$*" >> "$TMP/sleep-calls.log"
+printf 'go %s t2\n' "\$(/bin/date +%s)" > "$f"
+EOF
+  answer demo ABC-2 "$c" 'stop here'
+  [ "$CODE" = 0 ] || fail "an answer to an agent whose turn had ended exited $CODE: $OUT"
+  [ "$(hc_sends)" = 't2 stop here' ] || fail "the answer was not sent once to t2: $(hc_calls)"
+  case $OUT in *'still ending its turn'*) fail "waited for a turn that had ended: $OUT" ;; esac
+  [ "$(sleeps)" = 1 ] || fail "did not look once more for the agent to take it: $(sleeps)"
+  case $OUT in *"ABC-2's agent, in t2, took the answer: stop here"*) ;; *) fail "did not say the agent took it: $OUT" ;; esac
+  # The file still says stop after the send: the answer was not taken.
+  choice_waits
+  c=$(row_id ABC-2)
+  printf 'stop %s t2\n' "$(/bin/date +%s)" > "$f"
+  stub_short_sleep
+  rm -f "$TMP/sleep-calls.log"
+  answer demo ABC-2 "$c" 'keep both exports'
+  refused_with 'an answer the agent did not take' "the answer was sent to ABC-2's agent in t2, but the agent has not started on it after 15 seconds"
+  [ "$(hc_sends | tail -n 1)" = 't2 keep both exports' ] || fail "the second answer was not sent to t2: $(hc_sends)"
 }
 
 # A permission prompt is answered with one of its options: the hook that
@@ -1979,6 +2091,42 @@ EOF
   [ "$(grep -c '' "$TMP/sleep-calls.log")" = 60 ] || fail "did not wait a minute for the agent to start: $(sleeps)"
 }
 
+# A parked card's question has the dismiss row too, and answering with it
+# resumes the card's session with it as its message, as any other option
+# does, so that the agent takes it as if typed in its tab. Before this
+# change Needs you's last row resumed the card with no message and answered
+# nothing.
+case_answer_resumes_a_parked_card_with_the_dismiss_row() {
+  asks_demo
+  choice_waits
+  sessions_kept
+  local c d
+  c=$(row_id ABC-2)
+  # ABC-2's tab holds only its own shell: the command goes to that shell.
+  core_terminals abc-2-fix-it:t2
+  hc_term t2 none '' shell
+  asks_json
+  [ "$(ask_of ABC-2 '[.parked, .dismiss]')" = "[true,\"$(ask_dismiss)\"]" ] ||
+    fail "ABC-2's question is not parked with the dismiss row: $(ask_of ABC-2 .)"
+  d=$(printf '%s' "$ASKS" | jq -r '.questions[] | select(.card == "ABC-2") | .dismiss')
+  hc_after t2 send working
+  herdr_forget
+  answer demo ABC-2 "$c" "$d"
+  [ "$CODE" = 0 ] || fail "answering a parked card with the dismiss row exited $CODE: $OUT"
+  [ "$(hc_sends)" = "t2 '$REPO/cli/ocnus' task resume 'demo' ABC-2 --in-tab -- '$d'" ] ||
+    fail "did not give the tab's shell the command that resumes ABC-2 with the dismiss row: $(hc_calls)"
+  case $OUT in
+    *"ABC-2's agent was not running, so its build session was resumed with the answer, in its tab abc-2-fix-it, in t2, where only its shell was running, and the agent took it: $d"*) ;;
+    *) fail "did not say it resumed the card with the dismiss row: $OUT" ;;
+  esac
+  (cd "$TMP" && "$E" task resume demo ABC-2 --in-tab -- "$d") || fail "the shell's command exited non-zero"
+  case $(tail -n 1 "$TMP/claude-calls.log" 2>/dev/null) in
+    *" --resume=$PARKED_BUILD -- $d") ;;
+    *) fail "the shell did not continue ABC-2's build session with the dismiss row: $(cat "$TMP/claude-calls.log" 2>&1)" ;;
+  esac
+  [ "$(store_q 'select count(*) from handoffs')" = 1 ] || fail "task answer recorded a row: $(store_q 'select step, status from handoffs')"
+}
+
 # While a `task close` waits to put a card's session away, as the one `task
 # handoff` starts once its agent asks, an answer neither types into its tab
 # nor resumes it: it waits for the close to end, saying so, then resumes the
@@ -2373,19 +2521,24 @@ needs_you_rest() {
 # shows its card's title from `task ls <space> --json`, and its kind's word.
 # Its buttons answer with a permission prompt's options as asks.sh has them,
 # and a merge's with sdlc-pr's change. Open PR opens the pull request and
-# runs nothing, and Something else answers nothing: it sets ocnus.open for
-# the opened agent. task answer runs only in answer(), with the question's
+# runs nothing. An agent's own rows end with the row ocnus gives as dismiss
+# (ASK_DISMISS, in asks.sh), which answers with it in answer(), as any row
+# does; a question with none, as the watch's, ends with Something else,
+# which answers nothing: it sets ocnus.open for the opened agent. The mod
+# words no dismiss row of its own. task answer runs only in answer(), with the question's
 # card, its id and the option and no fallback, and the mod runs nothing but
 # ocnus and readlink. ✓ Sent comes from exit 0 alone, and a refusal shows what
 # ocnus said and puts the buttons back. It looks every second, reads every 4
 # seconds, at once when Herdr's tabs change and once an answer has ended, and
 # not while the window is hidden. It has a line for each thing that stands in
 # place of the list, and its sample, which `herdr-app check` draws, has a
-# question of each kind and each state of a click.
+# question of each kind and each state of a click, choices with a dismiss
+# row and the watch's question with none.
 #
 # While Herdr's shared value ocnus.open names a card of the space showing, it
 # draws that card's opened agent in place of the list, and each entry has
-# "Brief me & open →", which sets ocnus.open as Something else does. One
+# "Brief me & open →" (OPEN_LINK), which sets ocnus.open as Something else
+# does. One
 # function, entry(), draws a question in the list and in the opened agent.
 # For the open card it reads `task log <space> <card> --json`, and only
 # there, every 6 seconds and at once when Herdr's tabs change, from the look
@@ -2415,8 +2568,8 @@ needs_you_rest() {
 # resume() alone, one card at a time, with --no-focus on the Dashboard and
 # no fallback, and opens the card as open() does for any other only once it
 # has exited 0. When it fails, the question shows what ocnus said, as a
-# refused answer does, and nothing opens. The sample has a parked
-# question.
+# refused answer does, under OPEN_LINK, and nothing opens. The sample has a
+# parked question.
 case_needs_you_mod_asks_ocnus() {
   local dir=$ROOT/herdr/mods/needs-you f sample body runner rest runs want allow refuse always change cards titled
   f=$dir/main.js
@@ -2497,11 +2650,12 @@ case_needs_you_mod_asks_ocnus() {
   for want in 'this.ocnus(' 'exec(' 'this.answer(' 'setShared('; do
     case $body in *"$want"*) fail "Open PR does more than open the pull request: $want" ;; esac
   done
-  # Something else sets ocnus.open, and then shows the card's space while the
-  # Dashboard shows, but for a parked card, which it resumes first.
+  # Brief me & open, and Something else, set ocnus.open, and then show the
+  # card's space while the Dashboard shows, but for a parked card, which
+  # they resume first.
   body=$(needs_you_method 'open(space, q, cx)')
   [ "$(tr -d ' \n' <<<"$body")" = 'open(space,q,cx){if(q.parked===true){this.resume(space,q,cx);return;}constdashboard=this.onDashboard();setShared(OPEN,{space,card:q.card});if(dashboard)this.showSpace(space,cx);}' ] ||
-    fail "Something else does not resume a parked card first, or does not set ocnus.open to the card and then, on the Dashboard alone, show the card's space: $body"
+    fail "open() does not resume a parked card first, or does not set ocnus.open to the card and then, on the Dashboard alone, show the card's space: $body"
   # resume(): task resume, one card at a time, with --no-focus on the
   # Dashboard and no fallback, then open() as for any card only once it has
   # exited 0, or what ocnus said on the question.
@@ -2511,7 +2665,7 @@ case_needs_you_mod_asks_ocnus() {
     'const stay = this.onDashboard() ? ["--no-focus"] : [];' \
     'const r = await this.ocnus(["task", "resume", space, q.card, ...stay], { timeout: RESUME_TIMEOUT_MS });' \
     'if (r.code !== 0) failed = said(r)' 'failed = `Could not run ocnus: ' 'this.resuming = null;' \
-    'if (failed !== null) this.answers.set(key, { state: "failed", label: SOMETHING_ELSE, said: failed });' \
+    'if (failed !== null) this.answers.set(key, { state: "failed", label: OPEN_LINK, said: failed });' \
     'this.open(space, { ...q, parked: false }, cx);' 'this.again = true;' 'this.look(cx);'; do
     case $body in *"$want"*) ;; *) fail "resume() does not have: $want" ;; esac
   done
@@ -2534,14 +2688,23 @@ case_needs_you_mod_asks_ocnus() {
   [ "$(printf '%s\n' "$NEEDS_YOU_CODE" | grep -cF 'this.open(space, q, cx)')" = 2 ] ||
     fail "main.js opens a card other than from Something else and Brief me & open →: $(printf '%s\n' "$NEEDS_YOU_CODE" | grep -F 'this.open(')"
   dashboard_shows_a_space needs-you spaceOpened
+  # The last row: the dismiss row ocnus gives, which answers with it as any
+  # row does, or Something else, which opens the agent, for a question with
+  # none. Its text is ocnus's alone.
   body=$(needs_you_method 'rows(')
   for want in '(_e, cx) => this.answer(space, q, o, o, cx)' \
-    '.child(this.row(`ask-${q.id}-else`, options.length + 1, SOMETHING_ELSE, t, (_e, cx) => this.open(space, q, cx)));'; do
+    'const dismiss = typeof q.dismiss === "string" && q.dismiss !== "";' \
+    '.child(dismiss' \
+    '? this.row(`ask-${q.id}-else`, options.length + 1, q.dismiss, t, (_e, cx) => this.answer(space, q, q.dismiss, q.dismiss, cx))' \
+    ': this.row(`ask-${q.id}-else`, options.length + 1, SOMETHING_ELSE, t, (_e, cx) => this.open(space, q, cx)));'; do
     case $body in *"$want"*) ;; *) fail "rows() does not have: $want" ;; esac
   done
-  for want in 'const SOMETHING_ELSE = "Something else";' '.toLowerCase() === SOMETHING_ELSE.toLowerCase()'; do
+  for want in 'const SOMETHING_ELSE = "Something else";' '.toLowerCase() === SOMETHING_ELSE.toLowerCase()' \
+    'const OPEN_LINK = "Brief me & open →";'; do
     case $NEEDS_YOU_CODE in *"$want"*) ;; *) fail "main.js does not have: $want" ;; esac
   done
+  case $(needs_you_method 'redraw(') in *'q.dismiss'*) ;; *) fail "redraw() does not compare the dismiss row" ;; esac
+  case $NEEDS_YOU_CODE in *'/ dismiss'*) fail "main.js words a dismiss row of its own: that is ocnus's to say" ;; esac
 
   # task answer runs only in answer(), with no fallback, and ✓ Sent comes
   # from its exit 0 alone. Anything else puts the buttons or rows back, under
@@ -2582,7 +2745,7 @@ case_needs_you_mod_asks_ocnus() {
   # Brief me & open: opens the card's agent as Something else does, and
   # nothing else.
   body=$(needs_you_method 'openLink(')
-  case $body in *'.on_click((_e, cx) => this.open(space, q, cx))'*'"Brief me & open →"'*) ;;
+  case $body in *'.on_click((_e, cx) => this.open(space, q, cx))'*'.child(OPEN_LINK)'*) ;;
     *) fail "an entry has no Brief me & open → that opens the card's agent: $body" ;; esac
   for want in 'this.ocnus(' 'exec(' 'this.answer('; do
     case $body in *"$want"*) fail "Brief me & open → does more than open the agent: $want" ;; esac
@@ -2614,11 +2777,13 @@ case_needs_you_mod_asks_ocnus() {
   [ -z "$runs" ] || fail "ocnus() runs something other than ocnus: $runs"
 
   # The sample: each kind, the merge first, prompts with two options and with
-  # three, a merge with two pull requests, an own last Something else, each
+  # three, a merge with two pull requests, an own last Something else, a
+  # choice with the dismiss row and the watch's question with none, each
   # state of a click, and a card with no title.
   sample=$(awk '/^const SAMPLE = /{ on = 1 } on { print } on && /^};/{ exit }' "$f")
   for want in 'kind: "permission"' 'kind: "approval"' 'kind: "choice"' 'kind: "merge"' \
-    'options: ["allow", "refuse"]' 'options: ["allow", "refuse", "allow from now on"]' '"something else"]' \
+    'options: ["allow", "refuse"]' 'options: ["allow", "refuse", "allow from now on"]' '"something else"],' \
+    'dismiss: "Something else / dismiss"' 'step: "start"' 'dismiss: null' \
     'state: "sending"' 'state: "sent"' 'state: "failed"' 'running: false, parked: true }' \
     'opened: [' 'tab: "conversation"' 'tab: "trace"' \
     'word: "Merged"' 'making: true' 'error: "' 'board: [' '{ space: "shop", questions: [' '{ space: "site", questions: [' \

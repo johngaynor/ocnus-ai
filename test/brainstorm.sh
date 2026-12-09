@@ -927,7 +927,7 @@ case_brainstorm_tells_the_chat_its_space() {
     --arg web "--add-dir=$HOME/Dev/web" --arg set "--settings={\"statusLine\":{\"type\":\"command\",\"command\":\"$(CHAT_LINE | sed 's/"/\\"/g')\"}}" '
     ["/bin/zsh", "-lic", "exec \"$@\"", "/bin/zsh", "env", "-u", "ANTHROPIC_API_KEY", "-u", "ANTHROPIC_AUTH_TOKEN",
      "-u", "CLAUDE_CODE_AGENT", "-u", "OCNUS_CARD", "-u", "OCNUS_SPACE", "claude", $prompt, $api, $web,
-     "--disallowedTools=Edit,Write,NotebookEdit,Bash(ocnus task close:*),Bash(ocnus task resume:*),Bash(ocnus task restart:*),Bash(ocnus task answer:*)", $set]')
+     "--disallowedTools=Edit,Write,NotebookEdit,Bash(ocnus task close:*),Bash(ocnus task resume:*),Bash(ocnus task restart:*),Bash(ocnus task answer:*),Bash(ocnus task shells:*)", $set]')
   [ "$(hc_run_argv)" = "$want" ] || fail "the chat's command is not as wanted: $(hc_run_argv)"
 }
 
@@ -977,7 +977,7 @@ case_brainstorm_tells_the_dashboards_chat_every_space() {
     --arg set "--settings={\"statusLine\":{\"type\":\"command\",\"command\":\"$(CHAT_LINE | sed 's/"/\\"/g')\"}}" '
     ["/bin/zsh", "-lic", "exec \"$@\"", "/bin/zsh", "env", "-u", "ANTHROPIC_API_KEY", "-u", "ANTHROPIC_AUTH_TOKEN",
      "-u", "CLAUDE_CODE_AGENT", "-u", "OCNUS_CARD", "-u", "OCNUS_SPACE", "claude", $prompt, $api, $web, $ops,
-     "--disallowedTools=Edit,Write,NotebookEdit,Bash(ocnus task close:*),Bash(ocnus task resume:*),Bash(ocnus task restart:*),Bash(ocnus task answer:*)", $set]')
+     "--disallowedTools=Edit,Write,NotebookEdit,Bash(ocnus task close:*),Bash(ocnus task resume:*),Bash(ocnus task restart:*),Bash(ocnus task answer:*),Bash(ocnus task shells:*)", $set]')
   [ "$(hc_run_argv)" = "$want" ] || fail "the chat's command is not as wanted: $(hc_run_argv)"
   # With no space, it says how to make one.
   rm -rf "$P"/* "$TMP/hc-run.json"
@@ -1180,6 +1180,47 @@ case_brainstorm_prompts_say_to_make_a_quick_card_with_flow_quick() {
     fail "prompts/brainstorm.md still says a card made with --flow quick needs no --quick" ;; esac
 }
 
+# Each chat's prompt, a space's and the Dashboard's, offers research as the
+# research label of the Flow group, not as a type: its types are `feat`,
+# `fix` and `chore`, it says research is not a type, it adds --flow research
+# to `ocnus linear new` when the human asks for the card to be researched
+# first, and only then, with the command as it runs then, and when that
+# makes no card for want of the label, it asks whether to make the card
+# without it. A space's chat starts such a card with --research, beside
+# --no-focus, which puts the label on a card with none, for a card it made
+# with --flow research too.
+case_brainstorm_prompts_offer_research_as_a_flow_label() {
+  local prompt f text rule want space
+  for prompt in brainstorm brainstorm-dashboard; do
+    f=$ROOT/prompts/$prompt.md
+    [ -f "$f" ] || { fail "there is no prompts/$prompt.md"; continue; }
+    text=$(tr '\n' ' ' < "$f")
+    space='{space}'
+    [ "$prompt" = brainstorm ] || space='<space>'
+    rule=${text#*'Make a card only when the human asks for one'}
+    rule=${rule%%'Change a card only when the human asks'*}
+    for want in 'When the human asks for the card to be researched before it is written up' 'add `--flow research` in its place, and only then' \
+        "ocnus linear new $space --flow research " 'the `research` label of the `Flow` group' \
+        'starts at the research step when it is started' \
+        'When `--flow research` makes no card because neither the team nor the workspace has a `research` label in a label group called `Flow`' \
+        'run `ocnus linear new` again without `--flow research`'; do
+      case $rule in *"$want"*) ;; *) fail "prompts/$prompt.md does not say, in how it makes a card, '$want'" ;; esac
+    done
+    for want in 'one of `feat`, `fix` or `chore`' 'Research is not a type' 'when it has the `research` label of the `Flow` group'; do
+      case $text in *"$want"*) ;; *) fail "prompts/$prompt.md does not say '$want'" ;; esac
+    done
+    case $text in *'`chore` or `research`'*) fail "prompts/$prompt.md still offers research as a type" ;; esac
+  done
+  text=$(tr '\n' ' ' < "$ROOT/prompts/brainstorm.md")
+  rule=${text#*'Start a card only when the human tells you to'}
+  for want in 'Add `--research` in its place only when the human asks for the card to be researched before it is written up' \
+      'ocnus task new {space} <card ID> --no-focus --research' \
+      'It puts the `research` label of the `Flow` group on a card that has no label of that group' \
+      'Add it for a card you made with `--flow research` too'; do
+    case $rule in *"$want"*) ;; *) fail "prompts/brainstorm.md does not say, in how it starts a card, '$want'" ;; esac
+  done
+}
+
 # The docs say the chat makes a quick card so: the Brainstorm chat's one
 # file, guide/tasks/the-brainstorm-chat.md, gives linear new's usage with
 # --flow quick, and says the chat adds it when you ask for the quick path,
@@ -1195,7 +1236,7 @@ case_brainstorm_docs_say_the_chat_makes_a_quick_card_with_flow_quick() {
   doc=guide/tasks/the-brainstorm-chat.md
   if [ -f "$ROOT/$doc" ]; then
     text=$(tr '\n' ' ' < "$ROOT/$doc")
-    for want in 'ocnus linear new <space> [--team <team>] [--flow quick] [--json] <title>' \
+    for want in 'ocnus linear new <space> [--team <team>] [--flow quick|research] [--json] <title>' \
         'It adds `--flow quick` when you ask for the quick path for the card' \
         'adds `--flow quick` when you ask for the quick path, as a space'"'"'s chat does' \
         'asks you whether to make the card without the label, and makes it so only when you say yes' \
@@ -1258,7 +1299,7 @@ case_brainstorm_prompts_say_how_the_chat_changes_a_card() {
         'You may change any card that is not in flight, whether or not it has been written up' \
         'set its type, change its title or its description, comment on it, or relate it to other cards, or more than one of these, and nothing else' \
         'Change only what the human asked you to change, and leave the rest of the card as it is' \
-        'ocnus linear read <card ID>' 'ocnus linear type <card ID> ' '`feat`, `fix`, `chore` or `research`' \
+        'ocnus linear read <card ID>' 'ocnus linear type <card ID> ' '`feat`, `fix` or `chore`' \
         'ocnus linear edit <card ID> --title ' ' --description <<' '`--title` with the new title as one argument' \
         '`--description` with the new description on stdin' 'leaving out what the human did not ask to change' \
         'takes the place of that text alone, above the sections' 'the command keeps the sections as they are' \
@@ -1309,7 +1350,7 @@ case_brainstorm_docs_say_the_chat_changes_a_card() {
   if [ -f "$ROOT/$doc" ]; then
     text=$(tr '\n' ' ' < "$ROOT/$doc")
     for want in 'changes a card only when you ask it to' 'but any card that is not in flight, whether or not it has been written up' \
-        '`ocnus linear type <card> <feat|fix|chore|research>`' '`ocnus linear edit <card>`' \
+        '`ocnus linear type <card> <feat|fix|chore>`' '`ocnus linear edit <card>`' \
         '`ocnus linear edit` keeps the sections as they are' "suggests you tell that card's agent instead" \
         '**It leaves changes to a card in flight to the Orchestrate chat**' \
         'A card is in flight from when it is started until it is done or canceled' \
@@ -1331,7 +1372,7 @@ case_brainstorm_docs_say_the_chat_changes_a_card() {
         "It leaves changes to a card in flight to the Dashboard's Orchestrate chat beside it" '`ocnus task log --all`'; do
       case ${text#*"## The Dashboard's chats"} in *"$want"*) ;; *) fail "$doc does not say of the Dashboard's chat '$want'" ;; esac
     done
-    for want in 'ocnus linear edit <card> [--title <title>] [--description]' 'ocnus linear type <card> <feat|fix|chore|research>'; do
+    for want in 'ocnus linear edit <card> [--title <title>] [--description]' 'ocnus linear type <card> <feat|fix|chore>'; do
       case $text in *"$want"*) ;; *) fail "$doc does not give the usage '$want'" ;; esac
     done
     for want in '`linear edit` changes one' '`linear type` sets one'"'"'s type'; do
@@ -1477,9 +1518,10 @@ case_brainstorm_docs_say_the_chat_comments_relates_and_searches() {
 
 # Only an Orchestrate chat manages a card's session: a Brainstorm chat's
 # claude, a space's and the Dashboard's, is denied the commands that close,
-# resume or restart a card's session or answer its agent, as rules of its
-# Bash tool beside the tools that change files, and an Orchestrate chat's, a
-# space's and the Dashboard's, the tools that change files alone.
+# resume or restart a card's session, answer its agent or end a shell it
+# left running, as rules of its Bash tool beside the tools that change
+# files, and an Orchestrate chat's, a space's and the Dashboard's, the
+# tools that change files alone.
 case_brainstorm_denies_the_session_commands_to_brainstorm_alone() {
   chat_demo
   local kind whose got want
@@ -1491,7 +1533,7 @@ case_brainstorm_denies_the_session_commands_to_brainstorm_alone() {
       got=$(jq -r '.[(index("--") + 1):][] | select(startswith("--disallowedTools="))' "$TMP/hc-run.json" 2>&1)
       want='--disallowedTools=Edit,Write,NotebookEdit'
       [ "$kind" = orchestrate ] ||
-        want="$want,Bash(ocnus task close:*),Bash(ocnus task resume:*),Bash(ocnus task restart:*),Bash(ocnus task answer:*)"
+        want="$want,Bash(ocnus task close:*),Bash(ocnus task resume:*),Bash(ocnus task restart:*),Bash(ocnus task answer:*),Bash(ocnus task shells:*)"
       [ "$got" = "$want" ] || fail "the $kind chat for $whose is denied '$got', not '$want'"
     done
   done
@@ -1505,8 +1547,8 @@ case_brainstorm_denies_the_session_commands_to_brainstorm_alone() {
 # Dashboard's starts none, but has the Orchestrate chat start it.
 case_brainstorm_prompts_leave_sessions_to_the_orchestrate_chat() {
   local prompt f text rest want cmd
-  local rule="You close no card's session, resume or restart none, and answer no agent's question, even when the human tells you to"
-  local none='run none of `ocnus task close`, `ocnus task resume`, `ocnus task restart` or `ocnus task answer`'
+  local rule="You close no card's session, resume or restart none, end no shell its agent left running, and answer no agent's question, even when the human tells you to"
+  local none='run none of `ocnus task close`, `ocnus task resume`, `ocnus task restart`, `ocnus task shells` or `ocnus task answer`'
   for prompt in brainstorm brainstorm-dashboard; do
     f=$ROOT/prompts/$prompt.md
     [ -f "$f" ] || { fail "there is no prompts/$prompt.md"; continue; }
@@ -1516,7 +1558,7 @@ case_brainstorm_prompts_leave_sessions_to_the_orchestrate_chat() {
       case $text in *"$want"*) ;; *) fail "prompts/$prompt.md does not say '$want'" ;; esac
     done
     rest=${text/"$none"/}
-    for cmd in close resume restart answer; do
+    for cmd in close resume restart shells answer; do
       case $rest in *"ocnus task $cmd"*) fail "prompts/$prompt.md names ocnus task $cmd but to say it runs none" ;; esac
     done
   done
@@ -1538,8 +1580,8 @@ case_brainstorm_docs_leave_sessions_to_the_orchestrate_chat() {
     text=$(tr '\n' ' ' < "$ROOT/$doc")
     for want in '**It closes, resumes, restarts and answers nothing**, even when you tell it to' \
         "are the Orchestrate chat's, under the pill beside it" \
-        'Claude Code refuses it `ocnus task close`, `ocnus task resume`, `ocnus task restart` and `ocnus task answer`' \
-        '`--disallowedTools=Edit,Write,NotebookEdit,Bash(ocnus task close:*),Bash(ocnus task resume:*),Bash(ocnus task restart:*),Bash(ocnus task answer:*)`' \
+        'Claude Code refuses it `ocnus task close`, `ocnus task resume`, `ocnus task restart`, `ocnus task answer` and `ocnus task shells`' \
+        '`--disallowedTools=Edit,Write,NotebookEdit,Bash(ocnus task close:*),Bash(ocnus task resume:*),Bash(ocnus task restart:*),Bash(ocnus task answer:*),Bash(ocnus task shells:*)`' \
         "**It closes, resumes, restarts and answers nothing either**, as a space's Brainstorm chat: the Dashboard's Orchestrate chat does"; do
       case $text in *"$want"*) ;; *) fail "$doc does not say '$want'" ;; esac
     done

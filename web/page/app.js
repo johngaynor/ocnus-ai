@@ -5,6 +5,14 @@
 // in the page's title (view.js's pageTitle), so that pages from two
 // machines are not taken for each other.
 //
+// It shows this machine's work alone: the questions and the cards of a card
+// that another machine holds in Linear, or has released there, as
+// /api/cards says, are left out, and a card's view of one says only which
+// machine holds it (view.js's awayOf). Where ocnus refused an answer, a
+// start, a resume or a close because another machine has taken the card
+// since the page last read it, what it said stays on the page in the
+// card's place.
+//
 // It reads the questions from the server every ASKS_MS and the cards'
 // titles every CARDS_MS, and draws them with view.js, drawing the cards
 // again with the questions, which say where the agent of a card that waits
@@ -55,11 +63,14 @@ import { ASKS_MS, CARDS_MS, gone, heading, list, titlesOf } from "./view.js";
 import { LOG_MS, cardList, cardView, cardsBySpace, hashOf, targetOf } from "./view.js";
 import { ACTS, actKey, goneActs } from "./view.js";
 import { pageTitle } from "./view.js";
+import { awayOf, isAway } from "./view.js";
 
 // Every request to /api/ carries it, or the server refuses it (server.mjs).
 const HEADERS = { "X-Ocnus-Web": "1" };
 
 let asks = null;
+// The machine's name, once /api/machine gives it, or null.
+let machine = null;
 let titles = new Map();
 let problem = null;
 let readAt = null;
@@ -68,7 +79,8 @@ let busy = false;
 let again = false; // read again once the read under way ends
 let shown = null; // the list's HTML as it was last put in the page
 // What became of each answer given, by keyOf: {state: "sending" | "sent" |
-// "failed", label, said}.
+// "failed", label, said, cardsAfter}, the last for one ocnus refused, as
+// for a start, a resume or a close it refused (acting).
 const given = new Map();
 // The own words typed in each question's box and not sent yet, by keyOf, so
 // that a redraw keeps them.
@@ -89,15 +101,23 @@ let logBusy = false;
 let logAgain = false; // read the log again once the read under way ends
 let cardsTimer = null;
 let cardsShown = null;
+// How many reads of the cards have begun, and the number of the latest one
+// begun that has ended with the cards, so that an answer, a start, a resume
+// or a close ocnus refused is kept until a read of the cards that began after
+// it has said whether another machine holds its card.
+let cardsBegun = 0;
+let cardsRead = 0;
 // How many reads of the log have begun, and how many have ended, which go
 // one at a time, so that the read that began after a start, a resume or a
 // close ended is known by its number.
 let logsBegun = 0;
 let logsEnded = 0;
 // What became of the last start, resume or close tapped of each card, by
-// view.js's actKey: {act, state: "running" | "failed", said, after}. One that
-// ocnus has done stays running, with after the number of the reads of the
-// log begun as it ended, until a read that began after it has ended.
+// view.js's actKey: {act, state: "running" | "failed", said, after,
+// cardsAfter}. One that ocnus has done stays running, with after the number
+// of the reads of the log begun as it ended, until a read that began after
+// it has ended. One ocnus refused has cardsAfter, the number of the reads of
+// the cards begun as it ended, and is kept until a later one has ended.
 const acting = new Map();
 // The card whose view is open, {space, card}, or null, and what was read for
 // it, its text, log and events and its brief, each {state, data, error}, as
@@ -138,7 +158,14 @@ async function readMachine() {
   el.textContent = name;
   el.hidden = false;
   document.title = pageTitle(name);
+  machine = name;
+  draw();
+  drawCards();
 }
+
+// The cards another machine holds, as the last read of /api/cards gives
+// them, for this page's machine (view.js's awayOf).
+const away = () => awayOf(cards, machine);
 
 // The key of a question's article in the page, as keyOf gives it.
 const keyOfArticle = (a) => `${a.dataset.space}/${a.dataset.card}/${a.dataset.question}`;
@@ -147,7 +174,7 @@ const keyOfArticle = (a) => `${a.dataset.space}/${a.dataset.card}/${a.dataset.qu
 // typed in is left alone. When it has, each box gets its own words back, and
 // the one being typed in its caret.
 function drawList() {
-  const html = list(asks, titles, given, confirming);
+  const html = list(asks, titles, given, confirming, away());
   if (html === shown) return;
   const el = document.getElementById("list");
   const active = document.activeElement;
@@ -166,7 +193,7 @@ function drawList() {
 }
 
 function draw() {
-  document.getElementById("heading").textContent = asks ? heading(asks) : "Needs you";
+  document.getElementById("heading").textContent = asks ? heading(asks, away()) : "Needs you";
   document.getElementById("status").textContent = problem
     ? `Could not read the questions: ${problem}`
     : readAt ? `Read at ${readAt.toLocaleTimeString()}` : "Reading…";
@@ -177,9 +204,15 @@ function draw() {
 // A question ocnus no longer lists, in a space whose questions it read, takes
 // what became of its answer, and its own words, with it (view.js's gone). One
 // still being sent keeps it until its answer has ended, and so does each
-// question of a space ocnus could not list this time, which may still wait.
+// question of a space ocnus could not list this time, which may still wait,
+// and an answer ocnus refused for a card another machine holds, since what
+// it said shows in the card's place.
 function forget() {
-  for (const key of gone(asks, given.keys())) if (given.get(key).state !== "sending") given.delete(key);
+  const far = away();
+  for (const key of gone(asks, given.keys())) {
+    const st = given.get(key);
+    if (st.state !== "sending" && !(st.state === "failed" && (isAway(key, far) || cardsRead <= st.cardsAfter))) given.delete(key);
+  }
   for (const key of gone(asks, drafts.keys())) drafts.delete(key);
   for (const key of gone(asks, confirming.keys())) confirming.delete(key);
 }
@@ -217,9 +250,12 @@ async function readAsks() {
 // for the next read however many are under way.
 async function readTitles() {
   clearTimeout(cardsTimer);
+  const n = ++cardsBegun;
   try {
     cards = await read("/api/cards");
+    cardsRead = Math.max(cardsRead, n);
     titles = titlesOf(cards);
+    if (asks) forget();
     draw();
     drawCards();
   } catch {
@@ -236,12 +272,13 @@ const byId = (id) => document.getElementById(id);
 // questions and the cards. Each is put in the page only when it has changed,
 // so that a tap is not lost to a redraw.
 function drawCards() {
-  const spaces = cardsBySpace(log, cards, order, asks);
-  for (const key of goneActs(spaces, acting)) acting.delete(key);
+  const far = away();
+  const spaces = cardsBySpace(log, cards, order, far, asks);
+  for (const key of goneActs(spaces, acting, far)) if (cardsRead > (acting.get(key).cardsAfter ?? -1)) acting.delete(key);
   const status = byId("cards-status");
   status.textContent = logProblem ? `Could not read where the cards stand: ${logProblem}` : log || cards ? "" : "Reading…";
   status.className = logProblem ? "part-status problem" : "part-status";
-  const html = log || cards ? cardList(spaces, acting) : "";
+  const html = log || cards ? cardList(spaces, acting, far) : "";
   if (html !== cardsShown) {
     byId("card-list").innerHTML = html;
     cardsShown = html;
@@ -249,7 +286,7 @@ function drawCards() {
   if (open) {
     const id = open.card.toUpperCase();
     const row = spaces.find((p) => p.space === open.space)?.rows.find((r) => r.id.toUpperCase() === id) ?? null;
-    const view = cardView(open, row, detail, brief);
+    const view = cardView(open, row, detail, brief, Date.now(), far);
     if (view !== viewShown) {
       byId("card").innerHTML = view;
       viewShown = view;
@@ -311,7 +348,7 @@ async function act(kind, space, card) {
     });
     acting.set(key, { act: kind, state: "running", after: logsBegun });
   } catch (e) {
-    acting.set(key, { act: kind, state: "failed", said: e?.message ?? String(e) });
+    acting.set(key, { act: kind, state: "failed", said: e?.message ?? String(e), cardsAfter: cardsBegun });
   }
   drawCards();
   readLog();
@@ -406,7 +443,8 @@ async function answer(article, value, label, confirmed = false) {
     given.set(key, { state: "sent", label });
     drafts.delete(key);
   } catch (e) {
-    given.set(key, { state: "failed", label, said: e?.message ?? String(e) });
+    given.set(key, { state: "failed", label, said: e?.message ?? String(e), cardsAfter: cardsBegun });
+    readTitles();
   }
   draw();
   readAsks();

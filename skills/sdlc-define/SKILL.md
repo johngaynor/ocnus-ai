@@ -11,7 +11,7 @@ Everything after this step is checked against the Specification. Plan maps its t
 
 Define says what and why. How it will be built belongs to plan, and whether it is one piece or several belongs to breakdown. Leave both alone here.
 
-Define hands no card on to the quick step or to the research step, however small the card looks or whatever it asks. A card's path is set before its run starts: the quick path by the card's `quick` label in the `Flow` group or by `ocnus task new --quick`, and the research step by `ocnus task new --research` or by the card's `research` type, all of which the human chooses. So every card that comes here gets the full write-up, and a card that was researched comes here from its research step, as step 3 of Before you write anything says.
+Define hands no card on to the quick step or to the research step, however small the card looks or whatever it asks. A card's path is set before its run starts: the quick path by the card's `quick` label in the `Flow` group or by `ocnus task new --quick`, and the research step by the card's `research` label in the `Flow` group, by `ocnus task new --research`, or by a `research` type the card still has from before, all of which the human chooses. So every card that comes here gets the full write-up, and a card that was researched comes here from its research step, as step 3 of Before you write anything says.
 
 ## Before you write anything
 

@@ -8,18 +8,18 @@
 # else in Linear is changed, and nothing is removed.
 #
 # One more write is here that no skill makes: `task new --quick` puts the
-# quick label of the Flow group on a card that has no Flow label
-# (linear_flow_mark), so that no agent ever sets or changes that label. It
+# quick label of the Flow group on a card that has no Flow label, and `task
+# new --research` its research label (linear_flow_mark), so that no agent
+# ever sets or changes that label. It
 # finds the label as `linear type` finds a type (label_plan), and reads back
 # what Linear saved too, but it never stops.
 
-# The types a card can have. Each of the branch types is the start of the
-# card's branch name. A card typed research asks a question first, which
-# its research step answers on the card before define gives it a type of
-# its own, so research names no branch: `task start` refuses one, and `task
-# new` starts its write-up at the research step (task.sh).
+# The types a card can have, each the start of the card's branch name.
+# research was a type too, which named no branch, and is the research label
+# of the Flow group now (FLOW_GROUP, in linear.sh): linear type refuses it.
+# A card still typed research in Linear still starts its write-up at the
+# research step (task_new, in task.sh), and `task start` refuses it.
 BRANCH_TYPES='feat fix chore'
-CARD_TYPES="$BRANCH_TYPES research"
 
 # Change a card: its fields as Linear's IssueUpdateInput names them, in $2 as
 # JSON. Linear's answer gives back what is asked for in $3.
@@ -87,14 +87,18 @@ label_plan() {
 # Set a card's type: its one label in the Type group. The label is the card's
 # team's, or the workspace's when the team has none. Any other label of the
 # group comes off; the card's other labels are never sent, so they stay.
-#   ocnus linear type <card> <feat|fix|chore|research>
+# research, which was a type, is refused, saying how to put the research
+# label of the Flow group on a card in its place.
+#   ocnus linear type <card> <feat|fix|chore>
 linear_type() {
   local card=${1:-} type=${2:-} key data plan add remove was saved lost
-  [ "$#" -eq 2 ] || die "usage: ocnus linear type <card> <$(printf '%s' "$CARD_TYPES" | tr ' ' '|')>, like: ocnus linear type ABC-122 feat"
+  [ "$#" -eq 2 ] || die "usage: ocnus linear type <card> <$(printf '%s' "$BRANCH_TYPES" | tr ' ' '|')>, like: ocnus linear type ABC-122 feat"
   [[ $card =~ $CARD_RE ]] || die "'$card' is not a card ID like ABC-122."
   card=$(printf '%s' "$card" | tr '[:lower:]' '[:upper:]')
-  in_list "$type" "$CARD_TYPES" ||
-    die "'$type' is not a card type. A card's type is one of: $CARD_TYPES (each but research starts the card's branch name, see https://conventionalbranch.org)."
+  [ "$type" != research ] ||
+    die "research is not a card type but the research label of the $FLOW_GROUP group, which starts a card at the research step. Make a card with it with: ocnus linear new <space> --flow research <title>, or start a card at the research step with: ocnus task new <space> $card --research, which puts it on a card with no $FLOW_GROUP label. Nothing was changed."
+  in_list "$type" "$BRANCH_TYPES" ||
+    die "'$type' is not a card type. A card's type is one of: $BRANCH_TYPES, each the start of the card's branch name (see https://conventionalbranch.org)."
   linear_tools
   key=$(linear_saved_key) || exit 1
   # What to add and take off, or why there is nothing to do.
@@ -102,7 +106,7 @@ linear_type() {
   case $(printf '%s' "$plan" | jq -r '.state' 2>/dev/null) in
     ok) ;;
     none) die "Linear has no card $card that the saved key can see. Check the ID, then run this again." ;;
-    nolabel) die "team ${card%-*} has no label '$type' in a label group called $TYPE_GROUP, and nor does the workspace, so the type was not set. ocnus makes no labels: make the $TYPE_GROUP group and its labels ($CARD_TYPES) in Linear, then run this again." ;;
+    nolabel) die "team ${card%-*} has no label '$type' in a label group called $TYPE_GROUP, and nor does the workspace, so the type was not set. ocnus makes no labels: make the $TYPE_GROUP group and its labels ($BRANCH_TYPES) in Linear, then run this again." ;;
     *) die "Linear's answer was not one ocnus can read. Something between this machine and Linear may be answering for it." ;;
   esac
   add=$(printf '%s' "$plan" | jq -c '.add')
@@ -129,25 +133,25 @@ linear_type() {
   say "Set $card's type to $type${was:+ (it was $was)}"
 }
 
-# Put the quick label of the Flow group on a card that has no Flow label, for
-# `task new --quick` (task_new, in task.sh), so that Linear shows the path
-# the human gave the card. The label is found as linear type finds a type
+# Put the quick or the research label of the Flow group on a card that has
+# no Flow label, for `task new --quick` or `task new --research` (task_new,
+# in task.sh), so that Linear shows the path the human gave the card. The label is found as linear type finds a type
 # (label_plan) and added alone: nothing comes off, a card that has it
 # already is left as it is, and so is one that has another Flow label by
 # then. What Linear saved is read back: the card's Flow label, and its other
 # labels. It never stops, as linear_card_known does not:
 # what it did is in how it returns, and why on stderr, its first line in one
 # sentence. It prints nothing on stdout.
-#   linear_flow_mark <card ID, in upper case>
+#   linear_flow_mark <card ID, in upper case> <quick|research>
 # It returns:
 #   0  the card has the label: it was put on, or was there already
 #   2  no key is saved, so nothing was asked
 #   3  Linear could not be asked, or refused the change, as for a key that
 #      can only read, or did not save it
-#   4  neither the card's team nor the workspace has a quick label in a label
+#   4  neither the card's team nor the workspace has the label in a label
 #      group called Flow ($FLOW_GROUP), which ocnus does not make
 linear_flow_mark() {
-  local card=$1 key=${LINEAR_API_KEY:-} tool plan add was data saved lost
+  local card=$1 label=$2 key=${LINEAR_API_KEY:-} tool plan add was data saved lost
   [ -n "$key" ] || return 2
   for tool in curl jq; do
     command -v "$tool" >/dev/null 2>&1 || { printf '%s is not installed\n' "$tool" >&2; return 3; }
@@ -155,11 +159,11 @@ linear_flow_mark() {
   [[ $key =~ $KEY_RE ]] || { printf 'LINEAR_API_KEY does not hold a Linear API key\n' >&2; return 3; }
   # label_plan and linear_update stop with their own message, on stderr, when
   # they cannot ask, or Linear refuses.
-  plan=$(label_plan "$key" "$card" quick "$FLOW_GROUP") || return 3
+  plan=$(label_plan "$key" "$card" "$label" "$FLOW_GROUP") || return 3
   case $(printf '%s' "$plan" | jq -r '.state' 2>/dev/null) in
     ok) ;;
     nolabel)
-      printf 'neither team %s nor the workspace has a quick label in a label group called %s\n' "${card%-*}" "$FLOW_GROUP" >&2
+      printf 'neither team %s nor the workspace has a %s label in a label group called %s\n' "${card%-*}" "$label" "$FLOW_GROUP" >&2
       return 4 ;;
     none) printf 'Linear has no card %s that the saved key can see\n' "$card" >&2; return 3 ;;
     *) printf "Linear's answer was not one ocnus can read\n" >&2; return 3 ;;
@@ -167,7 +171,7 @@ linear_flow_mark() {
   add=$(printf '%s' "$plan" | jq -c '.add')
   [ "$add" != '[]' ] || return 0
   # Another label of the group, put on since the card was read, is the
-  # human's: Linear keeps one label of a group on a card, so adding quick
+  # human's: Linear keeps one label of a group on a card, so adding this one
   # would take it off.
   was=$(printf '%s' "$plan" | jq -r '.was | join(", ")')
   [ -z "$was" ] || {
@@ -177,18 +181,18 @@ linear_flow_mark() {
   data=$(linear_update "$key" "$(printf '%s' "$plan" | jq -r '.id')" \
     "$(jq -cn --argjson add "$add" '{addedLabelIds: $add}')" \
     'labels(first: 100) { nodes { name parent { name } } }') || return 3
-  # What Linear says the card now has: the quick label in the Flow group.
+  # What Linear says the card now has: the label in the Flow group.
   saved=$(printf '%s' "$data" | jq -r --arg group "$FLOW_GROUP" \
     '[.issueUpdate.issue.labels.nodes[]? | select(.parent.name? == $group) | .name] | join(", ")' 2>/dev/null) || saved=
-  [ "$saved" = quick ] || {
-    printf "Linear did not save the quick label on %s: its %s labels are now '%s'\n" "$card" "$FLOW_GROUP" "${saved:-none}" >&2
+  [ "$saved" = "$label" ] || {
+    printf "Linear did not save the %s label on %s: its %s labels are now '%s'\n" "$label" "$card" "$FLOW_GROUP" "${saved:-none}" >&2
     return 3
   }
   # And the card's other labels are all still there.
   lost=$(printf '%s' "$data" | jq -r --argjson keep "$(printf '%s' "$plan" | jq -c '.keep')" \
     '$keep - [.issueUpdate.issue.labels.nodes[]?.name] | join(", ")' 2>/dev/null) || lost='its other labels'
   [ -z "$lost" ] || {
-    printf "Linear put the quick label on %s, but its answer shows the card without %s\n" "$card" "$lost" >&2
+    printf "Linear put the %s label on %s, but its answer shows the card without %s\n" "$label" "$card" "$lost" >&2
     return 3
   }
 }

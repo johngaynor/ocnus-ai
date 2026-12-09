@@ -94,7 +94,16 @@ is_read() {
       ;;
     task)
       case ${2:-} in
-        ls | list | log | report | findings | flags | asks | events | stack) return 0 ;;
+        ls | list | log | report | digest | findings | flags | asks | events | stack) return 0 ;;
+        # A space and a card, alone or with --json: --end ends a process.
+        shells)
+          [ -n "${3:-}" ] && [ -n "${4:-}" ] && [ "${3#-}" = "$3" ] && [ "${4#-}" = "$4" ] || return 1
+          case $# in
+            4) return 0 ;;
+            5) [ "$5" = --json ] ;;
+            *) return 1 ;;
+          esac
+          ;;
         *) return 1 ;;
       esac
       ;;

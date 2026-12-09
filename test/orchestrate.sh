@@ -619,6 +619,39 @@ case_orchestrate_dashboards_prompt_says_what_the_chat_is() {
   case $text in *'{space}'* | *'{repos}'* | *'{teams}'*) fail "prompts/orchestrate-dashboard.md has a mark of a space's prompt" ;; esac
 }
 
+# Each Orchestrate prompt, a space's and the Dashboard's, offers research as
+# the research label of the Flow group, not as a type: its types are `feat`,
+# `fix` and `chore`, it says research is not a type, it adds --flow research
+# to `ocnus linear new` when the human asks for the card to be researched
+# first, and only then, asking before it makes the card without the label
+# when the team has none, and it starts such a card with --research, which
+# puts the label on a card with none.
+case_orchestrate_prompts_offer_research_as_a_flow_label() {
+  local prompt f text rule want space
+  for prompt in orchestrate orchestrate-dashboard; do
+    f=$ROOT/prompts/$prompt.md
+    [ -f "$f" ] || { fail "there is no prompts/$prompt.md"; continue; }
+    text=$(tr '\n' ' ' < "$f")
+    space='{space}'
+    [ "$prompt" = orchestrate ] || space='<space>'
+    rule=${text#*'Make a card only when the human asks for one'}
+    rule=${rule%%'Change a card only when the human asks'*}
+    for want in 'When the human asks for the card to be researched before it is written up' 'add `--flow research`, and only then' \
+        "ocnus linear new $space --flow research " 'the `research` label of the `Flow` group' \
+        'starts at the research step when it is started' \
+        'When `--flow research` makes no card because neither the team nor the workspace has a `research` label in a label group called `Flow`' \
+        'run `ocnus linear new` again without `--flow research`'; do
+      case $rule in *"$want"*) ;; *) fail "prompts/$prompt.md does not say, in how it makes a card, '$want'" ;; esac
+    done
+    for want in 'one of `feat`, `fix` or `chore`' 'Research is not a type' 'when it has the `research` label of the `Flow` group' \
+        'Add `--research` in its place only when the human asks for the card to be researched before it is written up' \
+        'which puts the `research` label of the `Flow` group on a card that has no label of that group'; do
+      case $text in *"$want"*) ;; *) fail "prompts/$prompt.md does not say '$want'" ;; esac
+    done
+    case $text in *'`chore` or `research`'*) fail "prompts/$prompt.md still offers research as a type" ;; esac
+  done
+}
+
 # --- comments, relations and the search -------------------------------------
 
 # Each Orchestrate prompt, a space's and the Dashboard's, says how the chat
@@ -770,6 +803,45 @@ case_orchestrate_prompts_offer_how_to_unblock_a_card() {
         "the prompt's \`from now on:\` line" 'Only a yes to that question runs it'; do
       case $offer in *"$want"*) ;; *) fail "prompts/$prompt.md does not say, in what it offers, '$want'" ;; esac
     done
+  done
+}
+
+# For a card whose agent is still working 10 minutes after it asked, which
+# `ocnus task log` names as busy (agents.sh), each Orchestrate prompt, a
+# space's and the Dashboard's, has the chat run `ocnus task shells` for it
+# first, say that a leftover background shell holds the card, with the
+# shell's command, and offer to end that shell with --end, among its other
+# offers, each with the card's space, the Dashboard's as <space>. Its rule
+# for ending one comes among the other commands, before what the chat tells
+# the human once a command has ended: it reads the list now, ends that
+# shell and what runs under it alone, and ends no process another way.
+case_orchestrate_prompts_find_and_end_a_leftover_shell() {
+  local prompt f text offer want space lead='Whenever you name a card as stuck, say too what you would do to unblock it'
+  for prompt in orchestrate orchestrate-dashboard; do
+    f=$ROOT/prompts/$prompt.md
+    [ -f "$f" ] || { fail "there is no prompts/$prompt.md"; continue; }
+    text=$(tr '\n' ' ' < "$f")
+    space='{space}'
+    [ "$prompt" = orchestrate ] || space='<space>'
+    want='or still working 10 minutes after it asked, as `agent still working since it asked`'
+    case $text in *"$want"*) ;; *) fail "prompts/$prompt.md does not say '$want'" ;; esac
+    offer=$lead${text#*"$lead"}
+    offer=${offer%%'To find whether a card exists already'*}
+    for want in 'a card whose agent is still working since it asked' "first run \`ocnus task shells $space <card ID>\`" \
+        'lists the Bash shells its agent has running' 'says whether its turn has ended' \
+        "say that a leftover background shell holds the card, with the shell's command" \
+        "offer to end that shell, with \`ocnus task shells $space <card ID> --end <pid>\`" \
+        'When it lists none, or says the turn goes on, say so, and offer nothing for it'; do
+      case $offer in *"$want"*) ;; *) fail "prompts/$prompt.md does not say, in what it offers, '$want'" ;; esac
+    done
+    for want in "To end a shell a card's agent left running" "as \`ocnus task shells $space <card ID>\` lists it, read now and never from earlier in this chat" \
+        'It ends that shell and what runs under it, and no other process' 'It refuses a pid that the list does not have' \
+        "refuses while the agent's turn is known to go on" 'a card that waits on the human is parked' \
+        'its merge is recorded once its pull requests have merged' 'Never end a process another way, with `kill` or any other command'; do
+      case $text in *"$want"*) ;; *) fail "prompts/$prompt.md does not say '$want'" ;; esac
+    done
+    case ${text%%'Then tell the human what the command printed'*} in *"ocnus task shells $space <card ID> --end <pid>"*) ;;
+      *) fail "prompts/$prompt.md does not say how to end a shell among the other commands" ;; esac
   done
 }
 

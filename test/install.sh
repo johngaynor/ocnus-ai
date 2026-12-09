@@ -218,8 +218,8 @@ case_default_layout_places_ocnus_panels() {
 # mod beside it, which draws nothing and runs only while a layout places it,
 # the Layout dropdown, which is how the human goes back to default, the Ocnus
 # spaces panel, and at the bottom the step-counts section, the Usage section,
-# the Memory mod, the CPU mod and the Test runs section, each the block
-# default gives it, with its px. The Ocnus spaces panel alone has a weight,
+# the Memory mod, the CPU mod, the Test runs section and the Shipped
+# section, each the block default gives it, with its px. The Ocnus spaces panel alone has a weight,
 # with its min of 90, and every other child of the sidebar a px, so the panel
 # alone gives up the room the Test runs section grows into. The middle
 # one holds the card list, a shown block of the card-list mod in the place
@@ -251,12 +251,12 @@ case_vibe_layout_places_ocnus_mods() {
     .children[0] | .size == {px: 268} and has("gap") == false and has("padding") == false and has("divider") == false' \
     "$layout" >/dev/null ||
     fail "vibe.json's sidebar is not 268px wide with no gap, padding or divider: $(jq -c '.children[0] | del(.children)' "$layout")"
-  [ "$(jq -c '[.children[0].children[-5:][] | .id]' "$layout")" = '["step-counts","usage","memory","cpu","test-runs"]' ] ||
-    fail "vibe.json's sidebar does not end with step-counts, usage, memory, cpu and test-runs: $(jq -c '[.children[0].children[]?.id]' "$layout")"
-  for mod in step-counts usage memory cpu test-runs; do
+  [ "$(jq -c '[.children[0].children[-6:][] | .id]' "$layout")" = '["step-counts","usage","memory","cpu","test-runs","digest"]' ] ||
+    fail "vibe.json's sidebar does not end with step-counts, usage, memory, cpu, test-runs and digest: $(jq -c '[.children[0].children[]?.id]' "$layout")"
+  for mod in step-counts usage memory cpu test-runs digest; do
     block=$(jq -c --arg id "$mod" '[.. | objects | select(.id? == $id)][0]' "$default")
     jq -e --arg mod "$mod" --argjson block "$block" '
-      [.children[0].children[-5:][] | select(.id == $mod)][0]
+      [.children[0].children[-6:][] | select(.id == $mod)][0]
       | .type == "block" and .content.mod == $mod and (.hidden | not)
         and $block != null and .content == $block.content
         and ($block.size | has("px")) and .size == $block.size' \
@@ -264,7 +264,7 @@ case_vibe_layout_places_ocnus_mods() {
       fail "vibe.json's $mod is not a shown block of the $mod mod with the content and px size of default.json's own, $block: $(jq -c --arg mod "$mod" '[.. | objects | select(.id? == $mod)][0]' "$layout")"
   done
   jq -e '
-    .children[0].children[-6]
+    .children[0].children[-7]
     | .id == "ocnus-spaces" and .type == "block" and .content.mod == "ocnus-spaces" and (.hidden | not)' \
     "$layout" >/dev/null ||
     fail "vibe.json's sidebar does not have the Ocnus spaces panel, shown, right above step-counts: $(jq -c '[.children[0].children[]?.id]' "$layout")"
@@ -2066,9 +2066,9 @@ case_someone_elses_agents_are_left_alone() {
 settings_are_the_defaults() {
   local f=$HOME/.config/ocnus/settings.json p
   [ -f "$f" ] || { fail "there is no $f"; return; }
-  [ "$(jq -r '.profiles | keys | join(" ")' "$f" 2>&1)" = "build research reviewer verifier write-up" ] ||
-    fail "the file does not name the five profiles: $(cat "$f")"
-  for p in write-up build research reviewer verifier; do
+  [ "$(jq -r '.profiles | keys | join(" ")' "$f" 2>&1)" = "build reviewer verifier write-up" ] ||
+    fail "the file does not name the four profiles: $(cat "$f")"
+  for p in write-up build reviewer verifier; do
     [ "$(jq -r --arg p "$p" '.profiles[$p] | "\(.model) \(.effort)"' "$f" 2>&1)" = "opus xhigh" ] ||
       fail "$p is not on opus at xhigh: $(cat "$f")"
   done

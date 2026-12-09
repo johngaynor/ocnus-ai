@@ -634,6 +634,38 @@ case_stack_starts_the_slice_above_on_the_slice_below() {
   [ "$(start_rows ABC-102)" = 1 ] || fail "started the slice above again"
 }
 
+# On a machine with a name, a stacked start writes in Linear that both
+# slices are in a stack, with why in each attachment's stack, as task
+# handover would refuse each (handover_stacked): the slice above's, at the
+# start its own, and the slice below's, which task start brings up to date
+# though the slice below's last hand-off came before, so that another
+# machine's task pickup --take refuses either. Linear's answers to the start
+# come between the stand-in's own, which keeps the attachments: the second
+# call reads the slice above's attachment, before the move.
+case_stack_start_writes_both_slices_in_a_stack_in_linear() {
+  stack_demo
+  local out
+  start_slice ABC-101 'First slice'
+  commit_in "$W1" one.txt
+  reviewed ABC-101
+  machine_named mac-a
+  stub_linear_holder
+  ANSWERS=()
+  start_answers ABC-102 'Second slice' "$(slice_below ABC-101)"
+  linear_next
+  printf '%s\n' "${ANSWERS[0]}" > "$TMP/linear/1.json"
+  printf '%s\n' "${ANSWERS[1]}" > "$TMP/linear/3.json"
+  printf '%s\n' "${ANSWERS[2]}" > "$TMP/linear/4.json"
+  out=$("$E" task start demo ABC-102 2>&1) || fail "task start exited non-zero: $out"
+  [ "$(head_of "$W2" 2>&1)" = "$(head_of "$W1")" ] || fail "ABC-102 was not stacked on ABC-101: $out"
+  [ "$(jq -r '.stack // ""' "$TMP/linear/attachment-ABC-102.json" 2>&1)" = \
+    'ABC-102 is stacked on ABC-101, and task handover does not hand over a slice in a stack of slices, for now (see: ocnus task stack demo ABC-102).' ] ||
+    fail "the slice above's attachment does not say it is stacked on ABC-101: $(cat "$TMP/linear/attachment-ABC-102.json" 2>&1)"
+  [ "$(jq -r '[.machine, .step, .stack // ""] | join("|")' "$TMP/linear/attachment-ABC-101.json" 2>&1)" = \
+    'mac-a|review|ABC-101 is the slice below another in a stack of slices: ABC-102 is stacked on it, and task handover does not hand over a slice in a stack of slices, for now (see: ocnus task stack demo ABC-102).' ] ||
+    fail "the slice below's attachment does not say ABC-102 is stacked on it: $(cat "$TMP/linear/attachment-ABC-101.json" 2>&1)"
+}
+
 # Only the slice below stops holding a slice once it has passed its review
 # step. A card under another parent that blocks the slice, past its review
 # step too, still holds it, with stacking on, and so does a slice for a card
@@ -3043,7 +3075,8 @@ case_stack_shows_in_task_ls_that_a_slice_with_no_pull_request_cannot_be_merged()
 # In ocnus's own code, --force is only ever given to git with lease: to push
 # a stacked slice's own branch, once, in stack.sh, and to push a card's
 # work to its refs/ocnus/wip/<branch> on origin, and delete it from there,
-# in handover.sh, once each (wip_push and wip_drop), beside five worktree
+# in handover.sh, once each (wip_push and wip_drop), both past the repo's
+# pre-push hook, with --no-verify, beside five worktree
 # remove --force: task.sh's, which it had before it, for a half-made task,
 # finish.sh's two, which throw a research card's task away, and the task
 # of a quick card that its build step handed back for the full write-up,
@@ -3063,9 +3096,9 @@ case_stack_forces_only_with_lease() {
   [ "$(printf '%s\n' "$hits" | grep -c '')" = 7 ] || fail "--force is in more or fewer places than seven: $hits"
   grep -q '^cli/lib/stack\.sh:[0-9]*:.*git -C "\$wt" push -q --force-with-lease="\$branch:\$lease" origin "\$branch"' <<<"$hits" ||
     fail "stack.sh does not push with lease, against the commit it last saw: $hits"
-  grep -q '^cli/lib/handover\.sh:[0-9]*:.*git -C "\$1" push -q --force-with-lease="refs/ocnus/wip/\$2:\$3" origin "\$4:refs/ocnus/wip/\$2"' <<<"$hits" ||
+  grep -q '^cli/lib/handover\.sh:[0-9]*:.*git -C "\$1" push -q --no-verify --force-with-lease="refs/ocnus/wip/\$2:\$3" origin "\$4:refs/ocnus/wip/\$2"' <<<"$hits" ||
     fail "handover.sh does not push the wip ref with lease, against the commit it last saw: $hits"
-  grep -q '^cli/lib/handover\.sh:[0-9]*:.*git -C "\$1" push -q --force-with-lease="refs/ocnus/wip/\$2:\$3" origin ":refs/ocnus/wip/\$2"' <<<"$hits" ||
+  grep -q '^cli/lib/handover\.sh:[0-9]*:.*git -C "\$1" push -q --no-verify --force-with-lease="refs/ocnus/wip/\$2:\$3" origin ":refs/ocnus/wip/\$2"' <<<"$hits" ||
     fail "handover.sh does not delete the wip ref with lease, against the commit it last saw: $hits"
   grep -q '^cli/lib/task\.sh:[0-9]*:.*git -C "\$repo" worktree remove --force ' <<<"$hits" ||
     fail "task.sh's worktree remove --force is not one of the others: $hits"

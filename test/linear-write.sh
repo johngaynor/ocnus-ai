@@ -574,29 +574,33 @@ case_linear_section_review_with_a_key_without_write_says_so() {
   esac
 }
 
-# --- a research card's type and a researched card's Research ----------------
+# --- research, no type now, and a researched card's Research ------------------
 
-# A research card's type is research: its label in the Type group, set as the
-# others are, any other type taken off and the card's other labels kept.
-case_linear_type_sets_research() {
+# research is no card type now but the research label of the Flow group:
+# linear type refuses it, in any case, before Linear is asked, saying how to
+# put that label on a card, and its usage names the branch types alone. So
+# does it refuse a type it does not know, naming the types.
+case_linear_type_refuses_research() {
   saved_key; stub_linear
-  linear_answers '{"data":{"issues":{"nodes":[{"id":"uuid-122","identifier":"ABC-122","labels":{"nodes":['"$BUG_LABEL,$FIX_LABEL"']}}]},"issueLabels":{"nodes":[{"id":"abc-research","name":"research","team":{"key":"ABC"}}]}}}' \
-    "$(type_saved '{"name":"Bug","parent":null},{"name":"research","parent":{"name":"Type"}}')"
-  out=$("$E" linear type abc-122 research) || fail "linear type exited non-zero: $out"
-  case $out in *ABC-122*research*fix*) ;; *) fail "did not say the type and the one it replaced: $out" ;; esac
-  [ "$(sent_body 1 | jq -r '.variables.type + " " + .variables.group')" = 'research Type' ] ||
-    fail "did not ask for a research label in the Type group: $(sent_body 1)"
-  got=$(sent_body 2 | jq -c '.variables | {id, add: .input.addedLabelIds, remove: .input.removedLabelIds}' 2>&1)
-  [ "$got" = '{"id":"uuid-122","add":["abc-research"],"remove":["abc-fix"]}' ] || fail "sent: $got"
+  out=$("$E" linear type abc-122 research 2>&1) && fail "set the type research: $out"
+  case $out in
+    *'research is not a card type but the research label of the Flow group'*'ocnus linear new <space> --flow research'*'ocnus task new <space> ABC-122 --research'*'Nothing was changed.'*) ;;
+    *) fail "did not say research is a Flow label, and how to put it on: $out" ;;
+  esac
+  out=$("$E" linear type ABC-122 spike 2>&1) && fail "set the type spike: $out"
+  case $out in *"'spike' is not a card type. A card's type is one of: feat fix chore,"*) ;; *) fail "did not name the types: $out" ;; esac
+  out=$("$E" linear type ABC-122 2>&1) && fail "took no type: $out"
+  case $out in *'usage: ocnus linear type <card> <feat|fix|chore>,'*) ;; *) fail "the usage is: $out" ;; esac
+  [ "$(curl_count)" = 0 ] || fail "asked Linear: $(curl_calls)"
 }
 
-# A team with no research label is told to make it: the labels the Type
-# group needs are named, research among them, and nothing is made.
-case_linear_type_names_research_among_the_labels_to_make() {
+# A team with no label for the type is told to make it: the labels the Type
+# group needs are named, the branch types alone, and nothing is made.
+case_linear_type_names_the_branch_types_among_the_labels_to_make() {
   saved_key; stub_linear
   linear_answers '{"data":{"issues":{"nodes":[{"id":"uuid-122","identifier":"ABC-122","labels":{"nodes":[]}}]},"issueLabels":{"nodes":[]}}}'
-  out=$("$E" linear type ABC-122 research 2>&1) && fail "exited zero with no research label"
-  case $out in *"no label 'research'"*'(feat fix chore research)'*) ;; *) fail "did not name the labels to make, research among them: $out" ;; esac
+  out=$("$E" linear type ABC-122 chore 2>&1) && fail "exited zero with no chore label"
+  case $out in *"no label 'chore'"*'(feat fix chore)'*) ;; *) fail "did not name the labels to make: $out" ;; esac
   [ "$(curl_count)" = 1 ] || fail "changed the card anyway: $(curl_calls)"
 }
 

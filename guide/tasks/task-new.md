@@ -22,8 +22,9 @@ A card with the `quick` label of the `Flow` group in Linear takes the quick path
 Without `--quick` or the label, the card gets the full write-up, however small it is: `sdlc-define`, the first of the three skills, hands no card on to the quick step.
 
 With `--research`, the agent researches the card's question first, at the research step, and asks you which of the things it found to do, then writes the card up from the ones you approve with the three skills, in the same tab (see [Tasks: research before the write-up](research-cards.md)).
-A card still typed `research` in Linear starts there without `--research`.
-`task new` takes `--quick` or `--research`, not both, and `--quick` takes the quick path on a card typed `research`.
+A card with the `research` label of the `Flow` group in Linear starts there without `--research`, and so does a card still typed `research`.
+`--research` puts that label on a card that has no label in the `Flow` group, as `--quick` puts the `quick` label on, and when it cannot, the card starts at the research step all the same, with a note saying why.
+`task new` takes `--quick` or `--research`, not both, and a flag wins over the `Flow` label that asks for the other path: `--quick` takes the quick path on a card with the `research` label or typed `research`, and `--research` the research step on a card with the `quick` label.
 
 With `--no-focus`, the card's tab opens in the space's Herdr space without Herdr showing it, so Herdr keeps showing what it shows:
 
@@ -45,13 +46,15 @@ Run anywhere else, as in a terminal of your own, in a card's agent's tab or by S
   An unknown space, something that is not a card ID, Herdr not installed, herdr-core not running and not starting (see [The tab and its terminal](#the-tab-and-its-terminal)), no harness on your `PATH`, the skills not linked into `~/.claude/skills`, or, for `claude`, the write-up phase profile not linked into `~/.claude/agents` stops it before anything is opened.
   Run `ocnus update` to link them.
   So does a settings file that is not valid settings, for `claude`, saying what in it is wrong.
-  For a card started at the research step, it checks `sdlc-research` too, with the three skills, once Linear has said the card's type (see [Tasks: research before the write-up](research-cards.md)).
+  For a card started at the research step, it checks `sdlc-research` too, with the three skills, once Linear has said the card's label and its type (see [Tasks: research before the write-up](research-cards.md)).
 - **With a Linear key saved, it checks that Linear has the card**, so a mistyped ID stops it before an agent starts.
   It looks the card up by its team's key and number, so it does not check that the card is one of the space's teams.
   Only a definite no stops it: with no key saved, Linear is not asked, and when Linear cannot be asked (the network, a rejected key, no `curl` or `jq`), the card starts as before, with a note saying why.
   The same answer gives the card's type, which picks the first step: a card typed `research` starts at the research step (see [Tasks: research before the write-up](research-cards.md)), and any other card, or one whose type Linear did not give, starts at define.
   It gives the card's label in the `Flow` group too, which, as `quick`, picks the quick path, and which stops a plain `task new` on a card typed `research`, naming the label, before anything is made, but for a card the quick path was taken for already, whose label is set aside.
-  With `--quick` and no label there, `task new` puts the `quick` label on the card once every check has passed, just before it opens the tab, and a label it cannot write stops nothing.
+  As `research`, the label picks the research step, but for a card its build step handed back for the full write-up, and for one whose write-up has gone past where its label starts it, whose label is set aside (see [Tasks: research before the write-up](research-cards.md)).
+  A researched card whose research task is still there, before its approval, is refused whatever its label or options, since its write-up keeps the task: go on in its tab or with `ocnus task resume`.
+  With `--quick` or `--research` and no label there, `task new` puts the `quick` or the `research` label on the card once every check has passed, just before it opens the tab, and a label it cannot write stops nothing.
 
 ## The tab and its terminal
 
