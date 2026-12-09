@@ -7,12 +7,16 @@
 
 WORKFLOW=$ROOT/.github/workflows/tests.yml
 
-# Each push to a pull request into main, and only that: pull_request's
-# default types are a pull request opened, pushed to and reopened.
-case_pr_check_runs_on_each_pull_request_into_main() {
+# Each push to a pull request, and only that: pull_request's default types
+# are a pull request opened, pushed to and reopened. Whatever branch it goes
+# into, main or not: GitHub filters a pull request's events by the branch it
+# goes into when each one comes, and a stacked slice's pull request goes into
+# the slice below's branch until it is moved into main, which is an event of
+# its own, edited, after its last push. Checked on every push, its last
+# commit has its check when it reaches main.
+case_pr_check_runs_on_each_push_to_a_pull_request() {
   local want='on:
-  pull_request:
-    branches: [main]'
+  pull_request:'
   [ "$(workflow_block on:)" = "$want" ] ||
     fail "the workflow's triggers are not exactly: $want"
 }

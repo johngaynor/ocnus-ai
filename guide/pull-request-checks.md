@@ -1,6 +1,7 @@
 # Pull request checks
 
-Each push to a pull request into `main` runs the whole test suite on GitHub, so that a change is tested before it merges, not only in the publish workflow after it (see [Releasing](releasing.md)).
+Each push to a pull request runs the whole test suite on GitHub, so that a change is tested before it merges, not only in the publish workflow after it (see [Releasing](releasing.md)).
+It runs whatever branch the pull request goes into, so that a stacked slice's pull request, which goes into the slice below's branch until it is moved into `main` after its last push, reaches `main` with its last commit checked.
 The workflow is `.github/workflows/tests.yml`, named Tests, and the pull request shows its result as the check `tests`.
 
 ## What runs

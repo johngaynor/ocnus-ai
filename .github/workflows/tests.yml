@@ -1,6 +1,12 @@
-# Runs the whole test suite on each push to a pull request into main, so that
-# a change is tested before it merges, and the pull request shows the check
-# passing or failing (guide/pull-request-checks.md).
+# Runs the whole test suite on each push to a pull request, so that a change
+# is tested before it merges, and the pull request shows the check passing or
+# failing (guide/pull-request-checks.md).
+#
+# It runs whatever branch the pull request goes into. GitHub filters a pull
+# request's events by the branch it goes into when each one comes, and a
+# stacked slice's pull request goes into the slice below's branch until it is
+# moved into main, after its last push. Checked on every push, its last commit
+# has its check when it reaches main.
 #
 # The suite is split into shards that run side by side, one job each, so
 # that the check takes 10 minutes at most. Each shard runs every n-th case of
@@ -16,7 +22,6 @@ name: Tests
 
 on:
   pull_request:
-    branches: [main]
 
 permissions:
   contents: read
