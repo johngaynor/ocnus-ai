@@ -269,6 +269,7 @@ says a Claude Code agent is working for as long as a background shell|hc wait|cl
 takes a terminal's name of 32 characters at most|hc run --name|brainstorm_name|start_close|ed79baf
 logs in two writes|stub_ocnus_for_web|printf -v args|8900195
 starts with `&` may not have run yet|tailscale_serving|serve.pid|8900195
+stand-in `sleep` that returns at once|stub_sleep|turn_moved|agent_turns go-stop|clock_held|e6e0274
 Removing a stand-in from `$TMP/bin`|/usr/bin|ubuntu-latest|hide_cmd|test/helpers/tools.sh|21a5a3c
 .claude/profiles/ocnus-reviewer.md|bash 3.2|declare -A|mapfile|${x,,}|${arr[@]+"${arr[@]}"}
 EOF
