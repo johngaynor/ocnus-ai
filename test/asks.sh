@@ -2227,6 +2227,8 @@ case_answer_needs_a_running_agent_or_a_parked_card() {
   hc_term t2 none '' agent
   answer demo ABC-2 "$c" 'stop here'
   refused_with 'an agent whose state is not known' "what ABC-2's agent is doing is not known"
+  refused_with 'an agent whose state is not known' \
+    "its tab abc-2-fix-it runs a program that reports no status, or hc cannot answer for it. Nothing was sent. Type the answer in that tab yourself, or end what runs there and run this again, which then resumes the card with the answer."
   [ -z "$(hc_typed)" ] || fail "typed into a terminal that could not take the answer: $(hc_typed)"
   # hc refuses the send.
   hc_term t2 idle
