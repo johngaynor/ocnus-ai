@@ -2091,6 +2091,55 @@ case_stack_follows_nothing_of_a_waiting_slice_held_elsewhere() {
   esac
 }
 
+# A slice that waits for the pull request below, its agent idle in its tab,
+# past the pass that asked Linear what it blocks, which mac-b then takes
+# with task pickup --take, with Linear's answers emptied for the next pass.
+waiting_taken() {
+  waiting_demo
+  agent_is idle
+  waits_below
+  merges_pass
+  linear_next
+  taken_by_b ABC-102
+}
+
+# The stack pass leaves a slice taken from here alone once its watch has
+# recorded it as handed over, though it no longer reads as waiting: a change
+# pushed below it is not brought into its worktree, and one that conflicts
+# with its work is not told to its agent idle in its tab, at the pass that
+# records the take or at a later one.
+case_stack_follows_nothing_of_a_slice_another_machine_took() {
+  waiting_taken
+  local head
+  head=$(head_of "$W2")
+  commit_in "$W1" more.txt
+  git -C "$W1" push -q origin "$B1"
+  merges_pass
+  [ "$(store_q "select step from handoffs where card = 'ABC-102' order by id desc limit 1")" = handover ] ||
+    fail "did not record ABC-102 as handed over: $MERGES_OUT"
+  [ "$(head_of "$W2")" = "$head" ] || fail "brought a change below into a slice mac-b took: $MERGES_OUT"
+  commit_in "$W1" two.txt 'not what the slice above wrote'
+  git -C "$W1" push -q origin "$B1"
+  merges_pass
+  [ "$(head_of "$W2")" = "$head" ] || fail "the pass after it moved the worktree of a slice mac-b took: $MERGES_OUT"
+  ! rebasing "$W2" || fail "left a rebase under way in the worktree of a slice mac-b took"
+  [ -z "$(sends)" ] || fail "told the agent of a slice mac-b took of a change below: $(sends) $MERGES_OUT"
+}
+
+# Nor is the agent of a slice taken from here, idle in its tab, told to ask
+# the human whether to rebuild it or to cancel it once the pull request
+# below is closed without merging.
+case_stack_tells_nothing_of_a_closed_pull_request_below_to_a_slice_another_machine_took() {
+  waiting_taken
+  gh_now "$(pr_of "$B1" "$PR1" CLOSED)"
+  merges_pass
+  [ "$(store_q "select step from handoffs where card = 'ABC-102' order by id desc limit 1")" = handover ] ||
+    fail "did not record ABC-102 as handed over: $MERGES_OUT"
+  [ -z "$(sends)" ] || fail "told the agent of a slice mac-b took that the pull request below closed: $(sends) $MERGES_OUT"
+  merges_pass
+  [ -z "$(sends)" ] || fail "the pass after it told the agent of a slice mac-b took: $(sends) $MERGES_OUT"
+}
+
 # A slice stacked in two repos, api and web, whose slice below changed api
 # alone: the slice below opens no pull request in web, so `pr check` says of
 # web that there is none to wait for there, without asking GitHub about it,

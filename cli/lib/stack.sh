@@ -1744,12 +1744,13 @@ stack_finish() {
 # merges.sh), the next pass tries the repo again. A
 # branch GitHub has a commit of that the worktree has not, or a push GitHub
 # refuses, leaves the worktree as it was, saying so, and wakes no agent: it
-# is no conflict with the card's work. A card whose pr step waits for the
-# pull request below (stack_waiting) is followed only when it is one of the
-# waits given, those that no other machine holds now (holder_watch, in
-# task_merges): one that another machine holds is that machine's, and
-# nothing of it is moved or woken here. Nothing is asked of GitHub but by
-# git, and with stacking off it does nothing.
+# is no conflict with the card's work. A card that another machine holds
+# now is that machine's, and nothing of it is moved or woken here: one
+# recorded as handed over (handed_over, in handover.sh), as holder_watch, in
+# task_merges, records one taken from here, and one whose pr step waits for
+# the pull request below (stack_waiting) that is not one of the waits given,
+# those that holder_watch kept. Nothing is asked of GitHub but by git, and
+# with stacking off it does nothing.
 #   stack_follow <the waits kept, as task_merges has them>
 stack_follow() {
   local waits=${1:-} cards sep=$'\x1f' space card last='' dir='' tdir rows repo below base sha at onto held under wt
@@ -1760,6 +1761,7 @@ stack_follow() {
   while IFS= read -r line; do [ -z "$line" ] || list+=("$line"); done <<< "$cards"
   for line in ${list[@]+"${list[@]}"}; do
     IFS=$sep read -r space card <<< "$line"
+    ! handed_over "$space" "$card" || continue
     ! stack_waiting "$space" "$card" || stack_kept "$waits" "$space" "$card" || continue
     # The space's tabs, read once for its cards.
     if [ "$space" != "$last" ]; then
@@ -1905,9 +1907,10 @@ stack_asks() {
 # waits for the pull request below to open (stack_waiting), which is parked
 # once its turn has ended, and is resumed with the message (agent_wake). Such
 # a card is told only when it is one of the waits given, those that no other
-# machine holds now (holder_watch, in task_merges): one that another machine
-# holds is that machine's to tell. With stacking off the file is empty, and
-# it does nothing.
+# machine holds now (holder_watch, in task_merges), and no card recorded as
+# handed over is told (handed_over, in handover.sh), as holder_watch records
+# one taken from here: a card another machine holds is that machine's to
+# tell. With stacking off the file is empty, and it does nothing.
 #   stack_closed <stack_asks's file> <forge_pulls's lines> <the waits kept, as task_merges has them>
 stack_closed() {
   local map=$1 pulls=$2 waits=${3:-} sep=$'\x1f' space card level under key state url last='' dir='' line list=()
@@ -1954,6 +1957,7 @@ stack_closed() {
       grep -qxF "$u" "$note" 2>/dev/null || { target=$u; break; }
     done <<< "$near"
     [ -n "$target" ] || continue
+    ! handed_over "$space" "$card" || continue
     ! stack_waiting "$space" "$card" || stack_kept "$waits" "$space" "$card" || continue
     # The space's tabs, read once for its cards.
     if [ "$space" != "$last" ]; then
