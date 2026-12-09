@@ -15,16 +15,18 @@ WORKFLOW=$ROOT/.github/workflows/tests.yml
 # moved into main, and once the slice below is squash-merged, the push of its
 # rebased branch can conflict with that old branch, so it runs nothing. The
 # move into main that follows is an edit, which then runs the whole check.
-# Every job runs on every event, an edit of the title too, so that no run
-# leaves the tests job skipped, which a required check takes for passed.
+# Every job runs on every event, an edit of the title too, and the tests job
+# runs in every run, a cancelled one too, so that no run leaves the tests job
+# skipped, which a required check takes for passed.
 case_pr_check_runs_on_each_push_to_and_edit_of_a_pull_request() {
   local want='on:
   pull_request:
     types: [opened, synchronize, reopened, edited]'
   [ "$(workflow_block on:)" = "$want" ] ||
     fail "the workflow's triggers are not exactly: $want"
-  [ "$(workflow_block jobs: | grep -E '^[[:space:]]+if:')" = '    if: ${{ !cancelled() }}' ] ||
-    fail "a job or a step can be skipped for some events: its only if is not the tests job's !cancelled()"
+  [ "$(workflow_block jobs: | grep -E '^[[:space:]]+if:')" = '    if: ${{ always() }}
+        if: ${{ always() }}' ] ||
+    fail "a job or a step can be skipped for some events: its only ifs are not the tests job's always() and its step's"
 }
 
 # The check only reads the repo: nothing it runs can push or publish.
@@ -83,16 +85,22 @@ case_pr_check_runs_the_whole_suite_across_its_shards() {
 }
 
 # The check the pull request shows is the job named tests, which waits for
-# every shard, runs unless the run was cancelled, and passes only when every
-# shard passed: its step is run here as the runner runs it, with each result
-# the shards can have.
+# every shard, runs in every run, and passes only when every shard passed:
+# its step is run here as the runner runs it, with each result the shards
+# can have. A run that is cancelled, as when an edit right after a push
+# cancels the push's run of the same commit, still runs it, and it fails, so
+# that the commit shows a failing tests job until the newer run's ends, never
+# a skipped one, which a required check takes for passed.
 case_pr_check_passes_only_when_every_shard_passed() {
   local job script result
   job=$(workflow_job tests)
   [ -n "$job" ] || { fail "the workflow has no job named tests"; return; }
   grep -qx '    needs: shard' <<<"$job" || fail "the tests job does not wait for the shards"
-  grep -qx '    if: ${{ !cancelled() }}' <<<"$job" ||
-    fail "the tests job does not run whenever the run was not cancelled"
+  grep -qx '    if: ${{ always() }}' <<<"$job" ||
+    fail "the tests job does not run in every run, a cancelled one too"
+  # A step's own if is success() unless it says otherwise, which is false in
+  # a run that was cancelled, and a job whose steps all were skipped passes.
+  step_has 'Check every shard passed' 'if: ${{ always() }}'
   ! grep -qE '^    name:' <<<"$job" || fail "the tests job has a name of its own, which the check would show instead of tests"
   step_has 'Check every shard passed' 'SHARDS: ${{ needs.shard.result }}'
   script=$(workflow_step 'Check every shard passed' | sed -n '/^run: |$/,$p' | sed 1d)

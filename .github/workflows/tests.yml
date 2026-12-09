@@ -10,9 +10,7 @@
 # squash-merged, the push of its rebased branch can conflict with that old
 # branch, so it runs nothing. The move into main that follows is an edit,
 # which runs the whole check. Every job runs on every event, an edit of the
-# title or the body too, which runs the check again on the same commit, so
-# that no run leaves the tests job skipped, which a required check takes for
-# passed.
+# title or the body too, which runs the check again on the same commit.
 #
 # The suite is split into shards that run side by side, one job each, so
 # that the check takes 10 minutes at most. Each shard runs every n-th case of
@@ -59,12 +57,19 @@ jobs:
         env:
           OCNUS_TEST_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
 
+  # It runs in every run, a cancelled one too, and fails there. An edit right
+  # after a push cancels the push's run of the commit that is still the head,
+  # and a tests job that did not run would show on it as skipped, which a
+  # required check takes for passed, until the newer run's tests job ends.
   tests:
     needs: shard
-    if: ${{ !cancelled() }}
+    if: ${{ always() }}
     runs-on: ubuntu-latest
     steps:
+      # A step's own if is success() unless it says otherwise, which is false
+      # in a cancelled run, and a job whose steps were all skipped passes.
       - name: Check every shard passed
+        if: ${{ always() }}
         env:
           SHARDS: ${{ needs.shard.result }}
         run: |

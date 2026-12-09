@@ -31,6 +31,7 @@ Each pull request's runs are in a concurrency group of their own, `tests-<the pu
 So a check never waits behind a merge build of the publish workflow, whose groups are `publish-*`, nor behind another pull request's check.
 A newer push to the same pull request cancels the run of the older push, which then shows as cancelled, and only the newest push's run counts.
 An edit cancels the run before it too, and runs the whole check again on the same commit.
+The `tests` job runs in a cancelled run too, and fails there, so that the commit shows a failing `tests` until the newer run's ends, never a skipped one, which a ruleset that requires it would take for passed.
 
 ## Changing the number of shards
 
