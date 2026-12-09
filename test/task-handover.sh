@@ -2321,9 +2321,9 @@ case_handover_pushes_a_settled_rebase_with_its_stack() {
     *) fail "did not say it pushed the settled rebase, then handed the stack over: $out" ;;
   esac
   [ "$(head_of "$ORIGIN" "refs/heads/$S2")" = "$SETTLED" ] || fail "origin's $S2 is not at the settled rebase: $out"
-  [ "$(jq -c '[.repos[0].head, .repos[0].onOrigin, .repos[0].wip, (.stack.rows[0] | [.sha, .onto, .lease])]' <<< "$(kept_of ABC-122)")" = \
-    "[\"$SETTLED\",true,false,[\"$ONTO\",null,null]]" ] ||
-    fail "ABC-122's attachment does not name the settled commit on origin, with the row at the commit it was rebased onto and nothing held: $(kept_of ABC-122)"
+  [ "$(jq -c '[.repos[0].head, .repos[0].onOrigin, .repos[0].wip, (.stack.rows[0] | [.sha, .onto, .lease, .base_slice])]' <<< "$(kept_of ABC-122)")" = \
+    "[\"$SETTLED\",true,false,[\"$ONTO\",null,null,\"ABC-121\"]]" ] ||
+    fail "ABC-122's attachment does not name the settled commit on origin, with the row at the commit it was rebased onto, on ABC-121, and nothing held: $(kept_of ABC-122)"
   agent_stub claude
   out=$(as_b task pickup demo ABC-122 2>&1) || fail "task pickup exited non-zero: $out"
   [ "$(head_of "$SB2" 2>&1)" = "$SETTLED" ] || fail "B's worktree of ABC-122 is not at the settled rebase: $(git -C "$SB2" log --oneline -3 2>&1)"

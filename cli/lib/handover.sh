@@ -369,13 +369,13 @@ handover_group_said() {
 #   handover_unpushed <space> <card ID, in upper case> <the task's folder>
 HANDOVER_SETTLED=() HANDOVER_LEASES=()
 handover_unpushed() {
-  local rows='' repos='' sep=$'\x1f' repo='' below='' base='' sha='' at='' onto='' lease='' wt=''
+  local rows='' repos='' sep=$'\x1f' repo='' below='' base='' sha='' at='' onto='' lease='' slice='' wt=''
   HANDOVER_SETTLED=() HANDOVER_LEASES=()
   rows=$(stack_rows "$1" "$2" 2>/dev/null) || rows=''
-  while IFS=$sep read -r repo below base sha at onto lease; do
+  while IFS=$sep read -r repo below base sha at onto lease slice; do
     [ -n "$repo" ] && [ -n "$onto" ] || continue
     wt=$3/$repo
-    if [ -f "$wt/.git" ] && stack_settled_below "$1" "$wt" "$below" "$base" "$onto" "$lease"; then
+    if [ -f "$wt/.git" ] && stack_settled_below "$1" "$wt" "$slice" "$base" "$onto" "$lease"; then
       HANDOVER_SETTLED+=("$repo") HANDOVER_LEASES+=("$lease")
     else
       repos=$repos${repos:+, }$repo
