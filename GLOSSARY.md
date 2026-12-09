@@ -187,6 +187,7 @@ A slice below that has failed, or has no task on this machine, may never open it
 `ocnus task restack --onto-default` **rebuilds** a stacked slice on its default branch, without the work of the slice below it, once that slice's pull request was closed without merging and the human answered rebuild: a slice rebuilt so is stacked no more, and its pull request goes into the default branch, in no stack on GitHub.
 `ocnus stack` says whether stacking is on, and the settings button calls it Stack slices.
 A card under another parent never stacks, with stacking on or off.
+A stack is handed over to another machine as one: `ocnus task handover` of any slice of it hands over every slice that has not ended, and `ocnus task pickup` of any slice picks them all up there.
 
 ## Running
 

@@ -27,6 +27,7 @@ A day is a local one, and a period that reaches now ends now.
 ## What it counts
 
 A card is in the report when it merged in the period: when ocnus's watch recorded the merge of its pull requests, or, for a card that was sliced, the merge of its last slice.
+A merge another machine recorded, as one that came with a [stack handed over](task-handover.md#handing-a-stack-over) for the slice below it, is in that machine's report, not this one's.
 A card you closed before it was built did not merge, and is not in it.
 Each card's numbers are those of all its hand-offs up to its merge, from its write-up on, whenever they were recorded:
 
