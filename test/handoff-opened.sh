@@ -855,7 +855,10 @@ false' ] || fail "standsAlone() does not hold only while a question waits and no
 # lookOpen() opens both when another card opens, or none, and so do
 # ← Needs you and Esc, by back(), and Next needing you, so that a card left
 # and opened again within one look starts open too. The opened agent draws
-# them minimized only for the card they were minimized on.
+# them minimized only for the card they were minimized on. Each card opens
+# on Conversation, whichever tab showed before: init() starts there,
+# lookOpen() goes back to it when another card opens, or none, and the
+# opened agent shows it for a card other than the one last looked at.
 case_opened_agent_starts_open_again() {
   local main body name want
   main=$(needs_you_main)
@@ -863,9 +866,13 @@ case_opened_agent_starts_open_again() {
     *) fail "init() does not start with the box and the brief open" ;; esac
   body=$(mod_method "$main" 'lookOpen(' | awk '/^    if \(key !== this.openKey\) \{$/{ on = 1 } on { print } on && /^    }$/{ exit }')
   [ -n "$body" ] || { fail "lookOpen() has no branch for another card opening"; return; }
-  for want in 'this.folded = null;' 'this.briefFolded = false;'; do
+  for want in 'this.folded = null;' 'this.briefFolded = false;' 'this.tab = "conversation";'; do
     case $body in *"$want"*) ;; *) fail "lookOpen() does not have, when another card opens: $want" ;; esac
   done
+  case $(mod_method "$main" 'init(') in *'this.tab = "conversation";'*) ;;
+    *) fail "init() does not start on Conversation" ;; esac
+  case $(mod_method "$main" 'openedOf(') in *'tab: mine ? this.tab : "conversation",'*) ;;
+    *) fail "openedOf() does not show Conversation for a card other than the one last looked at" ;; esac
   for name in back openNext; do
     case $(mod_method "$main" "$name(") in *'this.folded = null;'*'this.briefFolded = false;'*) ;;
       *) fail "$name() does not open the box and the brief" ;; esac
