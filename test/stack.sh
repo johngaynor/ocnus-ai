@@ -219,8 +219,7 @@ slice_at() {
 # and up, the bottom first, and slices as high as each other in the order of
 # their IDs. A slice that has merged links nothing, so two stacks that met
 # at it are two, and one handed over is no part of the stack here. A card in
-# no stack, or one that has ended, is a stack of one. stack_said says why a
-# slice is in one, and fails for a card in none.
+# no stack, or one that has ended, is a stack of one.
 case_stack_group_lists_the_slices_bottom_first() {
   stack_demo
   local out
@@ -241,11 +240,6 @@ case_stack_group_lists_the_slices_bottom_first() {
   [ "$(lib_call stack_group demo ABC-99 2>&1)" = ABC-99 ] || fail "ABC-99 is in a stack with more than itself: $(lib_call stack_group demo ABC-99 2>&1)"
   [ "$(lib_call stack_group demo ABC-7 2>&1)" = ABC-7 ] || fail "a card in no stack is not a stack of one"
   [ "$(lib_call stack_group demo ABC-100 2>&1)" = ABC-100 ] || fail "a card that has merged is not a stack of one"
-  [ "$(lib_call stack_said demo ABC-101 2>&1)" = 'ABC-101 is in a stack of slices with ABC-102, ABC-104 and ABC-103 (see: ocnus task stack demo ABC-101).' ] ||
-    fail "stack_said does not name the other slices: $(lib_call stack_said demo ABC-101 2>&1)"
-  [ "$(lib_call stack_said demo ABC-99 2>&1)" = 'ABC-99 is stacked on ABC-100 (see: ocnus task stack demo ABC-99).' ] ||
-    fail "stack_said does not name the slice below of a slice alone in its stack: $(lib_call stack_said demo ABC-99 2>&1)"
-  lib_call stack_said demo ABC-7 >/dev/null 2>&1 && fail "stack_said says a card in no stack is in one"
   true
 }
 
@@ -764,11 +758,11 @@ case_stack_starts_the_slice_above_on_the_slice_below() {
 }
 
 # On a machine with a name, a stacked start writes in Linear that both
-# slices are in a stack, with why in each attachment's stack, which a take
-# of either refuses (stack_said): the slice above's, at the
-# start its own, and the slice below's, which task start brings up to date
-# though the slice below's last hand-off came before, so that another
-# machine's task pickup --take refuses either. Linear's answers to the start
+# slices are in a stack, with the stack's record in each attachment's stack
+# (stack_export), from which a take of either takes both: the slice above's,
+# at the start its own, and the slice below's, which task start brings up to
+# date though the slice below's last hand-off came before, so that another
+# machine's task pickup --take finds the whole stack from either. Linear's answers to the start
 # come between the stand-in's own, which keeps the attachments: the second
 # call reads the slice above's attachment, before the move.
 case_stack_start_writes_both_slices_in_a_stack_in_linear() {
@@ -787,12 +781,12 @@ case_stack_start_writes_both_slices_in_a_stack_in_linear() {
   printf '%s\n' "${ANSWERS[2]}" > "$TMP/linear/4.json"
   out=$("$E" task start demo ABC-102 2>&1) || fail "task start exited non-zero: $out"
   [ "$(head_of "$W2" 2>&1)" = "$(head_of "$W1")" ] || fail "ABC-102 was not stacked on ABC-101: $out"
-  [ "$(jq -r '.stack // ""' "$TMP/linear/attachment-ABC-102.json" 2>&1)" = \
-    'ABC-102 is in a stack of slices with ABC-101 (see: ocnus task stack demo ABC-102).' ] ||
-    fail "the slice above's attachment does not say it is stacked on ABC-101: $(cat "$TMP/linear/attachment-ABC-102.json" 2>&1)"
-  [ "$(jq -r '[.machine, .step, .stack // ""] | join("|")' "$TMP/linear/attachment-ABC-101.json" 2>&1)" = \
-    'mac-a|review|ABC-101 is in a stack of slices with ABC-102 (see: ocnus task stack demo ABC-101).' ] ||
-    fail "the slice below's attachment does not say ABC-102 is stacked on it: $(cat "$TMP/linear/attachment-ABC-101.json" 2>&1)"
+  [ "$(jq -c '[.stack.cards, (.stack.rows | map([.repo, .below, .base]))]' "$TMP/linear/attachment-ABC-102.json" 2>&1)" = \
+    '[["ABC-101","ABC-102"],[["api","ABC-101","feat/abc-101-first-slice"]]]' ] ||
+    fail "the slice above's attachment does not carry the stack, on ABC-101: $(cat "$TMP/linear/attachment-ABC-102.json" 2>&1)"
+  [ "$(jq -c '[.machine, .step, .stack.cards]' "$TMP/linear/attachment-ABC-101.json" 2>&1)" = \
+    '["mac-a","review",["ABC-101","ABC-102"]]' ] ||
+    fail "the slice below's attachment does not carry the stack with ABC-102 on it: $(cat "$TMP/linear/attachment-ABC-101.json" 2>&1)"
 }
 
 # Only the slice below stops holding a slice once it has passed its review
