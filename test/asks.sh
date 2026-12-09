@@ -986,11 +986,13 @@ case_answer_is_sent_as_typed_from_any_terminal() {
 # A stacked slice whose pr step waits for the pull request below to open, as
 # pr waiting, asks the human nothing: `task asks` lists no question for it,
 # in words or in JSON, and `task answer` refuses an answer to the wait,
-# typing nothing into its tab.
+# typing nothing into its tab. The slice below has its task on this machine,
+# as one that can still open its pull request has.
 case_asks_lists_no_wait_for_the_pull_request_below() {
   asks_demo
   tabs_open
   stack_recorded demo ABC-2 ABC-1 api feat/abc-1-first
+  mkdir -p "$T/abc-1-first"
   hand ABC-2 'step: pr
 status: waiting
 summary: The pull request of ABC-1, the slice below, is not open yet, so nothing was pushed.'

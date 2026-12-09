@@ -1285,7 +1285,8 @@ stack_tries() { printf '%s/merges/%s/%s.restack' "$ENT_HOME" "$1" "$2"; }
 # (stack_closed).
 stack_told() { printf '%s/merges/%s/%s.closed' "$ENT_HOME" "$1" "$2"; }
 # The note it keeps of the wait for the pull request below that it woke a
-# card's agent for, once that one opened: the id of the card's pr waiting
+# card's agent for, once that one opened, the slice below merged, or the
+# slice below could no longer open it: the id of the card's pr waiting
 # hand-off (stack_waits).
 stack_opened() { printf '%s/merges/%s/%s.opened' "$ENT_HOME" "$1" "$2"; }
 
@@ -2062,6 +2063,35 @@ stack_below_of() {
 #   stack_waits_on <space> <card ID, in upper case>
 stack_waits_on() { stack_below_of "$1" "$2" 0; }
 
+# Whether the slice below of a card can no longer open its pull request, so
+# that a wait for it might never end: its merge is not recorded, and either
+# its latest hand-off is failed, or it has no task on this machine, no
+# folder for it in the space's tasks/ (task_folders' folder rule, as
+# stack_cards counts a task). It prints which, as the words that follow the
+# slice below's name, `has failed` or `has no task on this machine`, the
+# failed hand-off first when both are so. It fails when the slice below can
+# still open its pull request, when the store cannot be read, and once its
+# merge is recorded, which ends the wait another way (stack_waits_on,
+# stack_waits) and after which `task finish` removes its task, so that the
+# task's going is not taken for one lost. task_handoff refuses a wait then,
+# and stack_waits wakes a card that waits already, so that its pr step asks
+# the human what to do.
+#   stack_below_stuck <space> <the slice below, in upper case>
+stack_below_stuck() {
+  local last=''
+  have_sqlite && [ -e "$STORE" ] || return 1
+  last=$(store "$STORE" "select status || ' ' || coalesce(next, '') from handoffs
+    where space = $(sql_str "$1") and card = $(sql_str "$2") order by id desc limit 1;" 2>/dev/null) || return 1
+  [ "$last" != 'done merged' ] || return 1
+  if [ "${last%% *}" = failed ]; then
+    printf 'has failed\n'
+    return 0
+  fi
+  task_folders "$SPACES/$1" "$2" folder
+  [ "${#TASK_FOLDERS[@]}" = 0 ] || return 1
+  printf 'has no task on this machine\n'
+}
+
 # Whether the slice below has work of its own on the branch <base> that a
 # card's worktree <wt> of the repo <repo> is stacked on: a commit there that
 # its own base lacks, the base of its stacks row for that repo when that is
@@ -2159,7 +2189,14 @@ stack_waits_left() {
 # card with a pull request closed below it, at any slice, is stack_closed's,
 # which has its agent ask the human whether to rebuild it or to cancel it,
 # and one whose branch below has no pull request yet, or that GitHub could
-# not be asked about, is looked at again at the next pass. Once the merge of
+# not be asked about, is looked at again at the next pass. But while the
+# pull request below is not open, and GitHub could be asked about each
+# branch below the card, or none was asked about, as with stacking off, a
+# slice below that can no longer open its pull request, as one whose latest
+# hand-off is failed or that has no task on this machine (stack_below_stuck),
+# would keep the card waiting for ever: its agent is woken and told so, and
+# to ask the human what to do, as sdlc-pr says, and not to run its pr step
+# from the top. Once the merge of
 # the slice below is recorded, its stack is closed, and the call asks about
 # no branch below it: the card's agent is woken and told that the slice below
 # has merged, by the store. An agent idle or done in its tab is told; a
@@ -2172,12 +2209,13 @@ stack_waits_left() {
 # the waits given are woken, those that no other machine holds now
 # (holder_watch, in task_merges): one that another machine holds is that
 # machine's to wake. With stacking off the map is empty, and only a merge
-# below wakes a card.
+# below, or a slice below that can no longer open its pull request, wakes a
+# card.
 #   stack_waits <stack_asks's file> <forge_pulls's lines> <the pass's branches, stack_asks's among them> <the waits kept, as task_merges has them>
 stack_waits() {
   local map=$1 pulls=$2 branches=$3 waits=${4:-} sep=$'\x1f' rows='' space='' card='' id='' note='' line='' level=''
   local under='' key='' state='' url='' wt='' base='' below='' shut=0 ready=1 target='' tstate='' last=''
-  local dir='' low='' msg='' seen=''
+  local dir='' low='' msg='' seen='' asked=1 stuck=''
   rows=$(stack_waits_rows) || return 0
   [ -f "$map" ] || map=/dev/null
   while IFS=$sep read -r space card id; do
@@ -2185,7 +2223,7 @@ stack_waits() {
     stack_kept "$waits" "$space" "$card" || continue
     note=$(stack_opened "$space" "$card")
     ! grep -qxF "$id" "$note" 2>/dev/null || continue
-    below='' shut=0 ready=1 target='' tstate=''
+    below='' shut=0 ready=1 target='' tstate='' asked=1 stuck=''
     if below=$(stack_below_of "$space" "$card" 1 2>/dev/null); then
       # The merge below is recorded: the wait is over, whatever the call said.
       tstate=gone
@@ -2216,10 +2254,23 @@ stack_waits() {
             [ -n "$url" ] || { ready=0; continue; }
             [ -n "$target" ] || target=$url tstate=merged
             ;;
-          *) ready=0 ;;
+          none) ready=0 ;;
+          *) ready=0 asked=0 ;;
         esac
       done < "$map"
-      [ -n "$below" ] && [ "$shut" = 0 ] && [ "$ready" = 1 ] && [ -n "$target" ] || continue
+      if ! { [ -n "$below" ] && [ "$shut" = 0 ] && [ "$ready" = 1 ] && [ -n "$target" ]; }; then
+        # The pull request below is not open. One closed below the card is
+        # stack_closed's, and a branch GitHub could not be asked about is
+        # looked at again at the next pass, as its pull request may be open.
+        # Else a slice below that can no longer open its pull request would
+        # keep the card waiting for ever, so its agent asks the human. The
+        # slice below is the store's, as the call asks about no branch below
+        # the card with stacking off.
+        [ "$shut" = 0 ] && [ "$asked" = 1 ] || continue
+        below=$(stack_waits_on "$space" "$card" 2>/dev/null) || continue
+        stuck=$(stack_below_stuck "$space" "$below") || continue
+        tstate=stuck
+      fi
     fi
     case $tstate in
       open)
@@ -2230,12 +2281,17 @@ stack_waits() {
         seen="$target, the $FORGE_PULL of $below below it, has merged"
         msg="ocnus-merges: $target, the $FORGE_PULL of $below, the slice below $card, has merged."
         ;;
+      stuck)
+        seen="$below below it $stuck"
+        msg="ocnus-merges: $below, the slice below $card, $stuck, so its $FORGE_PULL may never open. Ask the human what to do, as sdlc-pr says."
+        ;;
       *)
         seen="$below below it has merged"
         msg="ocnus-merges: $below, the slice below $card, has merged."
         ;;
     esac
-    msg="$msg Run the pr step from the top, as sdlc-pr says."
+    # A wait that is over runs the pr step again; one that may never end asks.
+    [ "$tstate" = stuck ] || msg="$msg Run the pr step from the top, as sdlc-pr says."
     # The space's tabs, read once for its cards.
     if [ "$space" != "$last" ]; then
       last=$space dir=''

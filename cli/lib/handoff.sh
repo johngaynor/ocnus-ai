@@ -421,10 +421,18 @@ task_handoff() {
   # Only a slice stacked on a slice below whose merge is not recorded waits
   # for its pull request: a card that is not stacked, or whose slice below
   # has merged, opens its own into the default branch with nothing to wait
-  # for (stack_waits_on, in stack.sh).
+  # for (stack_waits_on, in stack.sh). Nor does one whose slice below has
+  # failed, or has no task on this machine, whose pull request may never
+  # open, so that the wait might never end: its pr step asks the human what
+  # to do instead (stack_below_stuck, in stack.sh).
   if [ "$status" = waiting ]; then
-    stack_waits_on "$name" "$card" >/dev/null ||
+    local below='' stuck=''
+    below=$(stack_waits_on "$name" "$card") ||
       die "$card is not stacked on a slice below whose merge is not recorded, so its pr step has no pull request below to wait for (see: ocnus task stack $name $card). Open its pull request into the default branch, as sdlc-pr says. Nothing was recorded."
+    if stuck=$(stack_below_stuck "$name" "$below"); then
+      [ "$stuck" != 'has failed' ] || stuck="has failed (see: ocnus task log $name $below)"
+      die "$card does not wait for the pull request below: $below, the slice below it, $stuck, so its pull request may never open. Ask the human what to do instead, as sdlc-pr says. Nothing was recorded."
+    fi
   fi
   local id
   { store_ready && id=$(store_handoff --unless-merged "$name" "$card" "$step" "$status" "$next" "$summary" "$flags" "$question" "$options" "$answer" "$reason" "$approved" "$closed" "$risk" "$findings"); } ||

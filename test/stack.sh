@@ -2592,6 +2592,70 @@ case_stack_wakes_a_waiting_slice_once_the_merge_below_is_recorded() {
     fail "removed the note of the wake while the card still waits: $(ls -A "$HOME/.config/ocnus/merges/demo" 2>&1)"
 }
 
+# What the watch tells ABC-102's agent once ABC-101, the slice below, $1,
+# has failed or has no task on this machine, while ABC-102 waits for its
+# pull request to open, which may never open then.
+stuck_below() {
+  printf 'ocnus-merges: ABC-101, the slice below ABC-102, %s, so its pull request may never open. Ask the human what to do, as sdlc-pr says.' "$1"
+}
+
+# A slice that waits for the pull request below, whose slice below records
+# failed before it has opened its pull request: a pass before that tells its
+# agent nothing, and the pass after it tells its agent, idle in its tab,
+# once, to ask the human, naming the slice below and that it has failed, and
+# not to run the pr step from the top. The wake is noted as a wake for the
+# pull request below is, so the pass after it tells the agent nothing.
+case_stack_asks_a_waiting_slice_once_the_slice_below_fails() {
+  waiting_demo
+  agent_is idle
+  waits_below
+  merges_pass
+  [ -z "$(sends)" ] || fail "told the agent while the slice below could still open its pull request: $(sends) $MERGES_OUT"
+  hand ABC-101 'step: pr' 'status: failed' 'reason: GitHub refused the push, so nothing was opened.'
+  linear_next
+  merges_pass
+  [ "$(sends)" = "send t1 $(stuck_below 'has failed')" ] ||
+    fail "did not tell the agent once to ask the human: $(sends) $MERGES_OUT"
+  case $MERGES_OUT in
+    *"ABC-102 in 'demo': ABC-101 below it has failed, so its agent is told in t1"*) ;;
+    *) fail "the watch did not say whom it told: $MERGES_OUT" ;;
+  esac
+  grep -qxF "$(store_q "select max(id) from handoffs where card = 'ABC-102'")" "$HOME/.config/ocnus/merges/demo/ABC-102.opened" 2>/dev/null ||
+    fail "did not note under merges/ the wait it told the agent of: $(ls -A "$HOME/.config/ocnus/merges/demo" 2>&1)"
+  linear_next
+  merges_pass
+  [ "$(sends | grep -c '')" = 1 ] || fail "the pass after it told the agent again: $(sends) $MERGES_OUT"
+}
+
+# A slice that waits for the pull request below, parked once its turn has
+# ended, whose slice below's task then goes from this machine before it has
+# opened its pull request: the next pass resumes the slice once, with the
+# message to ask the human, naming the slice below and that it has no task
+# on this machine, and types into no terminal; the pass after it resumes
+# nothing.
+case_stack_asks_a_waiting_slice_once_the_slice_below_has_no_task() {
+  waiting_demo
+  slice_session_kept
+  waits_below
+  rm -f "$TMP/hc-runs.jsonl" "$TMP/hc-calls.log" "$TMP/herdr-calls.log"
+  merges_pass
+  [ -z "$(resumed_with)" ] || fail "resumed the card while the slice below had its task: $(resumed_with)"
+  git -C "$API" worktree remove --force "$W1" || fail "could not remove ABC-101's worktree"
+  rm -rf "$T/abc-101-first-slice"
+  linear_next
+  merges_pass
+  [ "$(resumed_with)" = "$(stuck_below 'has no task on this machine')" ] ||
+    fail "did not resume the parked slice once to ask the human: $(resumed_with) $MERGES_OUT"
+  [ -z "$(sends)" ] || fail "typed into a terminal: $(sends)"
+  case $MERGES_OUT in
+    *"ABC-102 in 'demo': ABC-101 below it has no task on this machine, so its agent is resumed"*) ;;
+    *) fail "the watch did not say it resumed the agent: $MERGES_OUT" ;;
+  esac
+  linear_next
+  merges_pass
+  [ "$(resumed_with | grep -c '')" = 1 ] || fail "the pass after it resumed the card again: $(resumed_with)"
+}
+
 # The human answers rebuild for the slice right above the closed one, and its
 # agent runs `task restack --onto-default`. Where its pull request is in a
 # stack on GitHub, it is taken off the stack first, which GitHub would not do

@@ -83,7 +83,9 @@
 # (stack_closed). Then it wakes, or resumes, the agent of each slice whose
 # pr step waits for the pull request of the slice below to open, as pr
 # waiting, once that one is open, or once the merge below is recorded, to run
-# its pr step from the top (stack_waits). The watch runs on until each such
+# its pr step from the top, or once the slice below has failed or has no
+# task on this machine, so that it may never open, to ask the human what to
+# do (stack_waits). The watch runs on until each such
 # wait has woken its agent (stack_waits_left), though no stack is open any
 # more once the merge below is recorded.
 # A pull request merged into another branch
@@ -1072,7 +1074,8 @@ merges_kept() {
 # (stack_asks, in stack.sh), in one call (forge_pulls), then checks each
 # card in turn, then wakes the agent of each slice above a pull request
 # closed without merging (stack_closed), then the agent of each slice that
-# waits for the pull request below to open, once it is (stack_waits), then
+# waits for the pull request below to open, once it is, or once it may
+# never open (stack_waits), then
 # brings each stacked slice onto a change pushed below it (stack_follow);
 # then it sleeps a minute and runs
 # itself again, until no card waits, no stack is open (stack_open) and no
