@@ -40,6 +40,11 @@ The spaces are read at once, so the whole takes about as long as the slowest spa
 
 In Herdr, the Dashboard shows the same (see [The Dashboard](../../herdr/guide/the-dashboard.md)).
 
+## What shipped in every space
+
+`ocnus task digest --all` lists the cards merged on a day in every space, with their titles and the links to their pull requests (see [Tasks: `task digest`](task-digest.md)).
+Unlike the three above, it is one digest, not a part for each space: each card's line starts with its space's name, newest merge first across every space.
+
 ## A space that cannot be read
 
 A space that cannot be read does not stop the others: they are listed, and that space is named with what the command says for it alone, such as a space with no Linear team, or one whose team Linear does not have, for `task ls --all`:

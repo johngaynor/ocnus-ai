@@ -1,8 +1,9 @@
 # The model and effort each agent profile runs on, whether a merged card is
 # archived, how the runs of ocnus's own tests use the processors,
-# whether breakdown asks the human to approve a card, which account the
-# agents run on, whether the watch starts the cards a merge frees,
-# whether a slice starts on the slice below's pull request, what
+# whether breakdown asks the human to approve a card, whether the review
+# step asks the human before it sends the work back to the build step again,
+# which account the agents run on, whether the watch starts the cards a
+# merge frees, whether a slice starts on the slice below's pull request, what
 # `ocnus update` installs, which code host ocnus works on, where each team's
 # cards go in Linear at ocnus's moves, and which of ocnus's Herdr layouts are
 # left out, kept in ocnus's settings file. Sourced by cli/ocnus.
@@ -15,7 +16,7 @@
 # changes each team's map, and `forge` the code host, which the settings
 # button does not show.
 #   {"profiles": {"write-up": {"model": "opus", "effort": "xhigh"}, ...},
-#    "archive": true, "tests": "queue", "approval": {"breakdown": false},
+#    "archive": true, "tests": "queue", "approval": {"breakdown": false, "rebuild": false},
 #    "billing": "api", "chain": false, "stack": true, "channel": "next",
 #    "forge": "gitlab", "teams": {"ACME": {"moves": {"prs-open": "Code Review"}}},
 #    "layouts": {"off": ["vibe"]}}
@@ -29,9 +30,11 @@
 # either, so the test runs go one at a time only once the human sets it with
 # `ocnus tests queue` (tests.sh). test/run.sh reads it with jq alone.
 # "approval" is an object holding true or false for each approval there is,
-# which today is breakdown alone, and an approval it leaves out is on;
-# neither writes it, so breakdown approves a card by itself only once the
-# human sets it with `ocnus approval --breakdown off` (approval.sh).
+# breakdown and rebuild, and an approval it leaves out is on; neither writes
+# it, so breakdown approves a card by itself only once the human sets it
+# with `ocnus approval --breakdown off`, and the review step sends the work
+# back to the build step a second and a third time without asking only once
+# the human sets it with `ocnus approval --rebuild off` (approval.sh).
 # "billing" is subscription or api, and subscription when the file leaves it
 # out; neither writes it, so the agents run on an Anthropic API key only once
 # the human sets it with `ocnus billing api` (billing.sh). "chain" is
@@ -126,13 +129,14 @@ profile_for() {
 # What settings_load read: each profile's model and effort, in the order of
 # PROFILES, the default where the file names none, whether archiving is on,
 # true or false, how the test runs use the processors, share or queue,
-# whether the breakdown approval is on, true or false, which account the
-# agents run on, subscription or api, whether the chain is on, true or
-# false, whether stacking is on, true or false, what `update` installs,
-# release or next, the forge, github or gitlab, and the layouts left out, a
-# line each, as the file lists them, or nothing. When the file cannot be
-# read, SETTINGS_WHY says why, as a message that stops a command.
-SET_MODELS=() SET_EFFORTS=() SET_ARCHIVE=false SET_TESTS=share SET_APPROVAL_BREAKDOWN=true SET_BILLING=subscription
+# whether the breakdown approval and the rebuild approval are on, each true
+# or false, which account the agents run on, subscription or api, whether
+# the chain is on, true or false, whether stacking is on, true or false, what
+# `update` installs, release or next, the forge, github or gitlab, and the
+# layouts left out, a line each, as the file lists them, or nothing. When the
+# file cannot be read, SETTINGS_WHY says why, as a message that stops a
+# command.
+SET_MODELS=() SET_EFFORTS=() SET_ARCHIVE=false SET_TESTS=share SET_APPROVAL_BREAKDOWN=true SET_APPROVAL_REBUILD=true SET_BILLING=subscription
 SET_CHAIN=true SET_STACK=false SET_CHANNEL=release SET_FORGE=github SET_LAYOUTS_OFF=''
 SETTINGS_WHY='' SETTINGS_LOADED=0
 
@@ -201,13 +205,13 @@ json_plain() {
 }
 
 # Read the settings file into SET_MODELS, SET_EFFORTS, SET_ARCHIVE,
-# SET_TESTS, SET_APPROVAL_BREAKDOWN, SET_BILLING, SET_CHAIN, SET_STACK,
-# SET_CHANNEL, SET_FORGE and SET_LAYOUTS_OFF, or return 1 with SETTINGS_WHY
-# saying what is wrong. With no file there is nothing to read, and no jq is
-# needed.
+# SET_TESTS, SET_APPROVAL_BREAKDOWN, SET_APPROVAL_REBUILD, SET_BILLING,
+# SET_CHAIN, SET_STACK, SET_CHANNEL, SET_FORGE and SET_LAYOUTS_OFF, or
+# return 1 with SETTINGS_WHY saying what is wrong. With no file there is
+# nothing to read, and no jq is needed.
 settings_load() {
   local out name kind model effort p i why=''
-  SET_MODELS=() SET_EFFORTS=() SET_ARCHIVE=false SET_TESTS=share SET_APPROVAL_BREAKDOWN=true SET_BILLING=subscription
+  SET_MODELS=() SET_EFFORTS=() SET_ARCHIVE=false SET_TESTS=share SET_APPROVAL_BREAKDOWN=true SET_APPROVAL_REBUILD=true SET_BILLING=subscription
   SET_CHAIN=true SET_STACK=false SET_CHANNEL=release SET_FORGE=github SET_LAYOUTS_OFF=''
   SETTINGS_WHY='' SETTINGS_LOADED=0
   for p in $PROFILES; do SET_MODELS+=("$DEFAULT_MODEL"); SET_EFFORTS+=("$DEFAULT_EFFORT"); done
@@ -287,13 +291,15 @@ settings_load() {
       fi
       # The approval's name is in kind, and its value in model.
       if [ "$name" = @approval ]; then
-        if [ "$kind" != '"breakdown"' ]; then
-          why="its \"approval\" names $kind, which is not an approval: breakdown is the only one"; break
-        fi
-        case $model in
-          true | false) SET_APPROVAL_BREAKDOWN=$model ;;
-          *) why="its \"approval\" has \"breakdown\": $model, which is not true or false"; break ;;
+        case $kind in
+          '"breakdown"' | '"rebuild"') ;;
+          *) why="its \"approval\" names $kind, which is not an approval: breakdown and rebuild are the only ones"; break ;;
         esac
+        case $model in
+          true | false) ;;
+          *) why="its \"approval\" has $kind: $model, which is not true or false"; break ;;
+        esac
+        if [ "$kind" = '"breakdown"' ]; then SET_APPROVAL_BREAKDOWN=$model; else SET_APPROVAL_REBUILD=$model; fi
         continue
       fi
       p=$(json_plain "$name")

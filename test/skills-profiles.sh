@@ -223,12 +223,13 @@ cuts the pipe that feeds it|`grep -q`|pipefail|here-string|c66ac07|fce0697|66255
 character range|locale|valid_group|85bc7c4
 signal whose trap calls `exit`|EXIT trap|hold_done|trap '' HUP INT TERM|afe5a2f
 exits 0 on an empty file|jq 1.6|-e|true|ce1734d
+runs the repo's pre-push hook|`--no-verify`|wip_push|failing_pre_push|wip_lfs|git lfs push|30e424c|297d28d
 joins the fields of one item of an `or` filter with `or` too|{or: [{team|{and: [{team|CARDS_NAMED_DEF|linear_reads_filters|64e940d
 leaves archived cards and their relations out of a list|includeArchived: true|BLOCKS_QUERY|trashed|linear_hides_archived|archived_in|9890f84|42e6e29|b432196
 more than 10,000 points|first:|question_cost|test/shared/linear.sh|only some|ae81dcb|4788730
 holds a send back while the human has a draft|hc|background|aa9fbff|f911e74|f380bd6
 marks text sent from an agent's terminal|HC_TERMINAL_ID|hc_send_command|task answer|ef9df1b|8b40605
-says a Claude Code agent is working for as long as a background shell|hc wait|close_doing|turn_over|cli/lib/turns.sh|eabaad5
+says a Claude Code agent is working for as long as a background shell|hc wait|close_doing|turn_over|cli/lib/turns.sh|card_seen|eabaad5|0635178
 takes a terminal's name of 32 characters at most|hc run --name|brainstorm_name|start_close|ed79baf
 Removing a stand-in from `$TMP/bin`|/usr/bin|ubuntu-latest|hide_cmd|test/helpers/tools.sh|21a5a3c
 .claude/profiles/ocnus-reviewer.md|bash 3.2|declare -A|mapfile|${x,,}|${arr[@]+"${arr[@]}"}

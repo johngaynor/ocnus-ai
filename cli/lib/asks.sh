@@ -720,15 +720,17 @@ answer_waits() {
   die "$card's question $id no longer waits: it was answered already, in the tab or by an earlier answer. Nothing was sent or merged."
 }
 
-# The first terminal of the card's tab whose turn has ended, as hc says: the
-# write-up phase's tab, named after the card, until the work starts, then the
-# task's, as card_seen picks it. A researched card's agent is in the
-# write-up phase's tab from its research step on, and so is a quick card's,
-# until the work starts.
-#   answer_terminal <card> <the card in lower case> <step>
+# The first terminal of the card's tab whose turn has ended, as hc says, or
+# as the turn file of the card's phase says once hc says working (close_doing,
+# in close.sh), as card_seen reads it: the write-up phase's tab, named after
+# the card, until the work starts, then the task's, as card_seen picks it. A
+# researched card's agent is in the write-up phase's tab from its research
+# step on, and so is a quick card's, until the work starts (write_up_step, in
+# agents.sh).
+#   answer_terminal <space> <card> <the card in lower case> <step>
 answer_terminal() {
-  local card=$1 low=$2 step=$3 sep=$'\x1f' name terms t writeup=0
-  case $step in new | define | plan | breakdown | research | quick) writeup=1 ;; esac
+  local space=$1 card=$2 low=$3 step=$4 sep=$'\x1f' name terms t writeup=0 phase=build
+  ! write_up_step "$step" || { writeup=1 phase=write-up; }
   while IFS=$sep read -r name terms; do
     [ -n "$name" ] || continue
     if [ "$writeup" = 1 ]; then
@@ -737,7 +739,7 @@ answer_terminal() {
       case $name in "$low" | "$low"-*) ;; *) continue ;; esac
     fi
     for t in $terms; do
-      case $(terminal_doing "$t") in idle | done) printf '%s\n' "$t"; return 0 ;; esac
+      case $(close_doing "$t" "$space" "$card" "$phase") in idle | done) printf '%s\n' "$t"; return 0 ;; esac
     done
   done <<< "$AGENT_TABS"
   return 1
@@ -745,9 +747,11 @@ answer_terminal() {
 
 # Send an answer to the agent of a hand-off's question, as if typed in its
 # tab, and stop unless the agent starts on it. It goes only to a terminal
-# whose turn has ended, so the answer counts as taken once that terminal says
-# the agent is working, or blocked, as one that has come to a prompt in the
-# turn the answer began. An agent that is not running is resumed with the
+# whose turn has ended, as hc or the turn file says (answer_terminal), so the
+# answer counts as taken once that terminal says the agent is working, or
+# blocked, as one that has come to a prompt in the turn the answer began,
+# and the turn file no longer says the turn has ended (close_doing, in
+# close.sh). An agent that is not running is resumed with the
 # answer, when its card is parked (answer_resume). While a `task close`
 # waits to put the agent's session away, as the one that parks a card once
 # its agent asks (session_closing, in agents.sh), nothing is typed or
@@ -755,7 +759,7 @@ answer_terminal() {
 # then goes to the agent it left, or resumes the card it parked.
 #   answer_send <space> <the space's folder> <card> <question> <step> <answer>
 answer_send() {
-  local name=$1 dir=$2 card=$3 id=$4 step=$5 answer=$6 low t='' n=0 c=0 since=0 why
+  local name=$1 dir=$2 card=$3 id=$4 step=$5 answer=$6 low t='' n=0 c=0 since=0 why phase=build
   low=$(printf '%s' "$card" | tr '[:upper:]' '[:lower:]')
   command -v jq >/dev/null 2>&1 ||
     die "jq is not installed, so $card's agent could not be found. Nothing was sent."
@@ -777,7 +781,7 @@ answer_send() {
     card_seen "$card" "$low" "$step"
     case $AGENT_SEEN in
       idle | done)
-        t=$(answer_terminal "$card" "$low" "$step") && break
+        t=$(answer_terminal "$name" "$card" "$low" "$step") && break
         ;;
       working) ;;
       closed | none)
@@ -794,7 +798,7 @@ answer_send() {
         die "$card's agent hit an error in its tab, so nothing was sent. Look in its tab."
         ;;
       *)
-        die "what $card's agent is doing is not known: its tab runs a program that reports no status, or hc cannot answer for it. Nothing was sent."
+        die "what $card's agent is doing is not known: its tab $AGENT_TAB runs a program that reports no status, or hc cannot answer for it. Nothing was sent. Type the answer in that tab yourself, or end what runs there and run this again, which then resumes the card with the answer."
         ;;
     esac
     [ "$n" -lt "$ANSWER_TURN_WAIT" ] ||
@@ -815,9 +819,13 @@ answer_send() {
     why=$(printf '%s' "$why" | tr -s '\n' ' ')
     die "hc did not send the answer to $card's agent in $t${why:+ (${why% })}. Nothing was sent."
   }
+  # Taken once the agent's turn has begun on it: hc says working or blocked,
+  # and the turn file no longer says its turn has ended, as it does while hc
+  # says working because a background shell runs (close_doing).
   n=0
+  ! write_up_step "$step" || phase=write-up
   while :; do
-    case $(terminal_doing "$t") in working | blocked) break ;; esac
+    case $(close_doing "$t" "$name" "$card" "$phase") in working | blocked) break ;; esac
     [ "$n" -lt "$ANSWER_START_WAIT" ] ||
       die "the answer was sent to $card's agent in $t, but the agent has not started on it after $ANSWER_START_WAIT seconds. Look in its tab: the answer may still be in its prompt box."
     sleep 1 || die "stopped while waiting for $card's agent to start on the answer. Look in its tab."

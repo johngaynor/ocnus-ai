@@ -3,9 +3,10 @@
 # that takes it, the ocnus attachment on the card in Linear that carries its
 # log between them, the fresh agent the pickup starts, and what each
 # refuses. Two homes in one case stand for the two machines: A, mac-a, the
-# case's own ocnus folder, and B, mac-b, another, through OCNUS_HOME. Both
-# ask the same stand-in Linear, which keeps each card's attachment, so what
-# A writes there is what B reads. Sourced by test/run.sh.
+# case's own ocnus folder, and B, mac-b, another, through OCNUS_HOME, and in
+# a few cases a third and a fourth, C, mac-c, and D, mac-d. They all ask
+# the same stand-in Linear, which keeps each card's attachment, so what A
+# writes there is what B reads. Sourced by test/run.sh.
 
 # What the task areas share, and what the Linear areas do: the cost of a
 # question, by Linear's rule.
@@ -892,7 +893,7 @@ case_pickup_refuses_a_build_card_it_cannot_make_again() {
   git -C "$TMP/other" push -q -f origin "HEAD:refs/ocnus/wip/$BRANCH"
   git -C "$ORIGIN" gc -q --prune=now
   refused b "is not at the commit mac-a pushed, $head, but at $(git -C "$TMP/other" rev-parse HEAD), and origin has that commit nowhere else" pickup demo ABC-122
-  refused b "push it back there with git push origin $head:refs/ocnus/wip/$BRANCH" pickup demo ABC-122
+  refused b "push it back there with git push --no-verify origin $head:refs/ocnus/wip/$BRANCH" pickup demo ABC-122
   [ "$(kept)" = "$before" ] || fail "changed the attachment: $(kept)"
   [ ! -e "$BB" ] && [ "$(worktrees_of "$TMP/b-dev/api")" = 1 ] || fail "made a task: $(git -C "$TMP/b-dev/api" worktree list)"
 }
@@ -947,6 +948,72 @@ case_pickup_leaves_the_work_on_origin_when_another_machine_holds_it() {
   [ -n "$(origin_refs refs/ocnus)" ] || fail "deleted the wip ref from origin"
   [ "$(rows_on b)" = 0 ] || fail "B recorded rows of ABC-122's"
   [ "$(tab_calls)" = 0 ] || fail "opened a tab: $(cat "$TMP/herdr-calls.log")"
+}
+
+# The wip ref is ocnus's own, so a pre-push hook that fails, in A's repo
+# and in B's, stops neither the handover's push to it nor the pickup's
+# delete of it: B's task is made at the commit A handed over, and origin is
+# left with no wip ref.
+case_handover_and_pickup_go_past_a_failing_pre_push_hook() {
+  build_handover_demo
+  local out head
+  tab_closed
+  failing_pre_push "$HOME/Dev/api"
+  failing_pre_push "$TMP/b-dev/api"
+  head=$(git -C "$BA/api" rev-parse HEAD)
+  out=$("$E" task handover demo ABC-122 2>&1) || { fail "task handover exited non-zero: $out"; return; }
+  [ "$(origin_refs refs/ocnus)" = "refs/ocnus/wip/$BRANCH $head" ] ||
+    fail "origin does not have the work at refs/ocnus/wip/$BRANCH: $(origin_refs refs/ocnus): $out"
+  agent_stub claude
+  out=$(as_b task pickup demo ABC-122 2>&1) || { fail "task pickup exited non-zero: $out"; return; }
+  [ "$(git -C "$BB/api" rev-parse HEAD 2>&1)" = "$head" ] || fail "B's worktree is not at A's commit: $out"
+  [ -z "$(origin_refs refs/ocnus)" ] || fail "the failing pre-push hook stopped the pickup's delete of the wip ref: $(origin_refs refs/ocnus): $out"
+  case $out in *"api: deleted refs/ocnus/wip/$BRANCH"*) ;; *) fail "did not say it deleted the wip ref: $out" ;; esac
+}
+
+# A worktree with nothing to push, as one reset to its default branch since
+# an earlier hand-off pushed its commit, leaves no wip ref behind: the
+# handover deletes the one that hand-off pushed, saying so, and the
+# attachment names the repo with no wip ref.
+case_handover_with_nothing_to_push_deletes_a_wip_ref_left_before() {
+  build_handover_demo
+  local out
+  tab_closed
+  git -C "$BA/api" push -q origin "HEAD:refs/ocnus/wip/$BRANCH" || fail "could not push the wip ref"
+  git -C "$BA/api" reset -q --hard origin/main
+  out=$("$E" task handover demo ABC-122 2>&1) || { fail "task handover exited non-zero: $out"; return; }
+  [ -z "$(origin_refs refs/ocnus)" ] || fail "left the wip ref an earlier hand-off pushed: $(origin_refs refs/ocnus): $out"
+  [ "$(jq -c '.metadata.repos' <<< "$(attachments_sent)")" = "$(jq -cn --arg b "$BRANCH" '[{repo: "api", branch: $b, wip: false}]')" ] ||
+    fail "the attachment does not name the repo with no wip ref: $(attachments_sent)"
+  case $out in
+    *"api: nothing to push, as its default branch has every commit of $BRANCH"*"api: deleted refs/ocnus/wip/$BRANCH on origin"*'Handed over ABC-122'*) ;;
+    *) fail "did not say there was nothing to push, then that it deleted the wip ref, then hand the card over: $out" ;;
+  esac
+  [ ! -e "$BA" ] || fail "the task is still there: $(ls -A "$BA" 2>&1)"
+}
+
+# A pickup leaves no wip ref behind for a repo whose entry says it has none,
+# wip false, as one the handover could not delete: B deletes it once the
+# card is held there, as it deletes one it took its commit from, though B's
+# task lacks its commit. A machine pushes nothing once it has released a
+# card, so what the handover wrote is all there is of it.
+case_pickup_deletes_a_wip_ref_its_entry_says_is_not_there() {
+  build_handover_demo
+  local out stale
+  tab_closed
+  stale=$(git -C "$BA/api" rev-parse HEAD)
+  git -C "$BA/api" reset -q --hard origin/main
+  "$E" task handover demo ABC-122 >/dev/null 2>&1 || fail "task handover exited non-zero"
+  [ "$(jq -c '.repos | map(.wip)' <<< "$(kept)")" = '[false]' ] || fail "the attachment does not say the repo has no wip ref: $(kept)"
+  git -C "$HOME/Dev/api" push -q origin "$stale:refs/ocnus/wip/$BRANCH" || fail "could not push the wip ref"
+  agent_stub claude
+  out=$(as_b task pickup demo ABC-122 2>&1) || { fail "task pickup exited non-zero: $out"; return; }
+  [ "$(git -C "$BB/api" rev-parse HEAD 2>&1)" = "$(git -C "$ORIGIN" rev-parse main)" ] ||
+    fail "B's worktree is not at the default branch: $out"
+  [ -z "$(origin_refs refs/ocnus)" ] || fail "left the wip ref the entry says is not there: $(origin_refs refs/ocnus): $out"
+  case $out in *'Picked up ABC-122 from mac-a'*"api: deleted refs/ocnus/wip/$BRANCH on origin"*) ;;
+    *) fail "did not pick the card up, then say it deleted the wip ref: $out" ;;
+  esac
 }
 
 # ABC-122 waiting on its merge, on A and B as build_handover_demo sets them
@@ -1051,6 +1118,23 @@ case_handover_takes_a_merge_waiting_card_with_nothing_to_push() {
   [ "$(git -C "$BB/api" rev-parse HEAD 2>&1)" = "$ORIGIN_HEAD" ] || fail "B's worktree is not at origin's commit: $out"
   [ "$(git -C "$BB/api" rev-parse '@{upstream}' 2>&1)" = "$ORIGIN_HEAD" ] ||
     fail "B's branch does not track origin's: $(git -C "$BB/api" rev-parse '@{upstream}' 2>&1)"
+}
+
+# A card waiting on its merge with nothing to push leaves no wip ref behind
+# either: one an earlier hand-off pushed, before the pr step pushed the
+# branch, holds nothing origin's branch lacks, and the handover deletes it.
+case_handover_of_a_merge_waiting_card_deletes_a_wip_ref_left_before() {
+  merge_wait_demo
+  local out
+  git -C "$BA/api" push -q origin "HEAD~1:refs/ocnus/wip/$BRANCH" || fail "could not push the wip ref"
+  out=$("$E" task handover demo ABC-122 2>&1) || { fail "task handover exited non-zero: $out"; return; }
+  [ -z "$(origin_refs refs/ocnus)" ] || fail "left the wip ref an earlier hand-off pushed: $(origin_refs refs/ocnus): $out"
+  [ "$(origin_refs "refs/heads/$BRANCH")" = "refs/heads/$BRANCH $ORIGIN_HEAD" ] ||
+    fail "the handover moved origin's branch: $(origin_refs refs/heads)"
+  case $out in
+    *"api: nothing to push, as origin's $BRANCH has every commit of it"*"api: deleted refs/ocnus/wip/$BRANCH on origin"*'Handed over ABC-122'*) ;;
+    *) fail "did not say there was nothing to push, then that it deleted the wip ref, then hand the card over: $out" ;;
+  esac
 }
 
 # Make a commit on main in a clone of ORIGIN, and push it to origin's
@@ -1362,6 +1446,142 @@ summary: Built the export.'
   case $out in *'ABC-122 was handed over to another machine'*) ;; *) fail "A's second resume did not find the card handed over: $out" ;; esac
 }
 
+# A pre-push hook that fails, in A's repo and in B's, loses a take nothing:
+# A's build hand-off still pushes the task's commit to the wip ref, B's
+# take makes its task at that commit, and deletes the wip ref.
+case_take_goes_past_a_failing_pre_push_hook() {
+  build_handover_demo
+  local out head
+  tab_closed
+  failing_pre_push "$HOME/Dev/api"
+  failing_pre_push "$TMP/b-dev/api"
+  a_hands 'step: build
+status: done
+next: review
+summary: Built the export.'
+  head=$(git -C "$BA/api" rev-parse HEAD)
+  [ "$(origin_refs refs/ocnus)" = "refs/ocnus/wip/$BRANCH $head" ] ||
+    fail "the failing pre-push hook stopped A's hand-off from pushing the task's commit to the wip ref: $(origin_refs refs/ocnus)"
+  out=$(as_b task pickup demo ABC-122 --take 2>&1) || { fail "task pickup --take exited non-zero: $out"; return; }
+  [ "$(git -C "$BB/api" rev-parse HEAD 2>&1)" = "$head" ] ||
+    fail "B's task is not at the commit of A's last hand-off: $(git -C "$BB/api" log --oneline -3 2>&1): $out"
+  [ -z "$(origin_refs refs/ocnus)" ] || fail "the failing pre-push hook stopped the take's delete of the wip ref: $(origin_refs refs/ocnus): $out"
+}
+
+# A take reads an attachment that may be older than origin's wip ref, as
+# when A's last hand-off pushed a commit but could not write Linear, so a
+# wip ref of a repo whose entry says it has none may hold work the
+# attachment never named. B leaves that one on origin, saying so, and
+# deletes one whose commit B's task has, as one left at the default branch.
+case_take_leaves_a_wip_ref_whose_commit_it_lacks() {
+  build_handover_demo
+  local out before later main
+  tab_closed
+  git -C "$BA/api" reset -q --hard origin/main
+  a_hands 'step: build
+status: done
+next: review
+summary: Built nothing yet.'
+  [ "$(jq -c '.repos | map(.wip)' <<< "$(kept)")" = '[false]' ] || fail "A's hand-off did not name the repo with no wip ref: $(kept)"
+  before=$(kept)
+  # A's next hand-off pushed its commit, but did not write the attachment.
+  commit_in "$BA/api" later.csv 'feat: after the attachment was written'
+  later=$(git -C "$BA/api" rev-parse HEAD)
+  git -C "$BA/api" push -q origin "HEAD:refs/ocnus/wip/$BRANCH" || fail "could not push the wip ref"
+  out=$(as_b task pickup demo ABC-122 --take 2>&1) || { fail "task pickup --take exited non-zero: $out"; return; }
+  [ "$(origin_refs refs/ocnus)" = "refs/ocnus/wip/$BRANCH $later" ] ||
+    fail "deleted a wip ref holding a commit B's task lacks: $(origin_refs refs/ocnus): $out"
+  case $out in
+    *"origin's refs/ocnus/wip/$BRANCH in api is at $later, which none of these has"*'so it was left'*) ;;
+    *) fail "did not say it left the wip ref, and why: $out" ;;
+  esac
+  case $out in *"api: deleted refs/ocnus/wip/$BRANCH"*) fail "said it deleted the wip ref: $out" ;; esac
+  # Left at a commit the default branch has, it holds nothing, and goes.
+  b_forget "$before"
+  main=$(git -C "$ORIGIN" rev-parse main)
+  git -C "$ORIGIN" update-ref "refs/ocnus/wip/$BRANCH" "$main"
+  out=$(as_b task pickup demo ABC-122 --take 2>&1) || { fail "the second take exited non-zero: $out"; return; }
+  [ -z "$(origin_refs refs/ocnus)" ] || fail "left a wip ref at a commit the default branch has: $(origin_refs refs/ocnus): $out"
+  case $out in *"api: deleted refs/ocnus/wip/$BRANCH on origin"*) ;; *) fail "did not say it deleted the wip ref: $out" ;; esac
+}
+
+# The wip ref a take left, at a commit only A had, holds no hand-off of
+# B's, so B neither pushes over it nor deletes it: B's next build hand-off
+# leaves it, skips the push of B's commit, saying so, and leaves the
+# attachment naming none of the task's repos, since B's commit is on no ref
+# of origin's, and B's handover refuses the card, naming it, before it
+# changes anything. So a take from B, once B is lost, refuses the card, as
+# LAB-492 has it refuse one whose commits never reached origin, rather than
+# make the task without B's work.
+case_a_hand_off_after_a_take_leaves_a_wip_ref_its_branch_never_had() {
+  build_handover_demo
+  local out later
+  tab_closed
+  git -C "$BA/api" reset -q --hard origin/main
+  a_hands 'step: build
+status: done
+next: review
+summary: Built nothing yet.'
+  commit_in "$BA/api" later.csv 'feat: after the attachment was written'
+  later=$(git -C "$BA/api" rev-parse HEAD)
+  git -C "$BA/api" push -q origin "HEAD:refs/ocnus/wip/$BRANCH" || fail "could not push the wip ref"
+  as_b task pickup demo ABC-122 --take >/dev/null 2>&1 || { fail "task pickup --take exited non-zero"; return; }
+  commit_in "$BB/api" b.csv 'feat: on B'
+  out=$(printf 'step: build\nstatus: done\nnext: review\nsummary: Built it on B.\n' | as_b task handoff demo ABC-122 2>&1) ||
+    fail "B's hand-off exited non-zero: $out"
+  [ "$(origin_refs refs/ocnus)" = "refs/ocnus/wip/$BRANCH $later" ] ||
+    fail "B's hand-off moved or deleted the wip ref holding A's commit: $(origin_refs refs/ocnus): $out"
+  case $out in
+    *"origin's refs/ocnus/wip/$BRANCH is at $later, a commit $BRANCH here never had"*'so it was left'*) ;;
+    *) fail "B's hand-off did not say it left the wip ref, and why: $out" ;;
+  esac
+  [ "$(jq -c '[.machine, .step, .repos]' <<< "$(kept)")" = '["mac-b","build",[]]' ] ||
+    fail "the attachment names a repo whose commits B did not push: $(kept)"
+  case $out in *"ABC-122's attachment in Linear names none of its task's repos"*) ;; *) fail "B's hand-off did not say the attachment names no repos: $out" ;; esac
+  refused b "origin's refs/ocnus/wip/$BRANCH is at $later, a commit $BRANCH here never had" handover demo ABC-122
+  [ "$(origin_refs refs/ocnus)" = "refs/ocnus/wip/$BRANCH $later" ] || fail "B's handover moved the wip ref: $(origin_refs refs/ocnus)"
+  # B is lost: A's take refuses the card, which B's commit never left.
+  rm -rf "$BA"
+  git -C "$HOME/Dev/api" worktree prune
+  refused a "ABC-122 is in its build phase, at build done, then review, but its attachment in Linear names none of its task's repos: its commits never reached origin, since no hand-off on mac-b could push them there" \
+    pickup demo ABC-122 --take
+}
+
+# A hand-off that leaves a take's wip ref, but has nothing to push, as once
+# B's branch is on origin as the pr step pushes it, skips no push: the
+# attachment names the repo on origin's branch as before, and a take from B,
+# once B is lost, makes the task from origin's branch, with B's commit.
+case_a_hand_off_after_a_take_names_a_repo_with_nothing_to_push() {
+  build_handover_demo
+  local out later mine
+  tab_closed
+  git -C "$BA/api" reset -q --hard origin/main
+  a_hands 'step: build
+status: done
+next: review
+summary: Built nothing yet.'
+  commit_in "$BA/api" later.csv 'feat: after the attachment was written'
+  later=$(git -C "$BA/api" rev-parse HEAD)
+  git -C "$BA/api" push -q origin "HEAD:refs/ocnus/wip/$BRANCH" || fail "could not push the wip ref"
+  as_b task pickup demo ABC-122 --take >/dev/null 2>&1 || { fail "task pickup --take exited non-zero"; return; }
+  commit_in "$BB/api" b.csv 'feat: on B'
+  mine=$(git -C "$BB/api" rev-parse HEAD)
+  git -C "$BB/api" push -q --no-verify origin "HEAD:refs/heads/$BRANCH" || fail "could not push B's branch"
+  out=$(printf 'step: build\nstatus: done\nnext: review\nsummary: Built it on B.\n' | as_b task handoff demo ABC-122 2>&1) ||
+    fail "B's hand-off exited non-zero: $out"
+  [ "$(origin_refs refs/ocnus)" = "refs/ocnus/wip/$BRANCH $later" ] ||
+    fail "B's hand-off moved or deleted the wip ref holding A's commit: $(origin_refs refs/ocnus): $out"
+  [ "$(jq -c '[.machine, (.repos | map([.repo, .head, .wip, .onOrigin]))]' <<< "$(kept)")" = "[\"mac-b\",[[\"api\",\"$mine\",false,true]]]" ] ||
+    fail "the attachment does not name api on origin's branch, with nothing to push: $(kept)"
+  case $out in *"names none of its task's repos"*) fail "B's hand-off said the attachment names no repos, with nothing to push: $out" ;; esac
+  # B is lost: A's take makes the task from origin's branch, with B's commit.
+  rm -rf "$BA"
+  git -C "$HOME/Dev/api" worktree prune
+  git -C "$HOME/Dev/api" branch -q -D "$BRANCH"
+  out=$("$E" task pickup demo ABC-122 --take 2>&1) || { fail "A's take exited non-zero: $out"; return; }
+  [ "$(git -C "$BA/api" rev-parse HEAD 2>&1)" = "$mine" ] || fail "A's task is not at B's commit: $(git -C "$BA/api" log --oneline -3 2>&1): $out"
+}
+
 # A card B took from A while A still had it, as once A was thought lost: A's
 # handover finds that mac-b holds it before it puts anything away, records
 # the card as handed over, and stops, so that mac-b's hold stands. No /exit
@@ -1469,4 +1689,235 @@ next: pr
 summary: Reviewed it again.'
   [ "$(jq -c '[.step, (.log | fromjson | last | .summary), has("stack")]' <<< "$(kept)")" = '["review","Reviewed it again.",false]' ] ||
     fail "A's hand-off once the card is in no stack did not drop the stack from Linear: $(kept)"
+}
+
+# --- tasks: a run that takes a card over from one that ended ---------------
+
+# Run the case's copy of ocnus as machine C, or as machine D.
+as_c() { OCNUS_HOME=$TMP/c "$E" "$@"; }
+as_d() { OCNUS_HOME=$TMP/d "$E" "$@"; }
+
+# Set up machine C, or D with d as $1, as handover_demo sets up B: ocnus
+# installed in $TMP/c, a space demo there, and the name mac-c.
+#   another_machine <c|d>
+another_machine() {
+  OCNUS_HOME=$TMP/$1 "$E" install >/dev/null || fail "install exited non-zero on $1"
+  OCNUS_HOME=$TMP/$1 "$E" space new demo >/dev/null || fail "space new exited non-zero on $1"
+  machine_named "mac-$1" "$TMP/$1"
+}
+
+# ABC-122 in its build phase, as build_handover_demo has it, taken from A
+# and then taken over: A's hand-off holds it on mac-a, as before A was lost.
+# B takes it with --take, from mac-a, and records its merge, so B's run of
+# it ends. Then machine C, named mac-c and set up as handover_demo sets up
+# B, records a hand-off of its own, which holds the card on mac-c from the
+# run that ended there. A's task is left as it was, its tab closed, and the
+# calls to the stand-ins are counted afresh.
+taken_over_demo() {
+  build_handover_demo
+  tab_closed
+  a_hands 'step: build
+status: done
+next: review
+summary: Built the export.'
+  as_b task pickup demo ABC-122 --take >/dev/null 2>&1 || fail "B's take exited non-zero"
+  printf 'step: pr\nstatus: done\nnext: merged\nsummary: Merged on GitHub.\n' | as_b task handoff demo ABC-122 >/dev/null 2>&1 ||
+    fail "B's merge exited non-zero"
+  [ "$(jq -c '[.machine, .status, .next]' <<< "$(kept)")" = '["mac-b","done","merged"]' ] ||
+    fail "B's merge did not end its run of the card in Linear: $(kept)"
+  another_machine c
+  printf 'step: define\nstatus: done\nnext: plan\nsummary: Wrote it up on C.\n' | as_c task handoff demo ABC-122 >/dev/null 2>&1 ||
+    fail "C's hand-off exited non-zero"
+  [ "$(jq -c '[.machine, .released, .step]' <<< "$(kept)")" = '["mac-c",false,"define"]' ] ||
+    fail "C's hand-off did not hold the card on mac-c: $(kept)"
+  : > "$TMP/hc-calls.log"; : > "$TMP/herdr-calls.log"
+  rm -f "$TMP/curl-calls.log"
+}
+
+# When A comes back to a card taken from it, whose run then ended on B and
+# which C has taken over since, it sees that the card was taken from it, as
+# it does when no ended run lies between: the attachment keeps mac-a among
+# the machines the card was taken from, so A's resume says mac-c holds the
+# card, records it as handed over and stops, writing nothing in Linear and
+# leaving A's task as it was.
+case_a_takeover_of_an_ended_run_keeps_the_machine_it_was_taken_from() {
+  taken_over_demo
+  local out
+  [ "$(jq -c '[.taken, has("from")]' <<< "$(kept)")" = '[["mac-a"],false]' ] ||
+    fail "C's takeover did not keep mac-a as a machine the card was taken from: $(kept)"
+  out=$("$E" task resume demo ABC-122 2>&1) && fail "A's resume exited zero once mac-c held the card: $out"
+  case $out in
+    *'ABC-122 was taken by mac-c at '*', and Linear has it held by mac-c now, so this machine leaves it alone: it is recorded here as handed over'*'Nothing was resumed.') ;;
+    *) fail "A's resume did not say mac-c holds the card: $out" ;;
+  esac
+  case $(a_q "select step || ' ' || status || ' ' || summary from handoffs where card = 'ABC-122' order by id desc limit 1") in
+    'handover done Taken by mac-c at '*) ;;
+    *) fail "A did not record the card as handed over: $(a_q "select step, status, summary from handoffs where card = 'ABC-122'")" ;;
+  esac
+  [ -z "$(attachments_sent)" ] || fail "A's resume wrote in Linear: $(attachments_sent)"
+  [ "$(jq -c '[.machine, .released]' <<< "$(kept)")" = '["mac-c",false]' ] || fail "Linear no longer has the card held by mac-c: $(kept)"
+  [ -f "$BA/api/orders.csv" ] && has_branch "$HOME/Dev/api" "$BRANCH" || fail "A's task was not left as it was"
+}
+
+# Once C's run has ended too, as once its merge was recorded there, A's
+# stale hand-off finds no run to take the card over from: the card was
+# taken from it, so the hand-off records it as handed over, writes nothing
+# in Linear, and pushes nothing of A's task to refs/ocnus on origin.
+case_a_stale_hand_off_takes_nothing_once_a_takeover_of_an_ended_run_ends() {
+  taken_over_demo
+  local out
+  printf 'step: pr\nstatus: done\nnext: merged\nsummary: Merged on GitHub.\n' | as_c task handoff demo ABC-122 >/dev/null 2>&1 ||
+    fail "C's merge exited non-zero"
+  [ "$(jq -c '[.machine, .status, .next, .taken]' <<< "$(kept)")" = '["mac-c","done","merged",["mac-a"]]' ] ||
+    fail "C's merge did not keep mac-a as a machine the card was taken from: $(kept)"
+  rm -f "$TMP/curl-calls.log"
+  out=$(printf 'step: review\nstatus: done\nnext: pr\nsummary: Reviewed it on A.\n' | "$E" task handoff demo ABC-122 2>&1) ||
+    fail "A's hand-off exited non-zero: $out"
+  case $out in
+    *'ABC-122 was taken by mac-c at '*', and Linear has it held by mac-c now, so this machine leaves it alone: it is recorded here as handed over'*) ;;
+    *) fail "A's hand-off did not say mac-c took the card: $out" ;;
+  esac
+  [ "$(a_q "select step || ' ' || status from handoffs where card = 'ABC-122' order by id desc limit 2")" = 'handover done
+review done' ] || fail "A did not record its hand-off, then the card as handed over: $(a_q "select step, status from handoffs where card = 'ABC-122'")"
+  [ -z "$(attachments_sent)" ] || fail "A's hand-off wrote in Linear: $(attachments_sent)"
+  [ "$(jq -c '[.machine, .status, .next]' <<< "$(kept)")" = '["mac-c","done","merged"]' ] ||
+    fail "Linear no longer has C's ended run of the card: $(kept)"
+  [ -z "$(origin_refs refs/ocnus)" ] || fail "A's hand-off pushed to origin: $(origin_refs refs/ocnus)"
+}
+
+# A take of a take: B takes the write-up card from A, and C from B, so the
+# attachment names mac-b as the machine C took it from, and mac-a only by
+# A's rows in its log. Once C's run ends and D takes it over, the attachment
+# keeps both mac-a and mac-b, but not mac-c, whose run ended, nor mac-d. So
+# A's stale hand-off records the card as handed over, and writes nothing in
+# Linear.
+case_a_takeover_of_an_ended_run_keeps_the_machines_its_log_was_taken_from() {
+  handover_demo
+  local out
+  tab_closed
+  a_hands 'step: plan
+status: done
+next: breakdown
+summary: Revised the Plan.'
+  as_b task pickup demo ABC-122 --take >/dev/null 2>&1 || fail "B's take exited non-zero"
+  another_machine c
+  as_c task pickup demo ABC-122 --take >/dev/null 2>&1 || fail "C's take exited non-zero"
+  [ "$(jq -c '[.machine, .from]' <<< "$(kept)")" = '["mac-c","mac-b"]' ] || fail "C did not take the card from mac-b: $(kept)"
+  printf 'step: pr\nstatus: done\nnext: merged\nsummary: Merged on GitHub.\n' | as_c task handoff demo ABC-122 >/dev/null 2>&1 ||
+    fail "C's merge exited non-zero"
+  another_machine d
+  printf 'step: define\nstatus: done\nnext: plan\nsummary: Wrote it up on D.\n' | as_d task handoff demo ABC-122 >/dev/null 2>&1 ||
+    fail "D's hand-off exited non-zero"
+  [ "$(jq -c '[.machine, .taken, has("from")]' <<< "$(kept)")" = '["mac-d",["mac-a","mac-b"],false]' ] ||
+    fail "D's takeover did not keep mac-a and mac-b alone as the machines the card was taken from: $(kept)"
+  rm -f "$TMP/curl-calls.log"
+  out=$(printf 'step: plan\nstatus: done\nnext: breakdown\nsummary: Revised the Plan again.\n' | "$E" task handoff demo ABC-122 2>&1) ||
+    fail "A's hand-off exited non-zero: $out"
+  case $out in
+    *'ABC-122 was taken by mac-d at '*', and Linear has it held by mac-d now, so this machine leaves it alone: it is recorded here as handed over'*) ;;
+    *) fail "A's hand-off did not say mac-d took the card: $out" ;;
+  esac
+  [ "$(a_q "select step || ' ' || status from handoffs where card = 'ABC-122' order by id desc limit 1")" = 'handover done' ] ||
+    fail "A did not record the card as handed over: $(a_q "select step, status from handoffs where card = 'ABC-122'")"
+  [ -z "$(attachments_sent)" ] || fail "A's hand-off wrote in Linear: $(attachments_sent)"
+}
+
+# A handover after a takeover keeps the machines the card was taken from:
+# C hands the card it took over to no machine yet, and the attachment, now
+# released by mac-c, still names mac-a in taken. So A's resume says mac-c
+# has it, records it as handed over and stops, writing nothing in Linear.
+case_a_handover_after_a_takeover_keeps_the_machines_the_card_was_taken_from() {
+  taken_over_demo
+  local out
+  out=$(as_c task handover demo ABC-122 2>&1) || fail "C's handover exited non-zero: $out"
+  [ "$(jq -c '[.machine, .released, .taken]' <<< "$(kept)")" = '["mac-c",true,["mac-a"]]' ] ||
+    fail "C's handover did not keep mac-a as a machine the card was taken from: $(kept)"
+  rm -f "$TMP/curl-calls.log"
+  out=$("$E" task resume demo ABC-122 2>&1) && fail "A's resume exited zero once mac-c released the card: $out"
+  case $out in
+    *'ABC-122 was taken by mac-c at '*', and Linear has it released by mac-c now, so this machine leaves it alone: it is recorded here as handed over'*'Nothing was resumed.') ;;
+    *) fail "A's resume did not say mac-c has the card: $out" ;;
+  esac
+  [ "$(a_q "select step || ' ' || status from handoffs where card = 'ABC-122' order by id desc limit 1")" = 'handover done' ] ||
+    fail "A did not record the card as handed over: $(a_q "select step, status from handoffs where card = 'ABC-122'")"
+  [ -z "$(attachments_sent)" ] || fail "A's resume wrote in Linear: $(attachments_sent)"
+}
+
+# A handover over another machine's run that has ended takes the card over,
+# as a hand-off would: A has a run of ABC-122 of its own and never wrote the
+# attachment, C holds the card, B takes it from C and records its merge, and
+# A hands the card over. The attachment then names mac-c in taken, not as
+# where it came from. So once D has picked it up and its run has ended too,
+# C's stale hand-off records the card as handed over, and writes nothing in
+# Linear.
+case_a_handover_over_an_ended_run_keeps_the_machines_the_card_was_taken_from() {
+  handover_demo
+  local out
+  tab_closed
+  another_machine c
+  printf 'step: define\nstatus: done\nnext: plan\nsummary: Wrote it up on C.\n' | as_c task handoff demo ABC-122 >/dev/null 2>&1 ||
+    fail "C's hand-off exited non-zero"
+  as_b task pickup demo ABC-122 --take >/dev/null 2>&1 || fail "B's take exited non-zero"
+  printf 'step: pr\nstatus: done\nnext: merged\nsummary: Merged on GitHub.\n' | as_b task handoff demo ABC-122 >/dev/null 2>&1 ||
+    fail "B's merge exited non-zero"
+  [ "$(jq -c '[.machine, .from, .next]' <<< "$(kept)")" = '["mac-b","mac-c","merged"]' ] ||
+    fail "B's run of the card it took from mac-c did not end: $(kept)"
+  out=$("$E" task handover demo ABC-122 2>&1) || fail "A's handover exited non-zero: $out"
+  [ "$(jq -c '[.machine, .released, .taken, has("from")]' <<< "$(kept)")" = '["mac-a",true,["mac-c"],false]' ] ||
+    fail "A's handover did not take the card over, keeping mac-c as a machine it was taken from: $(kept)"
+  another_machine d
+  as_d task pickup demo ABC-122 >/dev/null 2>&1 || fail "D's pickup exited non-zero"
+  printf 'step: pr\nstatus: done\nnext: merged\nsummary: Merged on GitHub.\n' | as_d task handoff demo ABC-122 >/dev/null 2>&1 ||
+    fail "D's merge exited non-zero"
+  [ "$(jq -c '[.machine, .from, .taken, .next]' <<< "$(kept)")" = '["mac-d","mac-a",["mac-c"],"merged"]' ] ||
+    fail "D's pickup and merge did not keep mac-c as a machine the card was taken from: $(kept)"
+  rm -f "$TMP/curl-calls.log"
+  out=$(printf 'step: plan\nstatus: done\nnext: breakdown\nsummary: Wrote the Plan on C.\n' | as_c task handoff demo ABC-122 2>&1) ||
+    fail "C's hand-off exited non-zero: $out"
+  [ "$(sqlite3 -init /dev/null -batch "$TMP/c/ocnus.db" "select step || ' ' || status from handoffs where card = 'ABC-122' order by id desc limit 1" 2>&1)" = 'handover done' ] ||
+    fail "C did not record the card as handed over: $out"
+  [ -z "$(attachments_sent)" ] || fail "C's stale hand-off wrote in Linear: $(attachments_sent)"
+}
+
+# A handover whose second check gets no answer from Linear keeps what the
+# first check read: C hands over the card it took over, Linear fails the
+# second read of its attachment, and the attachment it writes still names
+# mac-a in taken, so A's resume says mac-c has the card and records it as
+# handed over.
+case_a_handover_keeps_the_first_checks_attachment_when_the_second_gets_no_answer() {
+  taken_over_demo
+  local out
+  linear_afresh
+  echo '{"errors":[{"message":"Linear is down for maintenance"}]}' > "$TMP/linear/2.json"
+  out=$(as_c task handover demo ABC-122 2>&1) || fail "C's handover exited non-zero: $out"
+  case $out in *'could not ask Linear who holds ABC-122'*) ;; *) fail "C's handover did not note that Linear did not answer: $out" ;; esac
+  rm -f "$TMP/linear/2.json"
+  [ "$(jq -c '[.machine, .released, .taken]' <<< "$(kept)")" = '["mac-c",true,["mac-a"]]' ] ||
+    fail "C's handover did not keep mac-a as a machine the card was taken from: $(kept)"
+  out=$("$E" task resume demo ABC-122 2>&1) && fail "A's resume exited zero once mac-c released the card: $out"
+  case $out in
+    *'ABC-122 was taken by mac-c at '*', and Linear has it released by mac-c now'*'Nothing was resumed.') ;;
+    *) fail "A's resume did not say mac-c has the card: $out" ;;
+  esac
+}
+
+# A handover that Linear answers neither check of writes nothing over the
+# attachment it could not read: C's handover of the card it took over
+# stops, saying so, and the attachment still has the card held by mac-c,
+# with mac-a in taken.
+case_a_handover_that_cannot_read_the_attachment_writes_nothing() {
+  taken_over_demo
+  local out
+  linear_afresh
+  echo '{"errors":[{"message":"Linear is down for maintenance"}]}' > "$TMP/linear/1.json"
+  cp "$TMP/linear/1.json" "$TMP/linear/2.json"
+  out=$(as_c task handover demo ABC-122 2>&1) && fail "C's handover exited zero though Linear answered neither check: $out"
+  case $out in
+    *'Linear did not say who holds ABC-122, before its write-up session was put away or after, so ABC-122 was not handed over'*) ;;
+    *) fail "C's handover did not say why it stopped: $out" ;;
+  esac
+  rm -f "$TMP/linear/1.json" "$TMP/linear/2.json"
+  [ -z "$(attachments_sent)" ] || fail "C's handover wrote in Linear: $(attachments_sent)"
+  [ "$(jq -c '[.machine, .released, .taken]' <<< "$(kept)")" = '["mac-c",false,["mac-a"]]' ] ||
+    fail "the attachment does not still have the card held by mac-c, with mac-a in taken: $(kept)"
 }
