@@ -75,7 +75,7 @@ When that hand-off names areas, its run was those areas, not the whole suite, an
 
 - The commit it names is the one the last Review's round line names for this worktree.
 - The last Review's round line says the tests passed on that commit, but for the tests it found failing, and for any the human let stand.
-- The build step's section 3 rule, applied to `git diff --name-only <that commit> HEAD` with the areas of each test the last Review found failing, gives no area the run left out, and no file that needs the whole suite or maps to no area that can be told.
+- The build step's section 3 rule, applied to `git diff --name-only <that commit> HEAD` with the areas of each test the last Review found failing, gives no area the run left out, and no file that needs the whole suite or maps to no area that can be told, in a repo whose docs map a changed file to its areas and that can run less than the whole suite.
 
 Then don't run the tests again, and say so on the round line, as in `The tests pass, in the build step's run of the areas handoff and task-close on tree 4b825dc, on top of round 1's at a1b2c3d.` When any of them does not hold, run the tests yourself as on a first round, as the paragraph above says, so that the whole run does not move here: the pr step's whole run before the first push is the one whole run on the card's final work.
 

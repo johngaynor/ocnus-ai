@@ -23,7 +23,7 @@ A skill, a prompt or a template is not documentation: an agent follows it, so it
 When the review step sends the work back, it has seen the tests pass on the commit it checked, which its Review's round line names, but for the tests it found failing.
 So the build step's next round lists only the files changed since that commit, maps each to its areas, adds the areas of each test the Review found failing, and runs those alone.
 Its hand-off, as in `Round 2: the areas handoff and task-close passed on tree 4b825dc, on top of the tests at a1b2c3d.`, names the areas, the tree and the commit the run built on.
-It runs what a first round runs instead when a file changed since that commit maps to no area that can be told or needs the whole suite, when the round line names no commit, and when that commit is no longer on the branch, as after a rebase.
+It runs what a first round runs instead in a repo whose docs give no way to map a file to its areas, or that cannot run less than the whole suite, as for a change to docs alone there, and when a file changed since that commit maps to no area that can be told or needs the whole suite, when the round line names no commit, or when that commit is no longer on the branch, as after a rebase.
 The hand-off never says the whole suite passed, so the pr step's whole run before the first push still runs on the card's final work.
 
 ## How the review step counts them
@@ -31,7 +31,7 @@ The hand-off never says the whole suite passed, so the pr step's whole run befor
 `sdlc-review` counts the build step's run of the areas when the commit it checks holds the same tree and the worktree has no changes, as it counts a run of the whole suite.
 When it runs the tests itself, it finds the areas by the build step's rule, and runs the whole suite only where the build step would.
 Its round line on the Review says what ran and the tree.
-On a round after a send-back, it counts the build step's narrower run together with the run it builds on, and runs no tests itself, when the commit that run built on is the one its last Review's round line names, the tests passed there but for those it found failing, and the build step's rule finds no area the run left out.
+On a round after a send-back, it counts the build step's narrower run together with the run it builds on, and runs no tests itself, when the commit that run built on is the one its last Review's round line names, the tests passed there but for those it found failing, and the build step's rule finds no area the run left out, in a repo whose docs map files to areas.
 Otherwise it runs the tests as on a first round, so the whole run does not move to it.
 
 ## What a repo's docs write to take part

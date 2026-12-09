@@ -254,7 +254,7 @@ case_review_counts_a_later_rounds_narrower_run() {
       '- The commit it names is the one the last Review'"'"'s round line names for this worktree.' \
       '- The last Review'"'"'s round line says the tests passed on that commit, but for the tests it found failing' \
       'applied to `git diff --name-only <that commit> HEAD` with the areas of each test the last Review found failing, gives no area the run left out' \
-      'and no file that needs the whole suite or maps to no area that can be told' \
+      'and no file that needs the whole suite or maps to no area that can be told, in a repo whose docs map a changed file to its areas and that can run less than the whole suite' \
       '`The tests pass, in the build step'"'"'s run of the areas handoff and task-close on tree 4b825dc, on top of round 1'"'"'s at a1b2c3d.`' \
       'When any of them does not hold, run the tests yourself as on a first round' \
       'so that the whole run does not move here'; do

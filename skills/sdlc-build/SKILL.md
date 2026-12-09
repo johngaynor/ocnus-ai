@@ -105,6 +105,7 @@ When every Done when item has its change, run the tests the change needs, in eve
 
 **A round after a send-back.** In a later round, the review step has seen the tests pass on the commit it checked, but for the tests it found failing, so run only what this round's changes can affect, on top of that run. Take that commit, in each worktree, from the last Review's round line, `Round <n>, on <the commit each worktree was at>.` List only the files changed since it, with `git add -A && git diff --cached --name-only <that commit>`, and find each file's areas as above. Add the areas of each test the Review found failing, and run the union in one command through `ocnus tests run`, as in `ocnus tests run npm test -- handoff task-close`. Run what a first round runs instead, every file since the commit the task started from, as above, in any of these cases:
 
+- The repo's docs give no way to map a changed file to its areas, or the repo can't run less than the whole suite, which a first round's list starts with: so in such a repo a change to docs alone is judged on every file since the commit the task started from, as **A change to docs alone.** below says.
 - A file changed since that commit maps to no area that can be told, or the docs say it needs the whole suite.
 - The last Review's round line names no commit for this worktree.
 - That commit is no longer on the branch, as after a rebase: `git merge-base --is-ancestor <that commit> HEAD` fails.
