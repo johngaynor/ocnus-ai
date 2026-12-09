@@ -229,15 +229,18 @@ behind_update() {
 # forge never made its commit: the pull request, still behind, is asked
 # about again. A worktree at the head noted fast-forwards to the forge's
 # commit, or, where the forge rewrote the branch, as GitLab's rebase does,
-# so that its commit no longer holds the head noted, is reset to it once git
-# cherry finds no change of the worktree's own commits that the forge's
-# lacks, as stack_finish checks. Its own commits on top of the head noted,
+# so that its commit no longer holds the head noted, is reset to it once it
+# holds every change of the worktree's own commits: once merging the
+# worktree's head into it, by git merge-tree, gives its own tree. That reads
+# the files, not each commit's patch-id, as git cherry does, which a clean
+# rebase changes when the default branch has changed a line next to one the
+# worktree's commits change. Its own commits on top of the head noted,
 # as the agent's since, go onto the forge's commit by a rebase, aborted on a
 # conflict, and the line goes then too, saying so.
 #   behind_take <space> <card ID, in upper case> <the task's folder> <the card's .update file> [<URL>]
 behind_take() {
   local space=$1 card=$2 tdir=$3 file=$4 only=${5:-} kind url repo noted rest line list=()
-  local wt branch remote n old err files base mine
+  local wt branch remote n old err files merged tree
   [ -f "$file" ] || return 0
   while IFS= read -r line; do list+=("$line"); done < "$file"
   for line in ${list[@]+"${list[@]}"}; do
@@ -289,9 +292,12 @@ behind_take() {
       # The forge rewrote the branch, as GitLab's rebase does: the worktree
       # takes it whole once it holds every change of the worktree's own
       # commits, so that nothing of theirs is lost.
-      base=$(git -C "$wt" merge-base "$remote" HEAD 2>/dev/null) || base=''
-      mine=$(git -C "$wt" cherry "$remote" HEAD ${base:+"$base"} 2>/dev/null) || mine='+'
-      if grep -q '^+' <<< "$mine" ||
+      # The tree a clean merge of the worktree's head into the forge's
+      # gives, on merge-tree's first line, or none for one that conflicts.
+      merged=$(git -C "$wt" merge-tree --write-tree "$remote" HEAD 2>/dev/null) || merged=''
+      tree=''
+      [ -z "$merged" ] || IFS= read -r tree <<< "$merged"
+      if [ -z "$tree" ] || [ "$tree" != "$(git -C "$wt" rev-parse -q --verify "$remote^{tree}" 2>/dev/null)" ] ||
         ! git -C "$wt" checkout -q --no-track -B "$branch" "$remote" </dev/null >/dev/null 2>&1; then
         say "$card in '$space': could not take $FORGE_NAME's $FORGE_UPDATE_OF $PULL_NAME into the worktree $wt, as it lacks a change of the worktree's own commits or would overwrite a file there, so it is left as it was"
         behind_note "$file" "$url" || true

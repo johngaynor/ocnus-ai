@@ -1603,6 +1603,27 @@ elsewhere_rebase() {
   git -C "$d" rebase -q origin/main >/dev/null || fail "could not rebase $2 onto main"
   git -C "$d" push -q -f origin "$2" 2>/dev/null || fail "could not push GitLab's rebase of $2"
 }
+# ABC-1's commit on api changes line 10 of f.txt, which main had, and main
+# then changes line 8, so that GitLab's rebase of ABC-1's branch, clean as
+# it is, gives ABC-1's commit other context lines, and so another patch-id.
+gl_edits_near() {
+  local wt=$T/abc-1-x/api d=$TMP/elsewhere
+  rm -rf "$d"
+  git clone -q "$HOME/Dev/api.origin.git" "$d"
+  seq 1 20 > "$d/f.txt"
+  git -C "$d" add f.txt
+  git -C "$d" -c user.name=t -c user.email=t@t commit -q -m 'add f.txt'
+  git -C "$d" push -q origin main 2>/dev/null || fail "could not land f.txt on main"
+  git -C "$wt" fetch -q origin main
+  git -C "$wt" rebase -q origin/main >/dev/null || fail "could not put ABC-1's branch on main"
+  sed -i.bak 's/^10$/ten/' "$wt/f.txt" && rm -f "$wt/f.txt.bak"
+  git -C "$wt" -c user.name=t -c user.email=t@t commit -q -am 'change line 10'
+  git -C "$wt" push -q -f origin feat/abc-1-x 2>/dev/null || fail "could not push ABC-1's branch"
+  git -C "$d" pull -q --rebase origin main
+  sed -i.bak 's/^8$/eight/' "$d/f.txt" && rm -f "$d/f.txt.bak"
+  git -C "$d" -c user.name=t -c user.email=t@t commit -q -am 'change line 8'
+  git -C "$d" push -q origin main 2>/dev/null || fail "could not land line 8 on main"
+}
 # Whether the branch $2 on the origin of the repo $1 sits on main with no
 # merge commit, as a rebase leaves it.
 rebased_on_main() {
@@ -1644,13 +1665,15 @@ case_task_merges_rebases_a_behind_merge_request_on_gitlab() {
 }
 
 # The task's worktree takes GitLab's rebased branch in the same pass, though
-# the rebase rewrote it, so a plain git push from it goes through without a
-# force. A rebase GitLab made that the worktree has not taken yet, after the
+# the rebase rewrote it, and though main changed a line next to one the
+# card's commit changes, so that the rebased commit's patch-id is not the
+# commit's own: a plain git push from it then goes through without a force. A rebase GitLab made that the worktree has not taken yet, after the
 # agent has committed on top of the head it had, is taken at the next pass,
 # with the agent's commit on top.
 case_task_merges_takes_a_rebased_branch_on_gitlab() {
   gitlab_behind_demo
   local wt=$T/abc-1-x/api head rebased out
+  gl_edits_near
   glab_answers acme_sub_api "$(gl_behind_answer feat/abc-1-x "$GL_API" NEED_REBASE)"
   merges --once
   [ "$MERGES_CODE" = 0 ] || fail "exited $MERGES_CODE: $MERGES_OUT"
@@ -1660,6 +1683,7 @@ case_task_merges_takes_a_rebased_branch_on_gitlab() {
   [ ! -e "$HOME/.config/ocnus/merges/demo/ABC-1.update" ] ||
     fail "kept a note of the rebase once the worktree took it: $(cat "$HOME/.config/ocnus/merges/demo/ABC-1.update")"
   case $MERGES_OUT in *"the worktree $wt took GitLab's rebase of acme/sub/api!7, at "*) ;; *) fail "did not say the worktree took the rebase: $MERGES_OUT" ;; esac
+  [ "$(sed -n '8p;10p' "$wt/f.txt" | tr '\n' ' ')" = 'eight ten ' ] || fail "the worktree's f.txt lacks main's line or the card's: $(cat "$wt/f.txt")"
   commit_in "$wt" after.txt
   out=$(git -C "$wt" push -q 2>&1) || fail "a plain git push from the worktree failed: $out"
   # GitLab's rebase, made on origin, that the worktree has not taken yet,
