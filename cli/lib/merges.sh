@@ -1055,6 +1055,17 @@ merges_check() {
   merge_record "$space" "$card" "$urls"
 }
 
+# The lines of $1 that are lines of $2 too, in $1's order, but for an empty
+# one: the cards of a pass that holder_watch kept, as it prints them.
+#   merges_kept <the cards> <the cards kept>
+merges_kept() {
+  local line=''
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    case $'\n'$2$'\n' in *$'\n'"$line"$'\n'*) printf '%s\n' "$line" ;; esac
+  done <<< "$1"
+}
+
 # ocnus's watch on the merges: `task merges`, which merges_wake starts in
 # its terminal. A pass asks GitHub about the pull requests of every card that
 # waits on its merge, and about the branches below each open stack
@@ -1066,8 +1077,11 @@ merges_check() {
 # then it sleeps a minute and runs
 # itself again, until no card waits, no stack is open (stack_open) and no
 # slice's wait for the pull request below is left to wake (stack_waits_left).
-# Before that, a pass runs the chain's catch-up when one is due (ready_pass),
-# then the stack pass's starts (stack_starts, in stack.sh).
+# Before that, a pass leaves out each card another machine holds now, of
+# those that wait on their merge and the slices that wait for the pull
+# request below (holder_watch, in linear-holder.sh), then runs the chain's
+# catch-up when one is due (ready_pass), then the stack pass's starts
+# (stack_starts, in stack.sh).
 # With --wake it only wakes the watch, as the launchd agent has it do every
 # minute (merges_wake), and says nothing.
 task_merges() {
@@ -1085,12 +1099,22 @@ task_merges() {
   command -v jq >/dev/null 2>&1 || die "jq is not installed, so ${FORGE_NAME}'s answers cannot be read. Install it."
   trap 'exit 0' HUP TERM
 
-  local waiting
+  local waiting waits='' kept=''
   waiting=$(merges_waiting) || die "could not read the hand-offs in $STORE. It may not be ocnus's store."
+  # The slices whose pr step waits for the pull request below, as
+  # merges_waiting prints a card (stack_waits_rows, in stack.sh).
+  waits=$(stack_waits_rows | cut -d $'\x1f' -f 1,2) || waits=''
   # A card another machine has taken since is that machine's to watch: one
-  # question to Linear for every card, and each another machine holds is
-  # recorded as handed over here and left out (linear-holder.sh).
-  [ -z "$waiting" ] || waiting=$(holder_watch "$waiting")
+  # question to Linear for every card that waits, on its merge or for the
+  # pull request below, and each another machine holds is recorded as handed
+  # over here and left out (linear-holder.sh). The stack pass wakes and keeps
+  # the watch running for the slices left in alone (stack_closed, stack_waits
+  # and stack_waits_left).
+  if [ -n "$waiting$waits" ]; then
+    kept=$(holder_watch "$waiting"$'\n'"$waits")
+    waiting=$(merges_kept "$waiting" "$kept")
+    waits=$(merges_kept "$waits" "$kept")
+  fi
   merges_tidy "$waiting"
   stack_tidy "$waiting"
   # The catch-up, when one is due, whether or not a card waits on its merge.
@@ -1099,7 +1123,7 @@ task_merges() {
   ! stack_due || stack_starts
   # With no card waiting on its merge, it runs on while a stack is open, or
   # a slice's wait for the pull request below has not woken its agent yet.
-  [ -n "$waiting" ] || stack_open || stack_waits_left || return 0
+  [ -n "$waiting" ] || stack_open || stack_waits_left "$waits" || return 0
   merges_write .alive "$(date +%s)"
 
   local scratch sep=$'\x1f' space card last='' dir='' tdir i j how note spaces=() cards=() dirs=()
@@ -1163,9 +1187,9 @@ task_merges() {
     merges_write "$space/$card" "$(date +%s) $MERGES_SAW"
   done
   # The agent of each slice above a pull request closed without merging.
-  stack_closed "$scratch/below" "$scratch/pulls"
+  stack_closed "$scratch/below" "$scratch/pulls" "$waits"
   # The agent of each slice that waits for the pull request below to open.
-  stack_waits "$scratch/below" "$scratch/pulls" "$scratch/branches"
+  stack_waits "$scratch/below" "$scratch/pulls" "$scratch/branches" "$waits"
   rm -rf "$scratch"
   trap - EXIT
   # Each stacked slice onto a change pushed below it, the slice below first,

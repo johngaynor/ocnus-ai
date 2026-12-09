@@ -1992,6 +1992,75 @@ case_stack_asks_a_waiting_slice_when_the_pull_request_below_closes() {
   [ "$(resumed_with | grep -c '')" = 1 ] || fail "the pass after it resumed the card again: $(resumed_with)"
 }
 
+# A parked slice whose pr step waits for the pull request below, past the
+# pass that asked Linear what it blocks, with the pull request below in the
+# state given; then Linear's answers emptied for the next pass, so that the
+# question the case asks next is that pass's first.
+#   waiting_parked <OPEN|CLOSED>
+waiting_parked() {
+  waiting_demo
+  slice_session_kept
+  waits_below
+  merges_pass
+  gh_now "$(pr_of "$B1" "$PR1" "$1")"
+  linear_next
+  rm -f "$TMP/hc-runs.jsonl" "$TMP/hc-calls.log" "$TMP/herdr-calls.log"
+}
+
+# A parked slice that waits for the pull request below, which mac-b has
+# taken since with task pickup --take, is mac-b's: once the pull request
+# below is open, a pass asks Linear once who holds it, records it as handed
+# over here and says so, and resumes it neither then nor at the pass after.
+case_stack_leaves_a_waiting_slice_another_machine_took() {
+  waiting_parked OPEN
+  taken_by_b ABC-102
+  merges_pass
+  [ "$(curl_count)" = 1 ] || fail "did not ask Linear once: $(curl_calls)"
+  [ -z "$(resumed_with)" ] || fail "resumed a slice mac-b took: $(resumed_with) $MERGES_OUT"
+  [ -z "$(sends)" ] || fail "typed into a terminal: $(sends)"
+  [ "$(store_q "select step from handoffs where card = 'ABC-102' order by id desc limit 1")" = handover ] ||
+    fail "did not record ABC-102 as handed over: $(store_q "select step || ' ' || status from handoffs where card = 'ABC-102'")"
+  case $MERGES_OUT in *"$(taken_says ABC-102)"*) ;; *) fail "the pass did not say mac-b took ABC-102: $MERGES_OUT" ;; esac
+  merges_pass
+  [ -z "$(resumed_with)" ] || fail "the pass after it resumed a slice mac-b took: $(resumed_with) $MERGES_OUT"
+}
+
+# The same, with the pull request below closed without merging: the slice
+# mac-b took is not resumed to ask the human whether to rebuild it or to
+# cancel it.
+case_stack_asks_nothing_of_a_waiting_slice_another_machine_took() {
+  waiting_parked CLOSED
+  taken_by_b ABC-102
+  merges_pass
+  [ -z "$(resumed_with)" ] || fail "resumed a slice mac-b took: $(resumed_with) $MERGES_OUT"
+  [ "$(store_q "select step from handoffs where card = 'ABC-102' order by id desc limit 1")" = handover ] ||
+    fail "did not record ABC-102 as handed over: $MERGES_OUT"
+}
+
+# A parked slice that waits for the pull request below, which mac-b holds
+# in Linear though it took nothing from here, is left alone with a note and
+# nothing recorded, whether the pull request below is open or closed. Once
+# mac-b's run of it has ended, it holds the card for no machine, and the
+# next pass resumes it here.
+case_stack_leaves_a_waiting_slice_held_elsewhere() {
+  waiting_parked OPEN
+  held_by_b ABC-102
+  local rows
+  rows=$(store_q "select count(*) from handoffs where card = 'ABC-102'")
+  merges_pass
+  [ -z "$(resumed_with)" ] || fail "resumed a slice mac-b holds: $(resumed_with) $MERGES_OUT"
+  case $MERGES_OUT in *"$(held_says ABC-102)"*) ;; *) fail "the pass did not say mac-b holds ABC-102: $MERGES_OUT" ;; esac
+  [ "$(store_q "select count(*) from handoffs where card = 'ABC-102'")" = "$rows" ] ||
+    fail "recorded something of a slice mac-b holds: $(store_q "select step || ' ' || status from handoffs where card = 'ABC-102'")"
+  gh_now "$(pr_of "$B1" "$PR1" CLOSED)"
+  merges_pass
+  [ -z "$(resumed_with)" ] || fail "resumed a slice mac-b holds once the pull request below closed: $(resumed_with) $MERGES_OUT"
+  gh_now "$(pr_of "$B1" "$PR1" OPEN)"
+  b_attachment ended > "$TMP/linear/attachment-ABC-102.json"
+  merges_pass
+  [ "$(resumed_with)" = "$OPENED_BELOW" ] || fail "did not resume the slice once mac-b's run of it had ended: $(resumed_with) $MERGES_OUT"
+}
+
 # A slice stacked in two repos, api and web, whose slice below changed api
 # alone: the slice below opens no pull request in web, so `pr check` says of
 # web that there is none to wait for there, without asking GitHub about it,

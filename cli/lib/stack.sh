@@ -1897,11 +1897,14 @@ stack_asks() {
 # once that slice is cancelled, as its pull request is closed then. An agent
 # whose tab is closed is told once it is open, but for a card whose pr step
 # waits for the pull request below to open (stack_waiting), which is parked
-# once its turn has ended, and is resumed with the message (agent_wake). With
-# stacking off the file is empty, and it does nothing.
-#   stack_closed <stack_asks's file> <forge_pulls's lines>
+# once its turn has ended, and is resumed with the message (agent_wake). Such
+# a card is told only when it is one of the waits given, those that no other
+# machine holds now (holder_watch, in task_merges): one that another machine
+# holds is that machine's to tell. With stacking off the file is empty, and
+# it does nothing.
+#   stack_closed <stack_asks's file> <forge_pulls's lines> <the waits kept, as task_merges has them>
 stack_closed() {
-  local map=$1 pulls=$2 sep=$'\x1f' space card level under key state url last='' dir='' line list=()
+  local map=$1 pulls=$2 waits=${3:-} sep=$'\x1f' space card level under key state url last='' dir='' line list=()
   local at=0 now shut near nearunder nearlevel failed note target u kept low msg
   [ -s "$map" ] || return 0
   while IFS= read -r line; do [ -z "$line" ] || list+=("$line"); done < "$map"
@@ -1945,6 +1948,7 @@ stack_closed() {
       grep -qxF "$u" "$note" 2>/dev/null || { target=$u; break; }
     done <<< "$near"
     [ -n "$target" ] || continue
+    ! stack_waiting "$space" "$card" || stack_kept "$waits" "$space" "$card" || continue
     # The space's tabs, read once for its cards.
     if [ "$space" != "$last" ]; then
       last=$space dir=''
@@ -2052,17 +2056,30 @@ stack_waits_rows() {
     where nth = 1 and step = 'pr' and status = 'waiting' order by space, card;" 2>/dev/null
 }
 
+# Whether the card is one of the cards given, a line each, its space and its
+# card, as merges_waiting prints them.
+#   stack_kept <the cards> <space> <card ID, in upper case>
+stack_kept() {
+  case $'\n'$1$'\n' in *$'\n'"$2"$'\x1f'"$3"$'\n'*) return 0 ;; esac
+  return 1
+}
+
 # Whether a card whose task is here waits for the pull request below with a
 # wait its agent has not been woken for yet (stack_waits), so that the watch
 # runs on until it is (task_merges, merges_wake, in merges.sh), even once no
 # card waits on its merge and no stack is open (stack_open): as when the pass
 # that recorded the merge below, which closed the card's stack, found its
-# agent at work, or could not wake it.
+# agent at work, or could not wake it. With the waits given, as task_merges
+# has them once it has left out each that another machine holds now
+# (holder_watch), only those count.
+#   stack_waits_left [<the waits kept>]
 stack_waits_left() {
-  local rows='' sep=$'\x1f' space='' card='' id='' dir='' tdir=''
+  local rows='' sep=$'\x1f' space='' card='' id='' dir='' tdir='' some=0
+  [ "$#" = 0 ] || some=1
   rows=$(stack_waits_rows) || return 1
   while IFS=$sep read -r space card id; do
     [ -n "$id" ] || continue
+    [ "$some" = 0 ] || stack_kept "${1:-}" "$space" "$card" || continue
     ! grep -qxF "$id" "$(stack_opened "$space" "$card")" 2>/dev/null || continue
     [ -d "$SPACES/$space" ] || continue
     dir=$(cd -P "$SPACES/$space" && pwd) || continue
@@ -2098,17 +2115,21 @@ stack_waits_left() {
 # could not be woken, is woken at a later pass, as the watch runs on while a
 # wait has not woken its agent (stack_waits_left). A wait wakes the agent
 # once, which is noted in the card's .opened note, by the wait's id, once
-# the wake is taken, so that a later wait of the card's wakes it again. With
-# stacking off the map is empty, and only a merge below wakes a card.
-#   stack_waits <stack_asks's file> <forge_pulls's lines> <the pass's branches, stack_asks's among them>
+# the wake is taken, so that a later wait of the card's wakes it again. Only
+# the waits given are woken, those that no other machine holds now
+# (holder_watch, in task_merges): one that another machine holds is that
+# machine's to wake. With stacking off the map is empty, and only a merge
+# below wakes a card.
+#   stack_waits <stack_asks's file> <forge_pulls's lines> <the pass's branches, stack_asks's among them> <the waits kept, as task_merges has them>
 stack_waits() {
-  local map=$1 pulls=$2 branches=$3 sep=$'\x1f' rows='' space='' card='' id='' note='' line='' level=''
+  local map=$1 pulls=$2 branches=$3 waits=${4:-} sep=$'\x1f' rows='' space='' card='' id='' note='' line='' level=''
   local under='' key='' state='' url='' wt='' base='' below='' shut=0 ready=1 target='' tstate='' last=''
   local dir='' low='' msg='' seen=''
   rows=$(stack_waits_rows) || return 0
   [ -f "$map" ] || map=/dev/null
   while IFS=$sep read -r space card id; do
     [ -n "$id" ] || continue
+    stack_kept "$waits" "$space" "$card" || continue
     note=$(stack_opened "$space" "$card")
     ! grep -qxF "$id" "$note" 2>/dev/null || continue
     below='' shut=0 ready=1 target='' tstate=''
