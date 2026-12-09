@@ -97,11 +97,20 @@ When `ocnus task new` stops instead, it has opened no tab, and this task stays a
 
 When every Done when item has its change, run the tests the change needs, in every worktree you changed: the test areas its files map to, as **Which areas to run** below says, or the repo's whole test suite where that says to. It is the build step's first run of them. Run it through `ocnus tests run`, as section 2 says, as in `ocnus tests run npm test`. Give it the areas after `--`, all in one command, as in `ocnus tests run npm test -- task-close handoff`. The build step is done only when the tests pass, but for any test the human let stand, as below. Run it once, and keep what it prints, in a file if it is long, rather than running it again to read another part of it.
 
-**Which areas to run.** The pr step runs the whole suite once before the first push, so the build step runs only the parts of it the change can affect. List every file the task has changed since the commit it started from, which the check on the default branch below says how to find, with `git add -A && git diff --cached --name-only <that commit>`. That is every file, not only this round's, so a round after a send-back still covers the items an earlier round built. Then find each file's test areas as the repo's docs say, in its `CLAUDE.md`, `AGENTS.md` or `README`: the part that maps a changed file to the tests it needs, such as ocnus's Which test areas a change needs. Run the union of those areas in one command. Run the whole suite instead in any of these cases:
+**Which areas to run.** The pr step runs the whole suite once before the first push, so the build step runs only the parts of it the change can affect. List every file the task has changed since the commit it started from, which the check on the default branch below says how to find, with `git add -A && git diff --cached --name-only <that commit>`. That is every file the task has changed, on the first round: a round after a send-back builds on the run the review step checked, and lists only the files changed since, as **A round after a send-back.** below says. Then find each file's test areas as the repo's docs say, in its `CLAUDE.md`, `AGENTS.md` or `README`: the part that maps a changed file to the tests it needs, such as ocnus's Which test areas a change needs. Run the union of those areas in one command. Run the whole suite instead in any of these cases:
 
 - The repo's docs give no way to map a changed file to its areas, or the repo can't run less than the whole suite.
 - A file maps to no area that can be told: the docs' rules don't cover it, or leave it unclear.
 - The docs say a file needs the whole suite.
+
+**A round after a send-back.** In a later round, the review step has seen the tests pass on the commit it checked, but for the tests it found failing, so run only what this round's changes can affect, on top of that run. Take that commit, in each worktree, from the last Review's round line, `Round <n>, on <the commit each worktree was at>.` List only the files changed since it, with `git add -A && git diff --cached --name-only <that commit>`, and find each file's areas as above. Add the areas of each test the Review found failing, and run the union in one command through `ocnus tests run`, as in `ocnus tests run npm test -- handoff task-close`. Run what a first round runs instead, every file since the commit the task started from, as above, in any of these cases:
+
+- The repo's docs give no way to map a changed file to its areas, or the repo can't run less than the whole suite, which a first round's list starts with: so in such a repo a change to docs alone is judged on every file since the commit the task started from, as **A change to docs alone.** below says.
+- A file changed since that commit maps to no area that can be told, or the docs say it needs the whole suite.
+- The last Review's round line names no commit for this worktree.
+- That commit is no longer on the branch, as after a rebase: `git merge-base --is-ancestor <that commit> HEAD` fails.
+
+When the run passes, say in `summary` the round, the areas, the tree and the commit the run built on, as in `Round 2: the areas handoff and task-close passed on tree 4b825dc, on top of the tests at a1b2c3d.` The review step counts it together with the run it checked, as its section 2 says. Never say `The whole suite passed on tree` for it: the pr step takes only a run that says so in place of its whole run before the first push, which runs the whole suite on the card's final work.
 
 **A change to docs alone.** When every file the change touches is documentation and the repo's docs give no way to map files to areas, the whole suite shows nothing about it, so run only the tests that read those files. Documentation is a file nothing runs or loads, such as a README, a `docs/` page or a changelog. A Markdown file a program loads or an agent follows, such as a skill, a prompt or a template, is not documentation. To find the tests that read a file, search the repo's tests for its path and its name with `git grep -l`. Run the part of the suite that holds them through `ocnus tests run`, as in `ocnus tests run npm test -- install`, or the whole suite when the repo can't run less. When no test reads them, run nothing, and say so in `summary`.
 
@@ -121,7 +130,7 @@ If it fails there the same way, with the same error, it was broken before this c
 
 When the human says to build on top of it, it is a test the human let stand. From then on, the tests pass when every other test passes, in this step and in the review step and the pr step after it. Name each test the human let stand in `flags` when you hand off. When they say not to, hand off as `failed`, with the test in `reason`.
 
-In a later round, the tests the Review found failing are what you are here to fix, but for any the human let stand. Check on the default branch only a test that fails for some other reason.
+In a later round, the tests the Review found failing are what you are here to fix, but for any the human let stand. Run their areas with this round's, as **A round after a send-back.** above says. Check on the default branch only a test that fails for some other reason.
 
 If the tests can't run at all because something they need is missing, install it as section 1 says, then run them again. If it is something you may not start yourself, ask the human, saying what.
 
@@ -152,7 +161,7 @@ Put your own words in place of each hint in angle brackets, and leave the `flags
 
 When the card's team has mapped the build step's move, built, with `ocnus linear moves`, recording the `done` hand-off moves the card in Linear to the status the map names, or leaves it where it is at `leave`, and says so after the block. ocnus does that itself, so there is nothing for you to do: don't move the card some other way. A card it could not move is added to the hand-off's flags, which `ocnus task log` shows.
 
-In a later round, say in `summary` what was done for each item the Review found not met and each finding it sent back, with the places each finding's class of bug was fixed. The step that follows is the review step, which the `sdlc-review` skill runs: it checks the work against the card's Done when, and sends what is not met back here as a later round.
+In a later round, say in `summary` what was done for each item the Review found not met and each finding it sent back, with the places each finding's class of bug was fixed, and what ran: the areas, the tree they passed on and the commit the run built on, as **A round after a send-back.** in section 3 says, or a first round's run where it says to run that instead. The step that follows is the review step, which the `sdlc-review` skill runs: it checks the work against the card's Done when, and sends what is not met back here as a later round.
 
 ## The handoff block
 
