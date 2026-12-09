@@ -1517,3 +1517,24 @@ case_a_handover_keeps_the_first_checks_attachment_when_the_second_gets_no_answer
     *) fail "A's resume did not say mac-c has the card: $out" ;;
   esac
 }
+
+# A handover that Linear answers neither check of writes nothing over the
+# attachment it could not read: C's handover of the card it took over
+# stops, saying so, and the attachment still has the card held by mac-c,
+# with mac-a in taken.
+case_a_handover_that_cannot_read_the_attachment_writes_nothing() {
+  taken_over_demo
+  local out
+  linear_afresh
+  echo '{"errors":[{"message":"Linear is down for maintenance"}]}' > "$TMP/linear/1.json"
+  cp "$TMP/linear/1.json" "$TMP/linear/2.json"
+  out=$(as_c task handover demo ABC-122 2>&1) && fail "C's handover exited zero though Linear answered neither check: $out"
+  case $out in
+    *'Linear did not say who holds ABC-122, before its write-up session was put away or after, so ABC-122 was not handed over'*) ;;
+    *) fail "C's handover did not say why it stopped: $out" ;;
+  esac
+  rm -f "$TMP/linear/1.json" "$TMP/linear/2.json"
+  [ -z "$(attachments_sent)" ] || fail "C's handover wrote in Linear: $(attachments_sent)"
+  [ "$(jq -c '[.machine, .released, .taken]' <<< "$(kept)")" = '["mac-c",false,["mac-a"]]' ] ||
+    fail "the attachment does not still have the card held by mac-c, with mac-a in taken: $(kept)"
+}

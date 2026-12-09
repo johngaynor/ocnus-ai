@@ -404,10 +404,11 @@ wip_drop() {
 # check that could read them found them, so that each of them still sees
 # it was taken from there (holder_took, in linear-holder.sh). Over another
 # machine's run that has ended, the handover takes the card over from it,
-# as a hand-off would (HOLDER_TAKE_OVER).
+# as a hand-off would (HOLDER_TAKE_OVER). When neither check could read
+# the attachment, it writes nothing over it, since it would lose them.
 task_handover() {
   local name=${1:-} card=${2:-} dir me low step='' status='' next='' kind='' at log meta back
-  local repos='[]' i=0 f='' branch='' wip='' on='' old='' over=false
+  local repos='[]' i=0 f='' branch='' wip='' on='' old='' over=false unread=0
   [ "$#" -le 2 ] || die "$HANDOVER_USAGE"
   dir=$(space_dir "$name")
   card=$(handoff_card "$name" "$card" handover) || exit 1
@@ -437,7 +438,7 @@ task_handover() {
   # it would write over its hold. It is recorded as handed over here, and
   # nothing is put away, pushed or written (linear-holder.sh).
   holder_check "$name" "$card" || die "$HOLDER_WHY Nothing was handed over."
-  old=$HOLDER_META
+  old=$HOLDER_META unread=$HOLDER_UNREAD
 
   say "Handing $card over from $me"
   # The session goes as task close puts it away, in the foreground: it waits
@@ -471,7 +472,11 @@ task_handover() {
   # Another machine may have taken it while the turn ended.
   holder_check "$name" "$card" ||
     die "$HOLDER_WHY It was taken while its agent's turn ended: its $kind session was put away, as said above, but nothing was pushed or written in Linear."
-  # The first check's attachment, should Linear not answer this one.
+  # The first check's attachment, should Linear not answer this one. When
+  # it answered neither, the attachment may name the machines the card was
+  # taken from, which a write would lose.
+  [ "$HOLDER_UNREAD" = 1 ] && [ "$unread" = 1 ] &&
+    die "Linear did not say who holds $card, before its $kind session was put away or after, so $card was not handed over: what is on it in Linear could be lost. Its session was put away, as said above, but nothing was pushed or written in Linear, and $card stays on this machine: run this again."
   [ -z "$HOLDER_META" ] || old=$HOLDER_META
   if [ -n "$old" ] && [ "$(jq -r '.machine // ""' <<< "$old" 2>/dev/null)" != "$me" ] && holder_ended "$old"; then
     over=true

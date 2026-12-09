@@ -510,13 +510,16 @@ holder_repos() {
 # has ended, asking nothing more and recording nothing. The attachment's
 # metadata it read goes in HOLDER_META, or nothing when it read none, so
 # that a command that writes the attachment next, as task handover does,
-# keeps what it does not change without asking Linear again.
+# keeps what it does not change without asking Linear again. HOLDER_UNREAD
+# is 1 when it asked Linear and got no answer, and 0 otherwise, so that
+# such a command can tell a card with no attachment from one whose
+# attachment could not be read.
 #   holder_check <space> <card ID, in upper case> [--new]
-HOLDER_META=''
+HOLDER_META='' HOLDER_UNREAD=0
 holder_check() {
   local name=$1 card=$2 new=0 me='' meta='' holder=''
   [ "${3:-}" != --new ] || new=1
-  HOLDER_WHY='' HOLDER_META=''
+  HOLDER_WHY='' HOLDER_META='' HOLDER_UNREAD=0
   if handed_over "$name" "$card"; then
     [ "$new" = 1 ] || return 0
     HOLDER_WHY="$(handed_over_why "$name" "$card")"
@@ -526,6 +529,7 @@ holder_check() {
   fi
   me=$(holder_on) || return 0
   if ! meta=$(holder_read "$card" 2>&1); then
+    HOLDER_UNREAD=1
     holder_note "could not ask Linear who holds $card, so it is taken to be this machine's still: $(first_sentence "$meta")."
     return 0
   fi
