@@ -12,13 +12,14 @@ It follows the holder that the ocnus attachment on the card names (see [`task ha
 
 ## When it goes on, changes and comes off
 
-- **It goes on at each hand-off on the machine that holds the card**, as that hand-off writes the attachment: each `task handoff`, the start rows `task new` and `task start` record, and the merge ocnus's watch records.
+- **It goes on at each hand-off on the machine that holds the card**, as that hand-off writes the attachment: each `task handoff` and the start rows `task new` and `task start` record.
   A hand-off that writes no attachment, as on a card another machine holds, changes no label.
 - **It goes on each sub-issue the approval at breakdown holds for this machine**, as the approval writes each one's attachment.
 - **It changes when another machine picks the card up or takes it**: once the hold reads back from Linear, the card gets that machine's label, and the label of the machine it came from comes off.
   A pickup that reads back as held by another machine changes no label.
 - **It comes off when the card is handed over**, once the release reads back from Linear.
 - **It comes off when the card's run ends**: at its merge, which a hand-off or ocnus's watch records, and when the human closes it as done or canceled.
+  A sliced card's run ends with its last open slice's: once that slice's merge, or its close as done, leaves none of its slices open, the card it was sliced from loses its label too.
 - **A card that has the right label already is left as it is**: one question to Linear, and no change.
 
 Only the card's labels in the `Machine` group are ever sent, so its other labels stay as they were.

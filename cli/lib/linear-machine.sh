@@ -7,8 +7,11 @@
 # Machine group on the card (holder_sync at each hand-off, holder_approve for
 # each sub-issue at the approval, and task pickup once its hold reads back,
 # in handover.sh), and takes off any other label of that group. A write that
-# ends the card's run, done with merged next (holder_sync), and a handover's
-# release (task_handover, in handover.sh), take every label of the group off.
+# ends the card's run, done with merged next (holder_sync), a handover's
+# release (task_handover, in handover.sh), and the move of a sliced card
+# none of whose slices is open any more, whose run ends with its last
+# slice's (linear_move, in linear-move.sh), take every label of the group
+# off.
 #
 # The label is named as this machine names itself in ocnus (machine_name, in
 # machine.sh), and is the card's team's, or the workspace's when the team
