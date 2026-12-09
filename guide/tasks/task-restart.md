@@ -40,5 +40,6 @@ The review step names this command when its session cannot start the `ocnus-defe
 - **It refuses a card with no session to restart**: one that has ended, merged or closed; one with no session recorded for its phase; and one whose session ran on a harness other than Claude Code.
   It refuses too when the harness ocnus starts agents in is not `claude`, for a card in its build phase with no task on this machine, and for a tab whose terminal runs a program that reports no status.
   For that tab it says to end what runs there, so that the tab holds its own shell, then run it again, which then starts the fresh session in that shell.
+  The card's own Claude Code that reports no status is not refused once its turn hooks say it is at rest there: it is restarted as an agent whose turn has ended (see [Tasks: the turn hooks](turn-ends.md#an-agent-that-reports-no-status)).
 - **It checks what the fresh session needs before it ends anything**: the phase's skills, its first message and its profile.
 - **Whatever stops it before the session ends, it says why**, types nothing, starts nothing, records no session, and exits non-zero.

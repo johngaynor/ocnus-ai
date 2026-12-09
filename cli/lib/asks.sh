@@ -32,10 +32,14 @@
 # an answer to it is refused. The option, or the human's own words, goes to
 # the card's agent with `hc send`, as if typed in its tab: to the terminal of
 # its tab whose turn has ended, found as ocnus's watch on the merges finds
-# one (card_seen, in agents.sh). An agent still ending its turn is waited
-# for, ANSWER_TURN_WAIT seconds. The answer counts as taken once hc has sent
-# it and the terminal says the agent is working, or at a prompt it has come
-# to since.
+# one (card_seen, in agents.sh), the card's own Claude Code at rest there
+# among them though Herdr reports no status for it, as its turn hooks say
+# (turn_rest, in turns.sh). An agent still ending its turn is waited for,
+# ANSWER_TURN_WAIT seconds. The answer counts as taken once hc has sent it
+# and the terminal says the agent is working, or at a prompt it has come to
+# since, or once the agent's turn file says go, written from that terminal
+# since the answer was sent (turn_went), as it does when the agent takes
+# the answer while reporting no status.
 #
 # A parked card, whose tab is closed or holds only its shell, with a session
 # that can be continued (card_parked, in resume.sh), is resumed with the
@@ -720,9 +724,11 @@ answer_waits() {
   die "$card's question $id no longer waits: it was answered already, in the tab or by an earlier answer. Nothing was sent or merged."
 }
 
-# The first terminal of the card's tab whose turn has ended, as hc says, or
-# as the turn file of the card's phase says once hc says working (close_doing,
-# in close.sh), as card_seen reads it: the write-up phase's tab, named after
+# The first terminal of the card's tab whose turn has ended, as close_doing
+# reads it (close.sh), as card_seen reads it: idle or done as hc says, or as
+# the turn file of the card's phase says once hc says working, or the card's
+# own agent at rest there, as the turn hooks of the card's phase say, though
+# hc reports no status for it. The tab is the write-up phase's, named after
 # the card, until the work starts, then the task's, as card_seen picks it. A
 # researched card's agent is in the write-up phase's tab from its research
 # step on, and so is a quick card's, until the work starts (write_up_step, in
@@ -751,7 +757,9 @@ answer_terminal() {
 # answer counts as taken once that terminal says the agent is working, or
 # blocked, as one that has come to a prompt in the turn the answer began,
 # and the turn file no longer says the turn has ended (close_doing, in
-# close.sh). An agent that is not running is resumed with the
+# close.sh), or once its turn file says go, written from that terminal since
+# the second the answer was sent (turn_went), for an agent that reports no
+# status. An agent that is not running is resumed with the
 # answer, when its card is parked (answer_resume). While a `task close`
 # waits to put the agent's session away, as the one that parks a card once
 # its agent asks (session_closing, in agents.sh), nothing is typed or
@@ -759,7 +767,7 @@ answer_terminal() {
 # then goes to the agent it left, or resumes the card it parked.
 #   answer_send <space> <the space's folder> <card> <question> <step> <answer>
 answer_send() {
-  local name=$1 dir=$2 card=$3 id=$4 step=$5 answer=$6 low t='' n=0 c=0 since=0 why phase=build
+  local name=$1 dir=$2 card=$3 id=$4 step=$5 answer=$6 low t='' n=0 c=0 since=0 why phase=build sent=0
   low=$(printf '%s' "$card" | tr '[:upper:]' '[:lower:]')
   command -v jq >/dev/null 2>&1 ||
     die "jq is not installed, so $card's agent could not be found. Nothing was sent."
@@ -815,17 +823,21 @@ answer_send() {
   # runs in, such as an Orchestrate chat's, which hc would name as its
   # sender, so that the agent takes it for the human's own answer and not
   # for a message from that terminal (hc_send_command, in common.sh).
+  sent=$(date +%s)
   why=$(hc_send_command "$t" "$answer" 2>&1 >/dev/null) || {
     why=$(printf '%s' "$why" | tr -s '\n' ' ')
     die "hc did not send the answer to $card's agent in $t${why:+ (${why% })}. Nothing was sent."
   }
   # Taken once the agent's turn has begun on it: hc says working or blocked,
   # and the turn file no longer says its turn has ended, as it does while hc
-  # says working because a background shell runs (close_doing).
+  # says working because a background shell runs (close_doing), or, for an
+  # agent hc reports no status for, the turn file says go, written from that
+  # terminal since the answer was sent (turn_went).
   n=0
   ! write_up_step "$step" || phase=write-up
   while :; do
     case $(close_doing "$t" "$name" "$card" "$phase") in working | blocked) break ;; esac
+    ! turn_went "$name" "$card" "$phase" "$t" "$sent" || break
     [ "$n" -lt "$ANSWER_START_WAIT" ] ||
       die "the answer was sent to $card's agent in $t, but the agent has not started on it after $ANSWER_START_WAIT seconds. Look in its tab: the answer may still be in its prompt box."
     sleep 1 || die "stopped while waiting for $card's agent to start on the answer. Look in its tab."
@@ -837,14 +849,17 @@ answer_send() {
 # Answer a card whose agent is not running, as answer_send found it, by
 # resuming it with the answer when it is parked (card_parked and resume_card,
 # in resume.sh), and stop unless its agent starts on it: the terminal the
-# session continues in says the agent is working, or at a prompt, within
-# ANSWER_RESUME_WAIT seconds, since claude starts first. A card that is not
+# session continues in says the agent is working, or at a prompt, or the
+# card's turn file says go, written from that terminal since the resume
+# began (turn_went, in turns.sh), as for an agent that reports no status,
+# within ANSWER_RESUME_WAIT seconds, since claude starts first. A card that is not
 # parked takes no answer, and the command says why, with nothing sent.
 #   answer_resume <space> <the space's folder> <card> <answer>
 answer_resume() {
-  local name=$1 dir=$2 card=$3 answer=$4 t n=0 how
+  local name=$1 dir=$2 card=$3 answer=$4 t n=0 how sent=0
   card_parked "$name" "$card" "$dir" ||
     die "$card's agent is not running: its tab is closed, or holds its own shell alone, and it cannot be resumed with the answer: $RESUME_WHY Nothing was sent."
+  sent=$(date +%s)
   resume_card "$name" "$card" "$dir" "$answer" ||
     die "$card's agent is not running, and its session could not be resumed with the answer: $RESUME_WHY Nothing was sent."
   how="$card's agent was not running, so its $RESUME_KIND session was resumed with the answer, $RESUME_HOW"
@@ -853,6 +868,7 @@ answer_resume() {
     die "$how, but which terminal it runs in is not known, so whether the agent started on it could not be told. Look in its tab."
   while :; do
     case $(terminal_doing "$t") in working | blocked) break ;; esac
+    ! turn_went "$name" "$card" "$(close_phase "$RESUME_KIND")" "$t" "$sent" || break
     [ "$n" -lt "$ANSWER_RESUME_WAIT" ] ||
       die "$how, but the agent has not started on it after $ANSWER_RESUME_WAIT seconds. Look in its tab."
     [ "$n" -gt 0 ] || say "$how: waiting up to $ANSWER_RESUME_WAIT seconds for it to start on it"

@@ -13,19 +13,21 @@
 turn_hooks_in() { hooks_in | grep -F "'$REPO/cli/turn-mark'" | sort; }
 
 # The turn hooks of the card $1 of demo in the phase $2, as turn_hooks_in
-# prints them: go as a session starts, a prompt is taken and a tool is
-# called, and stop as a turn ends, on an error or not.
+# prints them: start as a session starts, is resumed or is cleared, go as it
+# is compacted, a prompt is taken and a tool is called, and stop as a turn
+# ends, on an error or not.
 want_turn_hooks() {
-  local go stop
-  go=$(turn_line go demo "$1" "$2") stop=$(turn_line stop demo "$1" "$2")
-  printf '%s\n' "PreToolUse * command $go" "SessionStart - command $go" "Stop - command $stop" \
+  local start go stop
+  start=$(turn_line start demo "$1" "$2") go=$(turn_line go demo "$1" "$2") stop=$(turn_line stop demo "$1" "$2")
+  printf '%s\n' "PreToolUse * command $go" "SessionStart startup|resume|clear command $start" \
+    "SessionStart compact command $go" "Stop - command $stop" \
     "StopFailure - command $stop" "UserPromptSubmit - command $go" | sort
 }
 
 # Fail unless the turn file $1 is one line, the mark $2, a time in whole
 # seconds from $3 to $4, and the terminal $5, or no terminal when $5 is
 # empty. $6 says which write it was.
-#   turn_is <file> <go | stop> <from> <to> <terminal, or ''> <which>
+#   turn_is <file> <start | go | stop> <from> <to> <terminal, or ''> <which>
 turn_is() {
   local mark at term want
   [ "$(grep -c '' "$1" 2>/dev/null)" = 1 ] || { fail "the turn file is not one line ($6): $(cat "$1" 2>&1)"; return; }
@@ -47,8 +49,8 @@ status_since() {
 # the host is recorded or not, for its card's turn file in its phase,
 # write-up or build, whose folder is made as it starts. Each hook's command,
 # run by a shell as Claude Code runs it, in the agent's terminal, with the
-# tool call on stdin, writes that file, with that terminal: go before a tool
-# runs, and stop once the turn has ended.
+# tool call on stdin, writes that file, with that terminal: start as the
+# session starts, go before a tool runs, and stop once the turn has ended.
 case_task_new_and_task_build_give_the_turn_hooks() {
   card_demo
   local cmd f before after
@@ -58,8 +60,12 @@ case_task_new_and_task_build_give_the_turn_hooks() {
   [ -d "$HOME/.config/ocnus/turns/demo" ] || fail "did not make the space's folder of turn files"
   f=$(turn_file demo ABC-122 write-up)
   [ ! -e "$f" ] || fail "wrote the turn file before the agent ran: $(cat "$f")"
-  cmd=$(tab_argv | jq -r '.[]' | sed -n 's/^--settings=//p' | jq -r '.hooks.PreToolUse[-1].hooks[0].command')
+  cmd=$(tab_argv | jq -r '.[]' | sed -n 's/^--settings=//p' |
+    jq -r '.hooks.SessionStart[] | select(.matcher == "startup|resume|clear") | .hooks[0].command')
   before=$(/bin/date +%s)
+  HC_TERMINAL_ID=t1 sh -c "$cmd" < /dev/null || fail "the SessionStart turn hook exited non-zero"
+  turn_is "$f" start "$before" "$(/bin/date +%s)" t1 "the session started"
+  cmd=$(tab_argv | jq -r '.[]' | sed -n 's/^--settings=//p' | jq -r '.hooks.PreToolUse[-1].hooks[0].command')
   printf '%s' '{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"echo hunter2"}}' |
     HC_TERMINAL_ID=t1 sh -c "$cmd" || fail "the PreToolUse turn hook exited non-zero"
   after=$(/bin/date +%s)
@@ -79,8 +85,9 @@ case_task_new_and_task_build_give_the_turn_hooks() {
 
 # turn-mark writes the whole turn file, the mark, the time in whole seconds
 # and the terminal its agent runs in, HC_TERMINAL_ID, replacing what was
-# there, and leaves nothing else in its folder. With no HC_TERMINAL_ID, or
-# one that is not a terminal's address, it names no terminal. It never reads
+# there, and leaves nothing else in its folder, for each of its marks:
+# start, go and stop. With no HC_TERMINAL_ID, or one that is not a
+# terminal's address, it names no terminal. It never reads
 # its stdin, where Claude Code gives a hook what the tool was called with,
 # prints nothing, since what some hooks print goes into the agent's context,
 # and exits 0 whatever happens, since a hook that exits 2 stops the tool. A
@@ -101,13 +108,16 @@ case_turn_mark_writes_the_whole_turn_file() {
   out=$(HC_TERMINAL_ID=t7 "$REPO/cli/turn-mark" stop "$f" </dev/null 2>&1) || fail "exited non-zero for stop: $out"
   [ -z "$out" ] || fail "printed something for stop: $out"
   turn_is "$f" stop "$before" "$(/bin/date +%s)" t7 "stop after go"
+  out=$(HC_TERMINAL_ID=t7 "$REPO/cli/turn-mark" start "$f" </dev/null 2>&1) || fail "exited non-zero for start: $out"
+  [ -z "$out" ] || fail "printed something for start: $out"
+  turn_is "$f" start "$before" "$(/bin/date +%s)" t7 "start after stop"
   out=$(env -u HC_TERMINAL_ID "$REPO/cli/turn-mark" stop "$f" </dev/null 2>&1) || fail "exited non-zero with no terminal: $out"
   turn_is "$f" stop "$before" "$(/bin/date +%s)" '' "no HC_TERMINAL_ID"
   for id in 't1 x' 't1;rm' '$(id)' "t1'" ''; do
     out=$(HC_TERMINAL_ID=$id "$REPO/cli/turn-mark" go "$f" </dev/null 2>&1) || fail "exited non-zero with HC_TERMINAL_ID '$id': $out"
     turn_is "$f" go "$before" "$(/bin/date +%s)" '' "HC_TERMINAL_ID '$id'"
   done
-  for out in "start $f" "pre $f" "lunch $f" "go" ""; do
+  for out in "begin $f" "pre $f" "lunch $f" "go" ""; do
     # shellcheck disable=SC2086
     out=$(HC_TERMINAL_ID=t7 "$REPO/cli/turn-mark" $out </dev/null 2>&1) || fail "exited non-zero with: $out"
     [ -z "$out" ] || fail "printed something: $out"

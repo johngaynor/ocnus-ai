@@ -607,6 +607,42 @@ case_task_merges_leaves_an_agent_whose_turn_goes_on() {
   done
 }
 
+# The card's own Claude Code idle in the task's tab, though it reports no
+# status, its claude carrying the card's build turn hooks and its turn file
+# saying start, written from that terminal since the card's latest hand-off:
+# once the pull requests have all merged, the merge is recorded and the task
+# finished, the agent ended first with /exit, as for an agent that reports
+# idle. A program in the tab without those hooks is still left to go on,
+# with nothing recorded, whatever its turn file says. Before LAB-515 the
+# merge of such a card was never recorded, and once card_seen read it as
+# idle, its task was left unfinished, as a program that reports no status.
+case_task_merges_finishes_with_an_idle_agent_that_reports_no_status() {
+  merges_demo api web
+  herdr_as stopped
+  core_terminals abc-1-x:t1
+  local before
+  before=$(abc1_rows)
+  merges_reset
+  hc_term t1 none '' agent
+  turn_at ABC-1 build start t1
+  both_merged
+  merges --once
+  [ "$MERGES_CODE" = 0 ] || fail "with a program without the hooks, exited $MERGES_CODE: $MERGES_OUT"
+  nothing_recorded 'a program without the hooks' "$before"
+  merges_reset
+  hc_term t1 none '' claude:ABC-1:build; close_term t1 shell after-send
+  turn_at ABC-1 build start t1
+  both_merged
+  merges --once
+  [ "$MERGES_CODE" = 0 ] || fail "with an agent at rest, exited $MERGES_CODE: $MERGES_OUT"
+  merge_recorded_once 'an agent at rest that reports no status'
+  task_finished 'an agent at rest that reports no status'
+  [ -n "$(hc_line_of '^send t1 /exit$')" ] || fail "did not end the agent at rest with /exit: $(hc_calls)"
+  case $(store_q "select coalesce(flags, '') from handoffs where card = 'ABC-1' and next = 'merged'") in
+    *'not finished'*) fail "left the task unfinished: $(store_q "select flags from handoffs where next = 'merged'")" ;;
+  esac
+}
+
 # The human's answer that they have merged, as the agent records it once told
 # in the tab, before it asks again.
 AGENT_ANSWER='step: pr

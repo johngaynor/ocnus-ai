@@ -638,6 +638,39 @@ case_log_reads_an_agent_whose_turn_has_ended_as_idle() {
   out=$("$E" task log demo --json); j_is "$CARD | .close" false
 }
 
+# The card's own write-up claude in t1, which reports no status to hc, its
+# command line carrying the card's turn hooks (turns.sh). While the card
+# waits on its agent's question, a stop from t1 since then is rest, as for
+# an agent hc says is working: the card waits on the human, with Close. With
+# a step under way, a stop is not rest, as main reads it for such an agent,
+# since its agent may have ended its turn to wait for a command it started in
+# the background: not stopped without handing off, and no Close, but an
+# agent that can't be read, as for any program that reports no status. A
+# start, a session that has taken no prompt since it began, is rest whatever
+# the step, so that card has stopped without handing off.
+# Before round 4 of LAB-515 a stop with a step under way read as stopped.
+case_log_reads_an_agent_at_rest_that_reports_no_status_by_the_step() {
+  planning
+  stub_hc_status
+  herdr_tabs ABC-122:t1
+  hc_term t1 none '' claude:ABC-122:write-up
+  asks_at 2026-01-01T10:02:00Z plan 'this | that'
+  latest_ago 660
+  turn_at ABC-122 write-up stop t1 600
+  out=$("$E" task log demo --json) || fail "task log --json exited non-zero with the card asking"
+  j_is "$CARD | .agent" null
+  j_is "$CARD | .close" true
+  put 2026-01-01T10:04:00Z plan answered '' this
+  latest_ago 300
+  turn_at ABC-122 write-up stop t1 60
+  out=$("$E" task log demo --json) || fail "task log --json exited non-zero with a step under way"
+  j_is "$CARD | .agent.state" unread
+  j_is "$CARD | .close" false
+  turn_at ABC-122 write-up start t1 60
+  out=$("$E" task log demo --json) || fail "task log --json exited non-zero with a start"
+  j_is "$CARD | .agent.state" stopped
+}
+
 # Once the work has started, the card's agent is the build phase's, in the
 # tab named after the task's folder. The write-up phase's tab is not looked at.
 case_log_looks_at_the_tab_of_the_step_under_way() {
