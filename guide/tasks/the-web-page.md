@@ -13,8 +13,10 @@ Serving the questions that wait on you at https://mac.example.ts.net/, for the d
 Open that address on the phone.
 The page lists the questions that wait on you in every space, the ones `ocnus task asks --all` lists (see [Tasks: `task asks`](task-asks.md)), in one list, most urgent first, as [the Needs you mod](../../herdr/guide/mods/needs-you.md) orders them: every question but the merges, oldest first, then the merges, oldest first.
 Each shows its space, its card's ID and title, its kind, the step its agent is at, how long it has waited, its text, the summary its agent recorded with it, when there is one, and what answers it.
+After how long it has waited, each says where its card's agent is, as `task asks` says it: `parked: an answer resumes it` when the card is parked, with no agent until you answer, `agent in its tab` when its agent waits there for the answer, and `agent not running` when neither holds.
+The question ocnus's watch asks, which no agent takes, says none of them.
 A space whose questions could not be listed shows what ocnus said for it.
-The page reads the questions again every 5 seconds, and at once when it shows again, as when the phone is woken, so a question asked or answered anywhere shows within 10 seconds, with no reload.
+The page reads the questions again every 5 seconds, and at once when it shows again, as when the phone is woken, so a question asked or answered anywhere, or its card's being parked or resumed, shows within 10 seconds, with no reload.
 It reads the cards' titles every minute.
 
 ## Answering a question
@@ -54,9 +56,14 @@ The cards that are running or parked come first, in the order of the card list's
 Then come the space's other open cards, the ones `ocnus task ls --all` lists (see [Tasks: `task ls`](task-ls.md)), the highest ID first.
 Each shows its ID and title, the step it stands on, its status in its colour, and how long it has been so, as `ocnus task log --all` gives them (see [Tasks: `task log`](task-log.md)).
 A card the log has no status for shows its status in Linear instead, such as Todo.
+A card that waits on you, on a question or on its pull requests, says after its status where its agent is: `parked`, with no agent until you answer, `agent in its tab`, to take the answer there, or `no agent`, when its agent is not running and the card is not parked.
+A card that waits on the question ocnus's watch asks, which no agent takes, says none of them.
+A parent card, one sliced into sub-issues, says that it is a parent and how many of its slices are done, such as `parent · 3 of 6 done`, as `task ls` counts them for each of its open slices.
+With no status from the log, that takes the place of its status in Linear, such as In Progress, and with its own agent running or parked, it comes after its step, status and time.
+A parent with no open slice left, as when every one is done, shows no count, since `task ls` lists only open cards.
 A space whose hand-offs or cards could not be read shows what ocnus said for it, with the rest of what was read.
-The page reads where the cards stand every 5 seconds, and at once when it shows again, so a card's move to another step shows within 10 seconds, with no reload.
-It reads the open cards, with their titles, every minute.
+The page reads where the cards stand every 5 seconds, and at once when it shows again, so a card's move to another step, or its being parked or resumed, shows within 10 seconds, with no reload.
+It reads the open cards, with their titles and each parent's count, every minute, so a slice's move to Done shows in its parent's count within 2 minutes.
 
 ## A card's view
 
@@ -64,6 +71,7 @@ A tap on a card opens its view in place of the questions and the cards, at an ad
 Cards, at its top, goes back too.
 
 - **Where it stands:** its space, ID and title, with its step, its status and how long it has been so, which keep up with the list.
+  Where its agent is, for a card that waits on you, and how many of its slices are done, for a parent, show as on its row.
 - **Its brief:** the task, what has happened so far and what its agent is doing now, as [`task brief`](task-brief.md) gives it, with how long ago it was made.
   The page asks for it as the card opens, which gives the brief ocnus kept, when there is one.
   Refresh makes a new one, a model call that can take a minute, and reads the rest of the view again.

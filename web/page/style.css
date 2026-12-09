@@ -358,9 +358,10 @@ main li,
 
 /* The cards, below the questions: each space under its name, and each card
    a row as wide as the column, at least 44 pixels high to tap, with its ID
-   and title, then its step, its status in the colour of its mark and how
-   long it has been so. A card built on the card above it starts further
-   in. */
+   and title, then its step, its status in the colour of its mark, where
+   its agent is when it waits on the human, how long it has been so, and a
+   parent's count of its slices, which stands out as its status does. A
+   card built on the card above it starts further in. */
 
 .column h2 {
   margin: 0;
@@ -448,7 +449,8 @@ main li,
   color: var(--muted);
 }
 
-.line .word {
+.line .word,
+.line .slices {
   font-weight: 600;
   color: var(--fg);
 }
