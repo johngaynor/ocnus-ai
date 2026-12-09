@@ -49,6 +49,15 @@
 # its task finished, as below. It wakes the agent once for each closed or
 # conflicting pull request, which it notes in the card's .woke file, and never
 # for one the agent has recorded itself and is asking the human about.
+# Else, a pull request that GitHub says is behind its default branch, as
+# where the default branch takes one only once it is up to date with it, is
+# brought up to date by a merge GitHub makes, and the task's worktree takes
+# that merge (behind_pass, in behind.sh): no human acts, no agent is woken
+# and no test runs here. That waits while the agent is at work, or the
+# worktree has changes not committed, and is left to the stack pass for a
+# stacked slice's pull request into the slice below's branch and one in a
+# stack on GitHub. One GitHub refuses to update is left as it is, and `task
+# log` says why.
 # When every pull request has merged and the agent is not running, with its
 # tab closed or its own shell in the foreground, or idle, its turn over, the
 # watch records the merge (merge_record): the human's answer, then pr done
@@ -136,7 +145,8 @@
 # and for `ocnus status`, which says whether the watch runs (merges_status).
 # As a pass begins it writes the time to merges/.alive, and after each card's
 # turn it writes merges/<space>/<card>: on one line, the time, then what it
-# saw (merges_saw). A card's turn also keeps the pull requests it saw in
+# saw (merges_saw). What it asked of GitHub to bring a pull request up to
+# date it keeps in merges/<space>/<card>.update (behind.sh). A card's turn also keeps the pull requests it saw in
 # merges/<space>/<card>.pulls, a line each, its state then its URL, for `task
 # asks`, which lists the open ones with the card's question (asks.sh). A pass
 # that could ask GitHub about none of them leaves the file as the last pass
@@ -559,8 +569,8 @@ woke_keep() {
   if [ -n "$kept" ]; then printf '%s' "$kept" > "$woke"; else woke_forget "$woke"; fi
 }
 
-# Remove the .woke file, the .pulls file, and the file of what the watch
-# saw, of each card that no longer waits on its merge. With none waiting,
+# Remove the .woke file, the .pulls file, the .update file, and the file of
+# what the watch saw, of each card that no longer waits on its merge. With none waiting,
 # .alive and .gh go too, as the watch ends then, but while a stack is open,
 # when its pass writes .alive again and asks GitHub only about the branches
 # below the open stacks; then each folder left with nothing in it goes.
@@ -574,6 +584,7 @@ merges_tidy() {
     case $card in
       *.woke) card=${card%.woke} ;;
       *.pulls) card=${card%.pulls} ;;
+      *.update) card=${card%.update} ;;
       *.*) continue ;;
     esac
     space=${f%/*} space=${space##*/}
@@ -641,7 +652,9 @@ ready_pass() {
 # What a check of a card's pull requests saw, as MERGES_SAW, for the card's
 # file: closed and the URL of each closed without merging, as a closed one
 # comes first; else conflict and each in conflict; else failed and why
-# GitHub could not be asked about one; else ready when every pull request of
+# GitHub could not be asked about one; else behind, the URL and why, for one
+# still behind its default branch that GitHub would not bring up to date, as
+# the card's .update file says (behind.sh); else ready when every pull request of
 # the card is open and ready to merge, as GitHub said of each (forge_pulls),
 # or open while one is open and that does not hold, as when another has
 # merged, or one is merged into another branch whose head is not in the
@@ -649,19 +662,27 @@ ready_pass() {
 # none. It is
 # none too for a card the pass did not check, as one whose task is not on
 # this machine.
-#   merges_saw <the check's lines>
+#   merges_saw <the check's lines> [<the card's lines of the behind file> <the card's .update file>]
 MERGES_SAW=none
 merges_saw() {
-  local state url closed='' conflict=''
+  local state url closed='' conflict='' refused='' kind u head tip why
   while read -r state url; do
     case $state in
       closed) closed=${closed:+$closed }$url ;;
       conflict) conflict=${conflict:+$conflict }$url ;;
     esac
   done < "$1"
+  if [ -n "${3:-}" ] && [ -f "$3" ]; then
+    while read -r kind u head tip why; do
+      [ "$kind" = refused ] && [ -z "$refused" ] || continue
+      awk -v u="$u" '$2 == u { found = 1 } END { exit !found }' "$2" 2>/dev/null || continue
+      refused="$u $(plain_note "$why")"
+    done < "$3"
+  fi
   if [ -n "$closed" ]; then MERGES_SAW="closed $closed"
   elif [ -n "$conflict" ]; then MERGES_SAW="conflict $conflict"
   elif [ "$CHECK_FAILED" -gt 0 ]; then MERGES_SAW="failed $(plain_note "$CHECK_WHY")"
+  elif [ -n "$refused" ]; then MERGES_SAW="behind $refused"
   elif [ "$CHECK_OPEN" -gt 0 ] && [ "$CHECK_READY" = "$CHECK_OPEN" ] && [ "$CHECK_MERGED" = 0 ] &&
     [ "$CHECK_BELOW" = 0 ]; then MERGES_SAW=ready
   elif [ "$CHECK_OPEN" -gt 0 ] || [ "$CHECK_BELOW" -gt 0 ]; then MERGES_SAW=open
@@ -707,6 +728,10 @@ MERGES_NOW='' MERGES_CORE=''
 #   closed, conflict   ocnus's watch is running and, within MERGES_FRESH
 #                      seconds, saw one closed without merging or in
 #                      conflict: MERGES_PULLS are their URLs, a space between
+#   behind             ocnus's watch is running and, within MERGES_FRESH
+#                      seconds, saw one behind its default branch that
+#                      GitHub would not bring up to date: MERGES_PULLS is
+#                      its URL, and MERGES_WHY GitHub's words
 #   unwatched          nothing can watch them: MERGES_WHY says why. Herdr's
 #                      hc is not installed, herdr-core is not running,
 #                      ocnus's watch has not begun a pass within
@@ -740,6 +765,10 @@ merges_seen() {
   case $what in
     closed | conflict) [ -z "$rest" ] || MERGES_SEEN=$what MERGES_PULLS=$rest ;;
     failed) MERGES_SEEN=unwatched MERGES_WHY=${rest:-gh failed} ;;
+    behind)
+      [ -z "$rest" ] || MERGES_SEEN=behind MERGES_PULLS=${rest%% *}
+      case $rest in *' '*) MERGES_WHY=${rest#* } ;; esac
+      ;;
     ready) MERGES_READY=1 ;;
   esac
 }
@@ -998,19 +1027,27 @@ agent_wake() {
 # branch with no pull request is skipped, since the work
 # did not change that repo. One that GitHub could not be asked about is
 # counted in CHECK_FAILED, with the first why in CHECK_WHY, and said on
-# stderr; CHECK_SIGN_IN is 1 for it when gh needs signing in.
-#   merges_pulls <the card's lines of forge_pulls>
+# stderr; CHECK_SIGN_IN is 1 for it when gh needs signing in. An open one
+# that the card's lines of the behind file name, as behind its default
+# branch, is counted in CHECK_BEHIND as well.
+#   merges_pulls <the card's lines of forge_pulls> [<the card's lines of the behind file>]
 merges_pulls() {
   local key state rest
   CHECK_OPEN=0 CHECK_CLOSED=0 CHECK_MERGED=0 CHECK_CONFLICT=0 CHECK_FAILED=0
-  CHECK_READY=0 CHECK_BELOW=0 CHECK_SIGN_IN=0 CHECK_WHY=''
+  CHECK_READY=0 CHECK_BELOW=0 CHECK_SIGN_IN=0 CHECK_WHY='' CHECK_BEHIND=0
   while read -r key state rest; do
     case $state in
       merged) CHECK_MERGED=$((CHECK_MERGED + 1)); say "merged $rest" ;;
       below) CHECK_BELOW=$((CHECK_BELOW + 1)); say "below $rest" ;;
       closed) CHECK_CLOSED=$((CHECK_CLOSED + 1)); say "closed $rest" ;;
       conflict) CHECK_CONFLICT=$((CHECK_CONFLICT + 1)); say "conflict $rest" ;;
-      open) CHECK_OPEN=$((CHECK_OPEN + 1)); say "open $rest" ;;
+      open)
+        CHECK_OPEN=$((CHECK_OPEN + 1))
+        if [ -n "${2:-}" ] && awk -v u="$rest" '$2 == u { found = 1 } END { exit !found }' "$2" 2>/dev/null; then
+          CHECK_BEHIND=$((CHECK_BEHIND + 1))
+        fi
+        say "open $rest"
+        ;;
       ready) CHECK_OPEN=$((CHECK_OPEN + 1)); CHECK_READY=$((CHECK_READY + 1)); say "open $rest" ;;
       none) ;;
       *)
@@ -1033,18 +1070,22 @@ merges_pulls() {
 # still on the slice below's branch: it comes of a change pushed below, which
 # the stack pass brings in, or wakes its agent for (stack_follow). So is the
 # bottom slice of a stack on GitHub behind its default branch, which the
-# stack pass brings up to date with it, or wakes its agent to. A card
+# stack pass brings up to date with it, or wakes its agent to. Else each
+# pull request GitHub says is behind its default branch is brought up to
+# date, and the merge GitHub made taken into the worktree (behind_pass, in
+# behind.sh). A card
 # with no lines of forge_pulls is one that GitHub was not asked about, as
 # one with no task on this machine. MERGES_SAW is what it saw, for the
 # card's file.
-#   merges_check <space> <card> <the card's lines of forge_pulls> <a folder for its check> <the space's folder>
+#   merges_check <space> <card> <the card's lines of forge_pulls> <a folder for its check> <the space's folder> <the card's lines of the behind file>
 merges_check() {
-  local space=$1 card=$2 pulls=$3 scratch=$4 dir=$5 low state url urls='' woke
+  local space=$1 card=$2 pulls=$3 scratch=$4 dir=$5 behind=$6 low state url urls='' woke update
   MERGES_SAW=none
   woke=$(woke_file "$space" "$card")
+  update=$(behind_file "$space" "$card")
   [ -s "$pulls" ] || return 0
-  merges_pulls "$pulls" > "$scratch/check"
-  merges_saw "$scratch/check"
+  merges_pulls "$pulls" "$behind" > "$scratch/check"
+  merges_saw "$scratch/check" "$behind" "$update"
   # The pull requests seen, for `task asks`.
   [ ! -s "$scratch/check" ] || merges_write "$space/$card.pulls" "$(cat "$scratch/check")"
   woke_keep "$woke" "$scratch/check"
@@ -1060,6 +1101,12 @@ merges_check() {
   if [ "$CHECK_CLOSED" -gt 0 ] || [ "$CHECK_CONFLICT" -gt 0 ]; then
     merge_wake_agent "$space" "$card" "$scratch/check" "$woke"
     return 0
+  fi
+  # Each pull request behind its default branch, and each merge GitHub made
+  # for one that the worktree has not taken yet.
+  if [ "$CHECK_BEHIND" -gt 0 ] || [ -s "$update" ]; then
+    behind_pass "$space" "$dir" "$card" "$pulls" "$behind"
+    merges_saw "$scratch/check" "$behind" "$update"
   fi
   [ "$CHECK_OPEN" = 0 ] && [ "$CHECK_CLOSED" = 0 ] && [ "$CHECK_CONFLICT" = 0 ] &&
     [ "$CHECK_FAILED" = 0 ] && [ "$CHECK_BELOW" = 0 ] && [ "$CHECK_MERGED" -gt 0 ] || return 0
@@ -1206,7 +1253,9 @@ task_merges() {
     # The space's tabs, read once for its cards.
     [ "$space" = "$last" ] || { last=$space; agents_read "$space" "$dir"; }
     grep "^$i " "$scratch/pulls" > "$scratch/card" || true
-    merges_check "$space" "$card" "$scratch/card" "$scratch" "$dir" || true
+    # The card's pull requests that the forge saw behind its default branch.
+    grep "^$i " "$scratch/behind" > "$scratch/card.behind" 2>/dev/null || true
+    merges_check "$space" "$card" "$scratch/card" "$scratch" "$dir" "$scratch/card.behind" || true
     merges_write "$space/$card" "$(date +%s) $MERGES_SAW"
   done
   # The agent of each slice above a pull request closed without merging.

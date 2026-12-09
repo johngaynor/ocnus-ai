@@ -174,24 +174,33 @@ case_pr_takes_a_change_below_that_conflicts() {
     fail "ocnus's watch does not send the message the skills take up for a change below that conflicts"
 }
 
-# A repo that the slice below has not changed is not stacked: sdlc-pr's section 9
-# says its task's branch was cut from the default branch there, since the
-# slice below opens no pull request in it, and that a change below can stack
-# it later, as ocnus's watch or `task restack` does, which moves its open pull
-# request, but not once its pull request has merged. The stacking guide says
-# the same of `task start`.
-case_pr_leaves_a_repo_the_slice_below_did_not_change_unstacked() {
+# In each repo, a stacked slice sits on the nearest slice down that has
+# commits of its own there, the slice below or one further down, never on a
+# slice that did not change the repo, whose branch GitHub never gets: sdlc-pr's
+# section 9 says so, that a repo no slice below has changed starts from the
+# default branch and is not stacked, and that a change below can stack it
+# later on the nearest slice down that has changed it, as ocnus's watch or
+# `task restack` does, which moves its open pull request, but not once its
+# pull request has merged; and its pull request's description links the
+# pull request of the slice the repo sits on. The stacking guide says the
+# same of `task start`, and the refresh step reads each repo against the base
+# `task stack` names for it.
+case_pr_stacks_a_repo_on_the_nearest_slice_down_that_changed_it() {
   local section want
   section=$(pr_section 9)
-  for want in 'in each repo where the slice below has commits of its own' \
-      "In a repo that the slice below has not changed, even one a slice further down changed, the slice below opens no pull request, so GitHub never gets its branch there: the task's branch was cut from the default branch, and the repo is not stacked." \
+  for want in 'In each repo, its task'"'"'s branch was cut from the branch of the nearest slice down that has commits of its own there' \
+      "A slice opens a pull request only in a repo it changed, so GitHub gets the branch of each slice a repo sits on, and never that of a slice that did not change the repo." \
+      "In a repo that no slice below has changed, the task's branch was cut from the default branch, and the repo is not stacked." \
       'A change below can stack a repo that is not stacked yet' \
-      "stacks the repo on the slice below's branch, by the same rebase of its own commits, pushes it with lease once GitHub has that branch, and moves its open pull request into it" \
-      'A repo whose pull request has merged is left as it is.'; do
+      "stacks the repo on the branch of the nearest slice down that has changed it, the slice below or one further down, never on the branch of a slice that has not" \
+      'A repo whose pull request has merged is left as it is.' \
+      "stacked on the pull request of the slice the repo sits on, the slice below's or one further down's, with its link"; do
     case $section in *"$want"*) ;; *) fail "sdlc-pr's section 9 does not say: $want" ;; esac
   done
-  grep -qF "in each repo that task has a worktree of where the slice below has commits of its own, and from the default branch in any other" "$ROOT/guide/tasks/stacking-slices.md" ||
-    fail "the stacking guide does not say task start stacks only a repo the slice below has changed"
+  grep -qF "cuts the slice's branch in each repo from the branch of the nearest slice down that has commits of its own there" "$ROOT/guide/tasks/stacking-slices.md" ||
+    fail "the stacking guide does not say task start stacks each repo on the nearest slice down that changed it"
+  grep -qF 'read that branch in place of what has merged, the base `task stack` names for that repo, whichever slice'"'"'s branch it is' "$REPO/skills/sdlc-refresh/SKILL.md" ||
+    fail "sdlc-refresh does not read each repo against the base task stack names for it"
 }
 
 # A stacked slice may reach its pr step before the slice below has opened
@@ -216,7 +225,7 @@ case_pr_waits_for_the_pull_request_below() {
   [ -n "$bullet" ] || { fail "sdlc-pr's section 9 does not say to wait for the pull request below"; return; }
   for want in 'once `task restack` has run, and before section 1, run `ocnus pr check <space> <card ID>`' \
       '`stacked on <the base task stack names>:`' '`no pull request yet`' \
-      '`no pull request to wait for` where the slice below has no commits of its own on that branch, and so opens no pull request from it: such a repo counts for nothing here.' \
+      '`no pull request to wait for` where that slice has no commits of its own on that branch, and so opens no pull request from it: such a repo counts for nothing here.' \
       '`ocnus pr view <its link> --json`' 'once the pull request below is open, or once the slice below has merged' \
       'When each is `open` or `merged`, go straight on to section 1, and record nothing for it.' \
       "or its pull request's state is \`closed\`, push nothing, in any repo, open no pull request, and record the wait" \
@@ -342,12 +351,14 @@ case_build_prompt_asks_when_a_slice_below_was_closed() {
   [ "$(printf '%s\n' "$part" | grep -c -- '^- \*\*')" = 3 ] ||
     fail "the task-build prompt does not say what to do for each of three answers: $(printf '%s\n' "$part" | grep -- '^- \*\*' | cut -c1-80)"
   sent=$(grep -F 'msg="ocnus-merges: $target, the $FORGE_PULL of $nearunder, ' "$stack") || sent=''
-  [ "$(printf '%s\n' "$sent" | grep -c 'was closed without merging\. Stop where you are and ask the human whether to rebuild \$card')" = 2 ] ||
-    fail "the stack pass does not send a stop-and-ask message for the slice right above and for one further up: $sent"
-  [ "$(printf '%s\n' "$sent" | grep -c "or to cancel it, as this session's first message says\\.\"\$")" = 2 ] ||
+  [ "$(printf '%s\n' "$sent" | grep -c 'was closed without merging\. Stop where you are and ask the human whether to rebuild \$card')" = 3 ] ||
+    fail "the stack pass does not send a stop-and-ask message for the slice right above, for one with a repo right above and for one further up: $sent"
+  [ "$(printf '%s\n' "$sent" | grep -c "or to cancel it, as this session's first message says\\.\"\$")" = 3 ] ||
     fail "the stack pass's message does not point at the session's first message, the task-build prompt: $sent"
   grep -qF 'the slice below $card' <<<"$sent" || fail "no message is for the slice right above the closed one: $sent"
   grep -qF 'a slice further below $card' <<<"$sent" || fail "no message is for a slice further up: $sent"
+  grep -qF 'the slice $card sits on in $nearrepo, further down than the slice below it' <<<"$sent" ||
+    fail "no message is for a slice with a repo right above the closed one, further down than its slice below: $sent"
 }
 
 # When the human answers rebuild, the agent of the slice right above the
@@ -366,7 +377,11 @@ case_build_prompt_rebuilds_then_goes_back_to_the_refresh_step() {
       'stacked no more' 'Never rebase or push the branch yourself' 'section 9 of the sdlc-pr skill' \
       'then run `ocnus task restack {space} {card}`' 'hand off as `failed`' \
       'Then go back to the refresh step: start again with the sdlc-refresh skill' \
-      'through the build step and the review step to the pr step'; do
+      'through the build step and the review step to the pr step' \
+      'the closed slice is that too when a repo of {card} sits on it, though it is further down than the slice below' \
+      'In each repo that sits on a slice whose pull request was closed without merging' \
+      "A repo on a slice whose pull request is open stays there, with that slice's work." \
+      'Once no repo is left on a slice, it drops its stack record'; do
     case $right in *"$want"*) ;; *) fail "the task-build prompt's rebuild does not say: $want" ;; esac
   done
   case $(pr_section 9) in

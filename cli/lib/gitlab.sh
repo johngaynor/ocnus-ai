@@ -857,6 +857,15 @@ gitlab_merge() {
   done
 }
 
+# Bring a merge request up to date with its target branch (forge_update): not
+# yet on GitLab, whose merge requests forge_pulls never says are behind, so
+# nothing calls it. It fails, saying so, as a refusal.
+#   gitlab_update <URL> <head commit>
+gitlab_update() {
+  FORGE_WHY="ocnus does not bring GitLab's merge requests up to date with their target branch yet" FORGE_UPDATE_REFUSED=1
+  return 1
+}
+
 # --- stacked slices -----------------------------------------------------------
 
 # Move a merge request into another branch (forge_retarget), as the stack

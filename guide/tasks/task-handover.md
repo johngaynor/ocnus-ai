@@ -234,7 +234,7 @@ ocnus task handover <space> <card> --tell-agent  # tell the card's agent to stop
 ## Handing a stack over
 
 - **Handing over any slice of a [stack of slices](stacking-slices.md) hands over every slice of the stack that has not ended**, whether it is the bottom slice, one in the middle or the top.
-  The stack is each slice linked to the one given through a slice below, down and up, as the stacks table has them, whose latest hand-off is neither done with `merged` next nor its handover, the bottom slice first.
+  The stack is each slice linked to the one given through a slice below, or a slice one of its repos sits on, down and up, as the stacks table has them, whose latest hand-off is neither done with `merged` next nor its handover, the bottom slice first.
   A slice that has merged links nothing, so two stacks that once met at it are two.
 - **It hands over all of them or none**: every check runs for every slice before any agent is touched, and a slice that cannot go, such as one with changes not committed, stops the handover, naming that slice and why, with nothing put away, pushed or written.
   An agent that does not exit stops it too, before anything is pushed or written, though the sessions put away before it stay put away.
@@ -242,9 +242,9 @@ ocnus task handover <space> <card> --tell-agent  # tell the card's agent to stop
   With `--tell-agent`, it judges every slice's agents before it tells any, so that a slice whose agent cannot take the message stops the handover with nothing sent, then tells each slice's agent, and a slice whose task has nothing to commit may have no agent running.
   A stop once some agents were told, as one that does not start on the message, names each slice whose agent was told, for you to tell it that its slice stays on this machine.
   A run that stops before the handovers are recorded leaves every slice on this machine, with some released in Linear at most, and running it again goes on.
-- **Each slice's attachment carries the stack's record**: the slices of the stack, which the pickup picks up together, and the slice's own rows of the stacks tables, its slice below, its base and its commit in each repo, and its pull request in a stack on GitHub.
+- **Each slice's attachment carries the stack's record**: the slices of the stack, which the pickup picks up together, and the slice's own rows of the stacks tables, its slice below, its base, the slice the repo sits on and its commit in each repo, and its pull request in a stack on GitHub.
   A card in no stack with another slice here, whose own rows say it is stacked, as one whose slice below has merged, carries its rows too.
-  A slice whose slice below has merged carries that merge too, as this machine recorded it, since its rows still name that slice below.
+  A slice whose slice below, or a slice one of its repos sits on, has merged carries that merge too, as this machine recorded it, since its rows still name that slice.
   The machine that picks the stack up counts that merge in neither [`task digest`](task-digest.md) nor [`task report`](task-report.md), and [`task miss`](task-miss.md) there refuses it, since this machine shipped it.
 - **From then on this machine's watch leaves the stack alone**: it brings no change into any slice, pushes, moves and wakes nothing for any, and keeps no stack open for a task the handover left behind.
 - **Picking up any slice of a stack handed over picks up every slice of it**, the bottom slice first, all or none.
@@ -252,7 +252,7 @@ ocnus task handover <space> <card> --tell-agent  # tell the card's agent to stop
   It makes each slice's task as a pickup makes one, and a slice that stops removes every task made for the stack so far.
   It holds each slice in Linear, records each slice's rows of the stacks tables and adds every slice's hand-offs in one go, with the merge of each slice below that has merged, before any tab opens, deletes each wip ref, opens each slice's tab and wakes ocnus's watch once.
   So no slice there waits on a slice below that has merged, as none did on the machine it came from.
-- **There, `task stack` shows each slice on the same slice below, with the same base in each repo**, as on the machine it came from, and ocnus's watch there keeps the stack lined up: a commit pushed to a slice's branch reaches each slice above it at its next pass.
+- **There, `task stack` shows each slice on the same slice below, with the same base and the same slice in each repo**, as on the machine it came from, and ocnus's watch there keeps the stack lined up: a commit pushed to a slice's branch reaches each slice above it at its next pass.
 - **Some of a stack stays as it is, for now**: a rebase that `task restack` has not pushed yet is refused, the slices of the card that have not started stay held by the machine that approved them, and `task pickup --take` refuses a slice of a stack, as [taking a card from a machine that is lost](#taking-a-card-from-a-machine-that-is-lost) says.
 
 ## Taking a card from a machine that is lost
