@@ -653,7 +653,7 @@ ready_pass() {
 # file: closed and the URL of each closed without merging, as a closed one
 # comes first; else conflict and each in conflict; else failed and why
 # GitHub could not be asked about one; else behind, the URL and why, for one
-# still behind its default branch that GitHub would not bring up to date, as
+# still behind its default branch that the forge would not bring up to date, as
 # the card's .update file says (behind.sh); else ready when every pull request of
 # the card is open and ready to merge, as GitHub said of each (forge_pulls),
 # or open while one is open and that does not hold, as when another has
@@ -730,7 +730,7 @@ MERGES_NOW='' MERGES_CORE=''
 #                      conflict: MERGES_PULLS are their URLs, a space between
 #   behind             ocnus's watch is running and, within MERGES_FRESH
 #                      seconds, saw one behind its default branch that
-#                      GitHub would not bring up to date: MERGES_PULLS is
+#                      the forge would not bring up to date: MERGES_PULLS is
 #                      its URL, and MERGES_WHY GitHub's words
 #   unwatched          nothing can watch them: MERGES_WHY says why. Herdr's
 #                      hc is not installed, herdr-core is not running,

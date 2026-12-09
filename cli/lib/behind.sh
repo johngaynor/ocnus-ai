@@ -6,16 +6,20 @@
 # each merge leaves every other open pull request blocked as behind it, until
 # someone has the forge merge the default branch in. The forge says so of
 # each: GitHub's mergeStateStatus is BEHIND only where the base branch
-# requires it, and forge_pulls notes each such pull request into the default
-# branch, with no conflict, in its behind file (github.sh).
+# requires it (github.sh), and GitLab's detailedMergeStatus is NEED_REBASE
+# only where the project merges by fast-forward or semi-linear history,
+# which takes a merge request only once it is rebased onto its target branch
+# (gitlab.sh). forge_pulls notes each such pull request into the default
+# branch, with no conflict, in its behind file.
 #
 # In a card's turn, once no pull request of the card is closed or in
 # conflict, and the stack pass has not taken the card (stack_move, in
 # stack.sh), the watch has the forge bring each pull request behind its
-# default branch up to date, by a merge the forge makes on the branch, as
-# GitHub's Update branch button does (forge_update), and then takes that
-# merge into the task's worktree, so that the agent's next push goes through
-# without a force. No human acts, no agent is woken and no test runs here: the
+# default branch up to date (forge_update): on GitHub by a merge GitHub makes
+# on the branch, as its Update branch button does, and on GitLab by a rebase
+# GitLab makes of the branch, as its Rebase button does, FORGE_UPDATE_BY.
+# Then it takes the forge's commit into the task's worktree, so that the
+# agent's next push goes through without a force. No human acts, no agent is woken and no test runs here: the
 # pull request's own checks run again on the forge.
 #
 # A repo of a stacked slice is left to the stack pass: one whose pull request
@@ -36,9 +40,9 @@
 # longer waits on its merge:
 #   made <URL> <repo> <head>    the forge was asked to bring it up to date,
 #                               when its head was <head>, and the worktree
-#                               has not taken the forge's merge yet. It is
+#                               has not taken the forge's commit yet. It is
 #                               noted before the forge is asked, so that a
-#                               merge the forge makes after a call that
+#                               commit the forge makes after a call that
 #                               failed is still taken.
 #   refused <URL> <head> <tip> <why>
 #                               the forge refused, with <why>, while its head
@@ -48,15 +52,17 @@
 #                               shows why (merges_saw, merges_seen and
 #                               card_agent, in agents.sh). The line goes once
 #                               the pull request is not behind any more.
-# The worktree takes the forge's merge straight after the forge took the
+# The worktree takes the forge's commit straight after the forge took the
 # update, waiting BEHIND_WAIT seconds at most for the forge to make it, and
-# at each later pass (behind_take): a fast-forward when the worktree is at
-# the head noted, or, when the agent has committed on top since, its own
-# commits rebased onto the forge's merge. A rebase that conflicts is aborted,
-# and the worktree left as it was.
+# at each later pass (behind_take). When the worktree is at the head noted,
+# that is a fast-forward to GitHub's merge, or, to GitLab's rebase, which
+# rewrote the branch, a reset to it once it holds every change of the
+# worktree's own commits. When the agent has committed on top since, its own
+# commits are rebased onto the forge's commit. A rebase that conflicts is
+# aborted, and the worktree left as it was.
 
-# How long to wait, in seconds, for the forge to make the merge it took,
-# straight after the update: it makes it a moment later.
+# How long to wait, in seconds, for the forge to make the commit it took,
+# straight after the update: GitHub makes its merge a moment later.
 BEHIND_WAIT=30
 
 # The card's .update file.
@@ -105,7 +111,7 @@ behind_agent() {
 }
 
 # Whether a worktree is on a branch with no changes that are not committed,
-# so that the forge's merge can be taken into it.
+# so that the forge's commit can be taken into it.
 #   behind_clean <worktree>
 behind_clean() {
   git -C "$1" symbolic-ref -q HEAD >/dev/null 2>&1 &&
@@ -113,7 +119,7 @@ behind_clean() {
 }
 
 # A card's part in a pass, once its turn has come to its open pull requests
-# (merges_check, in merges.sh): first each merge the forge was asked for
+# (merges_check, in merges.sh): first each commit the forge was asked for
 # before is taken into the worktree (behind_take), then each pull request
 # the forge saw behind its default branch is brought up to date
 # (behind_update). It needs the task's tabs read (AGENTS_ON), as it reads
@@ -133,7 +139,7 @@ behind_pass() {
 
 # Have the forge bring each of a card's pull requests that it saw behind its
 # default branch up to date, as the top of this file says, then take its
-# merge into the worktree. TASK_WTS and TASK_BRANCHES are the card's
+# commit into the worktree. TASK_WTS and TASK_BRANCHES are the card's
 # worktrees, in the order of its lines of forge_pulls. A refused line of a
 # pull request that is not behind any more goes first.
 #   behind_update <space> <card ID, in upper case> <the task's folder> <the card's .update file> <the card's lines of forge_pulls> <the card's lines of the behind file>
@@ -170,7 +176,7 @@ behind_update() {
     base=$(awk -F "$sep" -v r="$repo" '$1 == r { print $3; exit }' <<< "$rows")
     [ -z "$base" ] || [ "$base" = "$default" ] || continue
     [ -z "$(stack_link_of "$links" "$repo")" ] || continue
-    # A merge asked for already, that the worktree has not taken yet.
+    # An update asked for already, that the worktree has not taken yet.
     ! behind_has "$file" made "$url" || continue
     pull_name "$url"
     if ! behind_agent "$card"; then
@@ -199,34 +205,39 @@ behind_update() {
     fi
     behind_note "$file" "$url" "made $url $repo $head" || continue
     if forge_update "$url" "$head"; then
-      say "$card in '$space': $PULL_NAME is behind its default branch, so $FORGE_NAME was asked to bring it up to date by a merge"
+      say "$card in '$space': $PULL_NAME is behind its default branch, so $FORGE_NAME was asked to bring it up to date by a $FORGE_UPDATE_BY"
       behind_take "$space" "$card" "$tdir" "$file" "$url"
     elif [ "$FORGE_UPDATE_REFUSED" = 1 ]; then
       behind_note "$file" "$url" "refused $url $head $tip $(plain_note "$FORGE_WHY")" || true
       say "$card in '$space': $PULL_NAME is behind its default branch, and $FORGE_NAME would not bring it up to date: $FORGE_WHY"
     else
       # The forge may have taken it all the same: the line stays, so that
-      # the next pass takes a merge it made, or asks again.
+      # the next pass takes a commit it made, or asks again.
       say "$card in '$space': $PULL_NAME is behind its default branch, but $FORGE_NAME could not be asked to bring it up to date ($FORGE_WHY). Trying again at the next pass."
     fi
   done
 }
 
-# Take the merge the forge made on a pull request's branch into the task's
+# Take the commit the forge made on a pull request's branch, its merge or its
+# rebase, FORGE_UPDATE_BY, into the task's
 # worktree, for each made line of the card's .update file, or only the one of
 # the pull request given, straight after its update, when it waits
 # BEHIND_WAIT seconds at most for the forge to make it. The line goes once
 # the worktree holds the forge's head, and stays while the agent is at work
 # or the worktree has changes not committed, for a later pass. A later pass
 # that finds the forge's head where it was noted drops the line, as the
-# forge never made the merge: the pull request, still behind, is asked about
-# again. Its own commits on top of the head noted, as the agent's since, go
-# onto the forge's merge by a rebase, aborted on a conflict, and the line
-# goes then too, saying so.
+# forge never made its commit: the pull request, still behind, is asked
+# about again. A worktree at the head noted fast-forwards to the forge's
+# commit, or, where the forge rewrote the branch, as GitLab's rebase does,
+# so that its commit no longer holds the head noted, is reset to it once git
+# cherry finds no change of the worktree's own commits that the forge's
+# lacks, as stack_finish checks. Its own commits on top of the head noted,
+# as the agent's since, go onto the forge's commit by a rebase, aborted on a
+# conflict, and the line goes then too, saying so.
 #   behind_take <space> <card ID, in upper case> <the task's folder> <the card's .update file> [<URL>]
 behind_take() {
   local space=$1 card=$2 tdir=$3 file=$4 only=${5:-} kind url repo noted rest line list=()
-  local wt branch remote n old err files
+  local wt branch remote n old err files base mine
   [ -f "$file" ] || return 0
   while IFS= read -r line; do list+=("$line"); done < "$file"
   for line in ${list[@]+"${list[@]}"}; do
@@ -239,7 +250,7 @@ behind_take() {
       [ -e "$wt/.git" ] || { behind_note "$file" "$url" || true; continue; }
     fi
     if ! behind_agent "$card" || ! behind_clean "$wt"; then
-      say "$card in '$space': $FORGE_NAME's merge into $PULL_NAME is taken into the worktree $wt at a later pass, once its agent is not at work and it has no changes that are not committed"
+      say "$card in '$space': $FORGE_NAME's $FORGE_UPDATE_OF $PULL_NAME is taken into the worktree $wt at a later pass, once its agent is not at work and it has no changes that are not committed"
       continue
     fi
     git -C "$wt" fetch -q origin "$branch" </dev/null 2>/dev/null || true
@@ -258,7 +269,7 @@ behind_take() {
     fi
     if [ "$remote" = "$noted" ]; then
       if [ -n "$only" ]; then
-        say "$card in '$space': $FORGE_NAME has not made its merge into $PULL_NAME yet, so the worktree takes it at a later pass"
+        say "$card in '$space': $FORGE_NAME has not made its $FORGE_UPDATE_OF $PULL_NAME yet, so the worktree takes it at a later pass"
       else
         behind_note "$file" "$url" || true
       fi
@@ -267,27 +278,40 @@ behind_take() {
     old=$(git -C "$wt" rev-parse HEAD 2>/dev/null) || continue
     if git -C "$wt" merge-base --is-ancestor "$remote" HEAD 2>/dev/null; then
       :
-    elif [ "$old" = "$noted" ]; then
+    elif [ "$old" = "$noted" ] && git -C "$wt" merge-base --is-ancestor "$noted" "$remote" 2>/dev/null; then
       if ! git -C "$wt" merge -q --ff-only "$remote" </dev/null >/dev/null 2>&1; then
-        say "$card in '$space': could not take $FORGE_NAME's merge into $PULL_NAME into the worktree $wt, so it is left as it was"
+        say "$card in '$space': could not take $FORGE_NAME's $FORGE_UPDATE_OF $PULL_NAME into the worktree $wt, so it is left as it was"
         behind_note "$file" "$url" || true
         continue
       fi
-      say "$card in '$space': the worktree $wt took $FORGE_NAME's merge into $PULL_NAME, at ${remote:0:12}"
+      say "$card in '$space': the worktree $wt took $FORGE_NAME's $FORGE_UPDATE_OF $PULL_NAME, at ${remote:0:12}"
+    elif [ "$old" = "$noted" ]; then
+      # The forge rewrote the branch, as GitLab's rebase does: the worktree
+      # takes it whole once it holds every change of the worktree's own
+      # commits, so that nothing of theirs is lost.
+      base=$(git -C "$wt" merge-base "$remote" HEAD 2>/dev/null) || base=''
+      mine=$(git -C "$wt" cherry "$remote" HEAD ${base:+"$base"} 2>/dev/null) || mine='+'
+      if grep -q '^+' <<< "$mine" ||
+        ! git -C "$wt" checkout -q --no-track -B "$branch" "$remote" </dev/null >/dev/null 2>&1; then
+        say "$card in '$space': could not take $FORGE_NAME's $FORGE_UPDATE_OF $PULL_NAME into the worktree $wt, as it lacks a change of the worktree's own commits or would overwrite a file there, so it is left as it was"
+        behind_note "$file" "$url" || true
+        continue
+      fi
+      say "$card in '$space': the worktree $wt took $FORGE_NAME's $FORGE_UPDATE_OF $PULL_NAME, at ${remote:0:12}"
     elif git -C "$wt" merge-base --is-ancestor "$noted" HEAD 2>/dev/null; then
       if ! err=$(git -C "$wt" rebase -q --onto "$remote" "$noted" </dev/null 2>&1); then
         files=$(git -C "$wt" diff --name-only --diff-filter=U 2>/dev/null | tr '\n' ' ')
         git -C "$wt" rebase --abort >/dev/null 2>&1 || true
         [ "$(git -C "$wt" rev-parse HEAD 2>/dev/null)" = "$old" ] || git -C "$wt" reset -q --hard "$old" 2>/dev/null || true
         if [ -n "$files" ]; then
-          say "$card in '$space': taking $FORGE_NAME's merge into $PULL_NAME into the worktree $wt, with the commits made there since on top, conflicts in ${files% }, so it was left as it was"
+          say "$card in '$space': taking $FORGE_NAME's $FORGE_UPDATE_OF $PULL_NAME into the worktree $wt, with the commits made there since on top, conflicts in ${files% }, so it was left as it was"
         else
-          say "$card in '$space': could not take $FORGE_NAME's merge into $PULL_NAME into the worktree $wt, so it was left as it was: $(printf '%s' "$err" | sed -n '/[^[:space:]]/{p;q;}')"
+          say "$card in '$space': could not take $FORGE_NAME's $FORGE_UPDATE_OF $PULL_NAME into the worktree $wt, so it was left as it was: $(printf '%s' "$err" | sed -n '/[^[:space:]]/{p;q;}')"
         fi
         behind_note "$file" "$url" || true
         continue
       fi
-      say "$card in '$space': the worktree $wt took $FORGE_NAME's merge into $PULL_NAME, at ${remote:0:12}, with the commits made there since on top"
+      say "$card in '$space': the worktree $wt took $FORGE_NAME's $FORGE_UPDATE_OF $PULL_NAME, at ${remote:0:12}, with the commits made there since on top"
     else
       say "$card in '$space': the worktree $wt no longer holds ${noted:0:12}, the head of $PULL_NAME when $FORGE_NAME was asked to bring it up to date, so it is left as it is"
     fi

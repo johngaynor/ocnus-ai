@@ -1581,6 +1581,178 @@ case_task_merges_says_what_gitlab_could_not_answer() {
   nothing_recorded 'what GitLab could not answer' "$before"
 }
 
+# --- tasks: GitLab rebases a merge request behind its default branch --------
+
+# behind_demo on GitLab: ABC-1's branch on api, pushed, behind main on
+# origin, and its project acme/sub/api on gitlab.com, asked nothing yet.
+gitlab_behind_demo() {
+  behind_demo
+  gitlab_repos api
+}
+# GitLab's answer for the merge request $2 of the branch $1: opened, its
+# pipeline passed, and with what GitLab says of merging it, $3: NEED_REBASE,
+# MERGEABLE, CI_MUST_PASS or another of its detailedMergeStatus.
+gl_behind_answer() { mr_merge_status "$(mr_on "$1" "$(mr_answer opened "$2" 600 '' SUCCESS)")" "$3"; }
+# GitLab's rebase of the branch $2 onto main, on the origin of the repo $1,
+# as its Rebase button makes it.
+elsewhere_rebase() {
+  local d=$TMP/elsewhere
+  rm -rf "$d"
+  git clone -q "$HOME/Dev/$1.origin.git" "$d"
+  git -C "$d" checkout -q "$2"
+  git -C "$d" rebase -q origin/main >/dev/null || fail "could not rebase $2 onto main"
+  git -C "$d" push -q -f origin "$2" 2>/dev/null || fail "could not push GitLab's rebase of $2"
+}
+# Whether the branch $2 on the origin of the repo $1 sits on main with no
+# merge commit, as a rebase leaves it.
+rebased_on_main() {
+  holds_main "$1" "$2" &&
+    [ -z "$(git --git-dir="$HOME/Dev/$1.origin.git" rev-list --merges "main..$2" 2>/dev/null)" ]
+}
+
+# Where the project merges by fast-forward, GitLab blocks a merge request
+# behind its target branch until it is rebased, NEED_REBASE. A pass has
+# GitLab rebase it, waiting until GitLab says its rebase is no longer in
+# progress, so the branch on origin sits on main, and wakes no agent and runs
+# no test. Before this change, it stayed blocked until the human clicked
+# Rebase on GitLab.
+case_task_merges_rebases_a_behind_merge_request_on_gitlab() {
+  gitlab_behind_demo
+  local enc=acme%2Fsub%2Fapi head
+  head=$(origin_at api feat/abc-1-x)
+  glab_answers acme_sub_api "$(gl_behind_answer feat/abc-1-x "$GL_API" NEED_REBASE)"
+  no_tests_run
+  merges --once
+  [ "$MERGES_CODE" = 0 ] || fail "exited $MERGES_CODE: $MERGES_OUT"
+  rebased_on_main api feat/abc-1-x || fail "ABC-1's branch on origin was not rebased onto main: $MERGES_OUT"
+  [ "$(origin_at api feat/abc-1-x)" != "$head" ] || fail "ABC-1's branch on origin did not move"
+  [ "$(glab_rebases)" = "projects/$enc/merge_requests/7/rebase" ] ||
+    fail "did not ask GitLab to rebase the merge request once: $(glab_rebases)"
+  grep -qxF "api projects/$enc/merge_requests/7?include_rebase_in_progress=true" <<< "$(glab_calls)" ||
+    fail "did not ask GitLab whether its rebase was still going: $(glab_calls)"
+  [ "$(gh_count)" = 0 ] || fail "asked GitHub with the forge on GitLab: $(gh_calls)"
+  [ -z "$(sends)" ] || fail "woke an agent: $(sends)"
+  [ -z "$(tests_ran)" ] || fail "ran tests: $(tests_ran)"
+  case $MERGES_OUT in
+    *"ABC-1 in 'demo': acme/sub/api!7 is behind its default branch, so GitLab was asked to bring it up to date by a rebase"*) ;;
+    *) fail "did not say it had GitLab rebase ABC-1's merge request: $MERGES_OUT" ;;
+  esac
+  # GitLab says CI_MUST_PASS now, while its pipeline runs again: nothing more.
+  glab_reset_calls
+  merges --once
+  [ -z "$(glab_rebases)" ] || fail "asked GitLab to rebase it again: $(glab_rebases)"
+}
+
+# The task's worktree takes GitLab's rebased branch in the same pass, though
+# the rebase rewrote it, so a plain git push from it goes through without a
+# force. A rebase GitLab made that the worktree has not taken yet, after the
+# agent has committed on top of the head it had, is taken at the next pass,
+# with the agent's commit on top.
+case_task_merges_takes_a_rebased_branch_on_gitlab() {
+  gitlab_behind_demo
+  local wt=$T/abc-1-x/api head rebased out
+  glab_answers acme_sub_api "$(gl_behind_answer feat/abc-1-x "$GL_API" NEED_REBASE)"
+  merges --once
+  [ "$MERGES_CODE" = 0 ] || fail "exited $MERGES_CODE: $MERGES_OUT"
+  [ "$(git -C "$wt" rev-parse HEAD)" = "$(origin_at api feat/abc-1-x)" ] ||
+    fail "the worktree is not at GitLab's rebased branch: $MERGES_OUT"
+  git -C "$wt" merge-base --is-ancestor "$(origin_at api main)" HEAD || fail "the worktree does not hold main"
+  [ ! -e "$HOME/.config/ocnus/merges/demo/ABC-1.update" ] ||
+    fail "kept a note of the rebase once the worktree took it: $(cat "$HOME/.config/ocnus/merges/demo/ABC-1.update")"
+  case $MERGES_OUT in *"the worktree $wt took GitLab's rebase of acme/sub/api!7, at "*) ;; *) fail "did not say the worktree took the rebase: $MERGES_OUT" ;; esac
+  commit_in "$wt" after.txt
+  out=$(git -C "$wt" push -q 2>&1) || fail "a plain git push from the worktree failed: $out"
+  # GitLab's rebase, made on origin, that the worktree has not taken yet,
+  # and a commit the agent made since on the head it had.
+  merges_reset
+  glab_reset
+  main_moves api two
+  head=$(git -C "$wt" rev-parse HEAD)
+  elsewhere_rebase api feat/abc-1-x
+  rebased=$(origin_at api feat/abc-1-x)
+  mkdir -p "$HOME/.config/ocnus/merges/demo"
+  printf 'made %s api %s\n' "$GL_API" "$head" > "$HOME/.config/ocnus/merges/demo/ABC-1.update"
+  commit_in "$wt" mine.txt
+  glab_answers acme_sub_api "$(gl_behind_answer feat/abc-1-x "$GL_API" CI_MUST_PASS)"
+  merges --once
+  [ "$MERGES_CODE" = 0 ] || fail "the next pass exited $MERGES_CODE: $MERGES_OUT"
+  [ "$(git -C "$wt" rev-parse HEAD^)" = "$rebased" ] || fail "the agent's commit is not on top of GitLab's rebase: $MERGES_OUT"
+  [ "$(git -C "$wt" log -1 --format=%s)" = 'add mine.txt' ] || fail "the agent's commit is not the newest"
+  [ -z "$(glab_rebases)" ] || fail "asked GitLab to rebase it again: $(glab_rebases)"
+  out=$(git -C "$wt" push -q 2>&1) || fail "a plain git push after the take failed: $out"
+}
+
+# Only what GitLab blocks until it is rebased is rebased: a branch behind
+# main on origin whose merge request GitLab calls MERGEABLE or CI_MUST_PASS,
+# as in a project that merges by a merge commit, gets no call, and nor does
+# one GitLab calls NEED_REBASE that goes into another branch than the
+# default branch, as a stacked slice's does, which the stack pass brings up
+# to date.
+case_task_merges_rebases_only_what_gitlab_blocks() {
+  gitlab_behind_demo
+  local state head answer
+  head=$(origin_at api feat/abc-1-x)
+  for state in MERGEABLE CI_MUST_PASS below; do
+    merges_reset
+    glab_reset
+    if [ "$state" = below ]; then
+      answer=$(mr_into feat/abc-0-w "$(gl_behind_answer feat/abc-1-x "$GL_API" NEED_REBASE)" "$head")
+    else
+      answer=$(gl_behind_answer feat/abc-1-x "$GL_API" "$state")
+    fi
+    glab_answers acme_sub_api "$answer"
+    merges --once
+    [ "$MERGES_CODE" = 0 ] || fail "$state: exited $MERGES_CODE: $MERGES_OUT"
+    [ -z "$(glab_rebases)" ] || fail "$state: asked GitLab to rebase it: $(glab_rebases)"
+    [ "$(origin_at api feat/abc-1-x)" = "$head" ] || fail "$state: changed the branch on origin"
+  done
+}
+
+# GitLab refuses the rebase, as for a token that may not push to the branch,
+# or takes it and fails it, with its merge_error, as for one that conflicts:
+# either way the branch on origin and the worktree stay as they were, and
+# `task log` shows the merge request behind its default branch with GitLab's
+# words. The next pass asks GitLab nothing more while nothing has moved.
+case_task_merges_says_why_gitlab_could_not_rebase() {
+  gitlab_behind_demo
+  local wt=$T/abc-1-x/api head out d=$TMP/elsewhere
+  head=$(git -C "$wt" rev-parse HEAD)
+  glab_answers acme_sub_api "$(gl_behind_answer feat/abc-1-x "$GL_API" NEED_REBASE)"
+  glab_rebase_refused acme_sub_api 'You are not allowed to push into this branch'
+  merges --once
+  [ "$MERGES_CODE" = 0 ] || fail "refused: exited $MERGES_CODE: $MERGES_OUT"
+  [ "$(glab_rebases | grep -c '')" = 1 ] || fail "refused: did not ask GitLab once: $(glab_rebases)"
+  [ "$(origin_at api feat/abc-1-x)" = "$head" ] && [ "$(git -C "$wt" rev-parse HEAD)" = "$head" ] ||
+    fail "refused: changed the branch though GitLab refused"
+  abc1_saw "behind $GL_API You are not allowed to push into this branch (HTTP 403)" 'refused'
+  out=$("$E" task log demo 2>&1)
+  grep -Eq '^ABC-1 +acme/sub/api!7 behind its default branch, not brought up to date: You are not allowed to push into this branch \(HTTP 403\) +for ' <<<"$out" ||
+    fail "refused: task log does not say why it was not rebased: $out"
+  glab_reset_calls
+  merges --once
+  [ -z "$(glab_rebases)" ] || fail "refused: asked GitLab again while nothing had moved: $(glab_rebases)"
+  # A rebase that conflicts: main changes the file ABC-1's commit adds.
+  rm -f "$HOME/.config/ocnus/merges/demo/ABC-1.update" "$TMP/glab/acme_sub_api/rebase.err"
+  rm -rf "$d"
+  git clone -q "$HOME/Dev/api.origin.git" "$d"
+  echo theirs > "$d/orders.csv"
+  git -C "$d" add orders.csv
+  git -C "$d" -c user.name=t -c user.email=t@t commit -q -m 'add orders.csv elsewhere'
+  git -C "$d" push -q origin main 2>/dev/null || fail "could not land orders.csv on main"
+  glab_reset_calls
+  merges --once
+  [ "$MERGES_CODE" = 0 ] || fail "conflict: exited $MERGES_CODE: $MERGES_OUT"
+  [ "$(glab_rebases | grep -c '')" = 1 ] || fail "conflict: did not ask GitLab once: $(glab_rebases)"
+  [ "$(origin_at api feat/abc-1-x)" = "$head" ] && [ "$(git -C "$wt" rev-parse HEAD)" = "$head" ] ||
+    fail "conflict: changed the branch though GitLab's rebase failed"
+  [ -z "$(git -C "$wt" status --porcelain)" ] || fail "conflict: left the worktree changed: $(git -C "$wt" status --porcelain)"
+  abc1_saw "behind $GL_API GitLab could not rebase it: Rebase failed: Rebase locally, resolve all conflicts, then push the branch." 'conflict'
+  out=$("$E" task log demo 2>&1)
+  grep -Eq '^ABC-1 +acme/sub/api!7 behind its default branch, not brought up to date: GitLab could not rebase it: Rebase failed' <<<"$out" ||
+    fail "conflict: task log does not say why it was not rebased: $out"
+  [ -z "$(sends)" ] || fail "woke an agent: $(sends)"
+}
+
 # --- tasks: ocnus's watch on a GitLab of your own -----------------------------
 
 GL_OWN_API=https://gitlab.example.com/team/sub/api/-/merge_requests/7
