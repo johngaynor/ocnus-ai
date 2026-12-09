@@ -17,7 +17,10 @@
 #               requests. --json gives it what its card's agents have used
 #               in all too, as `task log` gives the card's total (asks_used)
 #   choice      any other needs-human hand-off: the agent's own list of
-#               options
+#               options. --json gives it dismiss too, ASK_DISMISS, the row
+#               Needs you draws last under them, which turns down every
+#               option, but for the watch's question (below), which has no
+#               agent to wait for the human
 #   permission  Claude Code asking to allow a tool. It is listed with the
 #               rules that allowing it from now on would add, as text, from
 #               the suggestions Claude Code made with it (ASK_RULES_DEF)
@@ -92,6 +95,14 @@ ANSWER_USAGE='usage: ocnus task answer <space> <card> <question> <answer>'
 ASK_ALLOW='allow' ASK_REFUSE='refuse' ASK_ALWAYS='allow from now on'
 # What the agent is told when the human refuses a permission prompt.
 ASK_REFUSED='The human refused this, with ocnus task answer.'
+# The last row Needs you draws under an agent's own list of options, as
+# `task asks --json` gives it in dismiss: it turns down every option, for the
+# human to say what they want in the agent's chat. `task answer` sends it as
+# it sends any option, the run prompts have the agent record it as its answer
+# and then wait for the human to type, and while it waits `task log` gives
+# the agent the state dismissed (card_agent, in agents.sh, with
+# ask_dismissed).
+ASK_DISMISS='Something else / dismiss'
 # Seconds between a hook's looks at its terminal and for an answer. A look
 # costs a few milliseconds, and the sooner a hook sees that its prompt was
 # answered in the tab, the less often the agent's next prompt finds it still
@@ -335,6 +346,17 @@ ask_kind() {
   esac
 }
 
+# Whether an answer an agent recorded is ASK_DISMISS: in any case, and with
+# spaces around it.
+#   ask_dismissed <answer>
+ask_dismissed() {
+  local a=$1
+  a=${a#"${a%%[![:space:]]*}"}
+  a=${a%"${a##*[![:space:]]}"}
+  [ "${#a}" = "${#ASK_DISMISS}" ] || return 1
+  [ "$(tr '[:upper:]' '[:lower:]' <<< "$a")" = "$(tr '[:upper:]' '[:lower:]' <<< "$ASK_DISMISS")" ]
+}
+
 # The same kind as SQL, for the list's JSON (cards_sql, in handoff.sh): merge,
 # approval or choice, from the columns that hold the hand-off's step and its
 # options. The first option is the text before the first " | ", without the
@@ -413,19 +435,21 @@ asks_stands() {
 # the time it was asked in seconds since 1970, and its terminal and pid for
 # a permission prompt. Each has its step: the step of its hand-off, or for a
 # permission prompt the step its card stands on (asks_stands), null for a
-# card with no hand-off. A merge has its open pull requests (ask_pulls), and
-# what its card's agents have used in all (asks_used), which is read for a
-# merge alone. It reads the store, the cost file, the watch's files, the
-# hooks' files and hc, and changes nothing. The space's tabs are read only
-# when an agent's hand-off waits, and a hand-off's agent counts as not
-# running when its tab is closed or holds its own shell alone, as it is with
-# no tab to look in. Such a question is parked when its card can be resumed
-# with the answer (card_parked, in resume.sh). The watch's question has no
-# agent, and counts as running: `task answer` records its answer.
+# card with no hand-off. A choice has dismiss, ASK_DISMISS, but for the
+# watch's question, and every other question has it null. A merge has its
+# open pull requests (ask_pulls), and what its card's agents have used in
+# all (asks_used), which is read for a merge alone. It reads the store, the
+# cost file, the watch's files, the hooks' files and hc, and changes
+# nothing. The space's tabs are read only when an agent's hand-off waits,
+# and a hand-off's agent counts as not running when its tab is closed or
+# holds its own shell alone, as it is with no tab to look in. Such a
+# question is parked when its card can be resumed with the answer
+# (card_parked, in resume.sh). The watch's question has no agent, and counts
+# as running: `task answer` records its answer.
 #   asks_collect <space> <the space's folder>
 asks_collect() {
   local space=$1 dir=$2 sep=$'\x1f' rows='' tabs=0 now
-  local id card step at asked seconds text options summary running parked pulls used
+  local id card step at asked seconds text options summary running parked pulls used dismiss
   if [ -e "$STORE" ]; then
     rows=$(store -separator "$sep" "$STORE" "select id, card, step, at,
         coalesce(cast(strftime('%s', at) as integer), 0),
@@ -451,14 +475,20 @@ asks_collect() {
       pulls=$(ask_pulls "$space" "$card" "$text")
       used=$(asks_used "$space" "$card")
     fi
+    # An agent's own list of options ends with the dismiss row, but for the
+    # watch's question, which no agent waits on.
+    dismiss=''
+    [ "$ASK_KIND" != choice ] || [ "$step" = start ] || dismiss=$ASK_DISMISS
     # used is taken as text and read here, so that what is not one JSON
     # object is null and never stops the list.
     jq -cn --arg id "$id" --arg card "$card" --arg kind "$ASK_KIND" --arg step "$step" --arg text "$text" \
       --arg options "$options" --arg at "$at" --argjson asked "$asked" --argjson seconds "$seconds" \
-      --arg summary "$summary" --argjson running "$running" --argjson parked "$parked" --arg pulls "$pulls" --arg used "$used" '
+      --arg summary "$summary" --argjson running "$running" --argjson parked "$parked" --arg pulls "$pulls" --arg used "$used" \
+      --arg dismiss "$dismiss" '
       {id: $id, card: $card, kind: $kind, text: $text,
        options: ($options | split(" | ") | map(gsub("^\\s+|\\s+$"; "")) | map(select(. != ""))
          | if $kind == "merge" and length > 0 then .[0] = "merge" else . end),
+       dismiss: (if $dismiss == "" then null else $dismiss end),
        at: $at, seconds: $seconds, summary: (if $summary == "" then null else $summary end),
        words: true, running: $running, parked: $parked}
       + (if $kind == "merge" then {pulls: ($pulls | split("\n") | map(select(. != ""))),
@@ -480,7 +510,7 @@ asks_collect() {
       --arg always "$ASK_ALWAYS" --argjson stands "$stands" '
       (.asked | if type == "number" then . else $now end) as $asked
       | {id, card, kind: "permission", text: (.text | if type == "string" then . else "" end),
-         options: ([$allow, $refuse] + (if .always == true then [$always] else [] end)),
+         options: ([$allow, $refuse] + (if .always == true then [$always] else [] end)), dismiss: null,
          at: (.at | if type == "string" then . else ($asked | todate) end),
          seconds: ([$now - $asked, 0] | max), summary: null, words: false, running: true, parked: false,
          tool: (.tool | if type == "string" then . else null end),
@@ -692,8 +722,9 @@ answer_waits() {
 
 # The first terminal of the card's tab whose turn has ended, as hc says: the
 # write-up phase's tab, named after the card, until the work starts, then the
-# task's, as card_seen picks it. A research card's agent is in the write-up
-# phase's tab throughout, and so is a quick card's until the work starts.
+# task's, as card_seen picks it. A researched card's agent is in the
+# write-up phase's tab from its research step on, and so is a quick card's,
+# until the work starts.
 #   answer_terminal <card> <the card in lower case> <step>
 answer_terminal() {
   local card=$1 low=$2 step=$3 sep=$'\x1f' name terms t writeup=0

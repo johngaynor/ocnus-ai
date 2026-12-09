@@ -30,11 +30,12 @@ summary: ABC-122 fails the quick test one repo: it changes api and web. It gets 
 
 # quick hands on to start, once the human has approved the card, or to define,
 # for the full write-up: both are recorded. Any other step that can come next
-# is refused, saying what to write, and nothing is recorded.
+# is refused, saying what to write, and nothing is recorded. No step hands a
+# card on to research, which test/handoff.sh checks.
 case_handoff_takes_quick_on_to_start_or_define() {
   demo
   local next
-  for next in plan breakdown research quick refresh build review pr merged; do
+  for next in plan breakdown quick refresh build review pr merged; do
     refused "step: quick
 status: done
 next: $next

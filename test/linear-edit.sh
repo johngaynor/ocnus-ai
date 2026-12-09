@@ -204,6 +204,66 @@ $written" '.data.issues.nodes[0].description = $d')" "$(edit_saved "$EDIT_TITLE"
     fail "did not keep the sections written as >>>: $(edit_sent)"
 }
 
+# A card a research card's research step answered before a researched card
+# had one Research section: its Question and its Notes folded, and its
+# Findings open between them, as `linear section` wrote them then.
+EDIT_OLD_RESEARCH='+++ ## Question
+How are orders exported?
++++
+
+## Findings
+
+The export job writes the CSV.
+
+### Proposed cards
+
+1. **Export as Excel**: add an Excel export.
+
++++ ## Notes
+api/app/orders/export.py writes it.
++++'
+# A card the old research step answered keeps its Question, Findings and
+# Notes as it keeps any section, though `linear section` writes none of them
+# now, and so does such a card started again with --research, whose new
+# Research section and Specification are below them: a new description
+# takes the place of the text above the first of them alone, and says the
+# sections were kept.
+case_linear_edit_keeps_an_old_research_cards_sections() {
+  local sections want
+  saved_key; stub_linear
+  for sections in "$EDIT_OLD_RESEARCH" "$EDIT_OLD_RESEARCH
+
+## Research
+
+### Question
+
+How are orders exported?
+
++++ ## Specification
+**Why:** A manager can download the order list.
++++"; do
+    want="$EDIT_NEW_ABOVE
+
+$sections"
+    fresh_answers "$(edit_read | jq -c --arg d "Export the orders.
+
+$sections" '.data.issues.nodes[0].description = $d')" "$(edit_saved "$EDIT_TITLE" "$want")"
+    out=$(printf '%s\n' "$EDIT_NEW_ABOVE" | "$E" linear edit ABC-122 --description 2>&1) ||
+      { fail "linear edit exited non-zero on an old research card: $out"; continue; }
+    [ "$(edit_sent | jq -r .input.description)" = "$want" ] ||
+      fail "did not keep the old research card's sections below the new text: $(edit_sent)"
+    case $out in *'and kept its sections as they were'*) ;; *) fail "did not say the sections were kept: $out" ;; esac
+  done
+  # A new description with one of their headings is refused, as for any
+  # section's.
+  fresh_answers "$(edit_read | jq -c --arg d "Export the orders.
+
+$EDIT_OLD_RESEARCH" '.data.issues.nodes[0].description = $d')"
+  out=$(printf '%s\n\n## Findings\n\nNone.\n' "$EDIT_NEW_ABOVE" | "$E" linear edit ABC-122 --description 2>&1) &&
+    fail "changed an old research card to a description with its Findings' heading: $out"
+  case $out in *"the new description has a section's heading, ## Findings."*) ;; *) fail "did not name the Findings' heading: $out" ;; esac
+}
+
 # What Linear saved is read back: when its copy has lost a section, folded or
 # open, it says which, and when its sections are not as they were, it says
 # that, each with what to look at, and prints nothing on stdout.
@@ -242,8 +302,8 @@ case_linear_edit_refuses_a_description_that_would_change_the_sections() {
   # in any way Markdown reads as that heading, which Linear may tidy into it:
   # with blank space around it or inside it, up to three spaces in, or with
   # a closing run of #.
-  for heading in '## Breakdown' '## Findings' '+++ ## Specification ' '  >>>  ## Plan' '   ## Breakdown' \
-      '## Breakdown ##' '## Findings #' '+++ ## Plan ##'; do
+  for heading in '## Breakdown' '## Research' '## Findings' '+++ ## Specification ' '  >>>  ## Plan' '   ## Breakdown' \
+      '## Breakdown ##' '## Research #' '## Findings #' '+++ ## Plan ##'; do
     fresh_answers "$(edit_read_written)"
     out=$(printf '%s\n\n%s\n\nTwo pieces.\n' "$EDIT_NEW_ABOVE" "$heading" | "$E" linear edit ABC-122 --description 2>&1) &&
       fail "changed a card to a description with the heading '$heading': $out"

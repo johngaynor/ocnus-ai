@@ -61,19 +61,22 @@
 # Any other value makes the file not valid settings.
 #
 # Each profile's values reach claude in their own way:
-#   write-up, build,    `task new` and `task build` start claude with
-#   research            --model= and --effort=, which beat the profile's own
+#   write-up, build     `task new` and `task build` start claude with
+#                       --model= and --effort=, which beat the profile's own
 #                       model and the human's own Claude Code settings:
-#                       `task new` starts a research card's agent on
-#                       research's, and any other card's on write-up's
+#                       `task new` starts every card's agent on write-up's,
+#                       a researched card's too, from its research step on
 #   reviewer, verifier  written into the frontmatter of the ocnus-reviewer
 #                       and ocnus-verifier subagents in $AGENTS_HOME, on a
 #                       clone: a subagent runs on the model and effort its own
 #                       file names (write_review_profiles below)
 
 # The profiles, in the order they are listed: the phase profiles, then the
-# dev profiles.
-PROFILES='write-up build research reviewer verifier'
+# dev profiles. There was a research profile too, until a researched card's
+# research step came to run in its write-up session, on write-up's:
+# settings_load skips the "research" entry every file install wrote before
+# then still holds, and profile_set refuses it, saying so.
+PROFILES='write-up build reviewer verifier'
 DEFAULT_MODEL=opus
 DEFAULT_EFFORT=xhigh
 # claude's aliases for a model, each the latest of its kind.
@@ -83,7 +86,7 @@ MODEL_ALIASES='fable opus sonnet haiku'
 MODEL_RE='^claude-[abcdefghijklmnopqrstuvwxyz0123456789.-]+(\[1m\])?$'
 EFFORTS='low medium high xhigh max'
 # What each of them takes, for the messages that refuse a value.
-TAKES_PROFILE='write-up, build, research, reviewer or verifier'
+TAKES_PROFILE='write-up, build, reviewer or verifier'
 TAKES_MODEL='an alias (fable, opus, sonnet or haiku) or a full model name, like claude-opus-5-5'
 TAKES_EFFORT='low, medium, high, xhigh or max'
 
@@ -116,7 +119,6 @@ profile_for() {
   case $1 in
     write-up) say "task new" ;;
     build) say "task build" ;;
-    research) say "task new, for a research card" ;;
     reviewer) say "the ocnus-reviewer subagent" ;;
     verifier) say "the ocnus-verifier subagent" ;;
   esac
@@ -301,6 +303,9 @@ settings_load() {
         continue
       fi
       p=$(json_plain "$name")
+      # The research profile that is no more, which the file is left
+      # holding: it is the human's, so it is never rewritten to drop it.
+      [ "$name" != '"research"' ] || continue
       if ! is_profile "$p"; then why="it names the profile $name, which is not one of $TAKES_PROFILE"; break; fi
       if [ "$kind" != object ]; then why="its profile $name is a $kind, not an object holding a model and an effort"; break; fi
       i=$(profile_index "$p")
@@ -449,6 +454,8 @@ profile_set() {
   local p=${1:-} field=${2:-} value=${3:-}
   [ "$#" -eq 3 ] ||
     die "usage: ocnus profile set <profile> <model|effort> <value>, like: ocnus profile set build effort high"
+  [ "$p" != research ] ||
+    die "There is no research profile any more: a researched card's research step runs in its write-up session, on the write-up profile. Set that one instead, like: ocnus profile set write-up effort high"
   is_profile "$p" || die "'$p' is not a profile. It takes $TAKES_PROFILE."
   case $field in
     model) is_model "$value" || die "'$value' is not a model. A model is $TAKES_MODEL." ;;
@@ -460,7 +467,6 @@ profile_set() {
   case $p in
     write-up) say "The next ocnus task new for a card to write up starts with it." ;;
     build) say "The next ocnus task build starts with it." ;;
-    research) say "The next ocnus task new for a research card starts with it." ;;
     *) if is_clone; then write_review_profiles "$p"
        else say "Only a clone of ocnus has the review subagents, so nothing else was changed."
        fi ;;

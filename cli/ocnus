@@ -53,15 +53,17 @@ Usage:
                                        (--json for programs)
   ocnus profile set <profile> <model|effort> <value>
                                        set the model or the effort of one profile: write-up,
-                                       build, research, reviewer or verifier
+                                       build, reviewer or verifier
   ocnus task ls <space> [--json]       list the open cards of the space's Linear teams, by status
   ocnus task ls --all [--json]         the same for every space at once, each card with its space
-  ocnus task new <space> <card> [--quick] [--no-focus]
-                                       write a card up: an agent defines, plans and breaks it down,
-                                       or for a research card answers its question on the card
+  ocnus task new <space> <card> [--quick | --research] [--no-focus]
+                                       write a card up: an agent defines, plans and breaks it down
                                        (--quick: write a small card up in one short step instead;
-                                       --no-focus: open its tab without Herdr showing it, as a
-                                       start from a chat does without it)
+                                       --research: first answer the card's question on the card,
+                                       then write it up from the things you approve of what it
+                                       found, as a card typed research is too; --no-focus: open
+                                       its tab without Herdr showing it, as a start from a chat
+                                       does without it)
   ocnus task start <space> <card> [--type <type> --title <title>] [<repo>[:<group>[,<group>...]] ...]
                                        start the work: a worktree per repo, opened as a tab
                                        where the agent builds the card
@@ -98,16 +100,24 @@ Usage:
   ocnus task restart <space> <card>    end the card's Claude Code session in its tab once its agent's
                                        turn has ended, and start a fresh session there on the
                                        profile its phase has now, carrying on from its latest hand-off
+  ocnus task shells <space> <card> [--json]
+                                       list the Bash shells the card's agent has running, each with
+                                       how long it has run and its command, and say whether its turn
+                                       has ended, as when a shell its session left running keeps its
+                                       tab reading as working after it asked
+  ocnus task shells <space> <card> --end <pid>
+                                       end one shell that list has, and what runs under it, and
+                                       nothing else, unless the agent's turn is known to go on
   ocnus task handover <space> <card>   hand a card over to another machine, in its write-up phase
                                        or in its build phase, while it waits on its merge too: put
                                        its agent's session away once its turn ends, push a build
                                        card's commits that origin lacks to refs/ocnus/wip/<branch>
                                        on origin, write the card's whole hand-off log into an
                                        ocnus attachment on the card in Linear, released by this
-                                       machine, and throw a research or build card's task away
+                                       machine, and throw a researched or build card's task away
   ocnus task pickup <space> <card> [--take] [--no-focus]
-                                       pick up a card another machine handed over: make a research
-                                       card's task again, or a build card's on its branch from
+                                       pick up a card another machine handed over: make a researched
+                                       card's research task again, or a build card's on its branch from
                                        origin, tracking the branch there once it waits on its
                                        merge, hold it here in Linear, add its hand-offs to this
                                        machine's, and open its tab with a fresh agent that carries
@@ -252,7 +262,7 @@ Usage:
                                        the order they were made (--json for programs)
   ocnus linear type <card> <feat|fix|chore|research>
                                        set a card's type, its label in the Type group
-  ocnus linear section <card> <Specification|Plan|Breakdown|Review|Question|Findings|Notes> [--replace]
+  ocnus linear section <card> <Research|Specification|Plan|Breakdown|Review> [--replace]
                                        add a section to a card, its body on stdin
   ocnus linear slices <card>           make a card's slices as its sub-issues, each with the card's
                                        type and blocked by the slices it needs; the slices on stdin,

@@ -21,6 +21,10 @@ A card with the `quick` label of the `Flow` group in Linear takes the quick path
 `task log` says under the card's `new` row which path it took and what decided it (see [Tasks: `task log`](task-log.md#the-new-row)).
 Without `--quick` or the label, the card gets the full write-up, however small it is: `sdlc-define`, the first of the three skills, hands no card on to the quick step.
 
+With `--research`, the agent researches the card's question first, at the research step, and asks you which of the things it found to do, then writes the card up from the ones you approve with the three skills, in the same tab (see [Tasks: research before the write-up](research-cards.md)).
+A card still typed `research` in Linear starts there without `--research`.
+`task new` takes `--quick` or `--research`, not both, and `--quick` takes the quick path on a card typed `research`.
+
 With `--no-focus`, the card's tab opens in the space's Herdr space without Herdr showing it, so Herdr keeps showing what it shows:
 
 ```sh
@@ -41,12 +45,12 @@ Run anywhere else, as in a terminal of your own, in a card's agent's tab or by S
   An unknown space, something that is not a card ID, Herdr not installed, herdr-core not running and not starting (see [The tab and its terminal](#the-tab-and-its-terminal)), no harness on your `PATH`, the skills not linked into `~/.claude/skills`, or, for `claude`, the write-up phase profile not linked into `~/.claude/agents` stops it before anything is opened.
   Run `ocnus update` to link them.
   So does a settings file that is not valid settings, for `claude`, saying what in it is wrong.
-  For a research card, the skill and the phase profile it checks are `sdlc-research` and the research one, once Linear has said the card's type (see [Tasks: research cards](research-cards.md)).
+  For a card started at the research step, it checks `sdlc-research` too, with the three skills, once Linear has said the card's type (see [Tasks: research before the write-up](research-cards.md)).
 - **With a Linear key saved, it checks that Linear has the card**, so a mistyped ID stops it before an agent starts.
   It looks the card up by its team's key and number, so it does not check that the card is one of the space's teams.
   Only a definite no stops it: with no key saved, Linear is not asked, and when Linear cannot be asked (the network, a rejected key, no `curl` or `jq`), the card starts as before, with a note saying why.
-  The same answer gives the card's type, which picks the agent: a card typed `research` gets the research agent (see [Tasks: research cards](research-cards.md)), and any other card, or one whose type Linear did not give, is written up.
-  It gives the card's label in the `Flow` group too, which, as `quick`, picks the quick path, and which stops `task new` on a card typed `research`, naming the label, before anything is made, but for a card the quick path was taken for already, whose label is set aside.
+  The same answer gives the card's type, which picks the first step: a card typed `research` starts at the research step (see [Tasks: research before the write-up](research-cards.md)), and any other card, or one whose type Linear did not give, starts at define.
+  It gives the card's label in the `Flow` group too, which, as `quick`, picks the quick path, and which stops a plain `task new` on a card typed `research`, naming the label, before anything is made, but for a card the quick path was taken for already, whose label is set aside.
   With `--quick` and no label there, `task new` puts the `quick` label on the card once every check has passed, just before it opens the tab, and a label it cannot write stops nothing.
 
 ## The tab and its terminal

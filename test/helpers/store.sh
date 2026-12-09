@@ -15,3 +15,18 @@ record_handover() {
     values ('$(date -u +%Y-%m-%dT%H:%M:%SZ)', '$1', '$2', 'handover', 'done',
       'Handed over by mac-a: released in Linear, for another machine to pick up with task pickup.');" >/dev/null
 }
+# Record that the card $2 of the space $1 is stacked on the slice $3, its
+# repo $4 on the branch $5, at a made-up commit, by the CLI's own
+# stack_record, which makes the store and its stacks table when they are not
+# there yet, as a stacked start does.
+#   stack_recorded <space> <card> <the slice below> <repo> <base>
+stack_recorded() {
+  sed '/^# --- the rest of the CLI/,$d' "$E" > "$REPO/cli/head"
+  {
+    cat "$REPO/cli/head"
+    # shellcheck disable=SC2016
+    printf 'for part in "$REPO"/cli/lib/*.sh; do . "$part"; done\n'
+    printf 'stack_record %q %q %q %q %q 0000000\n' "$1" "$2" "$3" "$4" "$5"
+  } > "$REPO/cli/call"
+  bash "$REPO/cli/call" || fail "could not record $2 as stacked on $3"
+}

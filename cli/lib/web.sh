@@ -2,15 +2,19 @@
 # every space, served to the devices on their tailnet, such as a phone, while
 # the command runs. Sourced by cli/ocnus.
 #
-# It serves nothing until it has found what it needs: Tailscale, running and
-# signed in, with a name for this machine on the tailnet, and node. Then it
-# starts web/server.mjs, bound to 127.0.0.1 alone, so that no other machine on
-# the local network can reach it, and `tailscale serve` in the foreground as
-# its child, which puts the server at https://<this machine's name on the
-# tailnet>/ for the tailnet's devices alone. A foreground serve's config is
-# Tailscale's for as long as the serve runs, so once it ends the address
-# serves nothing. Ctrl-C, or the end of either process, ends both. The page
-# itself, and what the server runs, are in web/ (see web/server.mjs).
+# It serves nothing until it has found what it needs: the name `ocnus
+# install` gave this machine (machine.sh), which the page shows at its top
+# and in its title, so that pages from two machines are not taken for each
+# other; Tailscale, running and signed in, with a name for this machine on
+# the tailnet; and node. Then it starts web/server.mjs, bound to 127.0.0.1
+# alone, so that no other machine on the local network can reach it, and
+# `tailscale serve` in the foreground as its child, which puts the server at
+# https://<this machine's name on the tailnet>/ for the tailnet's devices
+# alone, so that two machines on one tailnet each serve at their own name. A
+# foreground serve's config is Tailscale's for as long as the serve runs, so
+# once it ends the address serves nothing. Ctrl-C, or the end of either
+# process, ends both. The page itself, and what the server runs, are in web/
+# (see web/server.mjs).
 #
 # A worktree's copy refuses it, as it does any command that changes the
 # machine (guard.sh): it starts a server and changes what the tailnet serves.
@@ -104,7 +108,7 @@ web_stop() {
 # none is given, or any free port for 0, and at this machine's address on the
 # tailnet, which it prints, until Ctrl-C.
 cmd_web() {
-  local port=$WEB_PORT ts='' name='' node='' line='' url=''
+  local port=$WEB_PORT machine='' ts='' name='' node='' line='' url=''
   while [ "$#" -gt 0 ]; do
     case $1 in
       --port)
@@ -120,6 +124,9 @@ cmd_web() {
   esac
   [ "${#port}" -le 5 ] && [ "$port" -le 65535 ] ||
     die "the port has to be a number from 0 to 65535, not '$port'. $WEB_USAGE"
+  # Before Tailscale is asked anything: with no name, nothing is served.
+  machine=$(machine_name) ||
+    die "this machine has no name yet, and the page names the machine that serves it, so ocnus web served nothing. Run ocnus install in a terminal to give it one, then run ocnus web again."
   command -v jq >/dev/null 2>&1 || die "jq is not installed, and ocnus web needs it to read what Tailscale says. Install it, then run ocnus web again."
   ts=$(web_tailscale) ||
     die "Tailscale is not installed: there is no tailscale command on the PATH, and none at ${OCNUS_TAILSCALE_APP:-$WEB_TAILSCALE_APP}, so ocnus web served nothing. Install it from https://tailscale.com/download, sign in, then run ocnus web again."
@@ -138,7 +145,7 @@ cmd_web() {
   # The server says on its first line that it listens, and on which port, or
   # why it could not. It writes nothing more there, and the pipe is kept
   # open until the end, so that it never writes to a closed one.
-  "$node" "$REPO/web/server.mjs" --port "$port" --ocnus "$REPO/cli/ocnus" --host "$name" > "$WEB_SCRATCH/said" &
+  "$node" "$REPO/web/server.mjs" --port "$port" --ocnus "$REPO/cli/ocnus" --host "$name" --machine "$machine" > "$WEB_SCRATCH/said" &
   WEB_SERVER=$!
   exec 3< "$WEB_SCRATCH/said"
   IFS= read -r -t "$WEB_START_S" line <&3 || true
