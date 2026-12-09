@@ -105,6 +105,12 @@ Usage:
                                        on origin, write the card's whole hand-off log into an
                                        ocnus attachment on the card in Linear, released by this
                                        machine, and throw a research or build card's task away
+  ocnus task handover <space> <card> --check [--json]
+                                       say whether the card can be handed over now, and why not,
+                                       changing nothing and asking Linear nothing: ready, agent
+                                       (its agent has to end its turn, or commit or remove its
+                                       changes, first) or refused, with the card's latest
+                                       hand-off, its phase and what its agent is doing
   ocnus task pickup <space> <card> [--take] [--no-focus]
                                        pick up a card another machine handed over: make a research
                                        card's task again, or a build card's on its branch from
