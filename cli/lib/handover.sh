@@ -64,7 +64,14 @@
 # `task pickup <space> <card>` reads the attachment, and refuses a card that
 # has none, which was never handed over, one that has ended, and one another
 # machine holds and has not released, naming that machine and when it last
-# wrote the attachment. With --take, it takes such a card all the same, as
+# wrote the attachment. Of a card that comes from another machine, it
+# refuses two more that the machine could not carry whole, as the
+# attachment its last hand-off there wrote says (holder_sync, in
+# linear-holder.sh): a slice in a stack of slices, which the attachment's
+# stack names, since this machine would have no record of the stack, and a
+# card in its build phase whose attachment names none of its task's repos,
+# since no hand-off there could push its commits to origin, which its task
+# would be made from here. With --take, it takes such a card all the same, as
 # from a machine that is lost, saying what stays there: each hand-off on
 # that machine wrote the attachment, with the card's whole log, and pushed a
 # build card's commits to the wip refs (holder_sync, in linear-holder.sh), so
@@ -542,6 +549,7 @@ task_pickup() {
   local name='' card='' take=0 a dir me meta from released took at log back n=0 held
   local kind='' task='' tdir='' folder='' tab='' repo='' repos=() sep=$'\x1f' wips='[]' branch='' i=0 got=''
   local rname='' rbranch='' rwip='' rhead='' ron='' path='' found='' names=() wipped=() heads=() ons=() gone=() keep=() onany=0 out='' rc=0
+  local stack='' last='' lstep='' lstatus='' lnext=''
   for a in "$@"; do
     case $a in
       --take) take=1 ;;
@@ -584,6 +592,37 @@ task_pickup() {
   # Nor is a card that has ended, which no machine goes on with.
   [ "$(printf '%s' "$meta" | jq -r '.status + " " + (.next // "")' 2>/dev/null)" != 'done merged' ] ||
     die "$card has ended: its work has merged, or it was closed, so there is nothing to pick up (see its hand-offs on $from). Nothing was changed."
+  wips=$(printf '%s' "$meta" | jq -c '.repos // [] | if type == "array" then . else error("not a list") end' 2>/dev/null) ||
+    die "$card's attachment in Linear holds repos ocnus cannot read. Look at $card in Linear. Nothing was changed."
+  # A card that comes from another machine, held there or released, is
+  # refused as one that machine could not carry whole, as the attachment its
+  # last hand-off there wrote says (holder_sync, in linear-holder.sh). One
+  # this machine holds is left to the checks below.
+  if [ "$released" = true ] || [ "$from" != "$me" ]; then
+    # A slice in a stack of slices, as task handover refuses one: this
+    # machine has no record of the stack, so its watch would never bring the
+    # slice up to date, nor task stack show it.
+    stack=$(printf '%s' "$meta" | jq -r '.stack // "" | if type == "string" then . else tojson end' 2>/dev/null) || stack=''
+    [ -z "$stack" ] ||
+      die "$card is in a stack of slices on $from, as its last hand-off there wrote in Linear at $took: $stack Nor does task pickup take a slice in a stack of slices, for now: this machine has no record of the stack, so neither ocnus's watch nor task stack here would know of it. $card stays on $from. Nothing was changed."
+    # A card in its build phase whose attachment names none of its task's
+    # repos, as when no hand-off there could push its commits, has nothing
+    # its task could be made from here, and is no write-up card. A card at
+    # the question the chain asks when it cannot start one has no task yet,
+    # as task handover reads it (handover_state), and is taken as a write-up
+    # card, below.
+    if [ "$wips" = '[]' ]; then
+      last=$(printf '%s' "$log" | jq -r 'last // {} | [(.step // "" | tostring), (.status // "" | tostring),
+        (.next // "" | tostring)] | join("\u001f")' 2>/dev/null) || last=''
+      IFS=$sep read -r lstep lstatus lnext <<< "$last"
+      if [ -n "$lstep" ] && ! write_up_step "$lstep"; then
+        case "$lstep $lstatus" in
+          'start needs-human' | 'start answered') ;;
+          *) die "$card is in its build phase, at $lstep $lstatus${lnext:+, then $lnext}, but its attachment in Linear names none of its task's repos: its commits never reached origin, since no hand-off on $from could push them there (each hand-off's note on $from says why), so its task cannot be made here. $card stays on $from: once $from is back, hand it over there with: ocnus task handover <space> $card. Nothing was changed." ;;
+        esac
+      fi
+    fi
+  fi
   if [ "$released" != true ] && [ "$from" != "$me" ]; then
     [ "$take" = 1 ] ||
       die "$card is held by $from, which has not released it: Linear has it as $from wrote it at $took. Hand it over there first, with: ocnus task handover <space> $card. Or, should $from be lost, take it from there with: ocnus task pickup $name $card --take. Nothing was changed."
@@ -607,8 +646,6 @@ task_pickup() {
   # Else a research card, whose latest start, the new row task new recorded,
   # names research next, as close_kind reads it once the log is here, since
   # a build card's latest start names define or quick.
-  wips=$(printf '%s' "$meta" | jq -c '.repos // [] | if type == "array" then . else error("not a list") end' 2>/dev/null) ||
-    die "$card's attachment in Linear holds repos ocnus cannot read. Look at $card in Linear. Nothing was changed."
   if [ "$wips" != '[]' ]; then
     kind=build
   else
