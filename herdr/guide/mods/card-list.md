@@ -5,7 +5,7 @@ Agents lists the cards running now, and the parked ones, which wait on you with 
 In Linear, a card another machine has released has Pick up, and one another machine holds has Take, which asks before it takes the card.
 In Agents, a card built on another running card, as a stacked slice is on the slice below, is drawn under it.
 In Linear, a slice in a stack says how its stack stands, and the one that can be merged now says so.
-A row in Agents has Close once the card's session has nothing left to do, in its write-up phase, for research or in its build phase.
+A row in Agents has Close once the card's session has nothing left to do, in its write-up phase, at research or in its build phase.
 A running card whose agent is out of date says so under its title, naming `ocnus task restart`.
 A click on a running card opens its agent on the right, and a click on a parked card resumes its agent first.
 A search box at its top narrows the view to the cards whose ID, title or row has what you type.
@@ -123,11 +123,11 @@ It shows the cards of the space that is showing in two views, so that you can te
 - **Close puts away a session with nothing left to do**, from the card's row in Agents.
   A card has Close while it is running and is Stuck, or while its agent's turn has ended, as when it waits on your answer or your approval, or on you to merge its pull requests.
   A parked card has no Close, since no agent runs to put away.
-  That holds in its write-up phase, for a research card and in its build phase alike.
+  That holds in its write-up phase, at research and in its build phase alike.
   A row that is not Stuck has no Close while its agent is working or blocked on a prompt in its tab, nor has any row in Linear.
   Close runs `ocnus task close <space> <card> --detach` (see [Tasks: `task close`](../../../guide/tasks/task-close.md)): it ends the agent's Claude session with `/exit`, so that the Claude app archives it, then closes the tab of the phase the card is in, its write-up tab or, once the work has started, its task's tab, and the row leaves Agents, unless the card is then parked.
   A card that waits on your answer, your approval or your merge is parked once its tab has closed, while ocnus can continue the session Close put away, so its row stays in Agents with its word, and without Close, and a click on it resumes that session.
-  Nothing else changes: the card stays where it is in Linear and in `task log`, a research card's task stays as it was, and so does the task of a card in its build phase, with its folder, its worktrees and its branch, for `task finish` or for you.
+  Nothing else changes: the card stays where it is in Linear and in `task log`, a researched card's research task stays as it was, and so does the task of a card in its build phase, with its folder, its worktrees and its branch, for `task finish` or for you.
   It never ends an agent whose turn goes on: when its turn goes on as you press Close, herdr-core waits for the turn to end, and the button reads Closing…, with no click, until the tab has closed.
   One card closes at a time, and the other rows' Close waits until it is done.
   When ocnus cannot put the session away, as when a program in the tab reports no status, a notification shows what ocnus said, and the row and its tab stay.

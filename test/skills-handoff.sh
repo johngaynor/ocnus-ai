@@ -163,8 +163,8 @@ case_write_up_skills_close_the_card_with_merged_next() {
 # When the human says at define, plan, breakdown or research to cancel the
 # card, the step ends it with closed: canceled, which moves it to Canceled,
 # never to Done. The three write-up skills' row for a card the human closes
-# covers a cancel too, with closed: done for done; sdlc-research's section 5
-# has a bullet for a cancel, and section 7's block has the closed line, after
+# covers a cancel too, with closed: done for done; sdlc-research's section 3
+# has a bullet for a cancel, and section 5's block has the closed line, after
 # the summary, as task handoff prints it back. The done bullet of each prompt
 # that drives one of those steps says a cancel ends at Canceled. Before this
 # change no skill said how to cancel a card, and each said it went to Done.
@@ -183,18 +183,18 @@ case_skills_cancel_the_card_with_closed_canceled() {
   text=$(research_skill)
   [ -n "$text" ] || { fail "there is no skills/sdlc-research/SKILL.md"; return; }
   bullet=$(printf '%s\n' "$text" | grep -E '^- \*\*They say to cancel the card\*\*')
-  [ -n "$bullet" ] || fail "sdlc-research's section 5 has no bullet for a card the human says to cancel"
-  for want in 'Make no card' 'hand off as `done` with the line `closed: canceled`' 'Canceled in Linear, never to Done'; do
+  [ -n "$bullet" ] || fail "sdlc-research's section 3 has no bullet for a card the human says to cancel"
+  for want in 'Leave the section as it is' 'hand off as `done` with `next: merged` and the line `closed: canceled`' 'Canceled in Linear, never to Done'; do
     case $bullet in *"$want"*) ;; *) fail "sdlc-research's bullet for a cancel does not say: $want" ;; esac
   done
-  block=$(printf '%s\n' "$text" | awk '/^## 7\./ { on = 1 } on && /^## The handoff block/ { exit } on')
+  block=$(printf '%s\n' "$text" | awk '/^## 5\./ { on = 1 } on && /^## The handoff block/ { exit } on')
   case $block in
     *$'next: merged\nsummary: '*$'\nclosed: <done, or canceled when the human said to cancel the card>\nEOF'*) ;;
-    *) fail "sdlc-research's section 7 block has no closed line after its summary: $block" ;;
+    *) fail "sdlc-research's section 5 block has no closed line after its summary: $block" ;;
   esac
   case $block in
     *"with \`closed: canceled\` to its team's first canceled status, never to Done"*) ;;
-    *) fail "sdlc-research's section 7 does not say a cancel moves the card to Canceled, never to Done" ;;
+    *) fail "sdlc-research's section 5 does not say a cancel moves the card to Canceled, never to Done" ;;
   esac
   for p in task-new task-quick task-research; do
     line=$(grep -E '^- `done`:' "$REPO/prompts/$p.md")

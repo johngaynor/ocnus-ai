@@ -1,14 +1,16 @@
-# Tests for a research card: the research agent `task new` starts in a task
-# of detached worktrees, and `task close` throwing that task away once the
-# card has ended. Sourced by test/run.sh.
+# Tests for a researched card: the write-up `task new --research` starts at
+# the research step, with its research task of detached worktrees, the task
+# thrown away at the card's approval, before `task start` makes the card's
+# task under the same name, and `task close` throwing it away once the card
+# is closed before then. Sourced by test/run.sh.
 
 # What the task areas share.
 # shellcheck source=/dev/null
 . "${BASH_SOURCE[0]%/*}/shared/task.sh"
 
-# --- tasks: a research card -------------------------------------------------
+# --- tasks: a researched card -----------------------------------------------
 
-# The first message task new gives the research agent for the card $1.
+# The first message task new gives a researched card's agent for the card $1.
 research_message() { sed -e "s/{card}/$1/g" -e "s/{space}/demo/g" "$REPO/prompts/task-research.md"; }
 
 # What a repo's own checkout, at $1, and its origin show: the checkout's
@@ -20,54 +22,67 @@ checkout_state() {
     "$(git -C "$1.origin.git" for-each-ref --format='%(refname) %(objectname)')"
 }
 
-# A card typed research gets the research agent in place of the write-up
-# agent: in the tab named after the card, in the card's task, in the
-# worktree of the space's one repo, with the research profile on the
-# research profile's model and effort, set with `profile set research`,
-# never the write-up's or the build's, and the research first message, which
-# names sdlc-research and none of the other steps' skills. Its session is a
-# write-up session, and its log starts with research next. Claude Code asks
-# once to trust the repo, as in any task of one repo.
-case_task_new_starts_a_research_agent() {
+# The card's log's latest new row's summary, which says what decided its path.
+new_summary() { "$E" task log demo "$1" --json | jq -r '[.steps[] | select(.step == "new")] | last | .summary // ""'; }
+
+# task new --research, or a plain task new on a card still typed research,
+# starts the card's write-up at the research step: in the tab named after
+# the card, in the space's folder, as every write-up tab is, on the
+# write-up profile, with the write-up profile's model and effort, never the
+# research profile's or the build's, and the research first message, which
+# names sdlc-research, then sdlc-define, sdlc-plan and sdlc-breakdown, and
+# none of the build phase's skills. Its session is a write-up session, its
+# log starts with research next, and its summary says what decided it. The
+# tab is in the space's folder, so Claude Code asks no trust of a repo.
+case_task_new_starts_a_researched_card_at_research() {
   research_demo api
-  local mcp="--mcp-config=$REPO/agents/linear-mcp.json" call task skill
+  local mcp="--mcp-config=$REPO/agents/linear-mcp.json" call task skill card
   "$E" profile set research model sonnet >/dev/null && "$E" profile set research effort high >/dev/null &&
     "$E" profile set write-up model fable >/dev/null && "$E" profile set write-up effort medium >/dev/null &&
     "$E" profile set build model haiku >/dev/null && "$E" profile set build effort low >/dev/null ||
     fail "could not set the profiles"
-  "$E" task new demo ABC-1 >"$TMP/out" 2>&1 || fail "task new exited non-zero: $(cat "$TMP/out")"
-  [ "$(tab_calls)" = 1 ] || fail "expected one tab, got $(tab_calls)"
-  call=$(last_call | sed 's/^do tab\.new //')
-  [ "$(jq -r '.name + " " + .folder' <<< "$call")" = "ABC-1 $RT/api" ] ||
-    fail "the tab is not ABC-1 in the worktree of api in the card's task: $call"
-  [ "$(tab_argv)" = "[\"env\",\"-u\",\"ANTHROPIC_API_KEY\",\"-u\",\"ANTHROPIC_AUTH_TOKEN\",\"claude\",\"--agent=ocnus-research\",\"--strict-mcp-config\",\"$mcp\",\"--model=sonnet\",\"--effort=high\",$(usage_settings_json demo ABC-1 write-up subscription)]" ] ||
-    fail "the research agent did not start with its profile on the research profile's sonnet at high: $(tab_argv)"
-  [ "$(sessions_of ABC-1)" = "write-up claude $(cat "$TMP/tab-session")" ] ||
-    fail "the agent's session is not recorded as a write-up session: $(sessions_of ABC-1)"
-  task=$(jq -r '.task' <<< "$call")
-  [ "$task" = "$(research_message ABC-1)" ] || fail "the first message is not the research one: $task"
-  case $task in *'Linear card ABC-1 '*sdlc-research*) ;; *) fail "the first message does not name the card and sdlc-research: $task" ;; esac
-  for skill in sdlc-define sdlc-plan sdlc-breakdown sdlc-refresh sdlc-build sdlc-review sdlc-pr; do
-    case $task in *"$skill"*) fail "the first message names $skill: $task" ;; esac
+  "$E" task new demo ABC-1 >"$TMP/out" 2>&1 || fail "task new exited non-zero for a card typed research: $(cat "$TMP/out")"
+  linear_answers "$(card_answer ABC-2 'Why is the export slow' feat)"
+  "$E" task new demo ABC-2 --research >>"$TMP/out" 2>&1 || fail "task new --research exited non-zero: $(cat "$TMP/out")"
+  [ "$(tab_calls)" = 2 ] || fail "expected two tabs, got $(tab_calls)"
+  for card in ABC-1 ABC-2; do
+    call=$(grep "^do tab\.new .*\"name\":\"$card\"" "$TMP/herdr-calls.log" | tail -1 | sed 's/^do tab\.new //')
+    [ "$(jq -r '.name + " " + .folder' <<< "$call")" = "$card $P/demo" ] ||
+      fail "$card's tab is not named after it in the space's folder: $call"
+    task=$(jq -r '.task' <<< "$call")
+    [ "$task" = "$(research_message "$card")" ] || fail "$card's first message is not the research one: $task"
+    case $task in *"Linear card $card,"*sdlc-research*sdlc-define*sdlc-plan*sdlc-breakdown*) ;;
+      *) fail "$card's first message does not name the card, then the four skills in order: $task" ;; esac
+    for skill in sdlc-refresh sdlc-build sdlc-review sdlc-pr sdlc-quick; do
+      case $task in *"$skill"*) fail "$card's first message names $skill: $task" ;; esac
+    done
+    grep -Eq '  new +done, then research$' <<< "$(log_of "$card")" ||
+      fail "$card's log does not start with research next: $(log_of "$card")"
+    [ "$(sessions_of "$card" | cut -d' ' -f1-2)" = 'write-up claude' ] ||
+      fail "$card's session is not recorded as a write-up session: $(sessions_of "$card")"
   done
-  grep -Eq '  new +done, then research$' <<< "$(log_of ABC-1)" ||
-    fail "the log does not start with research next: $(log_of ABC-1)"
+  call=$(grep '^do tab\.new .*"name":"ABC-2"' "$TMP/herdr-calls.log" | tail -1 | sed 's/^do tab\.new //')
+  [ "$(jq -c '.argv | map(select(startswith("--session-id=") | not))' <<< "$call" 2>&1)" = "[\"env\",\"-u\",\"ANTHROPIC_API_KEY\",\"-u\",\"ANTHROPIC_AUTH_TOKEN\",\"claude\",\"--agent=ocnus-write-up\",\"--strict-mcp-config\",\"$mcp\",\"--model=fable\",\"--effort=medium\",$(usage_settings_json demo ABC-2 write-up subscription)]" ] ||
+    fail "the agent did not start on the write-up profile's fable at medium: $call"
+  [ "$(new_summary ABC-1)" = 'Took the research step first, since the card is typed research.' ] ||
+    fail "ABC-1's new row does not say its type took the research step: $(new_summary ABC-1)"
+  [ "$(new_summary ABC-2)" = 'Took the research step first, since task new was given --research.' ] ||
+    fail "ABC-2's new row does not say --research took the research step: $(new_summary ABC-2)"
   case $(cat "$TMP/out") in
-    *'writes the card up'*) fail "said the card is written up: $(cat "$TMP/out")" ;;
-    *"Making task 'abc-1-how-are-orders-exported' for ABC-1"*'worktree  api (from origin/main)'*'Started ABC-1 '*'asks you'*) ;;
-    *) fail "did not say it made the card's task, that the card started and that its agent asks: $(cat "$TMP/out")" ;;
+    *"Making task 'abc-1-how-are-orders-exported' for ABC-1"*'worktree  api (from origin/main)'*'Started ABC-1 '*'asks you which of the things it found to do'*'asks you to approve it'*"Making task 'abc-2-why-is-export-slow' for ABC-2"*) ;;
+    *) fail "did not say it made each card's task, that the card started and what its agent asks: $(cat "$TMP/out")" ;;
   esac
-  case $(cat "$TMP/out") in *'whether to trust api'*) ;; *) fail "did not say Claude Code may ask to trust api: $(cat "$TMP/out")" ;; esac
+  case $(cat "$TMP/out") in *'whether to trust api'*) fail "said Claude Code may ask to trust api: $(cat "$TMP/out")" ;; esac
 }
 
-# A research card's task is made as `task start` makes one, from the latest
-# default branch, but on no branch: a worktree of each of the space's repos,
-# detached at origin's default branch, and with several repos the space's
-# doc linked in the folder above them, where the tab starts, here in
-# herdr-core, with the app closed. What the agent's runs leave in a
-# worktree, such as a test's output and a build, leaves each repo's own
-# checkout as it was, with its branch, status and branches, and no branch is
-# made, here or on origin.
+# A researched card's task is made as `task start` makes one, from the
+# latest default branch, but on no branch: a worktree of each of the space's
+# repos, detached at origin's default branch, and with several repos the
+# space's doc linked in the folder above them. The tab starts in the space's
+# folder, here in herdr-core, with the app closed, and the agent runs code
+# in the task by its path. What its runs leave in a worktree, such as a
+# test's output and a build, leaves each repo's own checkout as it was, with
+# its branch, status and branches, and no branch is made, here or on origin.
 case_task_new_makes_a_research_task_of_detached_worktrees() {
   research_demo api web
   local before repo wt
@@ -90,16 +105,17 @@ case_task_new_makes_a_research_task_of_detached_worktrees() {
   [ "$(head_of "$RT/api")" = "$(head_of "$TMP/other")" ] || fail "api's worktree did not start from the fetched commit"
   is_link_to "$RT/CLAUDE.md" ../../SPACE.md && is_link_to "$RT/AGENTS.md" ../../SPACE.md ||
     fail "the space's doc is not linked in the task's folder"
-  [ "$(hc_run_opts | jq -r '.[(index("--cwd") + 1)]')" = "$RT" ] || fail "the tab does not start in the task's folder: $(hc_run_opts)"
+  [ "$(hc_run_opts | jq -r '.[(index("--cwd") + 1)]')" = "$P/demo" ] || fail "the tab does not start in the space's folder: $(hc_run_opts)"
   [ "$(hc_run_label ocnus.tab)" = ABC-1 ] || fail "the tab is not named after the card: $(hc_run_opts)"
-  # The agent runs a test that fails, which writes what it found, and a build.
-  (cd "$RT/api" && sh -c 'echo "not ok 1 - export" > test.log; mkdir -p build && echo x > build/out; exit 1') && :
+  # The agent runs a test that fails by the task's path, which writes what
+  # it found, and a build.
+  (cd "$P/demo" && ( cd "tasks/abc-1-how-are-orders-exported/api" && sh -c 'echo "not ok 1 - export" > test.log; mkdir -p build && echo x > build/out; exit 1' )) && :
   [ -f "$RT/api/test.log" ] || fail "the test's output is not in the worktree"
   [ "$(checkout_state "$API")$(checkout_state "$WEB")" = "$before" ] ||
     fail "a repo's own checkout, or a branch here or on origin, changed: $(checkout_state "$API")$(checkout_state "$WEB")"
 }
 
-# A card has one task. While a research card's task is there, whether its
+# A card has one task. While a researched card's task is there, whether its
 # agent still works in it or it was left behind, task new starts no second
 # agent: it stops before anything is made, says where the task is and what
 # to do, and leaves the task as it was. A folder of another name for the
@@ -124,8 +140,8 @@ case_task_new_refuses_a_research_card_with_a_task() {
 }
 
 # Not only a folder: anything at one of the card's names in the space's
-# tasks is its task to task new on a research card. A plain file, a link to
-# a folder and a link that leads nowhere each stop it, naming the path,
+# tasks is its task to task new on a researched card. A plain file, a link
+# to a folder and a link that leads nowhere each stop it, naming the path,
 # before anything is made: no tab, no worktree, no task folder and no start
 # recorded.
 case_task_new_refuses_a_research_card_with_a_file_or_a_link_at_its_task() {
@@ -165,65 +181,78 @@ EOF
   ! grep -Eq '  new +done' <<< "$(log_of ABC-1)" || fail "recorded a start: $(log_of ABC-1)"
 }
 
-# A card of any other type, or with no type, is written up as before, with a
-# key saved and Linear asked.
-case_task_new_writes_up_a_card_of_another_type() {
-  card_demo; linear_has_card ABC-1 'Export orders as CSV' feat
-  "$E" task new demo ABC-1 >/dev/null 2>"$TMP/err" || fail "task new exited non-zero: $(cat "$TMP/err")"
+# --research with --quick is refused, since the quick path takes the full
+# write-up's place, which research comes before: before Linear or Herdr is
+# asked, with nothing changed, whichever comes first. A card of any other
+# type, or with no type, started without --research is written up as
+# before, at define, with no task.
+case_task_new_refuses_research_with_quick_and_writes_up_a_plain_card() {
+  research_demo api
+  local before out args
+  before=$(machine_snapshot)
+  for args in '--research --quick' '--quick --research'; do
+    # shellcheck disable=SC2086
+    out=$("$E" task new demo ABC-1 $args 2>&1) && fail "took $args: $out"
+    case $out in *'task new takes --quick or --research, not both'*'Nothing was changed.'*) ;; *) fail "did not say why it refused $args: $out" ;; esac
+  done
+  [ "$(machine_snapshot)" = "$before" ] || fail "changed the machine"
+  [ "$(tab_calls)" = 0 ] || fail "opened a tab"
+  [ "$(curl_count)" = 0 ] || fail "asked Linear: $(curl_calls)"
+  ! grep -Eq '  new +done' <<< "$(log_of ABC-1)" || fail "recorded a start: $(log_of ABC-1)"
+  linear_answers "$(card_answer ABC-2 'Export orders as CSV' feat)"
+  "$E" task new demo ABC-2 >/dev/null 2>"$TMP/err" || fail "task new exited non-zero: $(cat "$TMP/err")"
   case $(tab_argv) in *'"--agent=ocnus-write-up"'*) ;; *) fail "a feat card did not get the write-up agent: $(tab_argv)" ;; esac
-  [ "$(last_call | sed 's/^do tab\.new //' | jq -r '.task')" = "$(first_message ABC-1)" ] ||
+  [ "$(last_call | sed 's/^do tab\.new //' | jq -r '.task')" = "$(first_message ABC-2)" ] ||
     fail "a feat card was not given the write-up's first message: $(last_call)"
-  start_logged ABC-1 || fail "the feat card's log does not start with define next: $(log_of ABC-1)"
-  linear_answers "$(card_answer ABC-2 'Export orders as CSV')"
-  "$E" task new demo ABC-2 >/dev/null 2>"$TMP/err" || fail "task new exited non-zero for a card with no type: $(cat "$TMP/err")"
-  case $(tab_argv) in *'"--agent=ocnus-write-up"'*) ;; *) fail "a card with no type did not get the write-up agent: $(tab_argv)" ;; esac
-  start_logged ABC-2 || fail "the card with no type's log does not start with define next: $(log_of ABC-2)"
-  [ "$(curl_count)" = 2 ] || fail "asked Linear $(curl_count) times for two cards"
+  start_logged ABC-2 || fail "the feat card's log does not start with define next: $(log_of ABC-2)"
+  [ -z "$(ls -A "$T" 2>/dev/null)" ] || fail "made a task for a plain card: $(ls -A "$T")"
+  linear_answers "$(card_answer ABC-3 'Export orders as CSV')"
+  "$E" task new demo ABC-3 >/dev/null 2>"$TMP/err" || fail "task new exited non-zero for a card with no type: $(cat "$TMP/err")"
+  start_logged ABC-3 || fail "the card with no type's log does not start with define next: $(log_of ABC-3)"
 }
 
-# A research card starts only with the research skill and profile linked, and
-# says so, as a write-up does for its own.
-case_task_new_needs_the_research_skill_and_profile_linked() {
+# A researched card starts only with the research skill linked, and says so,
+# as a write-up does for its own, and with the write-up profile, which it
+# runs on now: the research profile is not asked for.
+case_task_new_needs_the_research_skill_linked() {
   card_demo; linear_has_card ABC-1 X research
-  rm "$AG/ocnus-research.md"
-  "$E" task new demo ABC-1 >/dev/null 2>"$TMP/err" && fail "started a research card with no research profile linked"
-  grep -q ocnus-research "$TMP/err" && grep -q 'ocnus update' "$TMP/err" ||
-    fail "did not say the research profile is missing: $(cat "$TMP/err")"
-  "$E" install >/dev/null
+  rm -f "$AG/ocnus-research.md"
   rm "$SK/sdlc-research"
-  "$E" task new demo ABC-1 >/dev/null 2>"$TMP/err" && fail "started a research card with no research skill linked"
+  "$E" task new demo ABC-1 >/dev/null 2>"$TMP/err" && fail "started a researched card with no research skill linked"
   grep -q sdlc-research "$TMP/err" && grep -q 'ocnus update' "$TMP/err" ||
     fail "did not say the research skill is missing: $(cat "$TMP/err")"
   [ "$(tab_calls)" = 0 ] || fail "opened a tab"
-  start_logged ABC-1 && fail "recorded a write-up's start"
   grep -Eq '  new +done' <<< "$(log_of ABC-1)" && fail "recorded a start: $(log_of ABC-1)"
-  return 0
+  "$E" install >/dev/null
+  "$E" task new demo ABC-1 --research >/dev/null 2>"$TMP/err" ||
+    fail "a researched card needed the research profile: $(cat "$TMP/err")"
 }
 
-# A research card has no branch: task new makes its task, on no branch. So
-# task start refuses it, whether Linear or --type says research, makes
-# nothing, and says to start it with task new.
-case_task_start_refuses_a_research_card() {
+# A card still typed research has no branch type, so task start refuses it,
+# whether Linear's type or --type says so, makes nothing, and says to set a
+# type of its own, as define does for a researched card.
+case_task_start_refuses_a_card_still_typed_research() {
   task_demo api
   linear_answers "$(card_answer ABC-1 X research)"
-  start_refused 'ABC-1 is a research card' ABC-1
-  start_refused 'ocnus task new demo ABC-1' ABC-1
-  start_refused 'ocnus task new demo ABC-1' ABC-1 --type research --title X
+  start_refused "type in Linear is 'research', which is not a branch type" ABC-1
+  start_refused 'Set its type to feat, fix or chore' ABC-1
+  start_refused "'research' is not a branch type" ABC-1 --type research --title X
   unset LINEAR_API_KEY
-  start_refused 'ocnus task new demo ABC-1' ABC-1 --type research --title X
+  start_refused "'research' is not a branch type" ABC-1 --type research --title X
   [ -z "$(git -C "$API" branch --list 'research/*')" ] || fail "made a branch: $(git -C "$API" branch --list)"
 }
 
-# --- tasks: throwing a research card's task away ----------------------------
+# --- tasks: throwing a researched card's task away --------------------------
 
-# Record that ABC-1 has ended, as its agent does once the human has closed
-# it: research done, with merged next, now its latest hand-off.
-research_ends() {
-  store_q "insert into handoffs (at, space, card, step, status, next)
-    values ('$(date -u +%Y-%m-%dT%H:%M:%SZ)', 'demo', 'ABC-1', 'research', 'done', 'merged');" >/dev/null
+# Record that ABC-1 was closed before it was built, as its agent does once
+# the human has closed it: done, with merged next, at the step $1, research
+# when none is given, and with closed: $2 when it is given.
+card_closed() {
+  store_q "insert into handoffs (at, space, card, step, status, next, closed)
+    values ('$(date -u +%Y-%m-%dT%H:%M:%SZ)', 'demo', 'ABC-1', '${1:-research}', 'done', 'merged', $(if [ -n "${2:-}" ]; then printf "'%s'" "$2"; else printf null; fi));" >/dev/null
 }
 
-# What the research agent's runs leave in ABC-1's task, as tests that fail
+# What the research step's runs leave in ABC-1's task, as tests that fail
 # and a build do: in api's worktree, a tracked file changed, a file git does
 # not track and a build it ignores, and in the task folder, beside the
 # worktrees, a file of its own.
@@ -236,26 +265,90 @@ runs_leave_files() {
     fail "the runs did not leave a change, an untracked file and an ignored build: $(git -C "$RT/api" status --porcelain --ignored)"
 }
 
-# Once a research card has ended, task close waits for its agent's turn to
-# end, ends the session with /exit and waits for its shell, then throws the
-# card's task away before it closes the tab: each worktree, though the
-# agent's runs left files in it, changed, untracked and ignored, then the
-# links and the folder, with what the runs left there. No worktree or branch
-# is left in a repo, each repo's own checkout is as it was, and nothing is
-# asked of the rest.
-case_task_close_throws_a_research_task_away() {
-  research_demo api web
-  local before out
+# A commit on origin's default branch that adds orders.csv, so that the
+# research task's worktree has a tracked file to change.
+origin_has_orders() {
   git clone -q "$API.origin.git" "$TMP/other"
   echo 'id,total' > "$TMP/other/orders.csv"
   git -C "$TMP/other" add orders.csv
   git -C "$TMP/other" -c user.name=t -c user.email=t@t commit -q -m orders
   git -C "$TMP/other" push -q origin main
+}
+
+# Once the card is approved, as the agent records it, breakdown done with
+# start next, its research task is thrown away whole, before the agent runs
+# task start, though the runs left files in it, and the hand-off still
+# prints the block alone on stdout. task start then makes the card's task
+# under the same name, on its branch. Each repo's own checkout is as it was.
+case_approval_throws_the_research_task_away_before_task_start() {
+  research_demo api
+  local before out row
+  origin_has_orders
+  "$E" task new demo ABC-1 >/dev/null 2>&1 || fail "task new exited non-zero"
+  [ -f "$RT/api/.git" ] || { fail "task new made no task: $(ls -A "$T" 2>&1)"; return; }
+  runs_leave_files
+  for row in "'research', 'answered', null" "'research', 'done', 'define'" "'define', 'done', 'plan'" \
+      "'plan', 'done', 'breakdown'" "'breakdown', 'answered', null"; do
+    store_q "insert into handoffs (at, space, card, step, status, next)
+      values ('$(date -u +%Y-%m-%dT%H:%M:%SZ)', 'demo', 'ABC-1', $row);" >/dev/null
+  done
+  before=$(checkout_state "$API")
+  unset LINEAR_API_KEY
+  out=$(printf 'step: breakdown\nstatus: done\nnext: start\nsummary: Approved as one piece.\n' |
+    "$E" task handoff demo ABC-1 2>"$TMP/err") || fail "task handoff exited non-zero: $(cat "$TMP/err")"
+  [ "$out" = "$(printf 'step: breakdown\nstatus: done\nnext: start\nsummary: Approved as one piece.')" ] ||
+    fail "did not print the block alone on stdout: $out"
+  case $(cat "$TMP/err") in
+    *"Throwing away ABC-1's task, tasks/abc-1-how-are-orders-exported"*'worktree  api removed'*'folder    tasks/abc-1-how-are-orders-exported removed'*) ;;
+    *) fail "did not throw the research task away at the approval: $(cat "$TMP/err")" ;;
+  esac
+  [ ! -e "$RT" ] || fail "left the research task: $(ls -A "$RT" 2>&1)"
+  [ "$(worktrees_of "$API")" = 1 ] || fail "left a worktree: $(git -C "$API" worktree list)"
+  [ "$(checkout_state "$API")" = "$before" ] || fail "the repo's own checkout changed: $(checkout_state "$API")"
+  linear_has_card ABC-1 'How are orders exported' feat
+  "$E" task start demo ABC-1 >"$TMP/out" 2>&1 || fail "task start exited non-zero after the approval: $(cat "$TMP/out")"
+  [ "$(git -C "$RT/api" branch --show-current)" = feat/abc-1-how-are-orders-exported ] ||
+    fail "task start did not make the card's task on its branch at the research task's name: $(ls -A "$T" 2>&1)"
+}
+
+# A research task left at the name the card's task takes, as when it could
+# not be thrown away at the approval, makes task start say what it is and
+# how to remove it, with nothing made. Anything else there is in the way as
+# before.
+case_task_start_says_a_research_task_was_left() {
+  research_demo api
+  local out
+  "$E" task new demo ABC-1 >/dev/null 2>&1 || fail "task new exited non-zero"
+  [ -f "$RT/api/.git" ] || { fail "task new made no task: $(ls -A "$T" 2>&1)"; return; }
+  linear_has_card ABC-1 'How are orders exported' feat
+  out=$("$E" task start demo ABC-1 2>&1) && fail "task start exited zero with the research task left: $out"
+  case $out in
+    *"ABC-1's research task is still at $RT"*'remove it yourself (see guide/tasks/research-cards.md)'*'Nothing was changed.'*) ;;
+    *) fail "did not say the research task was left, and what to do: $out" ;;
+  esac
+  [ -z "$(git -C "$API" branch --list 'feat/*')" ] || fail "made a branch: $(git -C "$API" branch --list)"
+  [ "$(worktrees_of "$API")" = 2 ] || fail "changed the worktrees: $(git -C "$API" worktree list)"
+  git -C "$API" worktree remove --force "$RT/api" && rm -rf "$RT" && mkdir -p "$RT" || fail "could not put a plain folder there"
+  out=$("$E" task start demo ABC-1 2>&1) && fail "task start exited zero with a folder in the way: $out"
+  case $out in *"task 'abc-1-how-are-orders-exported' already exists at $RT"*) ;; *) fail "did not say the task's folder is there: $out" ;; esac
+}
+
+# Once a researched card has been closed at its research step, task close
+# waits for its agent's turn to end, ends the session with /exit and waits
+# for its shell, then throws the card's task away before it closes the tab:
+# each worktree, though the agent's runs left files in it, changed,
+# untracked and ignored, then the links and the folder, with what the runs
+# left there. No worktree or branch is left in a repo, each repo's own
+# checkout is as it was, and nothing is asked of the rest.
+case_task_close_throws_a_research_task_away() {
+  research_demo api web
+  local before out
+  origin_has_orders
   "$E" task new demo ABC-1 >/dev/null 2>&1 || fail "task new exited non-zero"
   [ -f "$RT/api/.git" ] && [ -f "$RT/web/.git" ] || { fail "task new made no task: $(ls -A "$T" 2>&1)"; return; }
   before=$(checkout_state "$API")$(checkout_state "$WEB")
   runs_leave_files
-  research_ends
+  card_closed
   stub_sleep
   core_terminals ABC-1:t1 ABC-2:t2
   herdr_tabs ABC-1:t1 ABC-2:t2
@@ -284,25 +377,25 @@ kill t1' ] || fail "did not wait for the turn, send /exit, wait for the shell, t
 }
 
 # With no tab of the card's open, as when its agent was put away already,
-# task close throws an ended research card's task away at once, with the
-# links of a space with no repos. A research card that has not ended keeps
-# its task, and so does a card of any other type, such as one whose task
-# task start made: task close only puts their sessions away.
+# task close throws a closed researched card's task away at once, with the
+# links of a space with no repos. A researched card that has not been
+# closed keeps its task, and so does a card of any other type, such as one
+# whose task task start made: task close only puts their sessions away.
 case_task_close_throws_an_ended_task_away_with_no_tab() {
   research_demo
   local out before
   "$E" task new demo ABC-1 >/dev/null 2>&1 || fail "task new exited non-zero"
-  [ "$(jq -r .folder <<< "$(last_call | sed 's/^do tab\.new //')")" = "$RT" ] || fail "the tab is not in the task's folder: $(last_call)"
+  [ "$(jq -r .folder <<< "$(last_call | sed 's/^do tab\.new //')")" = "$P/demo" ] || fail "the tab is not in the space's folder: $(last_call)"
   is_link_to "$RT/CLAUDE.md" ../../SPACE.md && is_link_to "$RT/AGENTS.md" ../../SPACE.md ||
     fail "the space's doc is not linked in a task of no repos: $(ls -lA "$RT" 2>&1)"
   stub_sleep; core_terminals; herdr_tabs
   store_q "insert into handoffs (at, space, card, step, status, question, options)
-    values ('$(date -u +%Y-%m-%dT%H:%M:%SZ)', 'demo', 'ABC-1', 'research', 'needs-human', 'Close it?', 'close it | look further');" >/dev/null
+    values ('$(date -u +%Y-%m-%dT%H:%M:%SZ)', 'demo', 'ABC-1', 'research', 'needs-human', 'Which things?', 'all of them | look further');" >/dev/null
   before=$(machine_snapshot)
   out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-1 2>&1) || fail "task close exited non-zero: $out"
-  [ "$(machine_snapshot)" = "$before" ] || fail "changed the machine for a research card that has not ended: $out"
-  research_ends
-  out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-1 2>&1) || fail "task close exited non-zero for an ended card: $out"
+  [ "$(machine_snapshot)" = "$before" ] || fail "changed the machine for a researched card that is not closed: $out"
+  card_closed
+  out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-1 2>&1) || fail "task close exited non-zero for a closed card: $out"
   case $out in *'Nothing to put away'*"Throwing away ABC-1's task"*'removed'*) ;; *) fail "did not say it threw the task away: $out" ;; esac
   [ ! -e "$RT" ] || fail "left the task: $(ls -A "$RT" 2>&1)"
   out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-1 2>&1) || fail "task close exited non-zero with nothing left: $out"
@@ -317,36 +410,36 @@ case_task_close_throws_an_ended_task_away_with_no_tab() {
   [ -d "$T/abc-2-y/api" ] || fail "threw away a feat card's task: $out"
 }
 
-# A research card the human canceled ends as one they closed as done does,
-# research done with merged next, with closed: canceled on the row: task
-# close throws its task away the same way, here at once with no tab of the
-# card's open, though the agent's runs left files in it. No worktree or
-# branch is left in the repo, and its own checkout is as it was. Before this
-# change no block could say canceled, so no such row was recorded.
-case_task_close_throws_a_canceled_research_task_away() {
+# A researched card the human closed at define, plan or breakdown, as done
+# or canceled, has its research task thrown away the same way as one closed
+# at research, here at once with no tab of the card's open, though the
+# agent's runs left files in it: its session is the research session, as
+# its new row says, until it is approved. No worktree or branch is left in
+# the repo, and its own checkout is as it was.
+case_task_close_throws_a_research_task_away_at_any_write_up_step() {
   research_demo api
-  local out before
-  git clone -q "$API.origin.git" "$TMP/other"
-  echo 'id,total' > "$TMP/other/orders.csv"
-  git -C "$TMP/other" add orders.csv
-  git -C "$TMP/other" -c user.name=t -c user.email=t@t commit -q -m orders
-  git -C "$TMP/other" push -q origin main
-  "$E" task new demo ABC-1 >/dev/null 2>&1 || fail "task new exited non-zero"
-  [ -f "$RT/api/.git" ] || { fail "task new made no task: $(ls -A "$T" 2>&1)"; return; }
-  before=$(checkout_state "$API")
-  runs_leave_files
-  stub_sleep; core_terminals; herdr_tabs
-  store_q "insert into handoffs (at, space, card, step, status, next, closed)
-    values ('$(date -u +%Y-%m-%dT%H:%M:%SZ)', 'demo', 'ABC-1', 'research', 'done', 'merged', 'canceled');" >/dev/null ||
-    { fail "could not record the canceled end"; return; }
-  out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-1 2>&1) || fail "task close exited non-zero for a canceled card: $out"
-  case $out in
-    *'Nothing to put away'*"Throwing away ABC-1's task, tasks/abc-1-how-are-orders-exported"*'worktree  api removed'*'folder    tasks/abc-1-how-are-orders-exported removed'*) ;;
-    *) fail "did not throw the canceled card's task away: $out" ;;
-  esac
-  [ ! -e "$RT" ] || fail "left the task: $(ls -A "$RT" 2>&1)"
-  [ "$(worktrees_of "$API")" = 1 ] || fail "left a worktree: $(git -C "$API" worktree list)"
-  [ "$(checkout_state "$API")" = "$before" ] || fail "the repo's own checkout, or a branch here or on origin, changed: $(checkout_state "$API")"
+  local out before step closed
+  origin_has_orders
+  for step in define plan breakdown research; do
+    for closed in done canceled; do
+      "$E" task new demo ABC-1 >/dev/null 2>&1 || { fail "task new exited non-zero at $step $closed"; continue; }
+      [ -f "$RT/api/.git" ] || { fail "task new made no task at $step $closed: $(ls -A "$T" 2>&1)"; continue; }
+      before=$(checkout_state "$API")
+      runs_leave_files
+      stub_sleep; core_terminals; herdr_tabs
+      card_closed "$step" "$closed"
+      out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-1 2>&1) || fail "task close exited non-zero at $step $closed: $out"
+      case $out in
+        *"no research tab named ABC-1"*"Throwing away ABC-1's task, tasks/abc-1-how-are-orders-exported"*'worktree  api removed'*'folder    tasks/abc-1-how-are-orders-exported removed'*) ;;
+        *) fail "did not throw the task away of a card closed at $step as $closed: $out" ;;
+      esac
+      [ ! -e "$RT" ] || fail "left the task at $step $closed: $(ls -A "$RT" 2>&1)"
+      [ "$(worktrees_of "$API")" = 1 ] || fail "left a worktree at $step $closed: $(git -C "$API" worktree list)"
+      [ "$(checkout_state "$API")" = "$before" ] || fail "the repo's own checkout changed at $step $closed: $(checkout_state "$API")"
+      rm -f "$API/.git/info/exclude"
+      store_q "delete from handoffs where card = 'ABC-1';" >/dev/null
+    done
+  done
 }
 
 # A worktree in the task that is not as task new made it, here one the
@@ -359,7 +452,7 @@ case_task_close_keeps_a_research_task_on_a_branch() {
   "$E" task new demo ABC-1 >/dev/null 2>&1 || fail "task new exited non-zero"
   git -C "$RT/web" checkout -q -b mine || fail "could not put web's worktree on a branch"
   echo mine > "$RT/api/notes.txt"
-  research_ends
+  card_closed
   stub_sleep
   core_terminals ABC-1:t1; herdr_tabs ABC-1:t1; close_term t1 shell
   app_in_hc_log

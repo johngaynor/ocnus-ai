@@ -16,7 +16,7 @@ Claude Code sessions you start yourself are not read.
 See [herdr/guide/mods/usage.md](../../herdr/guide/mods/usage.md#the-usage-section).
 
 With billing on `api`, `ocnus usage` also says what the agents ocnus started on an Anthropic API key have spent: today, from midnight, with the card that has spent the most today, and this week, from Monday at midnight, with how many cards that is for and how many of them have merged, both in this machine's time.
-A card you closed before it was built, during its write-up or for research, counts among the cards but not among those that have merged:
+A card you closed before it was built, at research or during its write-up, counts among the cards but not among those that have merged:
 
 ```
 Spent on the API key today: $4.45, most of it on ABC-1 in my-space ($3.10)

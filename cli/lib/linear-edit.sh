@@ -4,9 +4,10 @@
 # any card the human names with `linear edit`, when they ask it to, as it
 # makes one with `linear new`, whatever the card's status. A description
 # change takes the place of the text above the card's sections alone: the
-# Specification, the Plan and every section after them, which the card skills
-# write (CARD_SECTIONS, in linear-write.sh), stay as they are, so a chat never
-# has to write them out again.
+# sections the card skills write, from the first of them on, and those a
+# research card had before a researched card had one Research section
+# (KEPT_SECTIONS, in linear-write.sh), stay as they are, so a chat never has
+# to write them out again.
 
 # The question for linear edit: the card, with Linear's own id for it, its
 # title, which is said back when it changes, its link, and its description,
@@ -27,7 +28,7 @@ LINEAR_EDIT_USAGE='usage: ocnus linear edit <card> [--title <title>] [--descript
 # sections. These go after SECTION_FORMS where they are used, since this file
 # may load before linear-write.sh does. SECTION_FORMS names $name and $open,
 # which these never use: jq wants them given all the same. $sections is
-# CARD_SECTIONS, and $opens is OPEN_SECTIONS.
+# KEPT_SECTIONS, and $opens is KEPT_OPEN_SECTIONS.
 #   - is_section: a line that starts a section, as linear section finds it.
 #   - loose_lines($all): the line of a text where each heading starts that
 #     Markdown reads as a section's, which Linear may tidy into the form
@@ -207,7 +208,7 @@ linear_edit() {
   # they were: one that would put a section's heading above them, or hide
   # them in a code block, changes nothing.
   if [ "$described" = 1 ]; then
-    placed=$(printf '%s' "$found" | jq -c --argjson body "$body" --arg sections "$CARD_SECTIONS" --arg opens "$OPEN_SECTIONS" \
+    placed=$(printf '%s' "$found" | jq -c --argjson body "$body" --arg sections "$KEPT_SECTIONS" --arg opens "$KEPT_OPEN_SECTIONS" \
       --arg name '' --arg open false \
       "$SECTION_FORMS$EDIT_SECTIONS"' {description, body: $body} | '"$EDIT_PLACE" 2>/dev/null) || placed=
     state=$(printf '%s' "$placed" | jq -r '.state' 2>/dev/null) || state=
@@ -241,7 +242,7 @@ linear_edit() {
   esac
   # The card's sections, as they were sent.
   if [ "$state" = ok ]; then
-    saved=$(printf '%s' "$data" | jq -r --argjson kept "$kept" --arg sections "$CARD_SECTIONS" --arg opens "$OPEN_SECTIONS" \
+    saved=$(printf '%s' "$data" | jq -r --argjson kept "$kept" --arg sections "$KEPT_SECTIONS" --arg opens "$KEPT_OPEN_SECTIONS" \
       --arg name '' --arg open false \
       "$SECTION_FORMS$EDIT_SECTIONS$EDIT_KEPT" 2>/dev/null) || saved=
     case $saved in

@@ -11,7 +11,7 @@
   `task log <space> <card> --json` gives the card's `sessions`, oldest first, each with its `session` ID, its `phase` and `at`, when it was started, for the rows that have a session: `[]` for a card with none, with no store, and for a store made before sessions were, which `task log` leaves as it is.
   The list with no card has none.
 - **Each session notes the profile it started on.**
-  A row's `profile` is the SHA-256 of the phase profile's file in `~/.claude/agents` as the agent starts on it: `ocnus-write-up.md`, `ocnus-research.md` for a research card, or `ocnus-build.md`.
+  A row's `profile` is the SHA-256 of the phase profile's file in `~/.claude/agents` as the agent starts on it: `ocnus-write-up.md`, a researched card's too, or `ocnus-build.md`.
   The first start that records it gives a store made before it the column.
   `task build --continue` and `task resume` set the row of the session they continue to the hash of the profile as it is then, since `claude` starts on it again, and `task restart` records its fresh session with the hash of the profile it starts on.
   Another harness, which starts with no profile, is recorded with none.

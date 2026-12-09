@@ -9,7 +9,7 @@ The turn hooks tell ocnus when the turn has ended, whatever hc says.
 
 Every agent that `task new`, `task build`, `task resume` and `task restart` start is given Claude Code hooks, in the same `--settings=` as the hook behind its [permission prompts](permission-prompts.md) and the [rules hook](rules-hook.md), whether the host is recorded or not.
 Each runs `cli/turn-mark`, which writes one line to the turn file of the card's phase, `~/.config/ocnus/turns/<space>/<card>.<phase>`, in place of what was there.
-The phase is `write-up` or `build`, and a research card's agent writes the `write-up` file.
+The phase is `write-up` or `build`, and a researched card's agent writes the `write-up` file.
 The line is a mark, the time in whole seconds since 1970, and the herdr-core terminal the agent runs in, from `$HC_TERMINAL_ID`, as `stop 1796745600 t7`:
 
 - **`go`**, when a session starts or is continued, when the agent takes a prompt, and before each tool call, as when a turn starts without a prompt.
@@ -46,6 +46,7 @@ Anything else is a turn that goes on, which is waited on as before:
   The card list shows such a card as Stuck once it still reads as working 10 minutes after its agent asked (see [Hand-offs](../../herdr/guide/hand-offs/stuck-agents.md)).
 - The shell itself.
   The hooks only tell that the turn has ended, and stop nothing.
+  Once the session is put away, `task close` stops the shell (see [Tasks: `task close`](task-close.md)).
 
 The hooks need `perl`, which macOS ships.
 On a machine without it, an agent starts without the hooks, and a close waits on it as before.

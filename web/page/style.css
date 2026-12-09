@@ -59,6 +59,17 @@ body {
   border-bottom: 1px solid var(--border);
 }
 
+/* The machine that serves the page, as `ocnus install` named it, above the
+   heading, so that it shows above the questions and a card's view alike. A
+   name of 40 characters fits on one line at 390 pixels. */
+#machine {
+  margin: 0 0 2px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--working);
+  overflow-wrap: anywhere;
+}
+
 h1 {
   margin: 0;
   font-size: 18px;
