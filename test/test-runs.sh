@@ -246,6 +246,56 @@ case_tests_ls_marks_a_run_from_before_the_switch() {
   end_runs
 }
 
+# A run on the fast track, a fast entry, has its own state and words, fast
+# track, and no mark, with queue and with share alike: with queue, the run
+# ahead of it still has its turn, and the one behind it still waits.
+case_tests_ls_shows_a_run_on_the_fast_track() {
+  local a f w out
+  going "$TMP/runs/one"; a=$GOING
+  going "$P/demo/tasks/lab-548-fix/ocnus"; f=$GOING
+  going "$TMP/runs/three"; w=$GOING
+  run_entries "1.$a.share" "2.$f.fast" "3.$w.wait"
+  "$E" tests queue >/dev/null || fail "ocnus tests queue exited non-zero"
+  out=$(ls_json)
+  jq -e '(.runs | map([.name, .state, .doing, .mark, .tip])) == [
+    ["one", "turn", "its turn", null, null],
+    ["LAB-548", "fast", "fast track", null, null],
+    ["three", "wait", "waiting", null, null]]' <<< "$out" >/dev/null ||
+    fail "with queue, tests ls --json did not show the run on the fast track: $out"
+  out=$(ls_plain)
+  has_run_line 'one +its turn +[0-9][0-9dhms ]* ago +0/[0-9]+ processors' "$out"
+  has_run_line 'LAB-548 +fast track +[0-9][0-9dhms ]* ago +0/[0-9]+ processors' "$out"
+  has_run_line 'three +waiting +[0-9][0-9dhms ]* ago +0/[0-9]+ processors' "$out"
+  "$E" tests share >/dev/null || fail "ocnus tests share exited non-zero"
+  out=$(ls_json)
+  jq -e '(.runs | map([.name, .state, .doing, .mark])) == [
+    ["one", "share", "sharing", null],
+    ["LAB-548", "fast", "fast track", null],
+    ["three", "wait", "waiting", "old mode"]]' <<< "$out" >/dev/null ||
+    fail "with share, tests ls --json did not show the run on the fast track unmarked: $out"
+  out=$(ls_plain)
+  has_run_line 'LAB-548 +fast track +[0-9][0-9dhms ]* ago +0/[0-9]+ processors' "$out"
+  end_runs
+}
+
+# guide/setting-up/test-runs.md names `ocnus tests fast` in its block of the
+# `ocnus tests` commands, and says what the fast track does: that only you
+# put a card on it, and that a run of the whole suite still waits its turn.
+case_readmes_describe_the_fast_track() {
+  local f=guide/setting-up/test-runs.md part
+  part=$(cat "$ROOT/$f" 2>/dev/null)
+  [ -n "$part" ] || { fail "there is no $f"; return; }
+  grep -qE '^ocnus tests fast( |\[).*#' <<< "$part" ||
+    fail "$f's block of ocnus tests commands does not name ocnus tests fast"
+  part=$(printf '%s' "$part" | tr '\n' ' ')
+  grep -qiE 'only you put a card on the fast track' <<< "$part" ||
+    fail "$f does not say that only you put a card on the fast track"
+  grep -qiE 'run of the whole suite.{0,120}still waits its turn' <<< "$part" ||
+    fail "$f does not say that a run of the whole suite still waits its turn"
+  grep -qE '`fast track`' <<< "$part" ||
+    fail "$f does not say that tests ls shows a run on the fast track as fast track"
+}
+
 # guide/setting-up/test-runs.md, the one file of the tests setting, names
 # `ocnus tests ls` with the other `ocnus tests` commands, in its block of
 # them, and says what old mode means. The case's copy of the repo has no

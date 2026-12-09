@@ -660,6 +660,85 @@ case_tests_share_and_queue_keep_the_rest() {
   archive_says on
 }
 
+# Whether `tests fast` and its --json form both list the cards given, in
+# that order, and the file holds them as its "fast", or holds no "fast" when
+# none is given.
+fast_says() {
+  local want out
+  want=$(printf '%s\n' "$@" | jq -R . | jq -sc .)
+  [ "$#" -gt 0 ] || want='[]'
+  out=$("$E" tests fast 2>&1) || { fail "tests fast exited non-zero: $out"; return; }
+  if [ "$#" = 0 ]; then
+    case $out in "No card is on the fast track."*) ;; *) fail "tests fast did not say no card is on it: $out" ;; esac
+    jq -e 'has("fast") | not' "$(settings)" >/dev/null || fail "the file still holds \"fast\": $(cat "$(settings)")"
+  else
+    case $out in "On the fast track: $(printf '%s, ' "$@" | sed 's/, $//')."*) ;; *) fail "tests fast did not list $*: $out" ;; esac
+    [ "$(jq -c '.fast' "$(settings)")" = "$want" ] || fail "the file does not hold \"fast\": $want: $(cat "$(settings)")"
+  fi
+  out=$("$E" tests fast --json 2>&1) || { fail "tests fast --json exited non-zero: $out"; return; }
+  [ "$(printf '%s\n' "$out" | grep -c '')" = 1 ] || fail "tests fast --json is not one line: $out"
+  [ "$(jq -c --arg f "$(settings)" --argjson want "$want" '.file == $f and .fast == $want and (.tests | type) == "string"' <<< "$out" 2>&1)" = true ] ||
+    fail "tests fast --json did not give the file and the cards $want: $out"
+}
+
+# `tests fast <card> on` puts a card on the fast track, in capitals, last,
+# and once only, and `off` takes it off, the last one off taking "fast" out
+# of the file. Each keeps every profile, "tests" and "archive" as they were.
+case_tests_fast_puts_a_card_on_and_takes_it_off() {
+  "$E" install >/dev/null
+  "$E" profile set build effort high >/dev/null || fail "could not set the build's effort to start from"
+  "$E" tests queue >/dev/null || fail "could not set the runs to queue to start from"
+  local before
+  before=$(jq -c '{profiles, tests}' "$(settings)")
+  fast_says
+  out=$("$E" tests fast lab-548 on) || fail "tests fast lab-548 on exited non-zero: $out"
+  case $out in "LAB-548 is on the fast track now."*) ;; *) fail "tests fast lab-548 on did not say LAB-548 is on it: $out" ;; esac
+  fast_says LAB-548
+  "$E" tests fast ABC-9 on >/dev/null || fail "tests fast ABC-9 on exited non-zero"
+  "$E" tests fast LAB-548 on >/dev/null || fail "tests fast LAB-548 on, again, exited non-zero"
+  fast_says ABC-9 LAB-548
+  [ "$(jq -c '{profiles, tests}' "$(settings)")" = "$before" ] || fail "tests fast on changed the rest: $(cat "$(settings)")"
+  out=$("$E" tests fast lab-548 off) || fail "tests fast lab-548 off exited non-zero: $out"
+  case $out in "LAB-548 is off the fast track now."*) ;; *) fail "tests fast lab-548 off did not say LAB-548 is off it: $out" ;; esac
+  fast_says ABC-9
+  "$E" tests fast LAB-548 off >/dev/null || fail "tests fast LAB-548 off, again, exited non-zero"
+  fast_says ABC-9
+  "$E" tests fast abc-9 off >/dev/null || fail "tests fast abc-9 off exited non-zero"
+  fast_says
+  [ "$(jq -c '{profiles, tests}' "$(settings)")" = "$before" ] || fail "tests fast off changed the rest: $(cat "$(settings)")"
+  "$E" profile ls >/dev/null || fail "profile ls exited non-zero after the changes"
+  tests_says queue
+}
+
+# What is not a card, or not on or off, is refused, and so is a change made
+# from the session of an agent ocnus started, which leaves the file as it
+# was. A "fast" that is not a list of card IDs makes the file not valid
+# settings.
+case_tests_fast_refuses_what_is_not_the_humans() {
+  "$E" install >/dev/null
+  local v body
+  for v in lab 548 LAB- '-548' 'LAB 548' 'LAB-5x' '' on; do refuses_tests 'is not a card' fast "$v" on; done
+  for v in On yes '' true; do refuses_tests 'is not on or off' fast LAB-548 "$v"; done
+  refuses_tests 'usage: ocnus tests fast' fast LAB-548 on now
+  refuses_tests 'usage: ocnus tests fast' fast LAB-548
+  refuses_tests 'usage: ocnus tests fast' fast --json --json
+  export OCNUS_CARD=LAB-547 OCNUS_SPACE=ocnus
+  refuses_tests 'only you put a card on the fast track' fast LAB-548 on
+  refuses_tests 'only you put a card on the fast track' fast LAB-548 off
+  unset OCNUS_CARD OCNUS_SPACE
+  export CLAUDE_CODE_AGENT=ocnus-write-up
+  refuses_tests 'only you put a card on the fast track' fast LAB-548 on
+  unset CLAUDE_CODE_AGENT
+  for body in '{"fast":"LAB-548"}' '{"fast":["LAB 548"]}' '{"fast":[548]}' '{"fast":null}' '{"fast":{"LAB-548":true}}'; do
+    settings_file "$body"
+    if out=$("$E" tests fast 2>&1); then fail "tests fast exited zero with the file '$body': $out"; continue; fi
+    case $out in *"$(settings) is not valid settings: its \"fast\" is "*", which is not a list of card IDs like [\"LAB-548\"]"*) ;;
+      *) fail "the file '$body' was not refused as not valid settings: $out" ;;
+    esac
+    refuses_tests 'is not valid settings' fast LAB-548 on
+  done
+}
+
 # With no file yet, queue makes one, with every profile on the defaults.
 case_tests_queue_makes_a_missing_file() {
   "$E" tests queue >/dev/null || fail "tests queue exited non-zero with no file"

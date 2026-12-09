@@ -752,12 +752,14 @@ case_handover_takes_a_build_card_with_nothing_to_push() {
 
 # Handover refuses a build card it cannot carry whole, before it puts the
 # session away, changing nothing and naming what it found: a worktree with
-# an untracked file or a change not committed, a card stacked on the slice
-# below, a card another card is stacked on, a card whose branch GitHub has
-# at a commit the worktree does not have, as once another machine pushed to
-# it, and a card with no task here. Nothing is pushed, and the task's tab is
+# an untracked file or a change not committed, a card whose rebase that task
+# restack began is not pushed yet, a card whose branch GitHub has at a
+# commit the worktree does not have, as once another machine pushed to it,
+# and a card with no task here. Nothing is pushed, and the task's tab is
 # left open. Before a card waiting on its merge could be handed over, it
-# refused any card whose branch GitHub has.
+# refused any card whose branch GitHub has, and before a stack was handed
+# over whole, a card stacked on the slice below and a card another card is
+# stacked on.
 case_handover_refuses_a_build_card_it_cannot_carry() {
   build_handover_demo
   echo notes > "$BA/api/notes.txt"
@@ -769,11 +771,9 @@ case_handover_refuses_a_build_card_it_cannot_carry() {
   a_q "create table if not exists stacks (space text not null, card text not null, repo text not null,
       below text not null, base text not null, sha text not null, at text not null, onto text, lease text,
       primary key (space, card, repo));
-    insert into stacks (space, card, repo, below, base, sha, at)
-      values ('demo', 'ABC-122', 'api', 'ABC-121', 'feat/abc-121-first', 'abc', '2026-12-01T09:30:00Z');" >/dev/null
-  refused a 'stacked on ABC-121' handover demo ABC-122
-  a_q "update stacks set card = 'ABC-123', below = 'ABC-122'" >/dev/null
-  refused a 'ABC-123 is stacked on it' handover demo ABC-122
+    insert into stacks (space, card, repo, below, base, sha, at, onto)
+      values ('demo', 'ABC-122', 'api', '', 'main', 'abc', '2026-12-01T09:30:00Z', 'def');" >/dev/null
+  refused a "ABC-122's rebase onto the slice below in api, which task restack began, is not pushed yet" handover demo ABC-122
   a_q "delete from stacks" >/dev/null
   git clone -q "$ORIGIN" "$TMP/other"
   git -C "$TMP/other" -c user.name=t -c user.email=t@t commit -q --allow-empty -m 'elsewhere'
@@ -1534,9 +1534,11 @@ case_handover_refuses_an_approved_card_whose_sub_issue_cannot_go() {
 # B's pickup of a sliced card A released at its approval holds the card and
 # each sub-issue A released with it for mac-b, the card from mac-a and each
 # sub-issue with no machine it came from, with mac-b's
-# Machine label on each, opens no tab, and names each sub-issue to start.
-# The pickup of an approved card that was taken, not released, holds it
-# alone (case_take_holds_an_approved_card_and_opens_no_tab).
+# Machine label on each, and opens no write-up tab. Then it starts each
+# sub-issue, as task start starts it, which stops here, since B's space has
+# no repo: the pickup says why, and how to start each, and goes on to the
+# next. The pickup of an approved card that was taken, not released, holds
+# it alone (case_take_holds_an_approved_card_and_opens_no_tab).
 case_pickup_holds_a_released_card_and_its_sub_issues() {
   approved_demo '{"ABC-123":"Backlog","ABC-124":"Backlog"}' 'ABC-123 ABC-124'
   local out sub
@@ -1555,10 +1557,79 @@ case_pickup_holds_a_released_card_and_its_sub_issues() {
       fail "Linear does not have $sub held by mac-b, with no machine it came from: $(held_meta "$sub")"
   done
   case $out in
-    *'held      ABC-123 ABC-124, its sub-issues, which mac-a released with it'*'Start each of its sub-issues here once it is ready: ocnus task start demo ABC-123, then ocnus task start demo ABC-124.'*) ;;
-    *) fail "did not say it held the sub-issues and how to start each: $out" ;;
+    *'held      ABC-123 ABC-124, its sub-issues, which mac-a released with it'*'Starting ABC-123, a slice of ABC-122, here'*"ABC-123, a slice of ABC-122, was not started: task start stopped: space 'demo' has no repos. Start it here with: ocnus task start demo ABC-123"*'Starting ABC-124, a slice of ABC-122, here'*"ABC-124, a slice of ABC-122, was not started: task start stopped: space 'demo' has no repos. Start it here with: ocnus task start demo ABC-124"*) ;;
+    *) fail "did not say it held the sub-issues, and why each did not start, and how to start it: $out" ;;
   esac
+  case $out in *'no tab was opened'*) fail "said it opened no tab, as before it started the sub-issues: $out" ;; esac
   [ "$(tab_calls)" = 0 ] && [ "$(hc_runs)" = 0 ] || fail "opened a tab for the approved card: $(hc_calls) $(tab_opened)"
+}
+
+# The card $1's answer, as sliced_card_answer gives it with the sub-issues
+# $2, of the type feat, as task start reads it to name the card's branch.
+typed_card_answer() {
+  sliced_card_answer "$1" "$2" | jq -c '.data.issues.nodes[0].labels.nodes = [{name: "feat", parent: {name: "Type"}}]'
+}
+
+# The repo api in B's space demo, cloned from a bare origin, for task start
+# on B to make a task of.
+b_repo() {
+  make_git_repo "$TMP/b-dev/api"
+  as_b space add demo "$TMP/b-dev/api" >/dev/null || fail "space add exited non-zero on B"
+}
+
+# B's pickup of a card of one piece that A approved and released starts its
+# build phase on B, as task start starts it, with nothing more run: its task
+# on its branch, and its build tab, whose agent builds it, with no write-up
+# tab. Before this, the pickup opened no tab, and said to run task start.
+case_pickup_starts_a_released_approved_card() {
+  approved_demo
+  local out task=$TMP/b/spaces/demo/tasks/abc-122-sliced
+  b_repo
+  typed_card_answer ABC-122 '{}' > "$TMP/linear/card.json"
+  tab_closed
+  "$E" task handover demo ABC-122 >/dev/null 2>&1 || fail "A's handover exited non-zero"
+  : > "$TMP/hc-calls.log"; : > "$TMP/herdr-calls.log"
+  out=$(as_b task pickup demo ABC-122 2>&1) || fail "B's pickup exited non-zero: $out"
+  [ "$(git -C "$task/api" branch --show-current 2>&1)" = feat/abc-122-sliced ] ||
+    fail "B's pickup did not make ABC-122's task on its branch: $(ls -A "$TMP/b/spaces/demo/tasks" 2>&1) $out"
+  [ "$(tab_calls)" = 1 ] || fail "B's pickup did not open one tab: $(tab_calls) $out"
+  [ "$(tab_opened | jq -r '.name')" = abc-122-sliced ] && [ "$(tab_opened | jq -r '.argv | join(" ")')" = '/bin/sh -c ocnus task build demo ABC-122' ] ||
+    fail "B's pickup did not open ABC-122's build tab: $(tab_opened)"
+  case $out in *'Picked up ABC-122 from mac-a'*'Starting ABC-122 here'*"Opened task 'abc-122-sliced' on branch feat/abc-122-sliced"*) ;;
+    *) fail "B's pickup did not say it started ABC-122: $out" ;; esac
+  case $out in *'no tab was opened'* | *'was not started'*) fail "B's pickup said ABC-122 did not start: $out" ;; esac
+  [ "$(b_q "select step || ' ' || status from handoffs where card = 'ABC-122' order by id desc limit 1")" = 'start done' ] ||
+    fail "B did not record ABC-122's start: $(b_q "select step, status from handoffs where card = 'ABC-122'")"
+}
+
+# B's pickup of a sliced card A approved and released starts each sub-issue
+# that needs no other slice, ABC-123, with its task and build tab, and
+# leaves the one that needs it, ABC-124, which ABC-123 blocks, held, as
+# task start holds it, with no task, for ocnus's watch on B to start once
+# ABC-123 is done.
+case_pickup_starts_each_released_sub_issue_that_needs_no_other() {
+  approved_demo '{"ABC-123":"Backlog","ABC-124":"Backlog"}' 'ABC-123 ABC-124'
+  local out tasks=$TMP/b/spaces/demo/tasks
+  b_repo
+  typed_card_answer ABC-122 '{"ABC-123":"Backlog","ABC-124":"Backlog"}' > "$TMP/linear/card.json"
+  blocked_card_answer ABC-123 'First slice' feat Backlog '{}' ABC-122 > "$TMP/linear/card-ABC-123.json"
+  blocked_card_answer ABC-124 'Second slice' feat Backlog '{"ABC-123":{"status":"Backlog","parent":"ABC-122"}}' ABC-122 \
+    > "$TMP/linear/card-ABC-124.json"
+  tab_closed
+  "$E" task handover demo ABC-122 >/dev/null 2>&1 || fail "A's handover exited non-zero"
+  : > "$TMP/hc-calls.log"; : > "$TMP/herdr-calls.log"
+  out=$(as_b task pickup demo ABC-122 2>&1) || fail "B's pickup exited non-zero: $out"
+  [ "$(git -C "$tasks/abc-123-first-slice/api" branch --show-current 2>&1)" = feat/abc-123-first-slice ] ||
+    fail "B's pickup did not make ABC-123's task on its branch: $(ls -A "$tasks" 2>&1) $out"
+  [ "$(tab_calls)" = 1 ] && [ "$(tab_opened | jq -r '.argv | join(" ")')" = '/bin/sh -c ocnus task build demo ABC-123' ] ||
+    fail "B's pickup did not open ABC-123's build tab alone: $(tab_calls) $(tab_opened)"
+  [ -z "$(ls -d "$tasks"/abc-124-* "$tasks"/abc-122-* 2>/dev/null)" ] ||
+    fail "B's pickup made a task for ABC-124 or ABC-122: $(ls -A "$tasks")"
+  case $out in
+    *'Starting ABC-123, a slice of ABC-122, here'*"Opened task 'abc-123-first-slice'"*'Starting ABC-124, a slice of ABC-122, here'*'ABC-124 is held: a card that blocks it is not done yet, so no task was made for it.'*'blocker   ABC-123, in Backlog, blocks ABC-124'*) ;;
+    *) fail "B's pickup did not start ABC-123 and hold ABC-124: $out" ;;
+  esac
+  case $out in *'was not started'*) fail "B's pickup said a sub-issue stopped: $out" ;; esac
 }
 
 # A pickup on B that stopped once it held the card, before its hand-offs
@@ -1875,12 +1946,12 @@ summary: Built the export.'
   [ ! -e "$BB" ] || fail "B made a task for the card it refused: $(ls -A "$BB" 2>&1)"
 }
 
-# A slice in a stack of slices is refused by task handover
-# (handover_stacked), and a machine that took one would have no record of
-# its stack. So each hand-off on A writes why in the attachment's stack, and
-# B's take refuses the card with that reason, changing nothing: both for a
-# slice stacked on the slice below and for the slice below another. Once the
-# card is in no stack, A's next hand-off drops the field.
+# A machine that took a slice in a stack of slices would have no record of
+# its stack, which only a handover of the stack carries. So each hand-off on
+# A writes why in the attachment's stack (stack_said), and B's take refuses
+# the card with that reason, changing nothing: both for a slice stacked on
+# the slice below and for the slice below another. Once the card is in no
+# stack, A's next hand-off drops the field.
 case_take_refuses_a_stacked_slice() {
   build_handover_demo
   local stack
@@ -1894,10 +1965,10 @@ status: done
 next: review
 summary: Built the export.'
   stack=$(jq -r '.stack // ""' <<< "$(kept)")
-  [ "$stack" = 'ABC-122 is stacked on ABC-121, and task handover does not hand over a slice in a stack of slices, for now (see: ocnus task stack demo ABC-122).' ] ||
+  [ "$stack" = 'ABC-122 is in a stack of slices with ABC-121 (see: ocnus task stack demo ABC-122).' ] ||
     fail "A's hand-off did not write in Linear that ABC-122 is stacked on ABC-121: $(kept)"
   refused b "ABC-122 is in a stack of slices on mac-a, as its last hand-off there wrote in Linear at " pickup demo ABC-122 --take
-  refused b "$stack Nor does task pickup take a slice in a stack of slices, for now:" pickup demo ABC-122 --take
+  refused b "$stack Nor does task pickup take a slice of a stack that was not handed over whole, for now:" pickup demo ABC-122 --take
   [ ! -e "$BB" ] || fail "B made a task for the stacked slice: $(ls -A "$BB" 2>&1)"
   a_q "update stacks set card = 'ABC-123', below = 'ABC-122'" >/dev/null
   a_hands 'step: review
@@ -1905,11 +1976,9 @@ status: done
 next: pr
 summary: Every Done when item is met.'
   stack=$(jq -r '.stack // ""' <<< "$(kept)")
-  case $stack in
-    'ABC-122 is the slice below another in a stack of slices: ABC-123 is stacked on it'*) ;;
-    *) fail "A's hand-off did not write in Linear that ABC-123 is stacked on ABC-122: $(kept)" ;;
-  esac
-  refused b "$stack Nor does task pickup take a slice in a stack of slices, for now:" pickup demo ABC-122 --take
+  [ "$stack" = 'ABC-122 is in a stack of slices with ABC-123 (see: ocnus task stack demo ABC-122).' ] ||
+    fail "A's hand-off did not write in Linear that ABC-123 is stacked on ABC-122: $(kept)"
+  refused b "$stack Nor does task pickup take a slice of a stack that was not handed over whole, for now:" pickup demo ABC-122 --take
   [ ! -e "$BB" ] || fail "B made a task for the slice below: $(ls -A "$BB" 2>&1)"
   a_q "delete from stacks" >/dev/null
   a_hands 'step: review
@@ -1918,6 +1987,293 @@ next: pr
 summary: Reviewed it again.'
   [ "$(jq -c '[.step, (.log | fromjson | last | .summary), has("stack")]' <<< "$(kept)")" = '["review","Reviewed it again.",false]' ] ||
     fail "A's hand-off once the card is in no stack did not drop the stack from Linear: $(kept)"
+}
+
+# --- tasks: handing a stack of slices over -----------------------------------
+
+# Record a hand-off of the card $1 of demo straight into A's store: the step
+# $2, the status $3, what comes next $4, and the question $5, each left
+# empty when it is not given. None of them may hold a '.
+#   slice_row <card> <step> <status> [<next>] [<question>]
+slice_row() {
+  a_q "insert into handoffs (at, space, card, step, status, next, summary, question, options)
+    values ('$(date -u +%Y-%m-%dT%H:%M:%SZ)', 'demo', '$1', '$2', '$3', nullif('${4:-}', ''), 'Did the $2 step.',
+      nullif('${5:-}', ''), case when '${5:-}' = '' then null else 'merged | stop here' end);" >/dev/null ||
+    fail "could not record $1's $2 row on A"
+}
+
+# A stack of three slices of ABC-100 on A, as handover_demo sets the two
+# machines up, with stacking on in each and each tab closed. ABC-121 is at
+# the bottom, on S1, its task's worktree SA1 cut from origin's main once
+# ABC-120, the slice below it, had merged; ABC-122 is on S2, its worktree
+# SA2 cut from S1; and ABC-123 is on S3, its worktree SA3 cut from S2; each
+# with a commit of its own. ABC-121's and ABC-122's branches are on origin,
+# with their pull requests waiting on the human, and ABC-123 has built, with
+# review next. The stacks table has each slice on the slice below, as a
+# stacked start records it, ABC-121 on main. The space has the repo api on
+# each machine, A's at ~/Dev/api and B's at $TMP/b-dev/api, both cloned from
+# one bare origin, ORIGIN, which each reaches as GitHub's acme/api. SB1, SB2
+# and SB3 are where B's worktrees go.
+stack_handover_demo() {
+  local r c
+  handover_demo
+  tab_closed
+  git config --global user.name t
+  git config --global user.email t@t
+  a_q "delete from handoffs where card = 'ABC-122'" >/dev/null
+  make_git_repo "$HOME/Dev/api"
+  ORIGIN=$HOME/Dev/api.origin.git
+  git clone -q "$ORIGIN" "$TMP/b-dev/api" || fail "could not clone api for B"
+  for r in "$HOME/Dev/api" "$TMP/b-dev/api"; do
+    git -C "$r" config "url.$ORIGIN.insteadOf" https://github.com/acme/api.git
+    git -C "$r" remote set-url origin https://github.com/acme/api.git
+  done
+  "$E" space add demo "$HOME/Dev/api" >/dev/null || fail "space add exited non-zero on A"
+  as_b space add demo "$TMP/b-dev/api" >/dev/null || fail "space add exited non-zero on B"
+  "$E" stack on >/dev/null || fail "could not turn stacking on on A"
+  as_b stack on >/dev/null || fail "could not turn stacking on on B"
+  S1=feat/abc-121-first-slice S2=feat/abc-122-second-slice S3=feat/abc-123-third-slice
+  SA1=$P/demo/tasks/abc-121-first-slice/api SA2=$P/demo/tasks/abc-122-second-slice/api SA3=$P/demo/tasks/abc-123-third-slice/api
+  SB1=$TMP/b/spaces/demo/tasks/abc-121-first-slice/api SB2=$TMP/b/spaces/demo/tasks/abc-122-second-slice/api
+  SB3=$TMP/b/spaces/demo/tasks/abc-123-third-slice/api
+  git -C "$HOME/Dev/api" worktree add -q --no-track -b "$S1" "$SA1" origin/main || fail "could not make ABC-121's task"
+  commit_in "$SA1" one.txt 'feat: the first slice'
+  git -C "$SA1" push -q -u origin "$S1" || fail "could not push $S1"
+  git -C "$HOME/Dev/api" worktree add -q --no-track -b "$S2" "$SA2" "$S1" || fail "could not make ABC-122's task"
+  commit_in "$SA2" two.txt 'feat: the second slice'
+  git -C "$SA2" push -q -u origin "$S2" || fail "could not push $S2"
+  git -C "$HOME/Dev/api" worktree add -q --no-track -b "$S3" "$SA3" "$S2" || fail "could not make ABC-123's task"
+  commit_in "$SA3" three.txt 'feat: the third slice'
+  slice_row ABC-120 pr done merged
+  for c in ABC-121 ABC-122 ABC-123; do
+    slice_row "$c" breakdown done start
+    slice_row "$c" start done refresh
+    slice_row "$c" build done review
+  done
+  slice_row ABC-121 pr needs-human '' 'Merge https://github.com/acme/api/pull/7.'
+  slice_row ABC-122 pr needs-human '' 'Merge https://github.com/acme/api/pull/8.'
+  a_q "create table if not exists stacks (space text not null, card text not null, repo text not null,
+      below text not null, base text not null, sha text not null, at text not null, onto text, lease text,
+      primary key (space, card, repo));
+    insert into stacks (space, card, repo, below, base, sha, at) values
+      ('demo', 'ABC-121', 'api', 'ABC-120', 'main', '$(head_of "$HOME/Dev/api" origin/main)', '2026-12-01T09:30:00Z'),
+      ('demo', 'ABC-122', 'api', 'ABC-121', '$S1', '$(head_of "$SA1")', '2026-12-01T09:40:00Z'),
+      ('demo', 'ABC-123', 'api', 'ABC-122', '$S2', '$(head_of "$SA2")', '2026-12-01T09:50:00Z');" >/dev/null
+  : > "$TMP/hc-calls.log"; : > "$TMP/herdr-calls.log"
+}
+
+# The metadata of the ocnus attachment the stand-in Linear keeps for the
+# card $1, as JSON, or nothing.
+kept_of() { cat "$TMP/linear/attachment-$1.json" 2>/dev/null; }
+
+# What `task stack demo <card> --json` says of each slice, on A, or with b
+# as $1, on B, a line each.
+stacks_on() {
+  local c
+  for c in ABC-121 ABC-122 ABC-123; do
+    if [ "$1" = b ]; then as_b task stack demo "$c" --json 2>&1; else "$E" task stack demo "$c" --json 2>&1; fi
+  done
+}
+
+# Handing over the slice in the middle of a stack hands over every slice of
+# it that has not ended, the bottom first: each slice's commits that origin
+# lacks go to its wip ref, each attachment reads released by A with the
+# slice's whole log, its repos and the stack's record, which names the
+# three slices and the slice's own rows, each slice's latest row is its
+# handover, and each task is thrown away. ABC-120, the slice below that has
+# merged, is left as it was, and nothing is written for it, but ABC-121's
+# attachment carries its merge, as A recorded it. Then A's watch
+# leaves the stack alone: a pass rebases, pushes and moves nothing, wakes no
+# agent and records nothing, with stacking on.
+case_handover_of_a_slice_hands_over_the_whole_stack() {
+  stack_handover_demo
+  local out c n heads before
+  heads="$(head_of "$SA1") $(head_of "$SA2") $(head_of "$SA3")"
+  before=$(a_q "select count(*) from handoffs where card = 'ABC-120'")
+  out=$("$E" task handover demo ABC-122 2>&1) || fail "task handover exited non-zero: $out"
+  case $out in
+    'Handing over the stack of ABC-121, ABC-122 and ABC-123 from mac-a, as ABC-122 is in it'*'Handed over ABC-121'*'Handed over ABC-122'*'Handed over ABC-123'*'ocnus task pickup <space> ABC-122, which picks up every slice of it') ;;
+    *) fail "did not say it handed over each slice of the stack, the bottom first: $out" ;;
+  esac
+  [ "$(attachments_sent | jq -r '.issueId' | paste -sd' ' -)" = 'ABC-121 ABC-122 ABC-123' ] ||
+    fail "did not write each slice's attachment once, the bottom first: $(attachments_sent | jq -c '.issueId')"
+  n=0
+  for c in ABC-121 ABC-122 ABC-123; do
+    n=$((n + 1))
+    [ "$(jq -c '[.machine, .released, .stack.cards, (.stack.rows | map(.below)), (.log | fromjson | map(.step))]' <<< "$(kept_of "$c")" 2>&1)" = \
+      "$(jq -cn --arg c "$c" '["mac-a", true, ["ABC-121", "ABC-122", "ABC-123"],
+        [{"ABC-121": "ABC-120", "ABC-122": "ABC-121", "ABC-123": "ABC-122"}[$c]],
+        (if $c == "ABC-123" then ["breakdown", "start", "build"] else ["breakdown", "start", "build", "pr"] end)]')" ] ||
+      fail "$c's attachment does not read released by mac-a, with the stack, its row and its log: $(kept_of "$c")"
+    [ "$(jq -r '.repos[0].head' <<< "$(kept_of "$c")")" = "$(cut -d' ' -f"$n" <<< "$heads")" ] ||
+      fail "$c's attachment does not name its commit: $(kept_of "$c")"
+    [ "$(jq -c '.stack.merged | map([.card, .row.next])' <<< "$(kept_of "$c")")" = \
+      "$(if [ "$c" = ABC-121 ]; then echo '[["ABC-120","merged"]]'; else echo '[]'; fi)" ] ||
+      fail "$c's attachment does not carry the merge of its slice below alone when it has merged: $(kept_of "$c")"
+    [ "$(a_q "select step || ' ' || status from handoffs where card = '$c' order by id desc limit 1")" = 'handover done' ] ||
+      fail "$c's latest row is not its handover: $(a_q "select step, status from handoffs where card = '$c'")"
+  done
+  [ "$(origin_refs refs/ocnus)" = "refs/ocnus/wip/$S3 $(cut -d' ' -f3 <<< "$heads")" ] ||
+    fail "origin does not have ABC-123's work alone at its wip ref: $(origin_refs refs/ocnus)"
+  [ ! -e "$P/demo/tasks/abc-121-first-slice" ] && [ ! -e "$P/demo/tasks/abc-122-second-slice" ] &&
+    [ ! -e "$P/demo/tasks/abc-123-third-slice" ] || fail "a slice's task is still there: $(ls -A "$P/demo/tasks" 2>&1)"
+  [ "$(a_q "select count(*) from handoffs where card = 'ABC-120'")" = "$before" ] && [ -z "$(kept_of ABC-120)" ] ||
+    fail "something was recorded or written of ABC-120, which has merged"
+
+  # A's watch, with stacking on, leaves the stack alone.
+  stub_gh
+  : > "$TMP/hc-calls.log"
+  before=$(a_q "select count(*) from handoffs")
+  heads=$(git -C "$ORIGIN" for-each-ref --format='%(refname) %(objectname)')
+  out=$(HC_TERMINAL_ID=t9 "$E" task merges --once 2>&1) || fail "A's pass exited non-zero: $out"
+  [ "$(git -C "$ORIGIN" for-each-ref --format='%(refname) %(objectname)')" = "$heads" ] ||
+    fail "A's pass pushed something: $(git -C "$ORIGIN" for-each-ref)"
+  [ "$(a_q "select count(*) from handoffs")" = "$before" ] || fail "A's pass recorded something: $out"
+  [ -z "$(sends)" ] || fail "A's pass woke an agent: $(sends)"
+  [ -z "$(gh_calls | grep '^pr edit ' || true)" ] || fail "A's pass moved a pull request: $(gh_calls)"
+}
+
+# A stack is handed over all or none: with an untracked file in the top
+# slice's task, a handover of the bottom slice is refused, naming the top
+# slice and the file, before any session is put away, with nothing pushed
+# or written in Linear and every task left as it was. --check of the bottom
+# slice says the same of the stack: refused, with the stack's slices and a
+# why that names the top slice under its ID. Once the file is gone, the
+# stack can go.
+case_handover_of_a_stack_is_all_or_nothing() {
+  stack_handover_demo
+  local out
+  echo notes > "$SA3/notes.txt"
+  rm -f "$TMP/curl-calls.log"
+  out=$("$E" task handover demo ABC-121 2>&1) && fail "task handover exited zero with the top slice not clean: $out"
+  case $out in
+    *"ABC-123's task, tasks/abc-123-third-slice, cannot be handed over as it is:"*'notes.txt'*'ABC-121 is in a stack of slices with ABC-122 and ABC-123, which is handed over whole, so no slice of it was handed over. Nothing was changed.') ;;
+    *) fail "did not refuse the stack, naming the top slice and the file: $out" ;;
+  esac
+  [ -z "$(attachments_sent)" ] || fail "wrote in Linear: $(attachments_sent)"
+  [ -z "$(origin_refs refs/ocnus)" ] || fail "pushed a wip ref: $(origin_refs refs/ocnus)"
+  [ -z "$(sends)" ] || fail "put a session away: $(sends)"
+  [ "$(a_q "select count(*) from handoffs where step = 'handover'")" = 0 ] || fail "recorded a handover"
+  [ -d "$SA1" ] && [ -d "$SA2" ] && [ -f "$SA3/notes.txt" ] || fail "did not leave every task as it was"
+  out=$("$E" task handover demo ABC-121 --check --json 2>&1) || fail "--check exited non-zero: $out"
+  [ "$(jq -c '[.card, .result, .stack]' <<< "$out" 2>&1)" = '["ABC-121","refused",["ABC-121","ABC-122","ABC-123"]]' ] ||
+    fail "--check of the bottom slice is not the stack's refusal: $out"
+  case $(jq -r '.why' <<< "$out") in
+    'ABC-123:'$'\n'"  ABC-123's task"*'notes.txt'*) ;;
+    *) fail "--check's why does not name the top slice under its ID: $out" ;;
+  esac
+  [ "$(jq -c '[.uncommitted[] | .path]' <<< "$out")" = "[\"$SA3\"]" ] ||
+    fail "--check's uncommitted does not name the top slice's worktree: $out"
+  out=$("$E" task handover demo ABC-121 --check 2>&1) || fail "--check exited non-zero: $out"
+  case $out in
+    'ABC-121 cannot be handed over now, nor can the rest of its stack, which is handed over whole:'*'stack     ABC-121, ABC-122 and ABC-123') ;;
+    *) fail "--check's words do not refuse the stack: $out" ;;
+  esac
+  rm "$SA3/notes.txt"
+  out=$("$E" task handover demo ABC-123 --check --json 2>&1) || fail "--check exited non-zero: $out"
+  [ "$(jq -c '[.result, .why, .stack]' <<< "$out")" = '["ready",null,["ABC-121","ABC-122","ABC-123"]]' ] ||
+    fail "--check of the top slice does not say the stack can go once the file is gone: $out"
+}
+
+# With --tell-agent, every slice's agents are judged before any is told:
+# with ABC-121's agent idle and its task not clean, and ABC-122's agent
+# waiting on a person, the handover of ABC-121 is refused, naming ABC-122,
+# with no message sent to any slice's agent, nothing pushed or written in
+# Linear, and every task left as it was.
+case_handover_tell_agent_judges_every_slice_first() {
+  stack_handover_demo
+  local out
+  echo notes > "$SA1/notes.txt"
+  core_terminals abc-121-first-slice:t1 abc-122-second-slice:t2
+  herdr_tabs abc-121-first-slice:t1 abc-122-second-slice:t2
+  close_term t1 idle
+  close_term t2 blocked
+  : > "$TMP/hc-calls.log"
+  out=$(HC_TERMINAL_ID=t7 "$E" task handover demo ABC-121 --tell-agent 2>&1) &&
+    fail "task handover --tell-agent exited zero with ABC-122's agent waiting on a person: $out"
+  case $out in
+    *"ABC-122's agent in t2 waits on a person in its tab abc-122-second-slice"*'Nothing was sent or changed.') ;;
+    *) fail "did not refuse the stack, naming ABC-122's agent: $out" ;;
+  esac
+  case $out in *'agent     told'*) fail "said it told an agent: $out" ;; esac
+  [ -z "$(sends)" ] || fail "sent a slice's agent something: $(sends)"
+  [ -z "$(attachments_sent)" ] || fail "wrote in Linear: $(attachments_sent)"
+  [ -z "$(origin_refs refs/ocnus)" ] || fail "pushed a wip ref: $(origin_refs refs/ocnus)"
+  [ "$(a_q "select count(*) from handoffs where step = 'handover'")" = 0 ] || fail "recorded a handover"
+  [ -f "$SA1/notes.txt" ] && [ -d "$SA2" ] && [ -d "$SA3" ] || fail "did not leave every task as it was"
+}
+
+# The pickup of any slice of a stack handed over picks up every slice: B
+# reads the three attachments in one question, makes each slice's task on
+# its branch at A's commits, the bottom first, ABC-121's and ABC-122's from
+# their branches on origin, tracking them, and ABC-123's from its wip ref,
+# holds each in Linear, imports each slice's log, records the stack and the
+# merge of ABC-120 below it, as A recorded it, which B's report and digest
+# leave out as A's, so that task stack on B says of each slice what A said,
+# deletes the wip ref and
+# opens each slice's tab. Then B's watch keeps the stack lined up: a commit
+# pushed to the bottom slice's branch reaches the slices above it at its
+# next pass, ABC-122's branch rebased onto it and pushed with lease, and
+# ABC-123's rebased onto ABC-122's.
+case_pickup_of_a_slice_picks_up_the_whole_stack() {
+  stack_handover_demo
+  local out want c heads w n tip
+  want=$(stacks_on a)
+  heads="$(head_of "$SA1") $(head_of "$SA2") $(head_of "$SA3")"
+  "$E" task handover demo ABC-122 >/dev/null 2>&1 || fail "task handover exited non-zero"
+  agent_stub claude
+  : > "$TMP/herdr-calls.log"; rm -f "$TMP/curl-calls.log"
+  out=$(as_b task pickup demo ABC-123 2>&1) || fail "task pickup exited non-zero: $out"
+  case $out in
+    'Picking up the stack of ABC-121, ABC-122 and ABC-123 from mac-a, as ABC-123 is in it'*"Making task 'abc-121-first-slice'"*"Making task 'abc-122-second-slice'"*"Making task 'abc-123-third-slice'"*'Picked up ABC-121'*'Picked up ABC-122'*'Picked up ABC-123'*) ;;
+    *) fail "did not say it picked up each slice of the stack, the bottom first: $out" ;;
+  esac
+  [ "$(curl_calls | grep -c 'issues(first' || true)" = 1 ] ||
+    fail "did not read the slices' attachments in one question: $(curl_calls)"
+  n=0
+  for w in "$SB1" "$SB2" "$SB3"; do
+    n=$((n + 1))
+    [ "$(head_of "$w" 2>&1)" = "$(cut -d' ' -f"$n" <<< "$heads")" ] || fail "B's $w is not at A's commit: $(git -C "$w" log --oneline -3 2>&1)"
+  done
+  [ "$(git -C "$SB2" rev-parse --abbrev-ref '@{upstream}' 2>&1)" = "origin/$S2" ] || fail "ABC-122's branch does not track origin's"
+  for c in ABC-121 ABC-122 ABC-123; do
+    [ "$(b_q "select step || ' ' || status from handoffs where card = '$c' order by id desc limit 1")" = \
+      "$(if [ "$c" = ABC-123 ]; then echo 'build done'; else echo 'pr needs-human'; fi)" ] ||
+      fail "B does not have $c's log: $(b_q "select step, status from handoffs where card = '$c'")"
+    [ "$(jq -c '[.machine, .released]' <<< "$(kept_of "$c")")" = '["mac-b",false]' ] || fail "B does not hold $c: $(kept_of "$c")"
+  done
+  [ "$(stacks_on b)" = "$want" ] || fail "task stack on B does not say what A said: $(stacks_on b), not $want"
+  [ "$(b_q "select step || ' ' || status || ' ' || next || ' ' || origin from handoffs where card = 'ABC-120'")" = 'pr done merged mac-a' ] ||
+    fail "B does not know that ABC-120, below the stack, has merged, as A recorded it: $(b_q "select * from handoffs where card = 'ABC-120'")"
+  # A's merge of ABC-120 is A's shipment: B's report and digest leave it out.
+  [ "$("$E" task report demo --json 2>&1 | jq -c '[.cards[].card]')" = '["ABC-120"]' ] ||
+    fail "A's report does not count ABC-120, whose merge A recorded: $("$E" task report demo --json 2>&1)"
+  [ "$(as_b task report demo --json 2>&1 | jq -c '[.cards[].card]')" = '[]' ] ||
+    fail "B's report counts a merge A recorded: $(as_b task report demo --json 2>&1)"
+  [ "$(as_b task digest demo "$(date -u +%Y-%m-%d)" --json 2>&1 | jq -c '[.cards[].card]')" = '[]' ] ||
+    fail "B's digest lists a merge A recorded: $(as_b task digest demo "$(date -u +%Y-%m-%d)" --json 2>&1)"
+  [ -z "$(origin_refs refs/ocnus)" ] || fail "the wip ref is still on origin: $(origin_refs refs/ocnus)"
+  [ "$(grep -c '^do tab\.new ' "$TMP/herdr-calls.log")" = 3 ] || fail "did not open a tab for each slice: $(cat "$TMP/herdr-calls.log")"
+
+  # B's watch: a commit pushed to the bottom slice's branch on origin.
+  tab_closed
+  stub_gh
+  gh_answers api "$(pr_all "$(pr_on "$S1" "$(pr_answer OPEN https://github.com/acme/api/pull/7 600)")" \
+    "$(pr_on "$S2" "$(pr_base "$S1" "$(pr_answer OPEN https://github.com/acme/api/pull/8 600)")")")"
+  git clone -q "$ORIGIN" "$TMP/elsewhere"
+  git -C "$TMP/elsewhere" checkout -q "$S1"
+  commit_in "$TMP/elsewhere" more.txt 'feat: more of the first slice'
+  git -C "$TMP/elsewhere" push -q origin "$S1" || fail "could not push to $S1"
+  tip=$(head_of "$TMP/elsewhere")
+  out=$(HC_TERMINAL_ID=t9 as_b task merges --once 2>&1) || fail "B's pass exited non-zero: $out"
+  git -C "$SB2" merge-base --is-ancestor "$tip" HEAD 2>/dev/null ||
+    fail "B's pass did not bring the change below into ABC-122: $out"
+  [ "$(git -C "$SB2" log --format=%s "$tip..HEAD")" = 'feat: the second slice' ] ||
+    fail "ABC-122 does not have its own commit alone on top of the change below: $(git -C "$SB2" log --oneline -4)"
+  [ "$(git -C "$ORIGIN" rev-parse "refs/heads/$S2")" = "$(head_of "$SB2")" ] ||
+    fail "B's pass did not push ABC-122's branch: $out"
+  git -C "$SB3" merge-base --is-ancestor "$(head_of "$SB2")" HEAD 2>/dev/null ||
+    fail "B's pass did not bring ABC-122's change into ABC-123: $out"
 }
 
 # --- tasks: a run that takes a card over from one that ended ---------------
@@ -2217,10 +2573,12 @@ case_handover_check_says_a_card_can_go() {
 # changes nothing: in a build card's task with no agent running, it names
 # each file that is changed, staged or untracked, in its answer's
 # uncommitted and in its why, and once they are gone, it says the card can
-# go, in its build phase; it refuses a card stacked on the slice below,
-# one with no hand-offs here, one that has ended and one handed over
-# already, as the handover does; and a card approved whose build phase has
-# not started can go, in its write-up phase, as its handover takes it.
+# go, in its build phase; it refuses a card stacked on a slice below
+# with no hand-offs here, naming that slice under its ID, as a stack is
+# handed over whole, one with no hand-offs here, one that has ended and one
+# handed over already, as the handover does; and a card approved whose
+# build phase has not started can go, in its write-up phase, as its
+# handover takes it.
 case_handover_check_names_why_a_card_cannot_go() {
   build_handover_demo
   local a=$HOME/.config/ocnus
@@ -2248,7 +2606,8 @@ case_handover_check_names_why_a_card_cannot_go() {
       primary key (space, card, repo));
     insert into stacks (space, card, repo, below, base, sha, at)
       values ('demo', 'ABC-122', 'api', 'ABC-121', 'feat/abc-121-first', 'abc', '2026-12-01T09:30:00Z');" >/dev/null
-  checked refused 'stacked on ABC-121'
+  checked refused 'ABC-121:'$'\n''  ABC-121 has no hand-offs recorded'
+  [ "$(jq -c '.stack' <<< "$CHECKED")" = '["ABC-121","ABC-122"]' ] || fail "the answer does not name the stack: $CHECKED"
   a_q "delete from stacks" >/dev/null
   handover_row "$a" breakdown done start
   checked ready
@@ -2678,9 +3037,14 @@ case_handover_tell_agent_refuses_with_no_agent() {
 
 # The agent in t1 of ABC-122's write-up tab writes its turn file when it is
 # sent the message, as its turn hooks would: stop at once, for a turn that
-# starts and ends between two looks, go, then stop a second later, for
-# one that takes a while, or go alone, for one that never marks its end,
-# as a turn interrupted with Esc, or a session that exits mid-turn.
+# starts and ends between two looks, go, for one that takes a while, then
+# stop once the handover first waits 5 seconds for its turn to end, so that
+# go is always seen first and stop at a later look, or go alone, for one
+# that never marks its end, as a turn interrupted with Esc, or a session
+# that exits mid-turn. With go-stop, the stand-in for `sleep` logs the
+# seconds it was given, as stub_sleep's does, and returns at once, and the
+# stop it writes is stamped with the second that wait would end in, 5 on
+# from now, so that the turn ends in a later second than the one before.
 #   agent_turns <stop | go-stop | go>
 agent_turns() {
   local file
@@ -2692,29 +3056,51 @@ if [ "\$1" = send ] && [ "\${3:-}" != /exit ]; then
   '$TMP/bin/hc-before-turn' "\$@" || exit
   case $1 in
     stop) printf 'stop %s t1\n' "\$(date +%s)" > '$file' ;;
-    go) printf 'go %s t1\n' "\$(date +%s)" > '$file' ;;
-    go-stop)
-      printf 'go %s t1\n' "\$(date +%s)" > '$file'
-      ( sleep 1; printf 'stop %s t1\n' "\$(date +%s)" > '$file' ) > /dev/null 2>&1 &
-      ;;
+    go | go-stop) printf 'go %s t1\n' "\$(date +%s)" > '$file' ;;
   esac
   exit 0
 fi
 exec '$TMP/bin/hc-before-turn' "\$@"
 END
   chmod +x "$TMP/bin/hc"
+  [ "$1" = go-stop ] || return 0
+  cat > "$TMP/bin/sleep" <<END
+#!/usr/bin/env bash
+if [ "\$*" = 5 ] && ! grep -qx 5 '$TMP/sleep-calls.log' 2> /dev/null; then
+  printf 'stop %s t1\n' "\$((\$(date +%s) + 5))" > '$file'
+fi
+echo "\$*" >> '$TMP/sleep-calls.log'
+END
+  chmod +x "$TMP/bin/sleep"
+}
+
+# The clock held in the second this is called in: a stand-in for `date`
+# that answers `date +%s` with that second, as a run on a fast machine sees
+# a handover's quick steps all fall in one second, and runs the real one
+# for anything else, as stub_host's does.
+clock_held() {
+  printf '#!/usr/bin/env bash\nif [ "$*" = +%%s ]; then echo %s; exit 0; fi\nexec /bin/date "$@"\n' \
+    "$(/bin/date +%s)" > "$TMP/bin/date"
+  chmod +x "$TMP/bin/date"
 }
 
 # An agent that reports no status to Herdr, at rest by its turn file, is
 # told, and the handover sees it start on the message by its turn file,
 # which says go, as hc says nothing of its turn, then waits for its turn
 # file to say stop before it puts the session away and hands the card over.
+# The clock is held in one second, as a fast machine runs the handover's
+# looks, so the told turn's stop is stamped with the second its wait ends
+# in: a stop written in the same second as the one before it is the same
+# line, which the handover reads as no turn at all (turn_moved, in
+# cli/lib/turns.sh), and no real agent's turn on the message ends in the
+# second its last turn ended.
 case_handover_tell_agent_waits_on_an_agent_that_reports_no_status() {
   handover_demo
   local out
   close_term t1 claude:ABC-122:write-up
   close_term t1 claude:ABC-122:write-up after-send
   close_term t1 shell after-send.next
+  clock_held
   turn_at ABC-122 write-up stop t1
   agent_turns go-stop
   out=$("$E" task handover demo ABC-122 --tell-agent 2>&1) || fail "task handover --tell-agent exited non-zero: $out"
@@ -2722,6 +3108,7 @@ case_handover_tell_agent_waits_on_an_agent_that_reports_no_status() {
     *'agent     told t1'*'waiting for the turn in t1 to end, as its agent reports no status to Herdr'*'Handed over ABC-122'*) ;;
     *) fail "did not tell the agent, wait for its turn to end, then hand the card over: $out" ;;
   esac
+  [ "$(sleeps | tr ' ' '\n' | grep -cx 5)" = 1 ] || fail "did not wait once for the turn to end: $(sleeps)"
   message_says "$(message_sent)" write-up
   [ "$(sends | sed 's/^send t1 ocnus-handover: .*/send t1 <the message>/')" = 'send t1 <the message>
 send t1 /exit' ] || fail "did not send the message, then /exit: $(sends)"
