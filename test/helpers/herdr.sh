@@ -61,8 +61,11 @@ EOF
 #                    started running. When $TMP/hc-send-turn-<t> is there,
 #                    holding the path of a turn file, a send writes go into
 #                    that file, as from <t>, as an agent that took the text
-#                    as its prompt does through its turn hooks. A send
-#                    fails, as hc refusing it, with hc's reason, while
+#                    as its prompt does through its turn hooks. A send then
+#                    moves .after-send.next.json, when it is there, to
+#                    .after-send.json, for the send after it, as for a
+#                    message that starts a turn before /exit ends it.
+#                    A send fails, as hc refusing it, with hc's reason, while
 #                    $TMP/hc-send-fails exists.
 #                    Otherwise it prints hc's result, whose started, whether
 #                    the agent began a turn on the text, is true while
@@ -151,6 +154,8 @@ case $1 in
     if [ "$1" = send ] && [ -f "$T/hc-send-turn-${2:-}" ]; then
       printf 'go %s %s\n' "$(date +%s)" "$2" > "$(cat "$T/hc-send-turn-$2")"
     fi
+    [ "$1" != send ] || [ ! -f "$T/hc-get-${2:-}.after-send.next.json" ] ||
+      mv "$T/hc-get-$2.after-send.next.json" "$T/hc-get-$2.after-send.json"
     if [ "$1" = send ]; then
       started=false
       [ ! -e "$T/hc-send-starts" ] || started=true

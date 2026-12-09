@@ -81,6 +81,20 @@
 # chat can say what else the other machine could take. Without --check, a
 # handover takes the one card it is given, and no form hands over more.
 #
+# `task handover <space> <card> --tell-agent` tells the card's agent first,
+# for a card whose agent is mid-turn or whose task has changes not committed,
+# which --check calls agent (handover_tell): it sends the agent the fixed
+# message of prompts/task-handover.md, which says the card is moving to
+# another machine, that this is no step's hand-off, so that it records
+# none, and to stop its test runs, commit a build card's changes and end its
+# turn. A build card's changes not committed, when they are all that is
+# wrong with its task, no longer stop it then. The run goes on as without
+# it: it waits for that turn to end, puts the session away, and checks the
+# card and its task again, so that an agent that did not commit leaves the
+# card on this machine. It refuses, having sent nothing, a card with no
+# agent running, and one whose agent waits on a person, hit an error or
+# cannot be read.
+#
 # `task pickup <space> <card>` reads the attachment, and refuses a card that
 # has none, which was never handed over, one that has ended, and one another
 # machine holds and has not released, naming that machine and when it last
@@ -167,7 +181,7 @@
 # committed: handover refuses a change or an untracked file, and an ignored
 # file stays behind.
 
-HANDOVER_USAGE='usage: ocnus task handover <space> <card>, or: ocnus task handover <space> [<card>] --check [--json], or: ocnus task handover --all --check [--json]'
+HANDOVER_USAGE='usage: ocnus task handover <space> <card> [--tell-agent], or: ocnus task handover <space> [<card>] --check [--json], or: ocnus task handover --all --check [--json]'
 # A commit's full name, as git gives it, SHA-1 or SHA-256: each digit
 # spelled out, since a range lets other characters through in some locales.
 HANDOVER_COMMIT_RE='^[0123456789abcdef]{40}([0123456789abcdef]{24})?$'
@@ -840,6 +854,133 @@ handover_check_all() {
   [ "$EACH_LISTED" != 0 ] || each_none 'No card to check for a handover'
 }
 
+# The message `task handover --tell-agent` sends a card's agent, from
+# prompts/task-handover.md: its part before the first heading, with the
+# card in place of {card}, and in place of {commit} the part under its
+# build heading for a card in its build phase, whose task's changes have to
+# be committed to travel, or nothing for any other. It is one line, its
+# lines joined with a space, as hc sends it as typed, where a line break
+# would end the message early. It fails when the file is missing.
+#   handover_message <card ID, in upper case> <research | write-up | build>
+HANDOVER_PROMPT=$REPO/prompts/task-handover.md
+handover_message() {
+  local card=$1 kind=$2 text commit=''
+  [ -f "$HANDOVER_PROMPT" ] || return 1
+  text=$(LC_ALL=C awk '/^## / { part = substr($0, 4); next } part == ""' "$HANDOVER_PROMPT")
+  [ "$kind" != build ] ||
+    commit=$(LC_ALL=C awk '/^## / { part = substr($0, 4); next } part == "build"' "$HANDOVER_PROMPT")
+  text=$(restart_fill "$text" commit "$commit")
+  text=$(restart_fill "$text" card "$card")
+  printf '%s' "$text" | tr '\n' ' ' | tr -s ' ' | sed -e 's/^ //' -e 's/ $//'
+}
+
+# Seconds `task handover --tell-agent` waits for an agent whose turn had
+# ended to start on the message it was sent.
+HANDOVER_TELL_WAIT=15
+HANDOVER_TELL_TURN_WAIT=300
+
+# Tell a card's agent that its card is moving to another machine, before
+# `task handover --tell-agent` puts its session away: send the message of
+# handover_message to each terminal of the session's tabs whose agent runs,
+# as `task close` finds them and judges each (close_terms and close_doing,
+# in close.sh), with hc send as ocnus's other messages to an agent go
+# (agent_wake, in merges.sh), so that it arrives as a message from the
+# terminal this runs in. An agent mid-turn takes it as its turn goes on.
+# One whose turn had ended is waited on until it starts on it, up to
+# HANDOVER_TELL_WAIT seconds, as an answer is (answer_send, in asks.sh):
+# as hc says working or blocked, or as its turn file says go or stop,
+# written from its terminal since the message was sent (turn_moved, in
+# turns.sh), for an agent that reports no status to Herdr and for a turn
+# that starts and ends between two looks. One that reports no status is
+# then waited on until its turn file says stop, since the close that
+# follows reads it as at rest only once its turn has ended (close_doing),
+# for as long as hc still reads it as an agent mid-turn that reports no
+# status, up to HANDOVER_TELL_TURN_WAIT seconds: one whose session exited
+# mid-turn, back at its shell, is left to the close, as is one that
+# reports a status now, and a turn interrupted with Esc, which marks no
+# end, stops the handover once the time is up. It sends nothing, and
+# stops, when no agent of the card's runs, when one waits on a person, hit
+# an error, or runs a program that reports no status or that hc cannot
+# answer for, and when this runs in a terminal of the card's tab, where the
+# handover would wait on its own turn.
+#   handover_tell <space> <the space's folder> <card ID, in upper case> <research | write-up | build>
+handover_tell() {
+  local name=$1 dir=$2 card=$3 kind=$4 low phase msg t at i n why doing got sent before
+  local told=() waits=() quiet=()
+  low=$(printf '%s' "$card" | tr '[:upper:]' '[:lower:]')
+  command -v jq >/dev/null 2>&1 ||
+    die "jq is not installed, so $card's agent could not be found to tell it. Nothing was sent or changed."
+  have_hc || die "Herdr's hc is not installed, so $card's agent could not be found to tell it. Nothing was sent or changed."
+  msg=$(handover_message "$card" "$kind") && [ -n "$msg" ] ||
+    die "the message for $card's agent is missing from $HANDOVER_PROMPT, so it could not be told. Nothing was sent or changed."
+  agents_read "$name" "$dir"
+  [ "$AGENTS_ON" = 1 ] ||
+    die "neither herdr-core nor the Herdr app could list the tabs of the space for '$name', so $card's agent could not be found to tell it. Nothing was sent or changed."
+  close_terms "$card" "$low" "$kind"
+  phase=$(close_phase "$kind")
+  # Each terminal judged before anything is sent, so that a tab with one
+  # the handover would refuse is told nothing.
+  for ((i = 0; i < ${#CLOSE_TERMS[@]}; i++)); do
+    t=${CLOSE_TERMS[$i]} at=${CLOSE_INTAB[$i]}
+    [ "$t" != "${HC_TERMINAL_ID:-}" ] ||
+      die "this runs in $card's $kind tab $at, in $t, where a handover would wait on its own turn: run it from another terminal. Nothing was sent or changed."
+    got=$(hc_cmd get "$t" --json 2>/dev/null) || got=''
+    doing=$(close_doing_in "$got" "$t" "$name" "$card" "$phase")
+    case $doing in
+      working) told+=("$t") ;;
+      idle | done)
+        told+=("$t") waits+=("$t")
+        [ "$(printf '%s' "$got" | jq -r '.status == null' 2>/dev/null)" != true ] || quiet+=("$t")
+        ;;
+      none) ;;
+      blocked)
+        die "$card's agent in $t waits on a person in its tab $at, so it cannot take the message: answer it there first. Nothing was sent or changed."
+        ;;
+      error)
+        die "$card's agent in $t hit an error in its tab $at, so it cannot take the message: see to it there first. Nothing was sent or changed."
+        ;;
+      *)
+        die "$t, in $card's tab $at, runs a program that reports no status, or hc cannot answer for it, so $card's agent could not be told. Nothing was sent or changed."
+        ;;
+    esac
+  done
+  if [ "${#told[@]}" = 0 ]; then
+    [ "$kind" != build ] ||
+      die "no agent of $card's is running in its build tab, so there is none to tell, and none to commit what its task has not committed. Nothing was sent or changed."
+    die "no agent of $card's is running in its $kind tab, so there is none to tell. Nothing was sent or changed."
+  fi
+  sent=$(date +%s) before=$(turn_line "$name" "$card" "$phase")
+  for t in "${told[@]}"; do
+    why=$(hc_cmd send "$t" "$msg" 2>&1 >/dev/null) || {
+      why=$(hc_reason "$why")
+      die "hc did not send the message to $card's agent in $t${why:+ ($why)}, so $card was not handed over. Nothing was written in Linear, and $card stays on this machine."
+    }
+    say "  agent     told $t that $card is moving to another machine"
+  done
+  for t in ${waits[@]+"${waits[@]}"}; do
+    n=0
+    while :; do
+      case $(close_doing "$t" "$name" "$card" "$phase") in working | blocked) break ;; esac
+      ! turn_moved "$name" "$card" "$phase" "$t" "$sent" "$before" go stop || break
+      [ "$n" -lt "$HANDOVER_TELL_WAIT" ] ||
+        die "the message was sent to $card's agent in $t, but the agent has not started on it after $HANDOVER_TELL_WAIT seconds, so $card was not handed over. Look in its tab: the message may still be in its prompt box. Nothing was written in Linear, and $card stays on this machine."
+      sleep 1 || die "stopped while waiting for $card's agent in $t to start on the message. Nothing was written in Linear, and $card stays on this machine."
+      n=$((n + 1))
+    done
+  done
+  for t in ${quiet[@]+"${quiet[@]}"}; do
+    say "  agent     waiting for the turn in $t to end, as its agent reports no status to Herdr"
+    n=0
+    until turn_moved "$name" "$card" "$phase" "$t" "$sent" "$before" stop; do
+      [ "$(close_doing "$t" "$name" "$card" "$phase")" = unknown ] || break
+      [ "$n" -lt "$HANDOVER_TELL_TURN_WAIT" ] ||
+        die "the turn of $card's agent in $t has not ended $HANDOVER_TELL_TURN_WAIT seconds after it started on the message, as its turn hooks mark it, and the agent reports no status to Herdr, so $card was not handed over: a turn interrupted with Esc marks no end. Look in its tab. Nothing was written in Linear, and $card stays on this machine: run this again once its agent is at rest."
+      sleep 5 || die "stopped while waiting for the turn of $card's agent in $t to end. Nothing was written in Linear, and $card stays on this machine."
+      n=$((n + 5))
+    done
+  done
+}
+
 # Hand a card over to another machine: check it, and that no other machine
 # has taken it in Linear, put its session away, check both again and push a
 # build card's work to origin's wip refs, write the attachment as released
@@ -853,14 +994,19 @@ handover_check_all() {
 # the attachment, it writes nothing over it, since it would lose them.
 # With --check, it only says whether the card can be handed over now, and
 # changes nothing (handover_check).
+# With --tell-agent, it tells the card's agent first, once no check stands
+# in the way but the agent (handover_tell), and a build card's changes not
+# committed, when they are all that is wrong with its task, are for that
+# agent to commit.
 task_handover() {
-  local name='' card='' check=0 json=0 all=0 a dir me low step='' status='' next='' kind='' at log meta back
+  local name='' card='' check=0 json=0 all=0 tell=0 a dir me low step='' status='' next='' kind='' at log meta back
   local repos='[]' i=0 f='' branch='' wip='' on='' old='' over=false unread=0 n=0
   for a in "$@"; do
     case $a in
       --check) check=1 ;;
       --json) json=1 ;;
       --all) all=1 ;;
+      --tell-agent) tell=1 ;;
       -*) die "unknown option for task handover: $a. $HANDOVER_USAGE" ;;
       *)
         n=$((n + 1))
@@ -873,6 +1019,7 @@ task_handover() {
     esac
   done
   [ "$json" = 0 ] || [ "$check" = 1 ] || die "--json goes with --check alone. $HANDOVER_USAGE"
+  [ "$tell" = 0 ] || [ "$check" = 0 ] || die "--tell-agent hands the card over, and --check changes nothing: give one of them. $HANDOVER_USAGE"
   # Every card of a space, or of every space, is only ever checked: a
   # handover takes the one card it is given.
   if [ "$all" = 1 ]; then
@@ -899,9 +1046,11 @@ task_handover() {
   handover_state "$name" "$card" || die "$HANDOVER_WHY Nothing was changed."
   kind=$HANDOVER_KIND
   # A build card's work is in its task, which has to be one that can travel
-  # whole, before its agent is touched.
-  [ "$kind" != build ] || handover_build_check "$name" "$dir" "$card" ||
-    die "$HANDOVER_WHY"$'\n'"Nothing was changed."
+  # whole, before its agent is touched, but for changes not committed that
+  # the agent is to be told to commit.
+  if [ "$kind" = build ] && ! handover_build_check "$name" "$dir" "$card"; then
+    [ "$tell" = 1 ] && [ "$HANDOVER_DIRTY_ONLY" = 1 ] || die "$HANDOVER_WHY"$'\n'"Nothing was changed."
+  fi
   # The log the attachment carries is read from columns a store made before
   # handovers has only once store_ready has added them.
   store_ready ||
@@ -920,6 +1069,9 @@ task_handover() {
   old=$HOLDER_META unread=$HOLDER_UNREAD
 
   say "Handing $card over from $me"
+  # The agent is told before its session is put away, so that the turn the
+  # close waits on is the one in which it commits and stops.
+  [ "$tell" = 0 ] || handover_tell "$name" "$dir" "$card" "$kind"
   # The session goes as task close puts it away, in the foreground: it waits
   # for the agent's turn to end and never kills an agent. In a subshell,
   # since task close stops with die when it leaves the tab open. With
@@ -945,9 +1097,12 @@ task_handover() {
     die "$card is in its $(handover_phase "$HANDOVER_KIND") now, not its $(handover_phase "$kind"), so its agent of that phase was not put away. It changed while its agent's turn ended: its $kind session was put away, as said above, but nothing was written in Linear, and $card stays on this machine."
   step=$HANDOVER_STEP status=$HANDOVER_STATUS next=$HANDOVER_NEXT
   # The agent may have left a change in the task as its turn ended, or
-  # pushed its branch.
-  [ "$kind" != build ] || handover_build_check "$name" "$dir" "$card" ||
+  # pushed its branch, or, told to commit, not have committed.
+  if [ "$kind" = build ] && ! handover_build_check "$name" "$dir" "$card"; then
+    [ "$tell" = 0 ] ||
+      die "$HANDOVER_WHY"$'\n'"Its agent was told to commit and to end its turn, and its turn has ended with the task as said: its build session was put away, as said above, but nothing was pushed or written in Linear, and $card stays on this machine. Commit or remove what is named, then run this again."
     die "$HANDOVER_WHY"$'\n'"It changed while its agent's turn ended: its build session was put away, as said above, but nothing was pushed or written in Linear, and $card stays on this machine."
+  fi
   # Another machine may have taken it while the turn ended.
   holder_check "$name" "$card" ||
     die "$HOLDER_WHY It was taken while its agent's turn ended: its $kind session was put away, as said above, but nothing was pushed or written in Linear."

@@ -218,3 +218,41 @@ turn_went() {
   case $at in '' | *[!0123456789]*) return 1 ;; esac
   [ "$at" -ge "$5" ]
 }
+
+# The line the turn file of the card $2 of the space $1 in the phase $3
+# holds now, or nothing when it has none, for turn_moved to tell a mark
+# written since from the one there before.
+#   turn_line <space> <card ID, in upper case> <write-up | build>
+turn_line() {
+  local line=''
+  valid_name "$1" && [[ $2 =~ $CARD_RE ]] || return 0
+  case $3 in write-up | build) ;; *) return 0 ;; esac
+  [ -f "$TURNS_DIR/$1/$2.$3" ] || return 0
+  read -r line 2>/dev/null < "$TURNS_DIR/$1/$2.$3" || true
+  printf '%s' "$line"
+}
+
+# Whether the turn file of the card $2 of the space $1 in the phase $3 says
+# one of the marks $7 and after, written from the terminal $4 at or after
+# the time $5, in whole seconds since 1970, and is no longer the line $6
+# that turn_line read before then: go once the agent there has started a
+# turn since, and stop once such a turn has ended, even when it started and
+# ended between two looks at it. The line before tells a turn that ended in
+# the same second as $5, before it, from one that ended since.
+#   turn_moved <space> <card ID, in upper case> <write-up | build> <terminal> <seconds> <the line before> <go | stop>...
+turn_moved() {
+  local line mark='' at='' term='' m
+  valid_name "$1" && [[ $2 =~ $CARD_RE ]] && [ -n "$4" ] || return 1
+  case $3 in write-up | build) ;; *) return 1 ;; esac
+  case $5 in '' | *[!0123456789]*) return 1 ;; esac
+  line=$(turn_line "$1" "$2" "$3")
+  [ -n "$line" ] && [ "$line" != "$6" ] || return 1
+  read -r mark at term <<< "$line"
+  [ "$term" = "$4" ] || return 1
+  case $at in '' | *[!0123456789]*) return 1 ;; esac
+  [ "$at" -ge "$5" ] || return 1
+  for m in "${@:7}"; do
+    [ "$mark" != "$m" ] || return 0
+  done
+  return 1
+}
