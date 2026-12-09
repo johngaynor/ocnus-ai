@@ -133,6 +133,17 @@ NEW_BODY='Staff can download the orders they see as a CSV file.
 
 They work on them in a spreadsheet.'
 
+# --- changing a card: linear edit -------------------------------------------
+
+# The new title and description the Brainstorm chat gives card ABC-122, with
+# a fold written as >>>.
+EDIT_NEW_TITLE='Export orders as CSV or Excel'
+EDIT_BODY='Staff can download the orders they see as a CSV or Excel file.
+
+>>> Agent notes
+The export is in api/app/orders.
+>>>'
+
 # --- the card skills' writes: linear type and linear section ----------------
 
 # What a question to Linear held: the JSON body of the Nth call to curl.

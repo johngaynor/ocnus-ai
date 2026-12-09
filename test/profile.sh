@@ -1825,9 +1825,9 @@ EOF
 
 # --- without jq -------------------------------------------------------------
 
-# Each command of the settings file stops without jq, saying it is not
-# installed: shown alone, and with --json where it has one, and set, which
-# leaves the file as it was. Each row is a command line to show, or a
+# Each command of the settings file, and usage, stops without jq, saying it
+# is not installed: shown alone, and with --json where it has one, and set,
+# which leaves the file as it was. Each row is a command line to show, or a
 # refuses_* helper and the setting it is refused, whose failure names the
 # command it ran.
 case_commands_need_jq() {
@@ -1873,6 +1873,8 @@ set  refuses_channel next
 show forge
 show forge --json
 set  refuses_forge gitlab
+show usage
+show usage --json
 ROWS
 }
 

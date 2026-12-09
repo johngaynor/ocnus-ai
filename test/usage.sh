@@ -277,17 +277,14 @@ case_usage_refuses_anything_else() {
   [ ! -e "$(cost_file)" ] || fail "a refusal made a cost file"
 }
 
-# Without jq, `usage` stops and says so. `usage record`, an agent's status
-# line command, still exits zero and prints nothing, and saves nothing.
-case_usage_needs_jq() {
+# Without jq, `usage record`, an agent's status line command, still exits
+# zero and prints nothing, and saves nothing. That `usage` itself stops and
+# says so is a row of case_commands_need_jq, in test/profile.sh.
+case_usage_record_runs_without_jq() {
   local now out json
   now=$(date +%s)
   json=$(status_json 1 $((now + 60)) 2 $((now + 120)))
   hide_cmd jq
-  out=$("$E" usage 2>&1) && fail "usage exited zero without jq: $out"
-  case $out in *"jq is not installed"*) ;; *) fail "usage did not say jq is missing: $out" ;; esac
-  out=$("$E" usage --json 2>&1) && fail "usage --json exited zero without jq: $out"
-  case $out in *"jq is not installed"*) ;; *) fail "usage --json did not say jq is missing: $out" ;; esac
   out=$(printf '%s' "$json" | "$E" usage record 2>&1) || fail "usage record exited non-zero without jq: $out"
   [ -z "$out" ] || fail "usage record printed something without jq: $out"
   [ ! -e "$(usage_file)" ] || fail "usage record saved a reading without jq"

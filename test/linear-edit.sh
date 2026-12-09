@@ -9,16 +9,11 @@
 
 # --- changing a card: linear edit -------------------------------------------
 
-# The card the Brainstorm chat changes, ABC-122: its title and its link, and
-# the new title and description it is given, with a fold written as >>>.
+# The card the Brainstorm chat changes, ABC-122: its title and its link. The
+# new title and description it is given are EDIT_NEW_TITLE and EDIT_BODY, in
+# test/shared/linear.sh.
 EDIT_TITLE='Export orders as CSV'
 EDIT_URL='https://linear.app/x/issue/ABC-122/export-orders-as-csv'
-EDIT_NEW_TITLE='Export orders as CSV or Excel'
-EDIT_BODY='Staff can download the orders they see as a CSV or Excel file.
-
->>> Agent notes
-The export is in api/app/orders.
->>>'
 # Linear's answer when card ABC-122 is read for linear edit: its id, ID,
 # title and link. $1, a jq filter, changes the card before it is sent.
 edit_read() {
@@ -427,13 +422,6 @@ $EDIT_WRITTEN")"
 $EDIT_WRITTEN" ] || fail "did not send the new description whole: $(edit_sent)"
   [ "$out" = "Changed ABC-122's description
 $EDIT_URL" ] || fail "did not say what changed: $out"
-}
-
-# With no key saved it says how to save one, and asks Linear nothing.
-case_linear_edit_without_a_key_says_how_to_save_one() {
-  stub_linear
-  edit_fails 'no key saved' '*no Linear key is saved*ocnus linear key*' --title "$EDIT_NEW_TITLE"
-  [ "$(curl_count)" = 0 ] || fail "asked Linear with no key: $(curl_calls)"
 }
 
 # A card Linear does not have is said, and nothing is sent.

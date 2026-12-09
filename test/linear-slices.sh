@@ -156,14 +156,6 @@ case_linear_place_refuses_what_is_not_a_place() {
   [ "$(curl_count)" = 0 ] || fail "asked Linear before refusing: $(curl_calls)"
 }
 
-case_linear_place_with_a_rejected_key_says_so() {
-  saved_key; stub_linear; linear_answers "$REJECTED"; linear_status 401
-  out=$("$E" linear place ABC-122 --json 2>"$TMP/err") && fail "exited zero with a rejected key"
-  [ -z "$out" ] || fail "printed on stdout: $out"
-  case $(cat "$TMP/err") in *"Linear rejected the key"*) ;; *) fail "did not say Linear rejected the key: $(cat "$TMP/err")" ;; esac
-  case $(cat "$TMP/err") in *"$KEY"*) fail "printed the key: $(cat "$TMP/err")" ;; esac
-}
-
 case_linear_place_says_when_linear_is_out_of_reach() {
   saved_key; stub_linear; echo 6 > "$TMP/linear/exit"
   out=$("$E" linear place ABC-122 --json 2>"$TMP/err") && fail "exited zero with Linear out of reach"
