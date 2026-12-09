@@ -212,7 +212,7 @@ Until that close has ended the card is not parked yet, and the close leaves the 
 A stacked slice whose pr step waits for the pull request of the slice below to open, as a `pr` `waiting` hand-off, is parked the same way, though it asks the human nothing: ocnus's watch resumes it once that pull request is open, or the slice below has merged, or with its question when that one was closed without merging, or when the slice below has failed or has no task on this machine.
 An answer given with `ocnus task answer`, or with an option in Needs you, resumes a parked card with that answer, and ocnus's watch on the merges resumes one with its message when a pull request of the card is closed without merging or comes into conflict, so that its agent carries on as if the answer or the message had been typed in its tab.
 `task asks` marks a parked card's question `parked: an answer resumes it`, where it marks the question of any other card whose agent is not running `agent not running`.
-In Herdr, `Brief me & open →` and Something else in Needs you, and a click on the card's row in the card list, resume a parked card with no message and then open its agent, so that the human answers it in their own words.
+In Herdr, `Brief me & open →` in Needs you, and a click on the card's row in the card list, resume a parked card with no message and then open its agent, so that the human answers it in their own words.
 `task log` shows a parked card as waiting on the human, gives it `parked: true` in its JSON, and the card list keeps its row in Agents with the word of its question, Asking, Approve? or Merge?, not as stuck for having no agent running.
 Its pull requests show as stuck all the same, as any card's with no agent running do, while one is closed or in conflict, until ocnus's watch has resumed it, and while nothing can watch them.
 
@@ -248,10 +248,8 @@ a step, so it is the one skill not named `sdlc-…`.
 
 ## Opened agent
 
-One card's agent shown in the right column of the `vibe` layout, in place of
-Needs you, while Herdr's shared value `ocnus.open` names the card: the card
-list's click on a running card sets it, and so do Brief me & open and
-Something else on a question. It has a header with where the card stands, a
+One card's agent shown in the right column of the `vibe` layout, in place of Needs you, while Herdr's shared value `ocnus.open` names the card: the card list's click on a running card sets it, and so do Brief me & open on a question and Something else on the question ocnus's watch asks.
+It has a header with where the card stands, a
 brief of the card's agent, Conversation, which is the agent's own terminal,
 live, and the card's Trace. It is a view of the `needs-you` mod, not a mod of
 its own, and an agent, not a card, is what is opened: the card names which
@@ -326,7 +324,7 @@ tools. There are two kinds:
 `agents/` also holds `ocnus-defects`, the subagent the review step starts for its defect pass.
 It is no phase profile, since no phase starts with it, and `ocnus profile set` does not name it.
 
-`ocnus profile set` gives each of the five it names, `write-up`, `build`, `research`, `reviewer` and `verifier`, the model and effort it runs on.
+`ocnus profile set` gives each of the four it names, `write-up`, `build`, `reviewer` and `verifier`, the model and effort it runs on.
 
 ## Agent
 

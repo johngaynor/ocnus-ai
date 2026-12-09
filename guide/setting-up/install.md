@@ -37,7 +37,7 @@
 
    It links every mod and layout into Herdr, every skill into `~/.claude/skills` and the three phase profiles in [agents/](../../agents/) into `~/.claude/agents`, and refreshes Herdr if the app is open.
    You can leave out the layouts you do not use, from the checklist it shows in a terminal or with `--leave-out`, as in `ocnus install --leave-out vibe`, and it keeps that choice for `update` and `status` (see [Setting up a machine: the layouts](layouts.md)).
-   It also makes `~/.config/ocnus/settings.json`, the model and effort each of the five profiles runs on, with every profile on Opus at `xhigh` effort (see [Setting up a machine: the profiles](profiles.md)).
+   It also makes `~/.config/ocnus/settings.json`, the model and effort each of the four profiles runs on, with every profile on Opus at `xhigh` effort (see [Setting up a machine: the profiles](profiles.md)).
    It is safe to re-run, and it never replaces a real file or someone else's link that is already there, or a settings file that is there.
 
    The first time, in a terminal, it asks you to name this machine, before anything else, and offers the Mac's own name, which Enter takes.

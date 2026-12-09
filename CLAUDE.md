@@ -104,6 +104,7 @@ Which copy to run for what:
   - `task log`
   - `task ls`
   - `task report <space>` or `task report --all`, alone or with a period or `--json`
+  - `task shells <space> <card>` alone or with `--json`
   - `task stack <space> <card>` alone or with `--json`
   - `tests` alone or with `--json`
   - `tests ls` alone or with `--json`

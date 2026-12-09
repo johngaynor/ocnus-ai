@@ -79,7 +79,7 @@ And among them is its `parked`, `true` while the card waits on you with no agent
 A parked card is not running, and shows as waiting on you, with the word of its question, Asking, Approve? or Merge?, never as an agent not running, but for its pull requests, as below.
 And among them is its `outdated`, `true` while its agent is out of date, as below, so that the card list can say so on its row.
 
-It also asks Herdr what each card's agent is doing, and says so when the agent needs you or is not getting on with its step: waiting in its tab on a permission prompt, a question or a sign-in, hit an error, stopped without handing off, not running, or still working 10 minutes after it asked you a question.
+It also asks Herdr what each card's agent is doing, and says so when the agent needs you or is not getting on with its step: waiting in its tab on a permission prompt, a question or a sign-in, hit an error, stopped without handing off, waiting on you in its chat since you dismissed its question, not running, or still working 10 minutes after it asked you a question.
 That shows in place of where the card stands, and as the last line of the card's own log.
 It is read from herdr-core each time and never stored, so it shows with the Herdr app closed too.
 See [herdr/guide/hand-offs/stuck-agents.md](../../herdr/guide/hand-offs/stuck-agents.md).
