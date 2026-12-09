@@ -964,7 +964,8 @@ kill t3' ] || fail "did not wait for the turn that asked, send /exit, wait for t
 # session, which puts the session away once the turn that recorded the wait
 # ends and closes the task's tab, leaving the task, its worktree and its
 # branch as they are. Linear is asked nothing, so the card stays where it
-# is.
+# is. The slice below has its task on this machine, as one that can still
+# open its pull request has.
 case_a_wait_for_the_pull_request_below_parks_the_build_session() {
   task_demo api
   stub claude
@@ -974,6 +975,7 @@ case_a_wait_for_the_pull_request_below_parks_the_build_session() {
   session_at ABC-122 build "$PARK_BUILD" 10:00:00
   write_transcript "$PARK_BUILD" "$T/abc-122-x/api" >/dev/null
   stack_recorded demo ABC-122 ABC-121 api feat/abc-121-y
+  mkdir -p "$T/abc-121-y"
   stub_sleep
   write_up_tabs idle
   close_term t3 working

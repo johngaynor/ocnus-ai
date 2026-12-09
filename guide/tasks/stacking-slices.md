@@ -37,6 +37,7 @@ Once the pull request below shows open, the watch's next pass resumes the slice,
 Once the merge below is recorded, the wait is over too, and the watch runs on until it has woken the slice for it, though no stack is open any more.
 A waiting slice that another machine has taken since, or holds in Linear, is that machine's: the watch asks Linear who holds it at each pass, with the cards that wait on their merge, and here it brings no change below into the slice, and neither resumes nor tells it anything, as [the machine a card was taken from](task-handover.md#the-machine-a-card-was-taken-from) says.
 While the slice waits, a pull request below closed without merging gets you the question below, whether to rebuild the slice or to cancel it, the watch resuming the slice to ask it.
+When the slice below has failed, as its latest hand-off says, or has no task on this machine, its pull request may never open, so the slice asks you what to do instead of waiting: `task handoff` refuses the wait then, and the watch resumes a slice that waits already, once, to ask you.
 
 Once the pull request below has merged and the watch has recorded its merge, the watch rebases each stacked branch above it onto the default branch, pushes it with lease, and moves its pull request into the default branch with `gh pr edit --base`, at that pass or the next, but for one in a stack on GitHub, as below.
 So a stack of any height merges from the bottom up, without your moving or updating a pull request.
