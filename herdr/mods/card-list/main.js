@@ -163,8 +163,9 @@ const colors = (t) => ({ stuck: t.ansi1, "needs-human": t.ansi3, ready: t.ansi2,
 // is not in the list, a stack of two slices, the lower one that can be
 // merged now, and cards with no parent.
 // This machine is mac-a: of the cards another machine has in Linear, one
-// mac-b released, with Pick up, one mac-b holds, with Take, and one mac-c
-// holds whose Take waits on its second click, and one mac-a holds itself,
+// mac-b released, with Pick up, one mac-b holds, with Take, one mac-c
+// holds whose Take waits on its second click, one a machine with a long
+// name holds, which its word cuts short, and one mac-a holds itself,
 // which has no button. Pick up and Take while their pickup runs are drawn
 // alone, after the lines, since in a row they would have every other Pick up
 // and Take wait. Machines has the same cards under mac-a, this machine, then
@@ -232,6 +233,7 @@ const SAMPLE_CARDS = {
       sampleCard("ABC-23", "Resume a parked card"),
       sampleCard("ABC-27", "Export the hand-off log", { holder: sampleHolder("mac-b", false, "build") }),
       sampleCard("ABC-28", "Card list sort order", { holder: sampleHolder("mac-c", false, "review") }),
+      sampleCard("ABC-31", "Machine with a long name", { holder: sampleHolder("john-mbp-m1-upstairs-studio", false, "plan") }),
       sampleCard("ABC-29", "Machine names in Linear", { holder: sampleHolder("mac-a", false, "build") }),
     ] },
     { name: "In Review", type: "started", cards: [
@@ -427,13 +429,17 @@ function whenWritten(at) {
 
 // The row `row` of a card that another machine has in Linear, as `task ls`
 // gives its holder `h`: its steps at the step of its newest hand-off,
-// Released, for one that machine has released, or Elsewhere, for one it
-// holds, and `pick`, which draws Pick up or Take in place of Start, with the
-// machine and when it last wrote the card's attachment.
+// Released, for one that machine has released, or the machine's name, for
+// one it holds, with `held`, the line under its title that names the
+// machine whole and the step, as `held by mac-b at build`, since the word's
+// cell cuts a long name short, and `pick`, which draws Pick up or Take in
+// place of Start, with the machine and when it last wrote the card's
+// attachment.
 function awayRow(row, h, steps) {
   const released = h.released === true;
   const step = typeof h.step === "string" ? h.step : "";
-  return { ...row, at: steps.indexOf(step), box: null, tip: step, word: released ? "Released" : "Elsewhere", tone: null,
+  return { ...row, at: steps.indexOf(step), box: null, tip: step, word: released ? "Released" : h.machine, tone: null,
+    held: released ? null : `held by ${h.machine}${step ? ` at ${step}` : ""}`,
     pick: { machine: h.machine, released, at: whenWritten(h.at) } };
 }
 
@@ -443,9 +449,9 @@ function awayRow(row, h, steps) {
 // undefined for a card with no parent, and `me` this machine's name, as
 // `task ls` gives it, or null.
 // The first that fits: a running or parked card's row; Released, with Pick
-// up, or Elsewhere, with Take, for a card whose holder is another machine,
-// whatever its status, that machine's (awayRow); Held, with what it
-// waits on and no Start, whatever its status, its steps at HELD_AT once it
+// up, or the machine's name, with Take, for a card whose holder is another
+// machine, whatever its status, that machine's (awayRow); Held, with what
+// it waits on and no Start, whatever its status, its steps at HELD_AT once it
 // is approved, as its waits says, and none reached before; Not
 // started, with Start, for a card of a status of NOT_STARTED that nothing
 // holds and that its waits does not say is approved, since Start would
@@ -1267,12 +1273,14 @@ export default class CardList extends View {
   }
 
   // A card's row: its place under its parent in Linear, or its space in
-  // Machines on the Dashboard, its ID, its title
-  // and, in Agents, the line under it, or in Linear its stack's line, green
-  // when it can be merged now, its steps, its word, Close when its card can
-  // be closed, and at the end its time and tokens, Start, Pick up or Take,
-  // or what it waits on, which `wide` makes room for in Linear, and which
-  // Take from <machine>? may grow past. In Agents, the row of a card
+  // Machines on the Dashboard, its ID, its title and, in Agents, the line
+  // under it, or in Linear and Machines the line that names the machine
+  // that holds it and its step there, for a card another machine holds,
+  // and its stack's line, green when it can be merged now, its steps, its
+  // word, Close when its card can be closed, and at the end its time and
+  // tokens, Start, Pick up or Take, or what it waits on, which `wide` makes
+  // room for in Linear, and which Take from <machine>? may grow past. In
+  // Agents, the row of a card
   // drawn under the card it is built on starts further in, by its depth, and
   // is in all else the row it would be alone. The line under the title
   // starts with `out of date: ocnus task restart <space> <card>` when its
@@ -1301,6 +1309,7 @@ export default class CardList extends View {
       .child(div().w(58).flex_none().truncate().text_size(11.5).text_color(t.dim).child(r.id))
       .child(v_flex().flex_1().min_w(0)
         .child(div().truncate().text_color(r.opens ? t.foreground : t.muted).child(r.title))
+        .when(Boolean(r.held), (el) => el.child(div().truncate().text_size(11).text_color(t.dim).child(r.held)))
         .when(under !== "", (el) => el.child(div().truncate().text_size(11).text_color(t.dim).child(under)))
         .when(Boolean(r.stack), (el) => el.child(div().truncate().text_size(11)
           .text_color(r.mergeNow ? t.ansi2 : t.dim).child(r.stack))))

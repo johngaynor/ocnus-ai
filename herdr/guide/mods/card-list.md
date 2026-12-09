@@ -23,7 +23,7 @@ It shows the cards of the space that is showing in three views, so that you can 
   A list too long for its place scrolls there, and Brainstorm's place below it stays as it is.
 - **A search box beside the toggle narrows the view to the cards you look for**, as you type.
   While it is empty, it shows what the view lists: `running now · needs you first` in Agents, `every open card · by parent` in Linear and `every open card · by machine` in Machines.
-  A card shows when what you type is anywhere in its ID, its title or the rest of what its row shows: its parent and its place under it, the card it is built on, its stack's line, its status and what it waits on, and on a parent's row how many of its sub-issues have merged.
+  A card shows when what you type is anywhere in its ID, its title or the rest of what its row shows: its parent and its place under it, the card it is built on, its stack's line, the machine that holds it and its step there, its status and what it waits on, and on a parent's row how many of its sub-issues have merged.
   Casing does not count: `lab-297`, `LAB-297` and `Lab-297` find the same card.
   Spaces before or after what you type are left out.
   A card's time and tokens are not searched, since they change every few seconds.
@@ -88,8 +88,9 @@ It shows the cards of the space that is showing in three views, so that you can 
   Cards with no parent come last, under `No parent card`, the highest number first.
   A running or parked card's row shows what its row in Agents shows, but for the line about its parent.
   Any other row is the first of these that fits:
-  - **Released**, with a Pick up button, for a card another machine has released in Linear, or **Elsewhere**, with a Take button, for one another machine holds there, whatever its status, as `task ls` gives its holder (see [Seeing a space's cards](../seeing-a-spaces-cards.md) and [Tasks: `task handover` and `task pickup`](../../../guide/tasks/task-handover.md#picking-a-card-up-from-herdr)).
+  - **Released**, with a Pick up button, for a card another machine has released in Linear, or **the name of the machine**, with a Take button, for one another machine holds there, whatever its status, as `task ls` gives its holder (see [Seeing a space's cards](../seeing-a-spaces-cards.md) and [Tasks: `task handover` and `task pickup`](../../../guide/tasks/task-handover.md#picking-a-card-up-from-herdr)).
     Its bar is on the step of the card's newest hand-off on that machine, and the button's tooltip names the machine and when it last wrote the card in Linear.
+    The row of a card another machine holds also says so under its title, as `held by mac-b at build`, with the step of the card's newest hand-off there, so that a name its word's cell cuts short can be read whole, and a search for the machine's name finds the cards it holds.
     A card this machine holds or released is not one of them, and neither is a card whose run has ended, which no machine holds.
   - **Held**, with each card it waits on, as `waits on LAB-9`, and no Start button, for a card `task ls` says is held, whatever its status (see [Seeing a space's cards](../seeing-a-spaces-cards.md) and [Tasks: `task start`](../../../guide/tasks/task-start.md#holding-a-blocked-card)).
     Its bar is on start once you have approved it, which `task ls` says with `waits` whatever status a team's map has put it in, and empty before, as for a card in Triage or Backlog.

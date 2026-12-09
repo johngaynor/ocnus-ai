@@ -1549,6 +1549,41 @@ and not:
 $want"
 }
 
+# In Linear, the row of a card another machine holds names that machine as
+# its word, and has the line `held by <machine> at <step>` under its title
+# (main.js's awayRow), so a search for a machine's name, or part of it,
+# finds the cards it holds, by their word or by that line, whatever its
+# casing, and a search for the step it is at finds them too. The line is
+# matched alone, so a search cannot match across it and the title.
+case_card_list_search_finds_a_card_by_the_machine_that_holds_it() {
+  local out want
+  out=$(search_js '
+    const ids = (rows) => rows.map((r) => (r.loose ? "loose" : r.id) + (r.hit ? "*" : "")).join(" ") || "none";
+    const row = (id, more = {}) => ({ id, title: "", parent: null, word: "", time: "", tok: null, ...more });
+    const held = row("ABC-27", { title: "Export the hand-off log", word: "mac-b", held: "held by mac-b at build" });
+    const long = row("ABC-31", { title: "Long machine name", word: "john-mbp-m1-upstairs-studio",
+      held: "held by john-mbp-m1-upstairs-studio at plan" });
+    console.log("held:", ["mac-b", "MAC-B", "held by mac-b", "at build", "UPSTAIRS-studio", "held by john-mbp"]
+      .map((q) => matches(q.includes("john") || q.includes("UPSTAIRS") ? long : held, q)).join(" "));
+    console.log("line alone:", matches({ id: "ABC-1", title: "Toast", held: "held by mac-b at build" }, "toast held"));
+    const linear = [
+      { loose: true },
+      row("ABC-20", { title: "Board keyboard nav" }),
+      held,
+      long,
+      row("ABC-26", { title: "Hand a card over", word: "Released" }),
+    ];
+    console.log("linear:", ["mac-b", "john-mbp", "held by", "mac-c"].map((q) => ids(narrowLinear(linear, q))).join(" | "));') ||
+    { fail "$out"; return; }
+  want='held: true true true true true true
+line alone: false
+linear: loose ABC-27* | loose ABC-31* | loose ABC-27* ABC-31* | none'
+  [ "$out" = "$want" ] || fail "search.js did not find the rows of the cards a machine holds by its name. It gave:
+$out
+and not:
+$want"
+}
+
 # machines_js <checks>: what node prints for the checks, run after
 # machines.js and search.js as one module, as order_js runs them after
 # order.js, so that they can narrow Machines' rows with narrowLinear. Fails,
