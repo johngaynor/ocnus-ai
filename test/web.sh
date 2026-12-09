@@ -907,6 +907,60 @@ case_web_start_starts_no_second_page() {
   web_cleanup
 }
 
+# --- the Web section in Herdr --------------------------------------------------
+
+# The Web section, herdr/mods/web, draws what `ocnus web status --json`
+# gives, every 5 seconds while the window can be seen, and nothing it works
+# out itself: it runs ocnus, or the copy it is linked from, and nothing else,
+# reads no file and no space, so it is the same in every space and on the
+# Dashboard. Start runs `ocnus web start` and Stop `ocnus web stop`, and one
+# that fails shows what ocnus said, with its button back. Open hands the
+# address the status gave to the browser, and Copy link puts it on the
+# clipboard.
+case_web_mod_asks_ocnus() {
+  local f=$ROOT/herdr/mods/web/main.js code runner rest runs want act
+  [ -f "$f" ] || { fail "there is no herdr/mods/web/main.js"; return; }
+  # Its code, without comments or the samples `herdr-app check` draws.
+  code=$(awk '/^const SAMPLE[A-Z_]* = /{ skip = 1 } !skip && !/^ *\/\//{ print } skip && /;$/{ skip = 0 }' "$f")
+  grep -qF '["web", "status", "--json"]' <<<"$code" || fail "main.js does not run web status --json"
+  grep -qF '["web", "start"]' <<<"$code" || fail "main.js does not run web start"
+  grep -qF '["web", "stop"]' <<<"$code" || fail "main.js does not run web stop"
+  grep -qE '^const READ_MS = 5000;' <<<"$code" || fail "main.js does not read every 5 seconds"
+  grep -qF 'cx.timer.every(READ_MS' <<<"$code" || fail "main.js does not read on a timer of READ_MS"
+  grep -qF 'window()?.visible === false' <<<"$code" || fail "main.js reads while the window cannot be seen"
+  grep -qF 'const LINKED_AT = "/herdr/mods/web";' <<<"$code" || fail "main.js does not find the copy it is linked from"
+  for want in web.json readTextFile writeTextFile watchFolder spaces shownSpace space folder Date; do
+    case $code in *"$want"*) fail "main.js names $want outside its samples: that is ocnus's to say, and the section is no space's" ;; esac
+  done
+  runner=$(awk '/^  async ocnus\(args, timeout = TIMEOUT_MS\) \{/{ on = 1 } on { print } on && /^  }/{ exit }' <<<"$code")
+  [ -n "$runner" ] || { fail "main.js has no ocnus(args, timeout)"; return; }
+  rest=$(awk '/^  async ocnus\(args, timeout = TIMEOUT_MS\) \{/{ on = 1 } !on { print } on && /^  }/{ on = 0 }' <<<"$code")
+  case $rest in *'exec('*) fail "main.js runs a command outside ocnus(): $(grep -F 'exec(' <<<"$rest")" ;; esac
+  runs=$(grep -o 'exec([^,]*' <<<"$runner" | grep -vx 'exec(tried' | grep -vx 'exec(this\.cmd' | grep -vx 'exec("readlink"' || true)
+  [ -z "$runs" ] || fail "ocnus() runs something other than ocnus: $runs"
+  # Start and Stop: act() runs the command and, when it fails, keeps what
+  # ocnus said, then reads at once.
+  act=$(awk '/^  act\(command, cx\) \{/{ on = 1 } on { print } on && /^  }/{ exit }' <<<"$code")
+  [ -n "$act" ] || { fail "main.js has no act(command, cx)"; return; }
+  grep -qF 'if (r.code !== 0) failed = failure(r, command);' <<<"$act" || fail "act() does not keep what ocnus said when the command fails"
+  grep -qF 'this.look(cx, true);' <<<"$act" || fail "act() does not read again once the command ends"
+  grep -qF 'const text = said(r);' <<<"$code" || fail "a failure is not what ocnus said"
+  grep -qF 'click((_e, cx) => this.act("start", cx))' <<<"$code" || fail "Start does not run act(\"start\")"
+  grep -qF 'click((_e, cx) => this.act("stop", cx))' <<<"$code" || fail "Stop does not run act(\"stop\")"
+  # Start stays while the page is off, a failure with it: its button is drawn
+  # whenever the status says the page does not serve.
+  grep -qF ': [this.button(`${key}-start`' <<<"$code" || fail "Start is not drawn whenever the page is off"
+  # Open and Copy link take the address the status gave.
+  grep -qF 'const url = serving && typeof s.view.url === "string" ? s.view.url : null;' <<<"$code" ||
+    fail "the address shown is not the status's url"
+  grep -qF 'cx.open_url(url);' <<<"$code" || fail "Open does not hand the address to cx.open_url"
+  grep -qF 'cx.write_to_clipboard(url);' <<<"$code" || fail "Copy link does not put the address on the clipboard"
+  grep -qF 'click(this.open(url))' <<<"$code" || fail "Open is not drawn with the status's url"
+  grep -qF 'click(this.copy(url))' <<<"$code" || fail "Copy link is not drawn with the status's url"
+  jq -e '.place == "none" and .title == "Web"' "$ROOT/herdr/mods/web/mod.json" >/dev/null 2>&1 ||
+    fail "herdr/mods/web/mod.json is not titled Web and placed by the layouts alone"
+}
+
 # --- what the server answers ---------------------------------------------------
 
 # /api/asks runs `ocnus task asks --all --json` and /api/cards `ocnus task ls
