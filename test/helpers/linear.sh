@@ -141,6 +141,24 @@ card_answer() {
 }
 # Linear's answer when it has no such card.
 NO_CARD='{"data":{"issues":{"nodes":[]}}}'
+# Linear's answer when asked for the whole card, as `linear read` asks for it:
+# the card $1, titled Sliced, in Backlog, with no labels, relations or
+# comments, and the sub-issues $2, given with their statuses in Lab's, as
+# JSON in the order they were made, like {"ABC-123":"Backlog",
+# "ABC-125":"Canceled"}. It is what stub_linear_holder answers a question
+# for a card with, in $TMP/linear/card.json, for a card that was sliced.
+sliced_card_answer() {
+  jq -cn --arg card "$1" --argjson subs "$2" --argjson states "$CARD_STATUSES" '
+    def status($name): $states[] | select(.name == $name) | {name, type};
+    def none: {nodes: [], pageInfo: {hasNextPage: false}};
+    {data: {issues: {nodes: [{identifier: $card, title: "Sliced", url: "", description: "", archivedAt: null,
+      trashed: false, state: status("Backlog"), labels: none, parent: null, project: null, comments: none,
+      relations: none, inverseRelations: none,
+      children: {nodes: [$subs | to_entries | to_entries[]
+          | {identifier: .value.key, title: "Slice", trashed: false, state: status(.value.value),
+             createdAt: "2026-01-0\(.key + 1)T00:00:00.000Z"}],
+        pageInfo: {hasNextPage: false}}}]}}}'
+}
 
 # Linear's answer when asked for the card $1's labels and its team's quick
 # label in the Flow group, as `task new --quick` asks before it puts that

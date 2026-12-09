@@ -51,6 +51,6 @@ ocnus task new <space> <card>
 - **To throw a research card's task away yourself**, as one its agent left when it stopped before you closed the card, so that `task new` can start the card again: in each repo run `git worktree remove --force <space folder>/tasks/<task>/<repo>`, then delete the task's folder and close the card's tab.
 - **It has no branch.**
   `task start` refuses a research card, whether Linear's type or `--type research` says so, and says to start it with `task new`.
-  The card list and the Step counts section keep their eight steps, so a research card lights no step box and is on no row of the counts.
+  The card list and the Step counts section have `research` as the first of their nine steps, so a research card lights the first step box and is on the `research` row of the counts.
 - **`task new` needs Linear to tell a research card.**
   With no key saved, or with Linear out of reach, it cannot read the type, and starts the write-up agent, whose `sdlc-define` stops on a card typed `research` with `failed`, saying to start it again with `task new` once Linear can be asked.
