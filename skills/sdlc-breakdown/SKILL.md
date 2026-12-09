@@ -119,7 +119,7 @@ Create nothing else in Linear yet. A proposal the human turns down should leave 
 
 Breakdown is the last step of the write-up phase, so it ends with the whole card approved: the Specification, the Plan and the Breakdown together. This happens on every card, sliced or not. The human approves it, unless they have turned the breakdown approval off.
 
-First read the breakdown approval, with `ocnus approval --json`. Read it when you get to the approval, not before: the human may turn it on or off while the card is written up, and the setting as it is now is the one that counts. It prints one line, such as `{"file":"…/settings.json","approval":{"breakdown":true}}`.
+First read the breakdown approval, with `ocnus approval --json`. Read it when you get to the approval, not before: the human may turn it on or off while the card is written up, and the setting as it is now is the one that counts. It prints one line, such as `{"file":"…/settings.json","approval":{"breakdown":true,"rebuild":true}}`.
 
 - **`"breakdown": true`**: ask the human, as below. With nothing set, no setting in the file or no file, it is `true`.
 - **`"breakdown": false`, and you have no doubt to raise**: don't ask. The setting approves the card, which starts it as the human's approval does. When the card is sliced, go on to part 2 and part 3, then hand off. When it is one piece, go on to part 3, then hand off. All are described below.

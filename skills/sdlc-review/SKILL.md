@@ -211,7 +211,11 @@ The step that follows is the `sdlc-pr` skill, which pushes the reviewed commits 
 
 When the card's team has mapped the review step's move, reviewed, with `ocnus linear moves`, recording this hand-off moves the card in Linear to the status the map names, or leaves it where it is at `leave`, and says so after the block. ocnus does that itself, so there is nothing for you to do: don't move the card some other way. A card it could not move is added to the hand-off's flags, which `ocnus task log` shows.
 
-When a Done when item is not met, the tests fail, a finding of this round is Critical or Important, or one an earlier round sent back is not fixed, the work goes back to the build step. A Minor finding is listed in the Review and sends nothing back. First run `ocnus task log <space> <card ID>`. If it already shows a hand-off from the review step with `next: build` for this card, the work has been sent back once already: go to the next block instead. Otherwise send it back:
+When a Done when item is not met, the tests fail, a finding of this round is Critical or Important, or one an earlier round sent back is not fixed, the work goes back to the build step. A Minor finding is listed in the Review and sends nothing back. First run `ocnus task log <space> <card ID>`, and count the hand-offs it already shows from the review step with `next: build` for this card: each is a time the work was sent back to the build step before, whether the human or the setting approved it.
+
+- **None.** Send the work back, without asking, with the block below.
+- **One or two.** Read the rebuild approval, as **The rebuild approval** below says. It says whether the setting sends the work back, without asking, or you ask the human.
+- **Three or more.** Ask the human, as below, whatever the rebuild approval says. The setting sends the work back only the second and the third time, so that a card whose work never comes right still stops.
 
 ```
 ocnus task handoff <space> <card ID> <<'EOF'
@@ -227,7 +231,28 @@ EOF
 
 The step that follows is the `sdlc-build` skill, which reads the Review and builds only what it says is not met, and fixes each finding sent back at every place its class of bug occurs.
 
-When the work has been sent back to the build step before, ask the human whether it should go round again, so the build step and the review step don't go back and forth with no one watching:
+**The rebuild approval.** After one or two send-backs, read the rebuild approval, with `ocnus approval --json`. Read it when you get here, not before: the human may turn it on or off while the card is built, and the setting as it is now is the one that counts. It prints one line, such as `{"file":"…/settings.json","approval":{"breakdown":true,"rebuild":true}}`.
+
+- **`"rebuild": true`**: ask the human, as below. With nothing set, no setting in the file or no file, it is `true`.
+- **`"rebuild": false`**: don't ask. The setting sends the work back to the build step, as the human's `build again` would. Start the summary with `Sent back by the setting, with the rebuild approval off, the second time of 3.` after one send-back, or `the third time of 3.` after two, and end the block with the line `approved: setting`, so that `ocnus task log` shows that the setting sent the work back, not the human:
+
+  ```
+  ocnus task handoff <space> <card ID> <<'EOF'
+  step: review
+  status: done
+  next: build
+  summary: Sent back by the setting, with the rebuild approval off, the <second|third> time of 3. <each Done when item that is not met and why, each test that fails, and each finding sent back, with its grade, file and line, and class of bug>
+  flags: <each finding seen before, as its Seen before line says>
+  risk: <high, normal or low: the tier section 4 set>
+  findings: <Grade> <repo>: <class of bug> | <Grade> <repo>: <class of bug>
+  approved: setting
+  EOF
+  ```
+
+  `ocnus task handoff` checks the line against the settings file and the log as they are when you record it. When it refuses the line, saying the human is asked then, ask the human, as below, with the line out.
+- **The command fails, or prints anything else**, such as when the settings file is not valid settings: ask the human, as below, and say in the summary that the rebuild approval could not be read, and why.
+
+When the work has been sent back to the build step before, and the setting does not send it back, ask the human whether it should go round again, so the build step and the review step don't go back and forth with no one watching:
 
 ```
 ocnus task handoff <space> <card ID> <<'EOF'

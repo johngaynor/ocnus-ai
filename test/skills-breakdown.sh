@@ -193,7 +193,7 @@ case_breakdown_asks_while_the_approval_is_on() {
   section=$(breakdown_section '### Ask the human to approve')
   section_says 'Ask the human to approve' "$section" \
     'First read the breakdown approval, with `ocnus approval --json`.' \
-    '`{"file":"…/settings.json","approval":{"breakdown":true}}`' \
+    '`{"file":"…/settings.json","approval":{"breakdown":true,"rebuild":true}}`' \
     '**`"breakdown": true`**: ask the human, as below.' \
     'With nothing set, no setting in the file or no file, it is `true`.' \
     '**The command fails, or prints anything else**' \
