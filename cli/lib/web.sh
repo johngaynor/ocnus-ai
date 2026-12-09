@@ -16,10 +16,20 @@
 # process, ends both. The page itself, and what the server runs, are in web/
 # (see web/server.mjs).
 #
-# A worktree's copy refuses it, as it does any command that changes the
-# machine (guard.sh): it starts a server and changes what the tailnet serves.
+# While it serves, it keeps a record of itself in web.json in ocnus's folder:
+# its own process, when that process started, the port and the address. So
+# `ocnus web status` says from anywhere whether the page is serving, `ocnus
+# web stop` ends it from anywhere, as Ctrl-C in its terminal would, and a
+# second `ocnus web` starts no second page. A record whose process has ended,
+# or whose process started at another time, as when the run was killed with
+# -9 and its process number given to another, is off, and is removed.
+#
+# A worktree's copy refuses `ocnus web` and `ocnus web stop`, as it does any
+# command that changes the machine (guard.sh): the one starts a server and
+# changes what the tailnet serves, the other ends them. `ocnus web status`
+# only reads, and there it leaves a record that is off as it is.
 
-WEB_USAGE='usage: ocnus web [--port <port>]'
+WEB_USAGE='usage: ocnus web [--port <port>] | ocnus web status [--json] | ocnus web stop'
 # The port the server listens on, on 127.0.0.1, when --port gives none.
 WEB_PORT=4317
 # Where the macOS app keeps Tailscale's command, which it does not put on the
@@ -28,14 +38,145 @@ WEB_TAILSCALE_APP=/Applications/Tailscale.app/Contents/MacOS/Tailscale
 # How long the server has to say it listens, in whole seconds, as bash 3.2's
 # read -t takes them.
 WEB_START_S=10
+# How long `ocnus web stop` waits for the page to stop, in tenths of a second.
+WEB_STOP_TENTHS=100
 
 # What cmd_web has started, for web_stop: the server's process, the serve's,
 # the scratch folder that holds the pipe the server answers on, and the
-# address once it has been given.
+# address and the port once they have been given.
 WEB_SERVER=''
 WEB_SERVE=''
 WEB_SCRATCH=''
 WEB_URL=''
+WEB_PORT_ON=''
+
+# What web_serving read from the record of the page that serves: its
+# process, the port and the address.
+WEB_ON_PID=''
+WEB_ON_PORT=''
+WEB_ON_URL=''
+
+# web_record: the path of the record of the page that serves.
+web_record() { printf '%s\n' "$ENT_HOME/web.json"; }
+
+# web_started <process>: when the process started, as ps gives it, in the C
+# locale so that every run reads it the same way, or fail when there is no
+# such process. A process that has ended, but that its parent has not waited
+# for yet, is a zombie, which ps still lists: it has ended all the same.
+web_started() {
+  local line stat
+  line=$(LC_ALL=C ps -o stat= -o lstart= -p "$1" 2>/dev/null) || return 1
+  line=$(printf '%s' "$line" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
+  stat=${line%%[[:space:]]*}
+  case $stat in '' | Z*) return 1 ;; esac
+  line=${line#"$stat"}
+  line=$(printf '%s' "$line" | sed -e 's/^[[:space:]]*//')
+  [ -n "$line" ] || return 1
+  printf '%s\n' "$line"
+}
+
+# web_record_mine: write the record of this run's page, as it serves it, in
+# one rename, so that no reader sees half of it.
+web_record_mine() {
+  local file tmp started
+  file=$(web_record)
+  started=$(web_started "$$") || started=''
+  mkdir -p "$ENT_HOME"
+  tmp=$(mktemp "$file.XXXXXX") || return 0
+  if jq -n --argjson pid "$$" --arg started "$started" --argjson port "$WEB_PORT_ON" --arg url "$WEB_URL" \
+    '{pid: $pid, started: $started, port: $port, url: $url}' > "$tmp" 2>/dev/null; then
+    mv -f "$tmp" "$file"
+  else
+    rm -f "$tmp"
+  fi
+}
+
+# web_unrecord_mine: remove the record, when it names this run alone, so
+# that a run that ends never removes another's.
+web_unrecord_mine() {
+  local file pid
+  file=$(web_record)
+  [ -f "$file" ] || return 0
+  pid=$(jq -r '.pid // empty' "$file" 2>/dev/null) || pid=''
+  [ "$pid" != "$$" ] || rm -f "$file"
+}
+
+# web_serving: whether a page started with `ocnus web` is serving, as its
+# record says: the process it names is running, and started when the record
+# says it did. Sets WEB_ON_PID, WEB_ON_PORT and WEB_ON_URL from it. A record
+# that says otherwise, or that cannot be read, is removed, but in a worktree's
+# guarded copy, which changes nothing.
+web_serving() {
+  local file rec='' pid='' started='' port='' url='' now=''
+  WEB_ON_PID='' WEB_ON_PORT='' WEB_ON_URL=''
+  file=$(web_record)
+  [ -f "$file" ] || return 1
+  # With no jq, which writes the record, it cannot be read: left as it is.
+  command -v jq >/dev/null 2>&1 || return 1
+  # The fields are split at the unit separator, not at a tab, which read
+  # would take as one with the tabs next to it, so that an empty field would
+  # take the next one's place.
+  rec=$(jq -r 'if type == "object" then [(.pid // "" | tostring), (.started // "" | tostring), (.port // "" | tostring), (.url // "" | tostring)] | join("\u001f") else "" end' \
+    "$file" 2>/dev/null) || rec=''
+  IFS=$'\037' read -r pid started port url <<< "$rec" || true
+  case $pid in '' | *[!0123456789]*) pid='' ;; esac
+  if [ -n "$pid" ] && [ -n "$started" ] && [ -n "$url" ] && now=$(web_started "$pid") && [ "$now" = "$started" ]; then
+    WEB_ON_PID=$pid WEB_ON_PORT=$port WEB_ON_URL=$url
+    return 0
+  fi
+  [ "${GUARDED:-0}" = 1 ] || rm -f "$file"
+  return 1
+}
+
+# ocnus web status [--json]: whether the page is serving, and where. Exits 0
+# either way.
+web_status() {
+  local json=0
+  case $# in
+    0) ;;
+    1) [ "$1" = --json ] || die "$WEB_USAGE"; json=1 ;;
+    *) die "$WEB_USAGE" ;;
+  esac
+  if web_serving; then
+    if [ "$json" = 1 ]; then
+      jq -cn --arg url "$WEB_ON_URL" --arg port "$WEB_ON_PORT" \
+        '{serving: true, url: $url, port: ($port | tonumber? // null)}'
+    else
+      say "ocnus web is serving the page at $WEB_ON_URL, from 127.0.0.1:$WEB_ON_PORT. To stop it, run: ocnus web stop"
+    fi
+  elif [ "$json" = 1 ]; then
+    printf '%s\n' '{"serving":false,"url":null,"port":null}'
+  else
+    say "ocnus web is not serving the page. To serve it, run: ocnus web"
+  fi
+}
+
+# ocnus web stop: end the page ocnus web serves, with TERM to its run, as
+# Ctrl-C in its terminal would, and wait for the run to end. With no page
+# serving, say so and change nothing.
+web_stop_page() {
+  local pid started url n=$WEB_STOP_TENTHS now
+  [ "$#" -eq 0 ] || die "$WEB_USAGE"
+  if ! web_serving; then
+    say "ocnus web is not serving the page, so there is nothing to stop."
+    return 0
+  fi
+  pid=$WEB_ON_PID
+  url=$WEB_ON_URL
+  started=$(web_started "$pid") || started=''
+  kill -TERM "$pid" 2>/dev/null || true
+  while now=$(web_started "$pid") && [ "$now" = "$started" ] && [ "$n" -gt 0 ]; do
+    n=$((n - 1))
+    sleep 0.1
+  done
+  if now=$(web_started "$pid") && [ "$now" = "$started" ]; then
+    die "ocnus web, process $pid, was still running $((WEB_STOP_TENTHS / 10))s after it was told to stop, so $url may still serve the page."
+  fi
+  # The run removes its record as it ends: one that did not, such as one
+  # ended before it could, is off now, and web_serving removes it.
+  web_serving || true
+  say "Stopped: $url no longer serves the page."
+}
 
 # web_tailscale: the path of Tailscale's command, `tailscale` on the PATH or
 # else the macOS app's, or fail when there is neither.
@@ -98,6 +239,7 @@ web_end() {
 # it.
 web_stop() {
   trap - EXIT INT TERM
+  web_unrecord_mine
   web_end "$WEB_SERVE"
   web_end "$WEB_SERVER"
   [ -z "$WEB_SCRATCH" ] || rm -rf "$WEB_SCRATCH"
@@ -109,6 +251,10 @@ web_stop() {
 # tailnet, which it prints, until Ctrl-C.
 cmd_web() {
   local port=$WEB_PORT machine='' ts='' name='' node='' line='' url=''
+  case ${1:-} in
+    status) shift; web_status "$@"; return ;;
+    stop) shift; web_stop_page "$@"; return ;;
+  esac
   while [ "$#" -gt 0 ]; do
     case $1 in
       --port)
@@ -124,6 +270,10 @@ cmd_web() {
   esac
   [ "${#port}" -le 5 ] && [ "$port" -le 65535 ] ||
     die "the port has to be a number from 0 to 65535, not '$port'. $WEB_USAGE"
+  # One page at a time: a second run would only fight the first for the
+  # tailnet's address.
+  ! web_serving ||
+    die "ocnus web is serving the page already, at $WEB_ON_URL, from 127.0.0.1:$WEB_ON_PORT, so it started no second page. To stop it, run: ocnus web stop"
   # Before Tailscale is asked anything: with no name, nothing is served.
   machine=$(machine_name) ||
     die "this machine has no name yet, and the page names the machine that serves it, so ocnus web served nothing. Run ocnus install in a terminal to give it one, then run ocnus web again."
@@ -168,6 +318,8 @@ cmd_web() {
   "$ts" serve --https=443 "http://127.0.0.1:$port" &
   WEB_SERVE=$!
   WEB_URL=$url
+  WEB_PORT_ON=$port
+  web_record_mine
   say "Serving the questions that wait on you at $url, for the devices on your tailnet, from 127.0.0.1:$port. Ctrl-C stops it."
 
   # Until one of the two ends. The wait on a sleep started with & lets a

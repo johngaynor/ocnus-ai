@@ -84,12 +84,18 @@ case_guard_refuses_space_changes() {
 }
 
 # Serving the web page starts a server and changes what this machine serves
-# to the tailnet, with any port or none.
+# to the tailnet, with any port or none, and stopping it ends them. Only
+# web status, alone or with --json, reads.
 case_guard_refuses_web() {
   guard_machine
   refused web
   refused web --port 4318
   refused web --port 0
+  refused web stop
+  refused web stop --json
+  refused web status --json extra
+  refused web status extra
+  refused web --json status
 }
 
 # Setting a profile changes the settings file, and the reviewer's file in
@@ -489,6 +495,8 @@ stack
 stack --json
 usage
 usage --json
+web status
+web status --json
 task ls demo
 task ls demo --json
 task ls --all
@@ -632,6 +640,9 @@ options: CSV | JSON' || fail "could not record a question to start from"
   case $usual in
     *'$ ocnus task handover demo --check'$'\n'"Cards in 'demo' and whether each can be handed over now"*'Refused:'*'  ABC-122  build done, then review'*'[exit 0]'*'$ ocnus task handover --all --check --json'$'\n''{"spaces":[{"space":"demo","cards":['*'{"card":"ABC-122","space":"demo","result":"refused"'*'[exit 0]'*) ;;
     *) fail "task handover --check did not list demo's cards: $usual" ;;
+  esac
+  case $usual in *'$ ocnus web status'$'\n''ocnus web is not serving the page.'*'$ ocnus web status --json'$'\n''{"serving":false,"url":null,"port":null}'$'\n''[exit 0]'*) ;;
+    *) fail "web status did not say the page is not serving: $usual" ;;
   esac
   case $usual in *'$ ocnus usage'$'\n''Claude usage limits, read (time) ago:'$'\n''  five-hour  12% used'*'"used":34'*) ;; *) fail "usage did not give the reading: $usual" ;; esac
   case $usual in *'ABC-7  choice  '*'asked '*', (time) ago, agent not running'*'    options: CSV | JSON'*'"kind":"choice","text":"The export has two formats. Which one?","options":["CSV","JSON"]'*) ;;

@@ -128,6 +128,7 @@ Which copy to run for what:
   - `tests` alone or with `--json`
   - `tests ls` alone or with `--json`
   - `usage` alone or with `--json`
+  - `web status` alone or with `--json`
 
   Any other command stops before it does anything and says so, and the hand-off store is opened read-only.
 - **A test case to try a command that changes the machine.**
