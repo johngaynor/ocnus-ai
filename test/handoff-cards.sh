@@ -1430,8 +1430,9 @@ $want"
 #   - A row matches when the search, without the spaces round it and
 #     whatever its casing, is in its ID, its title, its parent line, its
 #     place and its parent's ID and title in Linear (of), the card it is
-#     built on (on), its stack's line, its word, what it waits on, or a
-#     parent's merged count, but not across two of them, and not in its
+#     built on (on), its stack's line, its word, what it waits on, a
+#     Held card's waits or a Waiting card's waiting, or a parent's merged
+#     count, but not across two of them, and not in its
 #     time or its tokens, which change as its clock ticks.
 #   - In Linear, a matching card shows with its parent's row and that
 #     parent's other sub-issues, and a matching card with no parent under
@@ -1462,6 +1463,7 @@ case_card_list_narrows_rows_to_a_search() {
       ["word", row("ABC-1", { word: "Merge?" }), "merge?"],
       ["status", row("ABC-1", { word: "In Review" }), "in review"],
       ["waits", row("ABC-1", { waits: "waits on ABC-9, ABC-10" }), "abc-10"],
+      ["waiting", row("ABC-1", { waiting: "waiting on ABC-15\x27s pull request" }), "abc-15\x27s pull"],
       ["merged", { head: true, id: "ABC-30", title: "Vibe", word: "no agent", merged: "1/4 merged" }, "1/4 merged"],
       ["no agent", { head: true, id: "ABC-30", title: "Vibe", word: "no agent", merged: "1/4 merged" }, "NO AGENT"],
     ];
@@ -1504,7 +1506,7 @@ case_card_list_narrows_rows_to_a_search() {
       ids(narrowAgents(agents, "")), JSON.stringify(narrowLinear(undefined, "x")), JSON.stringify(narrowAgents(null, "x")));') ||
     { fail "$out"; return; }
   want='casing: true true true true true
-matches: id=true title=true parent=true place=true of=true on=true stack=true word=true status=true waits=true merged=true no agent=true
+matches: id=true title=true parent=true place=true of=true on=true stack=true word=true status=true waits=true waiting=true merged=true no agent=true
 not: time=false tokens=false across=false other=false
 linear: ABC-30 ABC-15 ABC-16* ABC-21 | ABC-8 ABC-9* ABC-12 loose ABC-11* | loose ABC-20* | ABC-8* ABC-9* ABC-12* | none
 agents: ABC-9 ABC-12 ABC-17* | ABC-9* ABC-12 ABC-17 | ABC-15* | ABC-5* | none

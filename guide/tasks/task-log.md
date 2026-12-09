@@ -102,6 +102,7 @@ A card that ocnus's watch asked you about, because a canceled card holds it (see
 
 A stacked slice whose pr step waits for the pull request of the slice below to open, `pr` `waiting` (see [Tasks: stacking slices](stacking-slices.md)), waits on that slice, not on you.
 Its row reads `pr  waiting`, and while the card still waits, the line under it says how long it has waited, naming the slice below as the card's stack does: `waiting on ABC-101's pull request for 12m 20s`.
+In `--json` that line is `waiting_below`, of the card, of its row and of its line in the list, and `waiting` stays `null`, since `waiting` is only ever a wait on you, which the Steps panel draws in the colour of a card that needs you.
 The list says where the card stands the same way, `waiting on ABC-101's pull request`, and never shows it as stuck or as an agent not running, whether its tab is open or the wait has parked it.
 The row after the wait, once ocnus's watch has resumed the card, is timed as that wait, `waited 30m 00s for ABC-101's pull request`, never as a wait on you or as a time that includes one, and in `--json` its `kind` is `below`.
 The pr step stays open while the card waits, as `task events` and `host report --card` count a step's time, and the Trace in the opened agent gives the wait no room, as it gives none to the time before `task start`.

@@ -1033,7 +1033,9 @@ case_log_shows_a_watched_pull_request_as_today() {
 # it waits, its log says so, naming the slice below, ABC-101, as the stacks
 # table does: the row is pr waits for ABC-101's pull request, under it how
 # long it has waited, the card's state is waiting on ABC-101's pull request,
-# and its pr step is open, so that `task events` runs it to now. The row
+# and its pr step is open, so that `task events` runs it to now. That time
+# is in the JSON as waiting_below, of the card, of its row and of the list,
+# never as waiting, which the mods read as a wait on the human. The row
 # after the wait, once ocnus's watch has resumed the card, is timed as that
 # wait, waited 30m 00s for ABC-101's pull request, its kind below: neither a
 # wait on the human nor a time that includes one. With no slice below in
@@ -1054,8 +1056,15 @@ case_log_times_a_wait_for_the_pull_request_below() {
   case $out in *'waiting on the human'*) fail "the wait is said to be on the human: $out" ;; esac
   out=$("$E" task log demo ABC-122 --json) || fail "task log --json exited non-zero: $out"
   j_is .state "waiting on ABC-101's pull request"
-  [[ $(j .waiting) =~ ^"waiting on ABC-101's pull request for 2m 0"[5-9]s$ ]] || fail "the card's waiting is '$(j .waiting)'"
+  [[ $(j .waiting_below) =~ ^"waiting on ABC-101's pull request for 2m 0"[5-9]s$ ]] ||
+    fail "the card's waiting_below is '$(j .waiting_below)'"
+  j_is .waiting null; j_is '.steps[-1].waiting' null
+  [ "$(j '.steps[-1].waiting_below')" = "$(j .waiting_below)" ] || fail "the row's waiting_below is '$(j '.steps[-1].waiting_below')'"
   j_is '.steps[-1] | [.label, .kind] | join(" / ")' "pr waits for ABC-101's pull request / step"
+  out=$("$E" task log demo --json) || fail "task log --json exited non-zero: $out"
+  j_is "$CARD | .waiting" null
+  [[ $(j "$CARD | .waiting_below") =~ ^"waiting on ABC-101's pull request for 2m" ]] ||
+    fail "the list's waiting_below is '$(j "$CARD | .waiting_below")'"
   out=$("$E" task events demo ABC-122 --json) || fail "task events --json exited non-zero: $out"
   j_is '.steps[-1] | [.step, .open] | join(" ")' 'pr true'
   q "update handoffs set at = '2026-01-01T11:26:30Z' where card = 'ABC-122' and status = 'waiting';

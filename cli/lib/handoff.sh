@@ -785,7 +785,9 @@ sql_took() {
 # slice below to open, pr waiting (task_handoff), waits on that slice, not on
 # the human: it reads as waiting on <below>'s pull request, the slice below
 # as the stacks table names it (stack_below_sql, in stack.sh), or on the
-# pull request below once that table names none. The row after it, once
+# pull request below once that table names none, and how long it has waited
+# is its waiting_below, never its waiting, which is for a wait on the human
+# alone, as the mods that draw the view read it. The row after it, once
 # ocnus's watch has resumed the card, is timed as that wait, its kind below,
 # never wait, and the Trace gives it no room (trace.sh).
 # A store made before the approved line, the closed line, the risk line or
@@ -844,9 +846,10 @@ log_view() {
           when before = 'waiting' then 'waited ' || (%s) || ' for ' || pull
           when before = 'needs-human' then (%s) || ', includes waiting on the human'
           else (%s) end as took,
-        case when open_seconds is null then ''
-          when status = 'waiting' then 'waiting on ' || pull || ' for ' || (%s)
-          else 'waiting on the human for ' || (%s) end as waiting
+        case when open_seconds is null or status = 'waiting' then ''
+          else 'waiting on the human for ' || (%s) end as waiting,
+        case when open_seconds is null or status <> 'waiting' then ''
+          else 'waiting on ' || pull || ' for ' || (%s) end as waiting_below
       from timed),
     shown as (
       select *,
@@ -1159,7 +1162,8 @@ log_cards() {
       select json_object('space', $(sql_str "$name"),
         'cards', (select json_group_array(json(c)) from (
           select json_object('card', latest.card, 'at', at, 'state', state,
-            'waiting', nullif(waiting, ''), 'for', $(sql_took since), 'seconds', since,
+            'waiting', nullif(waiting, ''), 'waiting_below', nullif(waiting_below, ''),
+            'for', $(sql_took since), 'seconds', since,
             'run', run, 'step', latest.step, 'status', status, 'next', next,
             'agent', json(agent), 'tokens', json(t.tokens), 'cost', json(t.cost),
             'partial', json(case when t.missing > 0 then 'true' else 'false' end),
@@ -1292,7 +1296,7 @@ task_log() {
 
   if [ "$json" = 1 ]; then
     if [ ! -e "$STORE" ]; then
-      printf '{"space":"%s","card":"%s","state":null,"waiting":null,"run":null,"agent":null,"stand":null,"word":null,"mark":null,"terminal":null,"steps":[],"current":null,"spent":null,"sessions":[],"trace":null,"pulls":[]}\n' \
+      printf '{"space":"%s","card":"%s","state":null,"waiting":null,"waiting_below":null,"run":null,"agent":null,"stand":null,"word":null,"mark":null,"terminal":null,"steps":[],"current":null,"spent":null,"sessions":[],"trace":null,"pulls":[]}\n' \
         "$(json_str "$name")" "$(json_str "$card")"
       return
     fi
@@ -1325,6 +1329,7 @@ task_log() {
         select shown.id as id, json_object('run', run, 'at', at, 'clock', strftime('%H:%M', at, 'localtime'),
           'step', shown.step, 'status', status, 'next', next, 'kind', kind, 'label', label,
           'took', took, 'short', shown.short, 'seconds', seconds, 'waiting', nullif(waiting, ''),
+          'waiting_below', nullif(waiting_below, ''),
           'summary', summary, 'flags', flags, 'approved', approved, 'closed', closed, 'risk', risk,
           'findings', findings,
           'question', question, 'options', options,
@@ -1335,6 +1340,7 @@ task_log() {
       select json_object('space', $(sql_str "$name"), 'card', $(sql_str "$card"),
         'state', (select state from shown order by id desc limit 1),
         'waiting', (select nullif(waiting, '') from shown order by id desc limit 1),
+        'waiting_below', (select nullif(waiting_below, '') from shown order by id desc limit 1),
         'run', (select max(run) from shown),
         'agent', json((select agent from agents limit 1)),
         'stand', (select stand from latest),
@@ -1375,7 +1381,7 @@ task_log() {
       select shown.at, shown.step, what, took, coalesce(summary, ''), coalesce(flags, ''),
         coalesce(approved, ''), coalesce(closed, ''), coalesce(risk, ''), coalesce(findings, ''),
         coalesce(question, ''), coalesce(options, ''),
-        coalesce(answer, ''), coalesce(reason, ''), waiting, t.line,
+        coalesce(answer, ''), coalesce(reason, ''), waiting || waiting_below, t.line,
         coalesce((select 'so far in ' || step || ': ' || line from told where part = 1), ''),
         coalesce((select case when recorded then line || case when missing = 0 then ''
             else ', not the whole card: ' || missing || case when missing = 1 then ' step' else ' steps' end
