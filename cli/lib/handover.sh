@@ -273,7 +273,8 @@ handover_phase() { if [ "$1" = build ]; then printf 'build phase'; else printf '
 
 # Whether the card is in a stack of slices with another card, as the stacks
 # table has it (stack.sh): stacked on the slice below, a row of its own, or
-# the slice below of another card that has not ended, one with no latest
+# the slice below of another card, or a slice a repo of another card sits
+# on, that has not ended, one with no latest
 # hand-off failed or done with merged next, as stack_cards counts one. Such
 # a card's branch is another's base, or sits on one, and a handover of one
 # slice alone would leave the other where the stack pass cannot follow it.
@@ -296,7 +297,7 @@ handover_stacked() {
   fi
   above=$(store "$STORE" "select coalesce(group_concat(card, ', '), '') from (
       select distinct s.card from stacks s
-      where s.space = $(sql_str "$name") and s.below = $(sql_str "$card")
+      where s.space = $(sql_str "$name") and (s.below = $(sql_str "$card") or $(stack_slice_sql s.) = $(sql_str "$card"))
         and not exists (select 1 from handoffs h where h.space = s.space and h.card = s.card
           and h.id = (select max(id) from handoffs where space = s.space and card = s.card)
           and (h.status = 'failed' or (h.status = 'done' and coalesce(h.next, '') = 'merged')))

@@ -1290,15 +1290,16 @@ task_start() {
   fi
   [ ! -e "$tdir" ] || die "task '$task' already exists at $tdir"
   task_bases "$branch" "${repos[@]}"
-  # A slice stacked on the slice below starts from the slice below's branch,
-  # as its task's worktree has it, in each repo that has one, in place of the
-  # default branch task_bases found; but only where the slice below has
-  # commits of its own in the repo (stack_below_changed, in stack.sh). In a
-  # repo the slice below has not changed, though a slice further down may
-  # have, the slice below opens no pull request, so GitHub never gets its
-  # branch there: the repo starts from the default branch, and is stacked
-  # once the slice below changes it (stack_adopt).
-  local below_dir='' below_wt below_branch base stack_bases=() stack_shas=() on=() off=() verb=starts
+  # A slice stacked on the slice below starts each repo from the branch of
+  # the nearest slice down that has commits of its own in it, as its task's
+  # worktree has it, in place of the default branch task_bases found: the
+  # slice below's, or one further down's where the slice below has not
+  # changed the repo (stack_base_for, in stack.sh). Each such slice opens a
+  # pull request from its branch there, so GitHub gets the branch. A repo no
+  # slice below has changed starts from the default branch, and is stacked
+  # once one changes it (stack_adopt).
+  local below_dir='' below_wt below_branch base found slice stack_bases=() stack_shas=() stack_slices=()
+  local froms=() from part parts=() said='' k
   if [ -n "$STACK_BELOW" ]; then
     below_dir=$(task_folder "$dir" "$STACK_BELOW" 2>/dev/null) || below_dir=''
   fi
@@ -1310,30 +1311,60 @@ task_start() {
       below_branch=$(git -C "$below_wt" symbolic-ref -q --short HEAD 2>/dev/null) && resolves "$repo" "refs/heads/$below_branch" ||
         die "$STACK_BELOW's worktree of ${repo##*/}, $below_wt, is not on a branch, as while a rebase or a merge is under way there, so $card cannot start on it. Run this again once it is."
     fi
-    if [ -n "$below_dir" ] && [ -f "$below_wt/.git" ] && stack_below_changed "$name" "$dir" "$STACK_BELOW" "${repo##*/}"; then
-      base=$below_branch
+    found=''
+    if [ -n "$STACK_BELOW" ] && found=$(stack_base_for "$name" "$dir" "$STACK_BELOW" "${repo##*/}") &&
+      resolves "$repo" "refs/heads/${found#* }"; then
+      slice=${found%% *} base=${found#* }
       TASK_BASES[$i]=$base
-      stack_bases+=("$below_branch")
-      on+=("${repo##*/}")
+      stack_bases+=("$base")
+      stack_slices+=("$slice")
     else
+      slice=''
       stack_bases+=("${base#origin/}")
-      off+=("${repo##*/}")
+      stack_slices+=('')
     fi
     stack_shas+=("$(git -C "$repo" rev-parse "$base^{commit}")")
+    # Where the repos start, an item for each place: the slice, or nothing
+    # for the default branch, a tab, then its repos, in the order they come.
+    k=0
+    while [ "$k" -lt "${#froms[@]}" ] && [ "${froms[k]%%$'\t'*}" != "$slice" ]; do k=$((k + 1)); done
+    if [ "$k" = "${#froms[@]}" ]; then froms+=("$slice"$'\t'"${repo##*/}"); else froms[k]="${froms[k]} ${repo##*/}"; fi
     i=$((i + 1))
   done
   sync_links "$dir"
 
   say "Making task '$task' for $card on branch $branch, in $tdir"
   if [ -n "$STACK_BELOW" ]; then
-    if [ "${#off[@]}" = 0 ]; then
-      say "  stacked   on $STACK_BELOW, which has passed its review step: each repo's branch starts from $STACK_BELOW's branch"
-    elif [ "${#on[@]}" = 0 ]; then
-      say "  stacked   on $STACK_BELOW, which has passed its review step, in no repo yet: each repo's branch starts from the default branch, as $STACK_BELOW has no work of its own there"
+    # Where each repo starts: one slice's branch, or the default branch, for
+    # every repo, or else each slice's repos, in the order they came, then
+    # the default branch's.
+    if [ "${#froms[@]}" = 1 ] && [ -n "${froms[0]%%$'\t'*}" ]; then
+      said=": each repo's branch starts from ${froms[0]%%$'\t'*}'s branch"
+    elif [ "${#froms[@]}" = 1 ]; then
+      said=", in no repo yet: each repo's branch starts from the default branch, as no slice below has work of its own there"
     else
-      [ "${#on[@]}" = 1 ] || verb=start
-      say "  stacked   on $STACK_BELOW, which has passed its review step: $(and_list "${on[@]}") $verb from $STACK_BELOW's branch, and $(and_list "${off[@]}") from the default branch, as $STACK_BELOW has no work of its own there"
+      parts=()
+      for from in "${froms[@]}"; do
+        [ -n "${from%%$'\t'*}" ] || continue
+        part=$(and_list ${from#*$'\t'})
+        if [ "${#parts[@]}" = 0 ]; then
+          case ${from#*$'\t'} in *' '*) part="$part start" ;; *) part="$part starts" ;; esac
+        fi
+        parts+=("$part from ${from%%$'\t'*}'s branch")
+      done
+      for from in "${froms[@]}"; do
+        [ -z "${from%%$'\t'*}" ] || continue
+        parts+=("$(and_list ${from#*$'\t'}) from the default branch, as no slice below has work of its own there")
+      done
+      said=''
+      for k in "${!parts[@]}"; do
+        if [ "$k" = 0 ]; then said=": ${parts[k]}"
+        elif [ "$k" = $((${#parts[@]} - 1)) ]; then said="$said, and ${parts[k]}"
+        else said="$said, ${parts[k]}"
+        fi
+      done
     fi
+    say "  stacked   on $STACK_BELOW, which has passed its review step$said"
   fi
   START_NOTES=()
   for note in ${BRANCH_NOTES[@]+"${BRANCH_NOTES[@]}"}; do start_note "$note"; done
@@ -1348,7 +1379,7 @@ task_start() {
   if [ -n "$STACK_BELOW" ]; then
     i=0
     for repo in "${repos[@]}"; do
-      stack_record "$name" "$card" "$STACK_BELOW" "${repo##*/}" "${stack_bases[$i]}" "${stack_shas[$i]}" || {
+      stack_record "$name" "$card" "$STACK_BELOW" "${repo##*/}" "${stack_bases[$i]}" "${stack_shas[$i]}" "${stack_slices[$i]}" || {
         start_note "the stack on $STACK_BELOW could not be recorded, so ocnus task stack does not show it, and ocnus task restack cannot bring it up to date"
         break
       }
