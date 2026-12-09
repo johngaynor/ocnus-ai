@@ -46,6 +46,11 @@ ocnus task close <space> <card> [--write-up] --asked <question>
   When the agent begins a turn on `/exit` all the same, as one that took it as a message does, it says so at once, without the 30 seconds.
   When hc refuses `/exit`, it says hc's reason.
   The tab's command is the login-shell wrapper that `task new` gives it, so a shell is left there once the agent exits.
+- **Then it stops what the session left running.**
+  Claude Code does not end the background shells its session started as it exits, such as a `tail -f /dev/null` an agent left going, so they would run on with no session left to end them.
+  Just before it sends `/exit`, it notes every process under the agent, the program in the terminal's foreground, and when each one started.
+  Once the agent has exited, each of them that still runs with the same start, and anything under it, gets TERM, and what still runs 3 seconds later gets KILL, and it says which it stopped.
+  A process given one of their pids since, and every process that was not under the agent, is left as it is.
 - **Then it closes the tab**, as `task finish` closes a task's: with the app open, the tab of that name, with `tab.close`; then, with the app open or closed, each terminal still labelled for it in herdr-core, with `hc kill`, which covers a tab the app shows under another name.
   Opening the app after that shows no tab for it.
 - **A build session's task stays as it was.**

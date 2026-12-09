@@ -73,6 +73,12 @@
 # closed only once every agent in it has exited. The transcript is not
 # touched, so the session can still be opened with `claude --resume`.
 #
+# Claude Code does not end the background shells its session started as it
+# exits, so a shell that never ends would run on, with no session left to
+# end it. So the processes under the agent are noted before /exit, and once
+# it has exited, after its clean exit, each of them that still runs is
+# stopped, with TERM, then KILL a few seconds later (end_agent).
+#
 # The human puts a card's session away themselves with Close, on the card's
 # row in the card list's Agents view, once the card is stuck or its agent's
 # turn has ended (the list's close, cards_sql in handoff.sh), in its write-up
@@ -114,6 +120,9 @@ CLOSE_EVERY=5
 # What they send starts the agent's turn within that quiet, which the check
 # every second sees first, and stops the send then (end_agent).
 CLOSE_SEND_WAIT=10
+# The seconds a process the agent left running is given to end once it has
+# been sent TERM, checking every second, before it is sent KILL (close_stop).
+CLOSE_STOP_WAIT=3
 
 # jq: what a terminal is doing, as one word, from what `hc get --json` says
 # of it: working, blocked, error, idle or done, as its program last
@@ -149,8 +158,19 @@ terminal_doing() {
 # whose agent wrote no stop of its own, is read as hc says.
 #   close_doing <terminal> <space> <card ID, in upper case> <write-up | build>
 close_doing() {
-  local out='' doing='' ms=''
-  if ! out=$(hc_cmd get "$1" --json 2>/dev/null) || [ -z "$out" ]; then
+  local out=''
+  out=$(hc_cmd get "$1" --json 2>/dev/null) || out=''
+  close_doing_in "$out" "$@"
+}
+
+# The same, from what `hc get --json` said of the terminal $2, $1, which is
+# empty when hc could not answer: end_agent asks hc once, and reads the
+# answer for what the agent is doing and for the processes under it too
+# (close_procs).
+#   close_doing_in <hc get's answer> <terminal> <space> <card ID, in upper case> <write-up | build>
+close_doing_in() {
+  local out=$1 doing='' ms=''
+  if [ -z "$out" ]; then
     printf 'unknown\n'
     return 0
   fi
@@ -159,7 +179,7 @@ close_doing() {
     out=unknown
   doing=${out%% *} ms=${out#"$doing"} ms=${ms# }
   [ -n "$doing" ] || doing=unknown
-  if [ "$doing" = working ] && turn_over "$2" "$3" "$4" "$1" "$ms"; then doing=idle; fi
+  if [ "$doing" = working ] && turn_over "$3" "$4" "$5" "$2" "$ms"; then doing=idle; fi
   printf '%s\n' "$doing"
 }
 
@@ -190,6 +210,117 @@ close_send_stop() {
   # Bash says a job it killed was terminated on stderr: not this one.
   { kill "$1" || true; wait "$1" || true; } 2>/dev/null
   [ "$2" = /dev/null ] || rm -f "$2"
+}
+
+# Every process on the machine, a line each, as close_procs and close_left
+# read them: its pid, its parent's pid, its state and when it started, in
+# the C locale, so that the start reads the same each time.
+close_ps() { LC_ALL=C ps -A -o pid=,ppid=,stat=,lstart= 2>/dev/null; }
+
+# awk: read each line of close_ps into there[pid] and kids[ppid], as
+# HOST_WALK reads them (host.sh), up[pid], its parent's pid, and start[pid],
+# when it started, its words joined by _. A zombie has ended, so it is left
+# out, and so is a line that does not start with two numbers.
+CLOSE_PS_READ='
+!($1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+$/) || $3 ~ /^Z/ { next }
+{
+  s = $4
+  for (i = 5; i <= NF; i++) s = s "_" $i
+  start[$1] = s; up[$1] = $2; there[$1] = 1; kids[$2] = kids[$2] " " $1
+}'
+
+# Print the processes under the agent in a terminal, from what `hc get
+# --json` said of it, $1, on one line, each as <pid>=<when it started>, as
+# CLOSE_PS_READ reads it: the processes under the one in the terminal's
+# foreground, the agent, by their parents' pids in one list of ps's, but
+# not the agent itself. The start tells a process from another one given
+# its pid once it has ended (close_left). It prints nothing when the
+# foreground holds the terminal's own process, or one that is not under it,
+# as a pid hc no longer holds, or when ps cannot list them.
+#   close_procs <hc get's answer>
+close_procs() {
+  local ids='' root='' fg='' ps=''
+  ids=$(printf '%s' "$1" | jq -r '"\(.pid // "") \(.foreground.pid? // "")"' 2>/dev/null) || return 0
+  read -r root fg <<< "$ids" || true
+  case $root in '' | *[!0123456789]*) return 0 ;; esac
+  case $fg in '' | *[!0123456789]*) return 0 ;; esac
+  [ "$fg" != "$root" ] || return 0
+  ps=$(close_ps) || return 0
+  LC_ALL=C awk -v root="$root" -v fg="$fg" "$CLOSE_PS_READ$HOST_WALK"'
+    END {
+      p = fg
+      while (p != root && (p in up) && n++ < 1000) p = up[p]
+      if (p != root) exit
+      r[1] = fg
+      q = walk(1, r)
+      for (i = 1; i < q; i++) out = out (out == "" ? "" : " ") procs[i] "=" start[procs[i]]
+      if (out != "") print out
+    }' <<< "$ps"
+}
+
+# Print the processes $1, each as <pid>=<when it started>, as close_procs
+# prints them, that still run, each with the same start, so that a process
+# given one of their pids since is not among them, on one line the same way.
+# With under as $2, every process under one of them is printed too.
+#   close_left <processes> [under]
+close_left() {
+  local ps=''
+  [ -n "$1" ] || return 0
+  ps=$(close_ps) || return 0
+  LC_ALL=C awk -v noted="$1" -v under="${2:-}" "$CLOSE_PS_READ$HOST_WALK"'
+    END {
+      m = split(noted, l, " ")
+      for (i = 1; i <= m; i++) {
+        e = index(l[i], "=")
+        p = substr(l[i], 1, e - 1)
+        if (e > 1 && (p in there) && start[p] == substr(l[i], e + 1)) r[++n] = p
+      }
+      if (under != "") q = walk(n, r)
+      else for (i = 1; i <= n; i++) procs[q++] = r[i]
+      for (i = 0; i < q; i++) out = out (out == "" ? "" : " ") procs[i] "=" start[procs[i]]
+      if (out != "") print out
+    }' <<< "$ps"
+}
+
+# The pids of the processes $1, as close_left prints them, on one line.
+#   close_pids <processes>
+close_pids() {
+  local e out=''
+  for e in $1; do out="$out${out:+ }${e%%=*}"; done
+  printf '%s\n' "$out"
+}
+
+# Stop what the agent in the terminal $1 left running once it has exited:
+# each process $2, noted under it before /exit (close_procs), that still
+# runs with the start it was noted with, and every process under one of
+# those now. Claude Code does not end the background shells its session
+# started as it exits, so a shell that never ends, as `tail -f /dev/null`,
+# would run on with no session to end it. They get TERM, and those that
+# still run CLOSE_STOP_WAIT seconds later get KILL. It says what it stopped,
+# and what still runs after KILL, and always returns 0, since the agent has
+# exited all the same.
+#   close_stop <terminal> <processes>
+close_stop() {
+  local t=$1 left='' n=0
+  left=$(close_left "$2" under) || left=''
+  [ -n "$left" ] || return 0
+  say "  agent     stopping what the session in $t left running: $(close_pids "$left")"
+  # shellcheck disable=SC2046
+  kill -TERM $(close_pids "$left") 2>/dev/null || true
+  while :; do
+    left=$(close_left "$left") || left=''
+    [ -n "$left" ] || return 0
+    [ "$n" -lt "$CLOSE_STOP_WAIT" ] || break
+    sleep 1
+    n=$((n + 1))
+  done
+  say "  agent     killing what still ran $CLOSE_STOP_WAIT seconds after TERM: $(close_pids "$left")"
+  # shellcheck disable=SC2046
+  kill -KILL $(close_pids "$left") 2>/dev/null || true
+  sleep 1
+  left=$(close_left "$left") || left=''
+  [ -z "$left" ] || say "  agent     still running after KILL, so left as it is: $(close_pids "$left")"
+  return 0
 }
 
 # Whether a card still waits on the question the close that parks it was
@@ -237,7 +368,10 @@ close_wanted() {
 # is not known, and 1 when the agent did not exit: at once, saying why, when
 # hc refused /exit or the agent began a turn on it, as one that took it as a
 # message does, and otherwise once it has not exited CLOSE_EXIT_WAIT
-# seconds after it. With nowait, an agent
+# seconds after it. The processes under the agent are noted just before
+# /exit (close_procs), and once it has exited, those it left running are
+# stopped (close_stop), as a background shell its session started. With
+# nowait, an agent
 # whose turn goes on is not waited for: it returns 1 at once, and the agent
 # is left running. ocnus's watch on the merges passes it (merges.sh), so
 # that a pass never waits on a turn, and so does `task close --detach`, which
@@ -264,8 +398,12 @@ close_wanted() {
 #   end_agent <terminal> [nowait] [<space> <card ID, in upper case> <write-up | build> [<the question's id> <the other close's name>]]
 end_agent() {
   local t=$1 nowait=${2:-} space=${3:-} card=${4:-} phase=${5:-} asked=${6:-} other=${7:-} doing='' said=0 n=0 sender='' sent=0 gone=0 out='' kept=''
+  local seen='' noted=''
   while :; do
-    doing=$(close_doing "$t" "$space" "$card" "$phase")
+    # What hc says of the terminal, read once for what the agent is doing
+    # and, once its turn has ended, for the processes under it.
+    seen=$(hc_cmd get "$t" --json 2>/dev/null) || seen=''
+    doing=$(close_doing_in "$seen" "$t" "$space" "$card" "$phase")
     case $doing in
       working | blocked | error)
         if [ "$nowait" = nowait ]; then
@@ -286,6 +424,9 @@ end_agent() {
         ;;
     esac
   done
+  # Before /exit, while the agent still runs, what runs under it, so that
+  # what it leaves running once it has exited is stopped (close_stop).
+  noted=$(close_procs "$seen") || noted=''
   if [ -n "$asked" ]; then
     close_wanted "$space" "$card" "$asked" "$other" || {
       say "  agent     $CLOSE_WHY, so the session in $t is left as it is"
@@ -359,7 +500,10 @@ end_agent() {
       ;;
   esac
   while :; do
-    [ "$(terminal_doing "$t")" != none ] || return 0
+    if [ "$(terminal_doing "$t")" = none ]; then
+      close_stop "$t" "$noted"
+      return 0
+    fi
     if [ "$n" -ge "$CLOSE_EXIT_WAIT" ]; then
       say "  agent     $t did not exit within $CLOSE_EXIT_WAIT seconds of /exit, so it is left running"
       return 1
