@@ -323,7 +323,9 @@ $1"
 # ABC-0, which has merged, and is not open. ABC-3 is a parent, of ABC-4 and
 # ABC-5, with one of its three slices done, and ABC-9 is one, of ABC-12,
 # with none of its two done. site's hand-offs could not be read, and notes
-# has no Linear team.
+# has no Linear team. And what `task asks --all --json` gives for the cards
+# that wait: ABC-2's question, parked, ABC-4's merge, with its agent in its
+# tab, and ABC-6's question, with no agent running.
 CARDS_SAMPLE='
 const log = { spaces: [
   { space: "shop", cards: [
@@ -354,6 +356,15 @@ const cards = { spaces: [
       { space: "shop", id: "ABC-9", title: "Nine" }, { space: "shop", id: "ABC-3", title: "Three" }] }] },
   { space: "site", statuses: [{ name: "Backlog", type: "backlog", cards: [{ space: "site", id: "WEB-7", title: "Dark mode" }] }] },
   { space: "notes", error: "space '"'"'notes'"'"' has no Linear team" } ] };
+const asks = { spaces: [
+  { space: "shop", questions: [
+    { id: "21", space: "shop", card: "ABC-2", kind: "choice", step: "review", seconds: 40, text: "Which?", options: ["a", "b"],
+      running: false, parked: true },
+    { id: "22", space: "shop", card: "ABC-4", kind: "merge", step: "pr", seconds: 7500, text: "Merge it.", options: ["merge"],
+      running: true, parked: false },
+    { id: "23", space: "shop", card: "ABC-6", kind: "choice", step: "review", seconds: 3600, text: "Which?", options: ["a", "b"],
+      running: false, parked: false }] },
+  { space: "site", questions: [] } ] };
 '
 
 # What /api/card gives for ABC-5, and /api/brief: its hand-offs, its events
@@ -1679,7 +1690,7 @@ case_web_page_fits_a_phone() {
 case_web_page_lists_each_spaces_cards_in_the_card_lists_order() {
   local out
   out=$(view_order_js "$CARDS_SAMPLE"'
-    const spaces = cardsBySpace(log, cards, order);
+    const spaces = cardsBySpace(log, cards, order, asks);
     console.log(spaces.map((s) => `${s.space}: ${s.rows.map((r) => r.id).join(" ")}`).join(" | "));
     console.log(JSON.stringify(spaces.map((s) => s.errors)));
     console.log(spaces[0].rows.map((r) => [r.id, r.stand ?? "-", r.word, r.mark ?? "-", r.time ?? "-", r.depth].join(",")).join(" | "));
@@ -1724,26 +1735,43 @@ const viewLine = (html) => (html.match(/<p class="line">(.*?)<\/p>/) ?? [])[1] ?
 # A card that waits on the human, on its question or on its pull requests,
 # says on its row, after its status, whether it is parked, with no agent
 # until it is answered, has its agent in its tab to take the answer, or has
-# no agent running, and its view says the same. A card that does not wait,
-# one that waits on the question ocnus's watch asks, which no agent takes,
-# and one whose log does not say whether its agent runs, say none of them.
+# no agent running, and its view says the same. It takes that from its
+# question, as `task asks` gives it, since the log's running says only that
+# its tab is open, as it is when the tab holds its own shell alone. With no
+# question for it, it says what the log can tell: parked, no agent while its
+# tab is closed, and its agent in its tab while the agent is blocked there.
+# A card that does not wait, one that waits on the question ocnus's watch
+# asks, which no agent takes, and one whose log and question do not say
+# whether its agent runs, say none of them.
 case_web_page_says_whether_a_waiting_card_is_parked() {
   local out
   out=$(view_order_js "$CARDS_SAMPLE$LINE_OF"'
-    const spaces = cardsBySpace(log, cards, order);
+    const spaces = cardsBySpace(log, cards, order, asks);
     const html = cardList(spaces);
     for (const id of ["ABC-2", "ABC-4", "ABC-6"]) console.log(line(html, id));
     const row = (id) => spaces[0].rows.find((r) => r.id === id);
     for (const id of ["ABC-2", "ABC-4", "ABC-6"]) console.log(viewLine(cardView({ space: "shop", card: id }, row(id), null, null)));
     console.log(["ABC-5", "ABC-9", "ABC-1", "ABC-3"].some((id) => line(html, id).includes("agent")));
-    const other = cardList(cardsBySpace({ spaces: [{ space: "a", cards: [
+    const logA = { spaces: [{ space: "a", cards: [
       { card: "A-1", step: "start", status: "needs-human", stand: "start", running: false, parked: false, word: "Asking", mark: "needs-human",
         need: 1, for: "2m" },
       { card: "A-2", step: "build", status: "done", stand: "build", running: true, parked: false, word: "Permission", mark: "needs-human",
-        need: 1, for: "1m" },
-      { card: "A-3", step: "review", status: "needs-human", stand: "review", word: "Asking", mark: "needs-human", need: 1, for: "1m" }] }] },
-      { spaces: [{ space: "a", statuses: [{ name: "In Progress", cards: [{ id: "A-1" }, { id: "A-3" }] }] }] }, order));
-    for (const id of ["A-1", "A-2", "A-3"]) console.log(line(other, id));') || { fail "$out"; return; }
+        need: 1, for: "1m", agent: { state: "blocked", kind: "permission", for: "1m" } },
+      { card: "A-3", step: "review", status: "needs-human", stand: "review", word: "Asking", mark: "needs-human", need: 1, for: "1m" },
+      { card: "A-4", step: "review", status: "needs-human", stand: "review", running: true, parked: false, word: "Asking", mark: "needs-human",
+        need: 1, for: "3m" },
+      { card: "A-5", step: "plan", status: "needs-human", stand: "plan", running: true, parked: false, word: "Asking", mark: "needs-human",
+        need: 1, for: "4m" }] }] };
+    const asksA = { spaces: [{ space: "a", questions: [
+      { id: "1", card: "A-1", kind: "choice", step: "start", seconds: 120, text: "Start?", options: ["a"], running: true, parked: false },
+      { id: "4", card: "A-4", kind: "choice", step: "review", seconds: 180, text: "Which?", options: ["a"], running: false, parked: false }] }] };
+    const spacesA = cardsBySpace(logA, { spaces: [{ space: "a", statuses: [{ name: "In Progress", cards: [{ id: "A-1" }, { id: "A-3" }] }] }] },
+      order, asksA);
+    const other = cardList(spacesA);
+    for (const id of ["A-1", "A-2", "A-3", "A-4", "A-5"]) console.log(line(other, id));
+    console.log(viewLine(cardView({ space: "a", card: "A-4" }, spacesA[0].rows.find((r) => r.id === "A-4"), null, null)));
+    const unread = cardList(cardsBySpace(log, cards, order));
+    for (const id of ["ABC-2", "ABC-4", "ABC-6"]) console.log(line(unread, id));') || { fail "$out"; return; }
   [ "$(sed -n 1p <<< "$out")" = '<span class="stand">review</span> <span class="word needs-human">Asking</span> <span class="agent">parked</span> <span class="for">40s</span>' ] ||
     fail "a parked card's row does not say it is parked: $(sed -n 1p <<< "$out")"
   [ "$(sed -n 2p <<< "$out")" = '<span class="stand">pr</span> <span class="word ready">Merge?</span> <span class="agent">agent in its tab</span> <span class="for">2h 5m</span>' ] ||
@@ -1760,6 +1788,16 @@ case_web_page_says_whether_a_waiting_card_is_parked() {
     fail "a card blocked on a permission prompt does not say its agent is in its tab: $(sed -n 9p <<< "$out")"
   [ "$(sed -n 10p <<< "$out")" = '<span class="stand">review</span> <span class="word needs-human">Asking</span> <span class="for">1m</span>' ] ||
     fail "a card whose log does not say whether its agent runs says where it is: $(sed -n 10p <<< "$out")"
+  [ "$(sed -n 11p <<< "$out")" = '<span class="stand">review</span> <span class="word needs-human">Asking</span> <span class="agent">no agent</span> <span class="for">3m</span>' ] ||
+    fail "a waiting card whose tab holds only its shell, as its question says, does not say no agent runs: $(sed -n 11p <<< "$out")"
+  [ "$(sed -n 12p <<< "$out")" = '<span class="stand">plan</span> <span class="word needs-human">Asking</span> <span class="for">4m</span>' ] ||
+    fail "a waiting card whose tab is open, with no question to say whether an agent is in it, says where its agent is: $(sed -n 12p <<< "$out")"
+  [ "$(sed -n 13p <<< "$out")" = "$(sed -n 11p <<< "$out")" ] ||
+    fail "the view of a waiting card whose tab holds only its shell does not say what its row says: $(sed -n 13p <<< "$out")"
+  [ "$(sed -n 14p <<< "$out")" = "$(sed -n 1p <<< "$out")" ] &&
+    [ "$(sed -n 15p <<< "$out")" = '<span class="stand">pr</span> <span class="word ready">Merge?</span> <span class="for">2h 5m</span>' ] &&
+    [ "$(sed -n 16p <<< "$out")" = "$(sed -n 3p <<< "$out")" ] ||
+    fail "before the questions are read, a waiting card does not say only what the log can tell: $(sed -n 14,16p <<< "$out")"
 }
 
 # Each question says, after how long it has waited, whether its card is
@@ -1891,20 +1929,26 @@ case_web_page_shows_a_cards_text_brief_and_what_its_agent_did() {
 # another step, or its being parked or resumed, shows within 10, with no
 # reload, and orders the cards with the card list's order.js, which it
 # imports from the server. It reads the questions every 5 seconds or less
-# too, so that a question's card being parked or resumed shows within 10,
-# and the open cards every minute or less, drawing the cards again with
-# them, so that a slice's move to Done shows in its parent's count within 2
-# minutes.
+# too, and gives them to the cards, drawing the cards again with them, so
+# that a card's being parked or resumed shows within 10 on its question and
+# on its row, which takes where its agent is from its question. It reads the
+# open cards every minute or less, drawing the cards again with them, so
+# that a slice's move to Done shows in its parent's count within 2 minutes.
 case_web_page_reads_the_cards_every_5_seconds() {
-  local out app want titles
+  local out app want titles questions
   out=$(view_js 'console.log(LOG_MS <= 5000, ASKS_MS <= 5000, CARDS_MS <= 60000);') || { fail "$out"; return; }
   [ "$out" = 'true true true' ] ||
     fail "the log and the questions are not read every 5 seconds or less, and the open cards every minute or less: $out"
   app=$(cat "$WEB/page/app.js")
   for want in 'import * as order from "./order.js";' 'read("/api/log")' \
-    'logTimer = setTimeout(readLog, Math.max(0, LOG_MS - (Date.now() - start)));' 'cardsBySpace(log, cards, order)'; do
+    'logTimer = setTimeout(readLog, Math.max(0, LOG_MS - (Date.now() - start)));' 'cardsBySpace(log, cards, order, asks)'; do
     case $app in *"$want"*) ;; *) fail "app.js does not have: $want" ;; esac
   done
+  questions=$(awk '/^async function readAsks\(\) \{/,/^\}/' "$WEB/page/app.js")
+  case $questions in
+    *'asks = await read("/api/asks");'*'drawCards();'*'setTimeout(readAsks, '*) ;;
+    *) fail "the cards are not drawn again each time the questions are read: $questions" ;;
+  esac
   titles=$(awk '/^async function readTitles\(\) \{/,/^\}/' "$WEB/page/app.js")
   case $titles in
     *'cards = await read("/api/cards");'*'drawCards();'*'setTimeout(readTitles, CARDS_MS);'*) ;;

@@ -19,8 +19,9 @@
 // where a card stands: its step, its status and its colour come from the
 // log. It offers a start, a resume or a close where the card list does, by
 // the card list's own rules (actsOf). Where the agent of a card that waits
-// on the human is, parked, in its tab or not running, comes from the log's
-// parked and running, and a question's from its own; how many of a parent's
+// on the human is, parked, in its tab or not running, comes from its
+// question's parked and running, as a question's own does, and from the
+// log's only for a card with no question that says; how many of a parent's
 // slices are done comes from the parent `task ls` gives each of its open
 // slices, with its subIssues and done.
 
@@ -312,20 +313,34 @@ const MARKS = new Set(["stuck", "needs-human", "ready", "working"]);
 
 const up = (id) => String(id ?? "").toUpperCase();
 
+// What a card's row says of its agent for what a question of it says
+// (askAgent).
+const ROW_AGENT = new Map([
+  ["parked: an answer resumes it", "parked"], ["agent in its tab", "agent in its tab"], ["agent not running", "no agent"],
+]);
+
 // Where the agent of a card that waits on the human is, `c` the card as the
-// log gives it: parked, with no agent until the human answers, in its tab
-// to take the answer, or no agent running, from the log's parked and
-// running. A card waits on the human when its hand-off asks a question, or
-// its status's mark says it waits, as on a permission prompt or a merge.
-// Null for a card that does not wait, for one whose log does not say whether
-// its agent runs, and for one that waits on the question ocnus's watch asks
-// at the step start, which no agent takes (card_agent, in cli/lib/agents.sh).
-function agentOf(c) {
+// log gives it and `qs` its questions as `task asks` gives them: parked,
+// with no agent until the human answers, in its tab to take the answer, or
+// no agent running. A card waits on the human when its hand-off asks a
+// question, or its status's mark says it waits, as on a permission prompt or
+// a merge. Its questions say where its agent is, as they say it in the list
+// of questions (askAgent), since the log's running says only that its tab
+// is open, as it is when the tab holds its own shell alone (cards_sql, in
+// cli/lib/handoff.sh). With no question that says, as before the questions
+// are read, the log tells a parked card, one whose tab is closed, which has
+// no agent, and one whose agent is blocked in its tab, as on a permission
+// prompt. Null for a card that does not wait, for one neither says of, and
+// for one that waits on the question ocnus's watch asks at the step start,
+// which no agent takes (card_agent, in cli/lib/agents.sh).
+function agentOf(c, qs) {
   if (!c || !(c.status === "needs-human" || c.mark === "needs-human" || c.mark === "ready")) return null;
   if (c.step === "start" && c.status === "needs-human") return null;
+  const said = new Set(qs.map((q) => ROW_AGENT.get(askAgent(q))).filter(Boolean));
+  for (const word of ["parked", "agent in its tab", "no agent"]) if (said.has(word)) return word;
   if (c.parked === true) return "parked";
-  if (c.running === true) return "agent in its tab";
   if (c.running === false) return "no agent";
+  if (c.agent?.state === "blocked") return "agent in its tab";
   return null;
 }
 
@@ -339,22 +354,23 @@ function slicesOf(p) {
 }
 
 // A card's row: `k` the card as `task ls` lists it, with its status's name
-// and type, or null, `c` the card as the log gives it, or null, and `slices`
-// its count of its slices when it is a parent, or null. Its step, status and
-// mark are the log's, and its status the one in Linear when the log has no
-// word for it, but for a parent, whose count takes its place; its agent is
-// where the agent of a card that waits on the human is; its time is how long
-// it has been so, its agent's first, as the card list says it, and none when
-// the log has no row for it. It carries what the card list's Start, resume
+// and type, or null, `c` the card as the log gives it, or null, `slices` its
+// count of its slices when it is a parent, or null, and `qs` its questions,
+// as `task asks` gives them. Its step, status and mark are the log's, and
+// its status the one in Linear when the log has no word for it, but for a
+// parent, whose count takes its place; its agent is where the agent of a
+// card that waits on the human is (agentOf); its time is how long it has
+// been so, its agent's first, as the card list says it, and none when the
+// log has no row for it. It carries what the card list's Start, resume
 // and Close are offered by (actsOf): whether the log says the card is
 // running or parked, can be closed and has a close waiting for it, and its
 // status's type in Linear, and whether `task ls` says it is approved (waits)
 // or held.
-function rowOf(space, id, k, c, depth, on, slices) {
+function rowOf(space, id, k, c, depth, on, slices, qs) {
   return {
     space, id, title: typeof k?.card?.title === "string" ? k.card.title : "",
     stand: c?.stand ?? null, word: c?.word ?? (slices ? "" : k?.status ?? ""), mark: c?.word ? c.mark ?? null : null,
-    agent: agentOf(c), slices,
+    agent: agentOf(c, qs), slices,
     time: c ? c.agent?.for ?? c.for ?? null : null, depth, on,
     running: c?.running === true, parked: c?.parked === true, close: c?.close === true, closing: c?.closing === true,
     type: k?.type ?? "", waits: k?.card?.waits === true, held: k?.card?.held === true,
@@ -372,10 +388,16 @@ function rowOf(space, id, k, c, depth, on, slices) {
 // log has that `task ls` does not, and that is neither running nor parked, as
 // one that has merged, has no row. A card `task ls` names as the parent of
 // one of its open slices has its count of its slices, from the first such
-// slice.
-export function cardsBySpace(log, cards, order) {
+// slice. `asks` is what `task asks --all --json` gives, or null before it is
+// read, whose questions say where the agent of a card that waits is.
+export function cardsBySpace(log, cards, order, asks = null) {
   const logged = new Map(spacesOf(log).map((p) => [String(p.space ?? ""), p]));
   const listed = new Map(spacesOf(cards).map((p) => [String(p.space ?? ""), p]));
+  const asked = new Map();
+  for (const q of questionsOf(asks)) {
+    const key = `${q.space}/${up(q.card)}`;
+    asked.set(key, [...(asked.get(key) ?? []), q]);
+  }
   return [...new Set([...logged.keys(), ...listed.keys()])].map((space) => {
     const lp = logged.get(space);
     const kp = listed.get(space);
@@ -395,12 +417,14 @@ export function cardsBySpace(log, cards, order) {
       }
     }
     const slicesOfId = (id) => parents.get(up(id)) ?? null;
+    const askedOf = (id) => asked.get(`${space}/${up(id)}`) ?? [];
     const live = order.agentOrder(all).map(({ c, depth, on }) =>
-      rowOf(space, c.card, open.get(up(c.card)) ?? null, c, depth, on, slicesOfId(c.card)));
+      rowOf(space, c.card, open.get(up(c.card)) ?? null, c, depth, on, slicesOfId(c.card), askedOf(c.card)));
     const shown = new Set(live.map((r) => up(r.id)));
     const rest = [...open.values()].filter((k) => !shown.has(up(k.card.id)))
       .sort((a, b) => order.idOrder(b.card.id, a.card.id))
-      .map((k) => rowOf(space, String(k.card.id), k, byId.get(up(k.card.id)) ?? null, 0, null, slicesOfId(k.card.id)));
+      .map((k) => rowOf(space, String(k.card.id), k, byId.get(up(k.card.id)) ?? null, 0, null, slicesOfId(k.card.id),
+        askedOf(k.card.id)));
     return { space, errors, rows: [...live, ...rest] };
   });
 }

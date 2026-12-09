@@ -57,6 +57,8 @@ Then come the space's other open cards, the ones `ocnus task ls --all` lists (se
 Each shows its ID and title, the step it stands on, its status in its colour, and how long it has been so, as `ocnus task log --all` gives them (see [Tasks: `task log`](task-log.md)).
 A card the log has no status for shows its status in Linear instead, such as Todo.
 A card that waits on you, on a question or on its pull requests, says after its status where its agent is: `parked`, with no agent until you answer, `agent in its tab`, to take the answer there, or `no agent`, when its agent is not running and the card is not parked.
+It takes that from its question, as the list of questions says it, since the log says only whether its tab is open, which it is when the tab holds its own shell alone.
+Until the questions are read, it says only what the log can tell: `parked`, `no agent` while its tab is closed, and `agent in its tab` while its agent is blocked there, as on a permission prompt.
 A card that waits on the question ocnus's watch asks, which no agent takes, says none of them.
 A parent card, one sliced into sub-issues, says that it is a parent and how many of its slices are done, such as `parent · 3 of 6 done`, as `task ls` counts them for each of its open slices.
 With no status from the log, that takes the place of its status in Linear, such as In Progress, and with its own agent running or parked, it comes after its step, status and time.

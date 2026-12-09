@@ -1,5 +1,7 @@
 // The web page's own code: it reads the questions from the server every
-// ASKS_MS and the cards' titles every CARDS_MS, and draws them with view.js.
+// ASKS_MS and the cards' titles every CARDS_MS, and draws them with view.js,
+// drawing the cards again with the questions, which say where the agent of
+// a card that waits is.
 // Each read starts ASKS_MS after the last one started, or at once when it
 // took longer, and at once when the page shows again, as when the phone is
 // woken, so a question asked or answered anywhere shows within 10 seconds.
@@ -174,6 +176,7 @@ async function readAsks() {
     busy = false;
   }
   draw();
+  drawCards();
   if (again) {
     again = false;
     timer = setTimeout(readAsks, 0);
@@ -206,7 +209,7 @@ const byId = (id) => document.getElementById(id);
 // questions and the cards. Each is put in the page only when it has changed,
 // so that a tap is not lost to a redraw.
 function drawCards() {
-  const spaces = cardsBySpace(log, cards, order);
+  const spaces = cardsBySpace(log, cards, order, asks);
   for (const key of goneActs(spaces, acting)) acting.delete(key);
   const status = byId("cards-status");
   status.textContent = logProblem ? `Could not read where the cards stand: ${logProblem}` : log || cards ? "" : "Reading…";
