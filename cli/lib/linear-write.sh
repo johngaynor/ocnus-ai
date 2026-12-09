@@ -205,6 +205,14 @@ linear_flow_mark() {
 CARD_SECTIONS='Research Specification Plan Breakdown Review'
 # The sections left open, headed "## <name>"; the rest are folded.
 OPEN_SECTIONS='Research Breakdown'
+# The sections linear edit keeps below a new description (linear-edit.sh):
+# those above, and the three a research card's research step wrote before a
+# researched card had one Research section, the Question and the Notes
+# folded and the Findings open, which the cards it answered still carry.
+# linear section writes none of the three now, so they are not in the lists
+# above, but a card that has them keeps them as it keeps any section.
+KEPT_SECTIONS="$CARD_SECTIONS Question Findings Notes"
+KEPT_OPEN_SECTIONS="$OPEN_SECTIONS Findings"
 
 # The question for linear section: the card and its description.
 SECTION_QUERY='query($team: String!, $number: Float!) {
