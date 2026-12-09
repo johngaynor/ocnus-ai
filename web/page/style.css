@@ -70,6 +70,84 @@ body {
   overflow-wrap: anywhere;
 }
 
+/* The machine's strip, under its name: the tests line, a button as wide as
+   the top, 16 pixels and at least 44 high to tap, and once it is opened, a
+   row for each test run under it, whose parts wrap onto as many lines as
+   they need. With no run going, the line takes no tap, and looks as it
+   does with one. */
+#host {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 2px 0 8px;
+}
+
+#host p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.host-name {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.tests-line {
+  font: inherit;
+  font-size: 16px;
+  min-height: 44px;
+  padding: 8px 12px;
+  color: var(--fg);
+  text-align: left;
+  background: var(--box);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  cursor: pointer;
+  touch-action: manipulation;
+  overflow-wrap: anywhere;
+}
+
+.tests-line:disabled {
+  color: var(--fg);
+  cursor: default;
+}
+
+.tests-problem {
+  font-size: 14px;
+  color: var(--problem);
+}
+
+.test-runs {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0 4px;
+  list-style: none;
+  font-size: 14px;
+}
+
+.test-run {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 10px;
+  overflow-wrap: anywhere;
+}
+
+.test-run .name {
+  font-weight: 600;
+}
+
+.test-run .doing,
+.test-run .age,
+.test-run .holds {
+  color: var(--muted);
+}
+
+.test-run .mark {
+  color: var(--blocked);
+}
+
 h1 {
   margin: 0;
   font-size: 18px;
