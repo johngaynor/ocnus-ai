@@ -122,6 +122,7 @@ While a card's pull requests wait on you to merge them, `task log` also says whe
 When one is closed without merging, or in conflict with its default branch, and the card has no agent running to wake, since its tab is closed or its shell is back in the foreground, it names the pull request and says so: `acme/api#7 in conflict, no agent running`.
 A parked card says so too, until ocnus's watch has resumed it with what it saw.
 When nothing can watch them, because herdr-core is not running, Herdr's `hc` is not installed, ocnus's watch is not running, or `gh` cannot ask GitHub, such as when it is signed out, it says `nothing watching its pull requests:` and why.
+When one is behind its default branch and GitHub refused to bring it up to date, it names the pull request and says so, with GitHub's words, whatever the agent is doing: `acme/api#7 behind its default branch, not brought up to date: Resource not accessible by integration`.
 That shows in the list, in the card's own log and in the Steps and Cards panels, which draw what `task log` says.
 While ocnus's watch (see [Tasks: ocnus's watch on the merges](merge-watch.md)) is watching and no pull request is closed or in conflict, the card shows as waiting on you, as before.
 

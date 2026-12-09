@@ -2048,6 +2048,69 @@ case_stack_brings_a_stack_on_github_up_to_date_with_main() {
   [ "$("$E" task stack demo ABC-101 --json | jq -r '.repos[0].commit')" = "$main" ] || fail "task stack does not say the bottom slice sits on main's newest commit"
 }
 
+# A stack not on GitHub, as where stacks are off for the repo: the bottom
+# slice's pull request goes into main, so once main moves ahead and GitHub
+# calls it BEHIND, the watch has GitHub bring it up to date by a merge, as
+# any pull request into main, and the bottom slice's worktree takes it. In
+# the same pass the slice above is rebased onto the bottom slice's branch as
+# GitHub's merge left it, and pushed with lease, holding its own commits
+# alone. No agent is woken, and no pull request is moved.
+case_stack_updates_the_bottom_of_a_stack_not_on_github() {
+  two_waiting_demo
+  merges_pass
+  [ -z "$(gh_stacks api)" ] || fail "made a stack on GitHub where stacks are off: $(gh_stacks api)"
+  commit_on_origin "$API" main other.txt 'from another card'
+  gh_now "$(pr_merge_state "$(pr_of "$B1" "$PR1" OPEN)" BEHIND)" "$(pr_of "$B2" "$PR2" OPEN "$B1")"
+  rm -f "$TMP/gh-calls.log"
+  linear_next
+  merges_pass
+  [ "$(gh_updates | grep -c '')" = 1 ] && [ "$(gh_updates | cut -d' ' -f1)" = repos/acme/api/pulls/7/update-branch ] ||
+    fail "did not ask GitHub to update the bottom slice's pull request alone: $(gh_updates)"
+  git -C "$W1" merge-base --is-ancestor "$(on_origin "$API" main)" HEAD || fail "the bottom slice does not hold main: $MERGES_OUT"
+  [ "$(head_of "$W1")" = "$(on_origin "$API" "$B1")" ] || fail "the bottom slice's worktree did not take GitHub's merge: $MERGES_OUT"
+  git -C "$W2" merge-base --is-ancestor "$(head_of "$W1")" HEAD || fail "the slice above is not on the bottom slice's new branch: $MERGES_OUT"
+  [ "$(own_commits "$W2" "$(head_of "$W1")")" = 'change two.txt' ] ||
+    fail "the slice above holds other commits than its own: $(own_commits "$W2" "$(head_of "$W1")")"
+  [ "$(on_origin "$API" "$B2")" = "$(head_of "$W2")" ] || fail "did not push the slice above: $MERGES_OUT"
+  [ -z "$(sends)" ] || fail "woke an agent: $(sends)"
+  [ -z "$(retargets)" ] || fail "moved a pull request: $(retargets)"
+}
+
+# The bottom slice of a stack on GitHub that GitHub calls BEHIND is the
+# stack pass's: it gets no update, which would put a merge under the slices
+# above it, and is rebased onto main and pushed with lease as before, with
+# the slice above on it.
+case_stack_leaves_a_stack_on_github_to_its_rebase() {
+  github_stack_demo
+  local main
+  commit_on_origin "$API" main other.txt 'from another card'
+  main=$(on_origin "$API" main)
+  gh_now "$(pr_merge_state "$(pr_of "$B1" "$PR1" OPEN)" BEHIND)" "$(pr_of "$B2" "$PR2" OPEN "$B1")"
+  rm -f "$TMP/gh-calls.log"
+  linear_next
+  merges_pass
+  [ -z "$(gh_updates)" ] || fail "asked GitHub to update a pull request in a stack on GitHub: $(gh_updates)"
+  [ "$(own_commits "$W1" "$main")" = 'change one.txt' ] || fail "the bottom slice was not rebased onto main: $(own_commits "$W1" "$main")"
+  [ "$(on_origin "$API" "$B1")" = "$(head_of "$W1")" ] || fail "did not push the bottom slice: $MERGES_OUT"
+  git -C "$W2" merge-base --is-ancestor "$(head_of "$W1")" HEAD || fail "the slice above is not on the bottom slice's new branch: $MERGES_OUT"
+}
+
+# A stacked slice's pull request into the slice below's branch is never
+# brought up to date by GitHub, even when GitHub calls it BEHIND that
+# branch: the stack pass brings a change below into it.
+case_stack_leaves_a_pull_request_into_the_slice_below_alone() {
+  two_waiting_demo
+  merges_pass
+  local head
+  head=$(on_origin "$API" "$B2")
+  gh_now "$(pr_of "$B1" "$PR1" OPEN)" "$(pr_merge_state "$(pr_of "$B2" "$PR2" OPEN "$B1")" BEHIND)"
+  rm -f "$TMP/gh-calls.log"
+  linear_next
+  merges_pass
+  [ -z "$(gh_updates)" ] || fail "asked GitHub to update a pull request into the slice below's branch: $(gh_updates)"
+  [ "$(on_origin "$API" "$B2")" = "$head" ] || fail "changed the slice's branch on origin: $MERGES_OUT"
+}
+
 # The bottom slice's agents in their tasks' tabs: ABC-101's in t2, with the
 # status $1, and ABC-102's in t1, its turn over.
 bottom_agent_is() {
