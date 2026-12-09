@@ -21,15 +21,17 @@ case_review_pushes_nothing() {
 
 # The review step runs the whole suite unless a step saw it pass on exactly
 # what the worktree holds now: the build step's last run, or the pr step's
-# after a conflict merge, in any session. The hand-off names the tree the run
-# passed on, and the review step compares it with the tree of HEAD, so a file
-# changed after the run, by a fix or a commit hook, means it runs again.
+# after a conflict merge or after a whole run it fixed before the first push,
+# in any session. The hand-off names the tree the run passed on, and the
+# review step compares it with the tree of HEAD, so a file changed after the
+# run, by a fix or a commit hook, means it runs again. A round after the pr
+# step's fix is one more than the last, and its round line says why.
 case_review_runs_the_suite_unless_the_tree_passed() {
   local second want
   second=$(awk '/^## / { if (on) exit } /^## 2\. Run the tests/ { on = 1 } on' "$REPO/skills/sdlc-review/SKILL.md")
   [ -n "$second" ] || { fail "sdlc-review has no section 2 that runs the tests"; return; }
   for want in "Run the repo's whole test suite in each worktree with commits, unless a step has already seen it pass on exactly what that worktree holds now." \
-      'take the last `done` hand-off from the build step, or from the pr step after a conflict merge' \
+      'take the last `done` hand-off from the build step, or from the pr step after a conflict merge or after a whole run it fixed before the first push.' \
       'git rev-parse --short HEAD^{tree}' 'whichever session ran the tests' \
       'by a fix or by a commit hook, gives another tree and means the run no longer counts' \
       '`git status` shows no changes.' \
@@ -45,6 +47,10 @@ case_review_runs_the_suite_unless_the_tree_passed() {
   case $second in
     *'though the build step said it passed'*) fail "sdlc-review's section 2 still runs the suite whatever its session saw" ;;
     *'This session ran the build step'*) fail "sdlc-review's section 2 still trusts only its own session's run" ;;
+  esac
+  case $(awk '/^## / { if (on) exit } /^## 6\. / { on = 1 } on' "$REPO/skills/sdlc-review/SKILL.md") in
+    *'or after it fixed a test that failed in its whole run before the first push, the round is one more than the last as well'*'`Round <n>, on <the commit each worktree was at>, after the pr step fixed a test its whole run found failing.`'*) ;;
+    *) fail "sdlc-review's section 6 does not give a round after the pr step's fixed whole run its own round line" ;;
   esac
 }
 
