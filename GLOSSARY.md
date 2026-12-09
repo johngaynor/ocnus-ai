@@ -174,19 +174,22 @@ Slices of one card built one on another, each started before the slice under it 
 **The slice below** a slice is the slice it needs that itself needs every other slice it needs, as `ocnus linear slices` has each slice blocked by the slices it needs, so that its branch holds all their work; a slice with no such slice has none, and waits for them all to merge.
 With **stacking** on, the `"stack"` setting, the slice below stops holding a slice once its review step has handed off with `next: pr`, and ocnus's watch starts the slice then, so the chain and the catch-up count it as ready once every other card that blocks it is done.
 A slice the slice below needs, which the slice needs too, holds it no more either once it has passed its review step, since the slice below's branch holds its work.
-A **stacked slice** is one that started so: its task's branch was cut from the slice below's branch, and its pull request goes into that branch, which moves into the default branch once the one below has merged.
-That is so only in each repo where the slice below has commits of its own: in any other, even one a slice further down changed, the slice below opens no pull request, so GitHub never gets its branch there, and the slice starts from the default branch, until the slice below changes that repo and ocnus stacks it on the slice below's branch, unless its pull request has merged by then.
+A **stacked slice** is one that started so: in each repo, its task's branch was cut from the branch of the nearest slice down that has commits of its own there, and its pull request goes into that branch, which moves into the default branch once the one below has merged.
+That slice is the slice below where the slice below has changed the repo, and else one further down, since a slice opens no pull request in a repo it did not change, so GitHub never gets its branch there.
+In a repo no slice below has changed, the slice starts from the default branch, until a slice below changes that repo and ocnus stacks it on the nearest such slice's branch, unless its pull request has merged by then.
 Where the repo lets GitHub stack pull requests, ocnus's watch puts that pull request in a **stack on GitHub** with the slice below's, and GitHub moves it into the default branch; elsewhere ocnus's watch moves it.
 On GitLab, which makes no stacks of merge requests that ocnus can link, ocnus's watch moves each stacked slice's merge request.
 A stack on GitHub is one line of pull requests, so of two slices on one slice below, only one is in its stack, and ocnus's watch moves the other.
 The **bottom slice** of a stack on GitHub is the slice whose pull request there goes into the default branch: it is not stacked, but its branch is brought up to date with the default branch by a rebase, as a stack on GitHub merges only while each branch in it sits on the newest commit of the one below.
-Its **base**, in each repo, is the branch its branch sits on, which `ocnus task stack` names: the slice below's branch, or the default branch once the slice has moved there.
+Its **base**, in each repo, is the branch its branch sits on, which `ocnus task stack` names with the slice whose branch it is: the branch of the slice below or of one further down, or the default branch once the slice has moved there.
 `ocnus task restack` brings a stacked slice, or the bottom slice of a stack on GitHub, up to date by a rebase onto its base, and pushes it with lease, the only push ocnus ever forces.
 A stacked slice's pr step may come before the slice below has opened its pull request: it then pushes nothing and **waits** for it, as a `waiting` hand-off, which is no question to the human, and ocnus's watch resumes the slice once that pull request is open, or the slice below has merged, so that the step runs from the top.
 A slice below that has failed, or has no task on this machine, may never open its pull request, so the slice records no wait on it, and ocnus's watch resumes a slice that waits on one to ask the human what to do.
 `ocnus task restack --onto-default` **rebuilds** a stacked slice on its default branch, without the work of the slice below it, once that slice's pull request was closed without merging and the human answered rebuild: a slice rebuilt so is stacked no more, and its pull request goes into the default branch, in no stack on GitHub.
+It rebuilds only each repo that sits on a slice whose pull request was closed, and a repo on a slice whose pull request is open keeps that slice's work, so the slice stays stacked there.
 `ocnus stack` says whether stacking is on, and the settings button calls it Stack slices.
 A card under another parent never stacks, with stacking on or off.
+A stack is handed over to another machine as one: `ocnus task handover` of any slice of it hands over every slice that has not ended, and `ocnus task pickup` of any slice picks them all up there.
 
 ## Running
 

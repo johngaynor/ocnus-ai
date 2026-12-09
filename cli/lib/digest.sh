@@ -30,8 +30,12 @@ DIGEST_USAGE='usage: ocnus task digest <space> [<day>] [--json], or: ocnus task 
 # pulls are the links in the merge row's summary, in the order it names
 # them, each once: each word that starts with http:// or https:// once a (
 # or a < before it is dropped, without the punctuation after it. last_slice
-# is the slice a sliced card's merge names, null for any other card. With no
-# store, it prints nothing.
+# is the slice a sliced card's merge names, null for any other card. A merge
+# is counted only where it was recorded: one another machine recorded,
+# which came here with a card's log, as a pickup carries the merge of a
+# stack's slice below (stack_merged_sql, in stack.sh), says what that
+# machine shipped, and its origin names it. With no store, it prints
+# nothing.
 #   digest_cards <space> <start> <end> <the comparison with the end>
 digest_cards() {
   local at="cast(strftime('%s', at) as integer)"
@@ -39,7 +43,7 @@ digest_cards() {
   store "$STORE" "$(log_view "$1" ''),
     merges as (
       select max(id) as id from shown
-      where status = 'done' and next = 'merged' and step not in ($CLOSED_STEPS_SQL)
+      where status = 'done' and next = 'merged' and step not in ($CLOSED_STEPS_SQL) and origin is null
         and $at >= $2 and $at $4 $3
       group by card),
     words(id, n, word, rest) as (

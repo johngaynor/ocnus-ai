@@ -59,6 +59,16 @@
           "min": 90
         },
         {
+          "id": "web",
+          "type": "block",
+          "size": {
+            "px": 64
+          },
+          "content": {
+            "mod": "web"
+          }
+        },
+        {
           "id": "step-counts",
           "type": "block",
           "size": {

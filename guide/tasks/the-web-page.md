@@ -66,6 +66,8 @@ What it would have printed in a terminal goes to `~/.config/ocnus/web.log`, whic
 When the page cannot serve, as with no name for the machine, Tailscale not running or a serve already on port 443, it says why, with what Tailscale said, and exits non-zero.
 While a page is serving, however it was started, it starts no second page: it says that the page is serving and at what address, and exits 0.
 
+In Herdr, [the Web section](../../herdr/guide/mods/web.md), right above Step counts in the sidebar, shows whether the page is serving, and at what address, and starts it, stops it, opens it and copies its link, with `ocnus web start`, `ocnus web status` and `ocnus web stop`.
+
 ## Seeing whether it serves, and stopping it
 
 From any terminal on the Mac, `ocnus web status` says whether `ocnus web` is serving the page, and at what address and port:

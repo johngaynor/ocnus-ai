@@ -21,10 +21,11 @@ When the card's team maps the move of either, built for the build step's `done` 
 The same goes for written-up, the move of the hand-off that asks you to approve the card, breakdown's `needs-human` or the quick step's, which moves the card alone; and at approved, the approval's hand-off moves the card and each of its sub-issues by its own team's map, and by ocnus's own rule, as above, when its team maps nothing for it.
 A card that was not moved, such as for a name its team no longer has, is added to the hand-off's flags, as at the approval.
 So does the pr step after that, which the `sdlc-pr` skill runs: it hands off as `pr`.
-Before it first pushes the task's branch, it merges the default branch in, never by a rebase, when that has moved on since the task started, settles any conflict and runs the tests on the merge, so that each pull request opens with no conflict.
-When the default branch has not moved, it runs the whole suite on the branch as it is, unless a step saw it pass on that tree.
+Before it first pushes the task's branch, it merges the default branch in, never by a rebase, when that has moved on since the task started, settles any conflict and runs on the merge the test areas the card's files map to, so that each pull request opens with no conflict.
+When the default branch has not moved, it runs no tests on the branch as it is, since the review step's run on that tree stands.
+It never runs the whole suite, which the pull request's checks run on GitHub.
 After a merge with conflicts it pushes nothing yet, and hands off `done` with `review` next: the review step checks the merge and hands back to `pr`, and the pull request's description names the files that conflicted and what the fix changed.
-A fix that the run on a branch with no merge needed goes to the review step the same way.
+A fix that the run on a merge needed goes to the review step the same way.
 A test that fails the same way on the default branch was broken before the card: it fixes nothing for it, and asks you, as `needs-human`, whether to let it stand.
 It asks you, as `needs-human` naming the repo, the branch and the files in conflict, only when the tests cannot be made to pass or a resolution would change what a Done when item says, and pushes nothing in any repo until you answer.
 Once every pull request for the card is open, it moves the card in Linear to its team's last started status (In Review) with `ocnus linear move <card> review`; in a team with one started status the card stays in it.
