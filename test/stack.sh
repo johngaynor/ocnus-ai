@@ -191,6 +191,114 @@ stacked_demo() {
   merges_pass
 }
 
+# --- a stack handed over whole ----------------------------------------------
+
+# Run the CLI's own function $1, with the arguments after it, as the case's
+# copy of ocnus runs it, printing what it prints and exiting as it exits.
+#   lib_call <function> [<argument>...]
+lib_call() {
+  sed '/^# --- the rest of the CLI/,$d' "$E" > "$REPO/cli/head"
+  {
+    cat "$REPO/cli/head"
+    # shellcheck disable=SC2016
+    printf 'for part in "$REPO"/cli/lib/*.sh; do . "$part"; done\n'
+    printf '%q ' "$@"
+    printf '\n'
+  } > "$REPO/cli/call"
+  bash "$REPO/cli/call"
+}
+# Record the card $1's hand-off of demo straight into the store: the step
+# $2, the status $3 and what comes next $4.
+slice_at() {
+  store_q "insert into handoffs (at, space, card, step, status, next)
+    values ('2026-12-01T09:00:00Z', 'demo', '$1', '$2', '$3', nullif('${4:-}', ''));" >/dev/null
+}
+
+# The slices of a stack, as a handover hands them over whole (stack_group):
+# from any slice of it, each card linked to it through a slice below, down
+# and up, the bottom first, and slices as high as each other in the order of
+# their IDs. A slice that has merged links nothing, so two stacks that met
+# at it are two, and one handed over is no part of the stack here. A card in
+# no stack, or one that has ended, is a stack of one. stack_said says why a
+# slice is in one, and fails for a card in none.
+case_stack_group_lists_the_slices_bottom_first() {
+  stack_demo
+  local out
+  printf 'step: define\nstatus: done\nnext: plan\nsummary: Done.\n' | LINEAR_API_KEY='' "$E" task handoff demo ABC-9 >/dev/null ||
+    fail "could not make the store"
+  slice_at ABC-100 pr done merged
+  slice_at ABC-105 handover done
+  for out in ABC-99 ABC-101 ABC-102 ABC-103 ABC-104; do slice_at "$out" build done review; done
+  stack_recorded demo ABC-101 ABC-100 api main
+  stack_recorded demo ABC-99 ABC-100 api main
+  stack_recorded demo ABC-103 ABC-102 api feat/abc-102-second-slice
+  stack_recorded demo ABC-102 ABC-101 api feat/abc-101-first-slice
+  stack_recorded demo ABC-104 ABC-101 api feat/abc-101-first-slice
+  stack_recorded demo ABC-105 ABC-103 api feat/abc-103-third-slice
+  out=$(lib_call stack_group demo ABC-103 2>&1) || fail "stack_group exited non-zero: $out"
+  [ "$out" = $'ABC-101\nABC-102\nABC-104\nABC-103' ] || fail "the stack of ABC-103 is not its slices, the bottom first: $out"
+  [ "$(lib_call stack_group demo ABC-101 2>&1)" = "$out" ] || fail "the stack of ABC-101 is not the same: $(lib_call stack_group demo ABC-101 2>&1)"
+  [ "$(lib_call stack_group demo ABC-99 2>&1)" = ABC-99 ] || fail "ABC-99 is in a stack with more than itself: $(lib_call stack_group demo ABC-99 2>&1)"
+  [ "$(lib_call stack_group demo ABC-7 2>&1)" = ABC-7 ] || fail "a card in no stack is not a stack of one"
+  [ "$(lib_call stack_group demo ABC-100 2>&1)" = ABC-100 ] || fail "a card that has merged is not a stack of one"
+  [ "$(lib_call stack_said demo ABC-101 2>&1)" = 'ABC-101 is in a stack of slices with ABC-102, ABC-104 and ABC-103 (see: ocnus task stack demo ABC-101).' ] ||
+    fail "stack_said does not name the other slices: $(lib_call stack_said demo ABC-101 2>&1)"
+  [ "$(lib_call stack_said demo ABC-99 2>&1)" = 'ABC-99 is stacked on ABC-100 (see: ocnus task stack demo ABC-99).' ] ||
+    fail "stack_said does not name the slice below of a slice alone in its stack: $(lib_call stack_said demo ABC-99 2>&1)"
+  lib_call stack_said demo ABC-7 >/dev/null 2>&1 && fail "stack_said says a card in no stack is in one"
+  true
+}
+
+# A slice's part of its stack travels as the handover's attachment carries
+# it (stack_export): the slices, the slice's rows, a rebase left to settle
+# among them, and its pull request in a stack on GitHub. Recorded for
+# another card (stack_import), task stack says the same of it, and the
+# rebase left to settle is held as it was. A record ocnus cannot read, as
+# one whose repo is not a folder's name, records nothing.
+case_stack_export_and_import_carry_a_slices_stack() {
+  stack_demo
+  local out want
+  printf 'step: define\nstatus: done\nnext: plan\nsummary: Done.\n' | LINEAR_API_KEY='' "$E" task handoff demo ABC-9 >/dev/null ||
+    fail "could not make the store"
+  stack_recorded demo ABC-102 ABC-101 api feat/abc-101-first-slice
+  stack_recorded demo ABC-102 ABC-101 web feat/abc-101-first-slice
+  store_q "update stacks set onto = 'abc1', lease = 'def2' where card = 'ABC-102' and repo = 'web'" >/dev/null
+  lib_call stack_link_record demo ABC-102 api "$PR2" 3 || fail "could not record the link"
+  out=$(lib_call stack_export demo ABC-102 $'ABC-101\nABC-102' 2>&1) || fail "stack_export exited non-zero: $out"
+  [ "$(jq -c '[.cards, (.rows | map([.repo, .below, .base, .sha, .onto, .lease])), .links]' <<< "$out" 2>&1)" = \
+    "[[\"ABC-101\",\"ABC-102\"],[[\"api\",\"ABC-101\",\"feat/abc-101-first-slice\",\"0000000\",null,null],[\"web\",\"ABC-101\",\"feat/abc-101-first-slice\",\"0000000\",\"abc1\",\"def2\"]],[{\"repo\":\"api\",\"url\":\"$PR2\",\"stack\":3}]]" ] ||
+    fail "stack_export does not give the slices, the rows and the link: $out"
+  want=$("$E" task stack demo ABC-102 --json)
+  lib_call stack_import demo ABC-202 "$out" || fail "stack_import exited non-zero"
+  [ "$("$E" task stack demo ABC-202 --json)" = "${want/ABC-102/ABC-202}" ] ||
+    fail "task stack does not say of the card imported what it says of ABC-102: $("$E" task stack demo ABC-202 --json), not $want"
+  [ "$(store_q "select onto || ' ' || lease from stacks where card = 'ABC-202' and repo = 'web'")" = 'abc1 def2' ] ||
+    fail "stack_import did not hold the rebase left to settle"
+  lib_call stack_import demo ABC-203 "$(jq -c '.rows[0].repo = "../x"' <<< "$out")" && fail "stack_import took a repo that is not a folder's name"
+  [ "$(store_q "select count(*) from stacks where card = 'ABC-203'")" = 0 ] || fail "stack_import recorded a record it could not read"
+}
+
+# A stack handed over is another machine's, though its tasks were left
+# behind here, as when a handover cannot throw one away: it keeps no stack
+# open, so task merges --wake starts no watch for it, and the watch's pass
+# brings no change pushed below into the slice above, and pushes nothing.
+case_stack_pass_leaves_a_stack_handed_over() {
+  stacked_demo
+  local head out
+  commit_in "$W2" two.txt
+  head=$(head_of "$W2")
+  record_handover demo ABC-101
+  record_handover demo ABC-102
+  rm -f "$TMP/hc-runs.jsonl"
+  out=$("$E" task merges --wake 2>&1) || fail "--wake exited non-zero: $out"
+  [ -z "$(merges_runs)" ] || fail "started the watch for a stack handed over: $(merges_runs)"
+  commit_on_origin "$API" "$B1" more.txt more
+  linear_next
+  merges_pass
+  [ "$(head_of "$W2")" = "$head" ] || fail "the pass moved the slice above, which was handed over: $MERGES_OUT"
+  [ -z "$(on_origin "$API" "$B2")" ] || fail "the pass pushed the slice above: $MERGES_OUT"
+}
+
 # --- stacking off -----------------------------------------------------------
 
 # Stacking is off until the human turns it on. With it off, a slice whose
@@ -635,8 +743,8 @@ case_stack_starts_the_slice_above_on_the_slice_below() {
 }
 
 # On a machine with a name, a stacked start writes in Linear that both
-# slices are in a stack, with why in each attachment's stack, as task
-# handover would refuse each (handover_stacked): the slice above's, at the
+# slices are in a stack, with why in each attachment's stack, which a take
+# of either refuses (stack_said): the slice above's, at the
 # start its own, and the slice below's, which task start brings up to date
 # though the slice below's last hand-off came before, so that another
 # machine's task pickup --take refuses either. Linear's answers to the start
@@ -659,10 +767,10 @@ case_stack_start_writes_both_slices_in_a_stack_in_linear() {
   out=$("$E" task start demo ABC-102 2>&1) || fail "task start exited non-zero: $out"
   [ "$(head_of "$W2" 2>&1)" = "$(head_of "$W1")" ] || fail "ABC-102 was not stacked on ABC-101: $out"
   [ "$(jq -r '.stack // ""' "$TMP/linear/attachment-ABC-102.json" 2>&1)" = \
-    'ABC-102 is stacked on ABC-101, and task handover does not hand over a slice in a stack of slices, for now (see: ocnus task stack demo ABC-102).' ] ||
+    'ABC-102 is in a stack of slices with ABC-101 (see: ocnus task stack demo ABC-102).' ] ||
     fail "the slice above's attachment does not say it is stacked on ABC-101: $(cat "$TMP/linear/attachment-ABC-102.json" 2>&1)"
   [ "$(jq -r '[.machine, .step, .stack // ""] | join("|")' "$TMP/linear/attachment-ABC-101.json" 2>&1)" = \
-    'mac-a|review|ABC-101 is the slice below another in a stack of slices: ABC-102 is stacked on it, and task handover does not hand over a slice in a stack of slices, for now (see: ocnus task stack demo ABC-102).' ] ||
+    'mac-a|review|ABC-101 is in a stack of slices with ABC-102 (see: ocnus task stack demo ABC-101).' ] ||
     fail "the slice below's attachment does not say ABC-102 is stacked on it: $(cat "$TMP/linear/attachment-ABC-101.json" 2>&1)"
 }
 

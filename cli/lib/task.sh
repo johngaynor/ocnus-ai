@@ -943,18 +943,39 @@ task_bases() {
 
 # What the current `task start` is in the middle of making, so that it can be
 # removed if the run fails or is interrupted. Empty when nothing is half-made.
+# A run that makes several tasks, as task pickup makes one for each slice of
+# a stack, keeps each task made before the current one in UNDO_DONE, a line
+# each: its folder, its branch and its repos, separated by the unit
+# separator.
 UNDO_DIR='' UNDO_BRANCH=''
 MADE=()   # the repos a worktree has been started in
+UNDO_DONE=()
 
-# Remove a half-made task. The task folder and the branch did not exist before
-# the run (task_start and task_new check both), so this never removes
-# someone's work. A researched card's research task has no branch to
-# delete.
+# Remove a half-made task, and each task made before it in the same run
+# (UNDO_DONE). The task folder and the branch did not exist before the run
+# (task_start and task_new check both, as task_pickup does for each), so
+# this never removes someone's work. A researched card's research task has
+# no branch to delete.
 task_undo() {
-  local tdir=$UNDO_DIR branch=$UNDO_BRANCH repo
+  local tdir=$UNDO_DIR branch=$UNDO_BRANCH done line parts
   [ -n "$tdir" ] || return 0
   UNDO_DIR=''
-  for repo in ${MADE[@]+"${MADE[@]}"}; do
+  task_unmake "$tdir" "$branch" ${MADE[@]+"${MADE[@]}"}
+  for line in ${UNDO_DONE[@]+"${UNDO_DONE[@]}"}; do
+    parts=()
+    while IFS= read -r -d $'\x1f' done; do parts+=("$done"); done <<< "$line"$'\x1f'
+    task_unmake ${parts[@]+"${parts[@]}"}
+  done
+  UNDO_DONE=()
+}
+
+# Remove one task task_make made: each repo's worktree in it, and the branch
+# in each, then the folder.
+#   task_unmake <the task's folder> <branch, or ''> <repo>...
+task_unmake() {
+  local tdir=$1 branch=$2 repo
+  shift 2
+  for repo in "$@"; do
     git -C "$repo" worktree remove --force "$tdir/${repo##*/}" >/dev/null 2>&1 || true
     [ -z "$branch" ] || git -C "$repo" branch -q -D "$branch" >/dev/null 2>&1 || true
   done
@@ -971,11 +992,18 @@ task_undo() {
 # worktree is on the branch given, new from that ref, or with none, detached
 # at it, as a researched card's research task is. From here until the caller turns it
 # off, with UNDO_DIR='' and `trap - EXIT INT TERM`, any failure or
-# interruption removes what was made (task_undo).
+# interruption removes what was made (task_undo). Called again before then,
+# as task pickup does for each slice of a stack, it keeps the task made
+# before in UNDO_DONE, so that the undo removes that one too.
 #   task_make <the task's folder> <branch, or ''> <repo>...
 task_make() {
-  local tdir=$1 branch=$2 repo base i=0
+  local tdir=$1 branch=$2 repo base i=0 line
   shift 2
+  if [ -n "$UNDO_DIR" ]; then
+    line="$UNDO_DIR"$'\x1f'"$UNDO_BRANCH"
+    for repo in ${MADE[@]+"${MADE[@]}"}; do line="$line"$'\x1f'"$repo"; done
+    UNDO_DONE+=("$line")
+  fi
   MADE=() UNDO_DIR=$tdir UNDO_BRANCH=$branch
   trap task_undo EXIT
   trap 'exit 130' INT
