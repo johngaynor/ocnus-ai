@@ -840,14 +840,17 @@ answer_send() {
 # Answer a card whose agent is not running, as answer_send found it, by
 # resuming it with the answer when it is parked (card_parked and resume_card,
 # in resume.sh), and stop unless its agent starts on it: the terminal the
-# session continues in says the agent is working, or at a prompt, within
-# ANSWER_RESUME_WAIT seconds, since claude starts first. A card that is not
+# session continues in says the agent is working, or at a prompt, or the
+# card's turn file says go, written from that terminal since the resume
+# began (turn_went, in turns.sh), as for an agent that reports no status,
+# within ANSWER_RESUME_WAIT seconds, since claude starts first. A card that is not
 # parked takes no answer, and the command says why, with nothing sent.
 #   answer_resume <space> <the space's folder> <card> <answer>
 answer_resume() {
-  local name=$1 dir=$2 card=$3 answer=$4 t n=0 how
+  local name=$1 dir=$2 card=$3 answer=$4 t n=0 how sent=0
   card_parked "$name" "$card" "$dir" ||
     die "$card's agent is not running: its tab is closed, or holds its own shell alone, and it cannot be resumed with the answer: $RESUME_WHY Nothing was sent."
+  sent=$(date +%s)
   resume_card "$name" "$card" "$dir" "$answer" ||
     die "$card's agent is not running, and its session could not be resumed with the answer: $RESUME_WHY Nothing was sent."
   how="$card's agent was not running, so its $RESUME_KIND session was resumed with the answer, $RESUME_HOW"
@@ -856,6 +859,7 @@ answer_resume() {
     die "$how, but which terminal it runs in is not known, so whether the agent started on it could not be told. Look in its tab."
   while :; do
     case $(terminal_doing "$t") in working | blocked) break ;; esac
+    ! turn_went "$name" "$card" "$(close_phase "$RESUME_KIND")" "$t" "$sent" || break
     [ "$n" -lt "$ANSWER_RESUME_WAIT" ] ||
       die "$how, but the agent has not started on it after $ANSWER_RESUME_WAIT seconds. Look in its tab."
     [ "$n" -gt 0 ] || say "$how: waiting up to $ANSWER_RESUME_WAIT seconds for it to start on it"

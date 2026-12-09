@@ -1954,7 +1954,9 @@ case_answer_stops_at_a_card_another_machine_took() {
 # without showing it, running `task resume --in-tab` with the answer as its
 # message, which continues the card's session by its ID with the answer, as
 # if typed in the tab. The command waits for claude to start, and exits zero
-# once the new terminal says the agent is working. With only its own shell
+# once the new terminal says the agent is working, or, for an agent that
+# reports no status, once the card's turn file says go, written from that
+# terminal since the resume began. With only its own shell
 # in its tab, that shell is given the command, and no tab is opened. Nothing
 # is recorded: the agent records the answer. One that does not start within
 # a minute is said, and the command exits non-zero. Before this change the
@@ -2020,6 +2022,19 @@ EOF
     *) fail "the shell did not continue ABC-2's build session with the answer: $(cat "$TMP/claude-calls.log" 2>&1)" ;;
   esac
   [ "$(store_q 'select count(*) from handoffs')" = 2 ] || fail "task answer recorded a row: $(store_q 'select step, status from handoffs')"
+  [ ! -e "$ASKS_HOME" ] || fail "an answer left a file behind: $(asks_files)"
+  # The resumed agent reports no status, but takes the answer, as its turn
+  # hooks say: that is the answer taken, without the minute's wait.
+  hc_term t2 none '' shell
+  hc_after t2 send none '' claude:ABC-2:build
+  mkdir -p "$HOME/.config/ocnus/turns/demo"
+  printf '%s' "$(turn_file demo ABC-2 build)" > "$TMP/hc-send-turn-t2"
+  rm -f "$TMP/sleep-calls.log"
+  herdr_forget
+  answer demo ABC-2 "$c" "keep main's"
+  [ "$CODE" = 0 ] || fail "answering a parked card whose resumed agent reports no status exited $CODE: $OUT"
+  case $OUT in *"and the agent took it: keep main's"*) ;; *) fail "did not say the resumed agent took it: $OUT" ;; esac
+  rm -f "$TMP/hc-send-turn-t2"
   [ ! -e "$ASKS_HOME" ] || fail "an answer left a file behind: $(asks_files)"
 
   # An answer that starts with -, as one written as a list does, is still

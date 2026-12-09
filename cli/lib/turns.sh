@@ -122,12 +122,22 @@ turn_over() {
 # Whether the time $3, in whole seconds since 1970, is at or after the time
 # of the latest hand-off of the card $2 of the space $1 in the store, cut to
 # the second it was recorded in. It is not without the store or a hand-off.
+# While TURN_HANDED_AT holds a time in whole seconds, that time is taken in
+# place of the store's: ocnus's watch on the merges sets it to the time of
+# the question it answered while it finishes the card's task, since the rows
+# it has just recorded for the merge are its own, not the agent's
+# (merge_record, in merges.sh).
 #   turn_handed <space> <card ID, in upper case> <seconds>
+TURN_HANDED_AT=''
 turn_handed() {
   local since=''
-  have_sqlite && [ -f "$STORE" ] || return 1
-  since=$(store "$STORE" "select cast(strftime('%s', at) as integer) from handoffs
-    where space = $(sql_str "$1") and card = $(sql_str "$2") order by id desc limit 1;") || return 1
+  if [ -n "$TURN_HANDED_AT" ]; then
+    since=$TURN_HANDED_AT
+  else
+    have_sqlite && [ -f "$STORE" ] || return 1
+    since=$(store "$STORE" "select cast(strftime('%s', at) as integer) from handoffs
+      where space = $(sql_str "$1") and card = $(sql_str "$2") order by id desc limit 1;") || return 1
+  fi
   case $since in '' | *[!0123456789]*) return 1 ;; esac
   [ "$3" -ge "$since" ]
 }

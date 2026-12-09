@@ -58,6 +58,7 @@ Then the terminal reads as one whose agent is idle:
 - `task restart` ends the session with `/exit`, then starts the fresh one (see [Tasks: `task restart`](task-restart.md)).
 - `task close`, and so the card list's Close, ends the session with `/exit` and closes the tab (see [Tasks: `task close`](task-close.md)).
 - `task log` and the card list read it as idle, as they read an agent that reports idle.
+- [ocnus's watch on the merges](merge-watch.md) records the card's merge and finishes its task, ending the session with `/exit`, and wakes it for a pull request closed or in conflict.
 
 Anything else in such a terminal is still not known, and each of them refuses it, types nothing into it and ends nothing:
 

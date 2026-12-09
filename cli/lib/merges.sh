@@ -25,7 +25,10 @@
 #     nothing;
 #   - every pull request has merged, but its agent is busy, working, blocked
 #     or with an error, or runs a program that reports no status, so what it
-#     does is not known (card_seen). The next pass looks again.
+#     does is not known (card_seen). The next pass looks again. The card's
+#     own Claude Code that reports no status is idle once its turn hooks say
+#     it is at rest (turn_rest, in turns.sh), as card_seen and close_doing
+#     read it, so its merge is recorded and its task finished.
 # A pull request closed without merging, or in conflict with its default
 # branch, wakes the card's agent (merge_wake_agent). An agent idle in the
 # task's tab is told what was seen, and to bring it up to date or to ask the
@@ -401,6 +404,10 @@ merges_stop() {
 # agent idle in it is ended first, as `task close` ends one: /exit, then up to
 # CLOSE_EXIT_WAIT seconds for its shell, and never killed (end_agent, with
 # nowait, so that a turn started since the pass looked is not waited on).
+# Each terminal is read as close_doing reads it for the build phase, as
+# card_seen read it, so the card's own Claude Code at rest there, though it
+# reports no status, is ended as an idle one is: its turn file against the
+# question the merge answered, as merge_record sets TURN_HANDED_AT.
 # Once no agent runs there, a worktree whose pull request is in a stack on
 # GitHub is brought in line with its head as GitHub merged it (stack_finish,
 # in stack.sh), and task_finish removes the task's worktrees, branch
@@ -422,16 +429,17 @@ merge_finish() {
         case $name in "$low" | "$low"-*) all="$all $terms" ;; esac
       done <<< "$AGENT_TABS"
       # Before any agent is ended: a program in the tab that reports no
-      # status keeps the tab open, so the task is left whole.
+      # status, but for the card's own agent at rest there, keeps the tab
+      # open, so the task is left whole.
       for t in $all; do
-        [ "$(terminal_doing "$t")" != unknown ] || {
+        [ "$(close_doing "$t" "$space" "$card" build)" != unknown ] || {
           FINISH_LEFT="$t, in its tab, runs a program that reports no status, so it is left running"
           say "  agent     $FINISH_LEFT"
           return 0
         }
       done
       for t in $all; do
-        end_agent "$t" nowait || { FINISH_LEFT='its agent did not exit'; return 0; }
+        end_agent "$t" nowait "$space" "$card" build || { FINISH_LEFT='its agent did not exit'; return 0; }
       done
       ;;
   esac
@@ -464,13 +472,17 @@ merge_finish() {
 # when it recorded nothing.
 #   merge_record <space> <card ID, in upper case> <each pull request's URL, a space between>
 merge_record() {
-  local space=$1 card=$2 urls=$3 at s c summary id notes line kept='' chain
+  local space=$1 card=$2 urls=$3 at s c summary id notes line kept='' chain out asked=''
   at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
   s=$(sql_str "$space") c=$(sql_str "$card")
   summary="Merged on $FORGE_NAME: ${urls// /, }. Recorded by ocnus's watch."
   # -bail: a statement that fails ends the run, so that the transaction is
   # rolled back rather than going on without it.
-  id=$(store -bail "$STORE" "begin immediate;
+  # The time of the question it answers comes first, read in the same
+  # transaction, for merge_finish.
+  out=$(store -bail "$STORE" "begin immediate;
+    select coalesce((select cast(strftime('%s', at) as integer) from handoffs
+      where space = $s and card = $c order by id desc limit 1), '');
     insert into handoffs (at, space, card, step, status, answer)
       select $(sql_str "$at"), $s, $c, 'pr', 'answered', $(sql_str "$(merges_answer)")
       where (select step || ' ' || status from handoffs where space = $s and card = $c
@@ -480,7 +492,12 @@ merge_record() {
       where changes() = 1;
     select case when changes() = 1 then last_insert_rowid() else '' end;
     commit;") || return 1
+  case $out in
+    *$'\n'*) asked=${out%%$'\n'*} id=${out#*$'\n'} ;;
+    *) id='' ;;
+  esac
   case $id in '' | *[!0-9]*) return 1 ;; esac
+  case $asked in *[!0123456789]*) asked='' ;; esac
   say "$card in '$space': every $FORGE_PULL has merged, so the merge is recorded"
   notes=$(merge_linear "$space" "$card" 2>&1)
   [ -z "$notes" ] || printf '%s\n' "$notes"
@@ -488,7 +505,11 @@ merge_record() {
     [[ $line =~ $NOT_MOVED_RE ]] || continue
     kept=${kept:+$kept; }$(plain_note "$line")
   done <<< "$notes"
+  # The turn hooks are read against the question the merge answers, the
+  # agent's last hand-off, not the rows just recorded for it (turn_handed).
+  TURN_HANDED_AT=$asked
   merge_finish "$space" "$card"
+  TURN_HANDED_AT=''
   [ -z "$FINISH_LEFT" ] || {
     say "$card's task is left as it is, and task log says why"
     kept=${kept:+$kept; }$(plain_note "task not finished: $FINISH_LEFT")
@@ -844,15 +865,17 @@ agent_saw() {
 }
 
 # The first terminal of the card's task tab, as card_seen found them, that
-# terminal_doing says is one of the words given.
-#   wake_terminal <the card in lower case> <word>...
+# close_doing says is one of the words given, for the build phase of the
+# card $2 of the space $1, as card_seen read it: so the card's own Claude
+# Code at rest there, though it reports no status, is idle.
+#   wake_terminal <space> <card ID, in upper case> <the card in lower case> <word>...
 wake_terminal() {
-  local low=$1 sep=$'\x1f' name terms t doing
-  shift
+  local space=$1 card=$2 low=$3 sep=$'\x1f' name terms t doing
+  shift 3
   while IFS=$sep read -r name terms; do
     case $name in "$low" | "$low"-*) ;; *) continue ;; esac
     for t in $terms; do
-      doing=$(terminal_doing "$t")
+      doing=$(close_doing "$t" "$space" "$card" build)
       case " $* " in *" $doing "*) printf '%s\n' "$t"; return 0 ;; esac
     done
   done <<< "$AGENT_TABS"
@@ -936,7 +959,7 @@ agent_wake() {
     return 1
   fi
   case $AGENT_SEEN in
-    idle | done) t=$(wake_terminal "$low" idle done) || return 1 ;;
+    idle | done) t=$(wake_terminal "$space" "$card" "$low" idle done) || return 1 ;;
     closed | none)
       [ ! -d "$SPACES/$space" ] || dir=$(cd -P "$SPACES/$space" && pwd) || dir=''
       if [ -n "$dir" ] && card_parked "$space" "$card" "$dir"; then
@@ -948,7 +971,7 @@ agent_wake() {
         return 1
       fi
       [ "$AGENT_SEEN" = none ] || return 1
-      t=$(wake_terminal "$low" none) || return 1
+      t=$(wake_terminal "$space" "$card" "$low" none) || return 1
       ;;
     *) return 1 ;;
   esac
