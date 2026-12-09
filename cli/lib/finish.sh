@@ -3,7 +3,8 @@
 
 # `task finish` removes a task's worktrees, its branch in each repo and its
 # folder, and deletes from origin the wip ref a hand-off of its build phase
-# left (wip_clear, in handover.sh), then closes its tab, or with the Herdr
+# left (wip_clear, in handover.sh), unless neither the task's branch nor the
+# default branch has its commit, as one a take left, then closes its tab, or with the Herdr
 # app closed ends the task's terminals in herdr-core. Like `task start`, it
 # checks everything before it changes anything, and here the checks are
 # what keep work safe. It removes nothing when that would lose work, and
@@ -318,7 +319,9 @@ throw_task_away() {
 # remove the folder, with the links to the space's doc and anything else left
 # there, and deletes from origin the wip ref each hand-off of the build
 # phase pushed the task's commits to (holder_sync, in linear-holder.sh), as
-# wip_clear finds it. The card's task is found by task_to_throw_away, as
+# wip_clear finds it, unless neither the task's branch nor the default
+# branch has its commit, as one a take left, which holds work nothing else
+# does and is left, saying so. The card's task is found by task_to_throw_away, as
 # throw_task_away finds it: unlike task_folder, it counts only a folder that
 # is not a link, so nothing is removed through a link. A card with none has
 # nothing to throw away.
@@ -338,7 +341,7 @@ throw_task_away() {
 discard_task() {
   local check=0
   [ "${1:-}" != --check ] || { check=1; shift; }
-  local dir=$1 card=$2 tdir task f repo record branch problems='' i
+  local dir=$1 card=$2 tdir task f repo record branch problems='' i head='' base=''
   task_to_throw_away "$dir" "$card" || return 1
   [ -n "$THROW_DIR" ] || return 0
   tdir=$THROW_DIR task=${THROW_DIR##*/}
@@ -371,6 +374,8 @@ discard_task() {
   say "Throwing away $card's task, ${tdir#"$dir"/}"
   for ((i = 0; i < ${#THROW_WTS[@]}; i++)); do
     f=${THROW_WTS[$i]} repo=${THROW_REPOS[$i]} branch=${THROW_BRANCHES[$i]}
+    head=$(git -C "$repo" rev-parse -q --verify "refs/heads/$branch^{commit}" 2>/dev/null) || head=''
+    base=$(base_ref "$repo" 2>/dev/null) || base=''
     if ! git -C "$repo" worktree remove --force "$f"; then
       say "  worktree  ${f##*/} could not be removed (git says why above), so it and the rest of the task were left."
       return 1
@@ -383,8 +388,9 @@ discard_task() {
       return 1
     fi
     say "  branch    $branch deleted in ${f##*/}"
-    # The commits the build phase's hand-offs pushed go from origin too.
-    wip_clear "$repo" "$branch"
+    # The commits the build phase's hand-offs pushed go from origin too, but
+    # not one neither the branch, as it was, nor the default branch has.
+    wip_clear "$repo" "$branch" ${head:+"$head"} ${base:+"$base"}
     [ -z "$WIP_CLEARED" ] || say "  wip ref   refs/ocnus/wip/$branch deleted on origin in ${f##*/}"
   done
   # Every worktree is removed by now, so what is left is the links and what
@@ -604,7 +610,7 @@ task_finish() {
   # The command may be running in a worktree it is about to remove.
   cd "$dir"
   say "Finishing task '$task' in $tdir"
-  local i=0 repo branch head
+  local i=0 repo branch head base=''
   for wt in ${wts[@]+"${wts[@]}"}; do
     repo=${repos[$i]} branch=${branches[$i]} head=${heads[$i]}
     i=$((i + 1))
@@ -623,9 +629,12 @@ task_finish() {
       say "  branch    $branch kept in ${wt##*/}: it moved after it was checked, or git would not delete it"
     fi
     # A wip ref a hand-off of the build phase left on origin outlives the
-    # task no longer: the work it held has merged.
+    # task no longer: the work it held has merged. But not one neither the
+    # branch, at the commit checked, nor the default branch has, as one a
+    # take left: it holds work nothing else does.
     if [ -n "$branch" ]; then
-      wip_clear "$repo" "$branch"
+      base=$(base_ref "$repo" 2>/dev/null) || base=''
+      wip_clear "$repo" "$branch" ${head:+"$head"} ${base:+"$base"}
       [ -z "$WIP_CLEARED" ] || say "  wip ref   refs/ocnus/wip/$branch deleted on origin in ${wt##*/}"
     fi
   done

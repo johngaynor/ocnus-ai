@@ -28,6 +28,7 @@ On a machine with no name, both refuse the card and say to run `ocnus install`.
   No push or delete of a wip ref runs the repo's pre-push hook, at a hand-off, a handover or a pickup: the wip ref is ocnus's own, so a hook that fails, as one that runs the tests while the build step's work is part-done, never stops it.
   What Git LFS's pre-push hook does is done all the same: before it pushes a commit whose tree has files in Git LFS, ocnus uploads their objects with `git lfs push`, so that the pickup's checkout can download them.
   No wip ref outlives its task: [`task finish`](task-finish.md) deletes it from origin once the card's work has merged, and `task close --task` when it throws a quick card's task away.
+  But neither deletes one at a commit that neither the task's branch nor the default branch has, as one a take left, which holds work nothing else does: each leaves it, saying how to look at it and delete it.
 - **It never fails the hand-off**: what goes wrong, such as a Linear that cannot be asked or a push origin refuses, is a note on stderr, and the attachment keeps what an earlier hand-off left there.
 - **A machine with no name, or no Linear key, writes nothing**, and asks Linear nothing.
 
