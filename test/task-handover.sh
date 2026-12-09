@@ -219,16 +219,18 @@ app do tab.close {\"id\":\"tb-ABC-122\"}" ] || fail "did not wait for the turn, 
 # (question_cost), so the questions that handover and pickup ask about the
 # attachment, its write and its read, are within that: a handover reads it
 # before it acts and again before it writes, to see that no other machine
-# took the card, then writes it and reads it back.
+# took the card, then writes it and reads it back. Then it asks for the
+# card's Machine label (holder_label), which the card has none of here, so
+# it changes nothing.
 case_handover_keeps_its_questions_within_linears_cap() {
   handover_demo
   local n cost
   tab_closed
   rm -f "$TMP/curl-calls.log"
   "$E" task handover demo ABC-122 >/dev/null 2>&1 || fail "task handover exited non-zero"
-  [ "$(curl_count)" = 4 ] ||
-    fail "did not ask Linear four times, to read the attachment before it acts and before it writes, to write it and to read it back: $(curl_calls)"
-  for n in 1 2 3 4; do
+  [ "$(curl_count)" = 5 ] ||
+    fail "did not ask Linear five times, to read the attachment before it acts and before it writes, to write it, to read it back and to ask for the card's Machine label: $(curl_calls)"
+  for n in 1 2 3 4 5; do
     if ! cost=$(sent_body "$n" | question_cost 2>&1); then fail "could not count the cost of question $n: $cost"; continue; fi
     [ "$cost" -le 10000 ] || fail "question $n would cost $cost, over Linear's cap of 10,000: $(sent_body "$n" | jq -r .query)"
   done
@@ -514,10 +516,12 @@ case_pickup_stops_when_another_machine_holds_it_after_all() {
   # Its first call reads the attachment, its second writes it, and its third
   # reads it back, as held by mac-c.
   linear_answers '' '' "$(attachment_answer ABC-122 '{"machine":"mac-c","released":false,"at":"2026-12-01T09:30:00Z","step":"plan","status":"done","next":"breakdown","repos":[],"log":"[]"}')"
-  rm -f "$TMP/linear/1.json" "$TMP/linear/2.json"
+  rm -f "$TMP/linear/1.json" "$TMP/linear/2.json" "$TMP/curl-calls.log"
   : > "$TMP/herdr-calls.log"
   if out=$(as_b task pickup demo ABC-122 2>&1); then fail "task pickup exited zero: $out"; fi
   case $out in *'held by mac-c'*'no tab was opened'*) ;; *) fail "did not say mac-c holds it and no tab was opened: $out" ;; esac
+  ! grep -qF 'mine: issueLabels(' "$TMP/curl-calls.log" || fail "asked for the card's Machine label: $(curl_calls)"
+  [ -z "$(label_changes)" ] || fail "changed the card's Machine label: $(label_changes)"
   [ "$(rows_on b)" = 0 ] || fail "B recorded rows of ABC-122's"
   [ "$(tab_calls)" = 0 ] || fail "opened a tab: $(cat "$TMP/herdr-calls.log")"
 }
@@ -1920,4 +1924,48 @@ case_a_handover_that_cannot_read_the_attachment_writes_nothing() {
   [ -z "$(attachments_sent)" ] || fail "C's handover wrote in Linear: $(attachments_sent)"
   [ "$(jq -c '[.machine, .released, .taken]' <<< "$(kept)")" = '["mac-c",false,["mac-a"]]' ] ||
     fail "the attachment does not still have the card held by mac-c, with mac-a in taken: $(kept)"
+}
+
+# --- the Machine label ------------------------------------------------------
+
+# A handover takes mac-a's label of the Machine group off the card once the
+# release reads back, and the pickup on mac-b puts mac-b's on once its hold
+# reads back, each in one change that sends nothing of the card's other
+# labels.
+case_handover_and_pickup_move_the_machine_label() {
+  handover_demo
+  local out
+  tab_closed
+  card_labels ABC-122 '[{"id":"type-fix","name":"fix","parent":{"name":"Type"}},{"id":"machine-mac-a","name":"mac-a","parent":{"name":"Machine"}}]'
+  out=$("$E" task handover demo ABC-122 2>&1) || fail "task handover exited non-zero: $out"
+  [ -z "$(machine_label ABC-122)" ] || fail "the handover did not take the Machine label off: $(label_changes)"
+  [ "$(label_changes)" = '{"id":"uuid-ABC-122","input":{"removedLabelIds":["machine-mac-a"]}}' ] ||
+    fail "the handover did not take mac-a's label off alone: $(label_changes)"
+  agent_stub claude
+  rm -f "$TMP/curl-calls.log"
+  out=$(as_b task pickup demo ABC-122 2>&1) || fail "task pickup exited non-zero: $out"
+  [ "$(machine_label ABC-122)" = mac-b ] || fail "the pickup did not put mac-b's label on: $(label_changes)"
+  [ "$(label_changes)" = '{"id":"uuid-ABC-122","input":{"addedLabelIds":["machine-mac-b"]}}' ] ||
+    fail "the pickup did not put mac-b's label on alone: $(label_changes)"
+  [ "$(jq -r '[.[].name] | join(",")' "$TMP/linear/labels-ABC-122.json")" = fix,mac-b ] ||
+    fail "the card's other labels did not stay: $(cat "$TMP/linear/labels-ABC-122.json")"
+}
+
+# A take on mac-b of a card that mac-a holds, its hand-offs having put
+# mac-a's label on it, leaves the card with mac-b's label alone, in one
+# change that takes mac-a's off.
+case_take_moves_the_machine_label() {
+  handover_demo
+  local out
+  a_hands 'step: plan
+status: done
+next: breakdown
+summary: Revised the Plan.'
+  [ "$(machine_label ABC-122)" = mac-a ] || fail "A's hand-off did not put mac-a's label on: $(label_changes)"
+  agent_stub claude
+  rm -f "$TMP/curl-calls.log"
+  out=$(as_b task pickup demo ABC-122 --take 2>&1) || fail "task pickup --take exited non-zero: $out"
+  [ "$(machine_label ABC-122)" = mac-b ] || fail "the take did not leave mac-b's label alone: $(label_changes)"
+  [ "$(label_changes)" = '{"id":"uuid-ABC-122","input":{"addedLabelIds":["machine-mac-b"],"removedLabelIds":["machine-mac-a"]}}' ] ||
+    fail "the take did not move the label in one change: $(label_changes)"
 }

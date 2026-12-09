@@ -39,6 +39,7 @@ On a machine with no name, both refuse the card and say to run `ocnus install`.
   No wip ref outlives its task: [`task finish`](task-finish.md) deletes it from origin once the card's work has merged, and `task close --task` when it throws a quick card's task away.
   But neither deletes one at a commit that neither the task's branch nor the default branch has, as one a take left, which holds work nothing else does: each leaves it, saying how to look at it and delete it.
 - **It never fails the hand-off**: what goes wrong, such as a Linear that cannot be asked or a push origin refuses, is a note on stderr, and the attachment keeps what an earlier hand-off left there.
+- **Each write that holds the card puts this machine's label from the `Machine` label group on it**, and takes any other machine's off, and a write at the end of the card's run takes it off, as [the Machine label](machine-label.md) says.
 - **A machine with no name, or no Linear key, writes nothing**, and asks Linear nothing.
 
 ## Handing a card over
@@ -67,6 +68,7 @@ On a machine with no name, both refuse the card and say to run `ocnus install`.
   Nothing in ocnus that looks for a pushed branch takes the wip ref for one: `task start`, the build step's restack and the stack pass all leave it alone, and `task close --task` throws a quick card's task away all the same, deleting its wip ref from origin with it.
 - **Then it writes the ocnus attachment on the card in Linear**, released by this machine, and reads it back.
   The attachment says which machine released the card, when, the step its latest hand-off is at and how that step ended, and it carries the card's whole hand-off log.
+  Once it reads back, the card's label from the `Machine` label group comes off, as [the Machine label](machine-label.md) says.
   For a build card, it also names each repo of the card's task, with its branch and the commit pushed, or that it had none to push, and whether origin has the branch, with the worktree's commit, which the pickup fetches by its hash should GitHub delete the branch.
   A card has one such attachment, at an address of ocnus's own that leads nowhere, so handing the card over again, from any machine, updates it.
 - **Then it records the card's handover on this machine**, a row of the card's own, which `task log` shows as handed over.
@@ -106,6 +108,7 @@ On a machine with no name, both refuse the card and say to run `ocnus install`.
   For a card taken with `--take`, whose attachment may be older than that wip ref, as when the last hand-off on the lost machine pushed but could not write Linear, it deletes such a wip ref only when the task's branch here or the default branch has its commit, and otherwise leaves it, saying so.
 - **It holds the card on this machine in Linear**: it writes the attachment as held by this machine, and reads it back.
   When the card reads back as held by another machine, as when two machines pick it up at once, it stops, with nothing recorded, no tab opened and no task kept.
+  Once it reads back as held here, the card gets this machine's label from the `Machine` label group, and the label of the machine it came from comes off, as [the Machine label](machine-label.md) says, after a take too.
 - **It adds the card's hand-offs to this machine's**, in order and each once, so that `task log` shows every hand-off the other machine had.
   A card that comes back to a machine it was on gets only the hand-offs that machine has not seen, after its own handover, which stays in its log.
 - **Then it opens the card's tab**, named after the card, as [`task new`](task-new.md) opens it: in the space's folder, a researched card's too, whose research step works in its task by the task's path.
