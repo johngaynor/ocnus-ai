@@ -1144,6 +1144,42 @@ case_runner_runs_only_its_own_shard() {
   [ -z "$(shard_ran)" ] || fail "shard 9/9 of 7 cases ran a case"
 }
 
+# A stand-in for xargs that does what GNU xargs, which CI's Linux runners
+# have, does with no input: it runs its command once, with no arguments of
+# the input's, where macOS's xargs runs nothing. With input, it is the real
+# xargs.
+stub_gnu_xargs() {
+  cat > "$TMP/bin/xargs" <<'EOF'
+#!/usr/bin/env bash
+input=$(cat)
+if [ -n "$input" ]; then exec /usr/bin/xargs "$@" <<<"$input"; fi
+while [ "$#" -gt 0 ]; do
+  case $1 in -P | -L) shift 2 ;; *) break ;; esac
+done
+exec "$@"
+EOF
+  chmod +x "$TMP/bin/xargs"
+}
+
+# A shard with no cases runs nothing and passes, saying only that none
+# passed, even where xargs runs its command once on no input, as GNU xargs
+# does.
+case_runner_runs_nothing_in_an_empty_shard_with_gnu_xargs() {
+  stub_gnu_xargs
+  fake_suite
+  echo 'case_a() { : > "$FAKE/ran"; }' > "$R/test/install.sh"
+  export OCNUS_TEST_SHARD=2/2
+  run_suite install
+  [ "$code" = 0 ] && [ "$out" = '0 passed' ] || fail "an empty shard did not just pass with none (exit $code): $out"
+  [ ! -e "$FAKE/ran" ] || fail "the case ran in a shard that does not hold it"
+  # The stand-in is GNU xargs's to the letter otherwise: the shard that
+  # holds the case runs it.
+  export OCNUS_TEST_SHARD=1/2
+  run_suite install
+  [ "$code" = 0 ] && [ "$out" = '1 passed' ] || fail "the shard that holds the case did not run it (exit $code): $out"
+  [ -e "$FAKE/ran" ] || fail "the case did not run in its shard"
+}
+
 # A value that names no shard is refused before any case runs, as a bad
 # OCNUS_TEST_JOBS is.
 case_runner_refuses_a_bad_shard() {

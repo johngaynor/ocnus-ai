@@ -552,8 +552,13 @@ if [ "$QUEUE" = 1 ] && [ -n "$ENTRY" ]; then
   if mv -f "$ENTRY" "$turn" 2>/dev/null; then ENTRY=$turn; fi
 fi
 
-xargs -P "$JOBS" -L 1 "$HERE/run.sh" --worker "$OUT" "$$" "$CPUS" < "$OUT/list" &
-xpid=$!
+# A shard can hold no cases, and GNU xargs, unlike macOS's, runs its command
+# once on no input, which would start a worker with no case: so with no case
+# to run, no xargs is started.
+if [ -s "$OUT/list" ]; then
+  xargs -P "$JOBS" -L 1 "$HERE/run.sh" --worker "$OUT" "$$" "$CPUS" < "$OUT/list" &
+  xpid=$!
+fi
 
 # timed <number> <passed|failed> <area> <case>: add the case's line to the
 # times file: the wall, user and sys times its worker left, or - for each when
@@ -593,7 +598,7 @@ while read -r n area c; do
   [ -z "$TIMES" ] || timed "$n" failed "$area" "$c"
 done < "$OUT/list"
 waiting=
-wait "$xpid" 2>/dev/null
+[ -z "$xpid" ] || wait "$xpid" 2>/dev/null
 
 if [ "$failed" = 0 ]; then
   echo "$passed passed"
