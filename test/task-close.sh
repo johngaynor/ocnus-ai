@@ -958,6 +958,53 @@ kill t3' ] || fail "did not wait for the turn that asked, send /exit, wait for t
   [ "$(curl_count)" = 0 ] || fail "asked Linear something: $(curl_calls)"
 }
 
+# A stacked slice whose pr step waits for the pull request below to open,
+# as pr waiting, asks the human nothing, but is parked as a question parks
+# it: `task close demo ABC-122 --asked <the wait's id>`, for the card's build
+# session, which puts the session away once the turn that recorded the wait
+# ends and closes the task's tab, leaving the task, its worktree and its
+# branch as they are. Linear is asked nothing, so the card stays where it
+# is.
+case_a_wait_for_the_pull_request_below_parks_the_build_session() {
+  task_demo api
+  stub claude
+  linear_answers "$(card_answer ABC-122 X feat)"
+  "$E" task start demo ABC-122 >/dev/null 2>"$TMP/err" || { fail "task start exited non-zero: $(cat "$TMP/err")"; return; }
+  [ -f "$T/abc-122-x/api/.git" ] || { fail "task start made no task: $(ls -A "$T" 2>&1)"; return; }
+  session_at ABC-122 build "$PARK_BUILD" 10:00:00
+  write_transcript "$PARK_BUILD" "$T/abc-122-x/api" >/dev/null
+  stack_recorded demo ABC-122 ABC-121 api feat/abc-121-y
+  stub_sleep
+  write_up_tabs idle
+  close_term t3 working
+  app_in_hc_log
+  local run out id wait='step: pr
+status: waiting
+summary: The pull request of ABC-121, the slice below, is not open yet, so nothing was pushed.'
+  : > "$TMP/hc-calls.log"; rm -f "$TMP/curl-calls.log" "$TMP/hc-runs.jsonl"
+  out=$(printf '%s\n' "$wait" | HC_TERMINAL_ID=t3 "$E" task handoff demo ABC-122 2>"$TMP/err") ||
+    { fail "task handoff exited non-zero for the wait: $(cat "$TMP/err")"; return; }
+  [ "$out" = "$wait" ] || fail "did not print the wait back as it is: $out"
+  id=$(store_q "select max(id) from handoffs where space = 'demo' and card = 'ABC-122'")
+  run=$(close_run ABC-122 build "$id")
+  [ -n "$run" ] || { fail "the wait did not start task close for ABC-122's build session: $(cat "$TMP/hc-runs.jsonl" 2>&1) $(cat "$TMP/err")"; return; }
+  close_started "$run" ABC-122 build "$id"
+  close_term t3 done after-wait; close_term t3 shell after-send
+  : > "$TMP/hc-calls.log"
+  out=$(park_close_runs "$run") || fail "the close herdr-core was given exited non-zero: $out"
+  [ "$(close_order t3)" = 'get t3 --json
+wait t3
+get t3 --json
+send t3 /exit
+get t3 --json
+app do tab.close {"id":"tb-abc-122-x"}
+kill t3' ] || fail "did not wait for the turn that recorded the wait, send /exit, wait for the shell, then close the task's tab: $(close_order t3)"
+  close_left_the_rest build
+  [ -d "$T/abc-122-x" ] && [ -f "$T/abc-122-x/api/.git" ] || fail "removed the task's folder or its worktree: $(ls -A "$T" 2>&1)"
+  [ "$(branch_of "$T/abc-122-x/api")" = feat/abc-122-x ] || fail "the task's worktree is off its branch"
+  [ "$(curl_count)" = 0 ] || fail "asked Linear something: $(curl_calls)"
+}
+
 # Only a session ocnus can continue is parked, so that an answer can bring
 # it back. A card with no session recorded for its phase, one whose session
 # runs on another harness, one whose transcript Claude Code no longer keeps,

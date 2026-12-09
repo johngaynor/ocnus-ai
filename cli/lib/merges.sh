@@ -80,7 +80,12 @@
 # after the cards' turns the stack pass wakes the agent of each slice above a
 # pull request closed without merging, whose branch stays as it is: it stops
 # and asks the human whether to rebuild its slice or to cancel it
-# (stack_closed).
+# (stack_closed). Then it wakes, or resumes, the agent of each slice whose
+# pr step waits for the pull request of the slice below to open, as pr
+# waiting, once that one is open, or once the merge below is recorded, to run
+# its pr step from the top (stack_waits). The watch runs on until each such
+# wait has woken its agent (stack_waits_left), though no stack is open any
+# more once the merge below is recorded.
 # A pull request merged into another branch
 # than its default branch counts as merged only once its head is in the
 # default branch (forge_pulls, in forge.sh). A pass also runs the chain's
@@ -98,11 +103,12 @@
 #
 # After a pass it sleeps MERGES_PAUSE, a minute, then runs itself again with
 # exec, so that each pass runs the code the machine has then, even after
-# `ocnus update`. It exits once no card waits and no stack is open, having
-# run a catch-up that was due. --once makes one pass.
+# `ocnus update`. It exits once no card waits, no stack is open and no wait
+# for the pull request below is left to wake, having run a catch-up that was
+# due. --once makes one pass.
 #
-# `task handoff` wakes it once it has recorded a pr needs-human, or with
-# stacking on a review done with next: pr, and `task
+# `task handoff` wakes it once it has recorded a pr needs-human or a pr
+# waiting, or with stacking on a review done with next: pr, and `task
 # new`, `task start` and `task build` wake it next to the host recorder, as
 # `ocnus update` does, for the cards that were waiting before (merges_wake).
 # The launchd agent that install and update write wakes it every minute too,
@@ -196,7 +202,7 @@ task_worktrees() {
 # OCNUS_HOME, so that it reads the same store.
 merges_wake() {
   have_hc && have_sqlite || return 0
-  [ -n "$(merges_waiting 2>/dev/null)" ] || ready_due || stack_due || stack_open || return 0
+  [ -n "$(merges_waiting 2>/dev/null)" ] || ready_due || stack_due || stack_open || stack_waits_left || return 0
   hc_cmd server status --json >/dev/null 2>&1 || return 0
   local env=(PATH="$PATH")
   [ -z "${OCNUS_HOME:-}" ] || env+=(OCNUS_HOME="$OCNUS_HOME")
@@ -213,8 +219,9 @@ merges_wake() {
 # it into the user's own domain, gui/<uid>. launchd runs it once it is
 # loaded, as at login, and every MERGES_PAUSE, a minute, after that. It runs
 # `ocnus task merges --wake` (merges_wake), which starts the watch only
-# while a card waits on its merge or a stack is open, or once its catch-up
-# or a stacked start is due, and
+# while a card waits on its merge, a stack is open or a slice's wait for the
+# pull request below is left to wake, or once its catch-up or a stacked
+# start is due, and
 # herdr-core runs, so the watch is back within a minute of herdr-core
 # starting. It never starts herdr-core.
 MERGES_LABEL=com.johngaynor.ocnus.merges
@@ -1048,16 +1055,33 @@ merges_check() {
   merge_record "$space" "$card" "$urls"
 }
 
+# The lines of $1 that are lines of $2 too, in $1's order, but for an empty
+# one: the cards of a pass that holder_watch kept, as it prints them.
+#   merges_kept <the cards> <the cards kept>
+merges_kept() {
+  local line=''
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    case $'\n'$2$'\n' in *$'\n'"$line"$'\n'*) printf '%s\n' "$line" ;; esac
+  done <<< "$1"
+}
+
 # ocnus's watch on the merges: `task merges`, which merges_wake starts in
 # its terminal. A pass asks GitHub about the pull requests of every card that
 # waits on its merge, and about the branches below each open stack
 # (stack_asks, in stack.sh), in one call (forge_pulls), then checks each
 # card in turn, then wakes the agent of each slice above a pull request
-# closed without merging (stack_closed), then brings each stacked slice onto
-# a change pushed below it (stack_follow); then it sleeps a minute and runs
-# itself again, until no card waits and no stack is open (stack_open).
-# Before that, a pass runs the chain's catch-up when one is due (ready_pass),
-# then the stack pass's starts (stack_starts, in stack.sh).
+# closed without merging (stack_closed), then the agent of each slice that
+# waits for the pull request below to open, once it is (stack_waits), then
+# brings each stacked slice onto a change pushed below it (stack_follow);
+# then it sleeps a minute and runs
+# itself again, until no card waits, no stack is open (stack_open) and no
+# slice's wait for the pull request below is left to wake (stack_waits_left).
+# Before that, a pass leaves out each card another machine holds now, of
+# those that wait on their merge and the slices that wait for the pull
+# request below (holder_watch, in linear-holder.sh), then runs the chain's
+# catch-up when one is due (ready_pass), then the stack pass's starts
+# (stack_starts, in stack.sh).
 # With --wake it only wakes the watch, as the launchd agent has it do every
 # minute (merges_wake), and says nothing.
 task_merges() {
@@ -1075,20 +1099,31 @@ task_merges() {
   command -v jq >/dev/null 2>&1 || die "jq is not installed, so ${FORGE_NAME}'s answers cannot be read. Install it."
   trap 'exit 0' HUP TERM
 
-  local waiting
+  local waiting waits='' kept=''
   waiting=$(merges_waiting) || die "could not read the hand-offs in $STORE. It may not be ocnus's store."
+  # The slices whose pr step waits for the pull request below, as
+  # merges_waiting prints a card (stack_waits_rows, in stack.sh).
+  waits=$(stack_waits_rows | cut -d $'\x1f' -f 1,2) || waits=''
   # A card another machine has taken since is that machine's to watch: one
-  # question to Linear for every card, and each another machine holds is
-  # recorded as handed over here and left out (linear-holder.sh).
-  [ -z "$waiting" ] || waiting=$(holder_watch "$waiting")
+  # question to Linear for every card that waits, on its merge or for the
+  # pull request below, and each another machine holds is recorded as handed
+  # over here and left out (linear-holder.sh). The stack pass follows, wakes
+  # and keeps the watch running for the slices left in alone (stack_closed,
+  # stack_waits, stack_follow and stack_waits_left).
+  if [ -n "$waiting$waits" ]; then
+    kept=$(holder_watch "$waiting"$'\n'"$waits")
+    waiting=$(merges_kept "$waiting" "$kept")
+    waits=$(merges_kept "$waits" "$kept")
+  fi
   merges_tidy "$waiting"
   stack_tidy "$waiting"
   # The catch-up, when one is due, whether or not a card waits on its merge.
   ! ready_due || ready_pass
   # The slices that start on a slice past its review step, with stacking on.
   ! stack_due || stack_starts
-  # With no card waiting on its merge, it runs on while a stack is open.
-  [ -n "$waiting" ] || stack_open || return 0
+  # With no card waiting on its merge, it runs on while a stack is open, or
+  # a slice's wait for the pull request below has not woken its agent yet.
+  [ -n "$waiting" ] || stack_open || stack_waits_left "$waits" || return 0
   merges_write .alive "$(date +%s)"
 
   local scratch sep=$'\x1f' space card last='' dir='' tdir i j how note spaces=() cards=() dirs=()
@@ -1152,12 +1187,14 @@ task_merges() {
     merges_write "$space/$card" "$(date +%s) $MERGES_SAW"
   done
   # The agent of each slice above a pull request closed without merging.
-  stack_closed "$scratch/below" "$scratch/pulls"
+  stack_closed "$scratch/below" "$scratch/pulls" "$waits"
+  # The agent of each slice that waits for the pull request below to open.
+  stack_waits "$scratch/below" "$scratch/pulls" "$scratch/branches" "$waits"
   rm -rf "$scratch"
   trap - EXIT
   # Each stacked slice onto a change pushed below it, the slice below first,
   # once the cards' turns have moved any onto the default branch.
-  stack_follow
+  stack_follow "$waits"
   [ "$once" = 0 ] || return 0
   sleep "$MERGES_PAUSE" || exit 0
   exec "$REPO/cli/ocnus" task merges
