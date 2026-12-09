@@ -58,11 +58,5 @@ One is ready once GitLab says it can be merged and its pipeline passed, or it ha
 You merge each merge request on GitLab's own page, or with `task answer`'s `merge`, as the Needs you mod's Merge button runs it, and the watch's next pass records the merge, as `merged on GitLab, seen by ocnus's watch`, and finishes the task.
 `task answer`'s `merge` merges each at the commit GitLab was asked about, by the merge method its repo has there, squashing only one that GitLab squashes when it merges, and starts no merge train (see [Tasks: `task answer`](../tasks/task-answer.md)).
 With stacking on, slices stack on GitLab too: a stacked slice's merge request goes into the slice below's branch, in no stack, as GitLab makes none that ocnus can link, and ocnus's watch moves it into the default branch once the one below has merged (see [Tasks: stacking slices](../tasks/stacking-slices.md)).
+`task miss` records a miss with the merge request the card's merge names, and `task replay` replays the commit that merged it, its merge commit, or its squash commit in a repo that merges by fast-forward (see [Tasks: `task replay`](../tasks/task-replay.md)).
 What ocnus prints, and the Needs you mod, say GitLab and merge request, and name a merge request by its repo's full path and number, as `acme/sub/api!12`.
-
-## What does not work on GitLab yet
-
-This says that it does not work on GitLab yet, and changes nothing:
-
-- `ocnus task replay`: each miss says it was not replayed, and why.
-

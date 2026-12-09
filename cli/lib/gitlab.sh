@@ -25,13 +25,15 @@
 # while another is signed in, and only the first host's lines fail. Every
 # question is `glab api graphql`, whose -f fields are GraphQL variables, so
 # that nothing in a path, a branch, a title or a description is read as
-# GraphQL. glab prints GitLab's answer even when it names an error, and then
-# exits 1, so each answer is read whatever glab exits with. With no token,
-# glab asks GitLab signed out, which answers null for a project glab cannot
-# see, with no error, so the reader names it itself (GITLAB_READ). A token
-# GitLab refuses gets HTTP 401, which glab says as "Invalid token" for a
-# GraphQL call and "401 Unauthorized (HTTP 401)" for any other
-# (gitlab_signed_out).
+# GraphQL, but for the sign-in and the version (gitlab_auth), a merge
+# request's diff (gitlab_diff) and the commit it merged as, which GraphQL
+# does not give (gitlab_merge_commit). glab prints GitLab's answer even when
+# it names an error, and then exits 1, so each answer is read whatever glab
+# exits with. With no token, glab asks GitLab signed out, which answers null
+# for a project glab cannot see, with no error, so the reader names it
+# itself (GITLAB_READ). A token GitLab refuses gets HTTP 401, which glab
+# says as "Invalid token" for a GraphQL call and "401 Unauthorized (HTTP
+# 401)" for any other (gitlab_signed_out).
 #
 # ocnus's watch on the merges (merges.sh) asks about the merge requests of
 # every card that waits on its merge in one GraphQL call a pass for each
@@ -81,8 +83,8 @@
 # forge.sh).
 # Nothing else changes anything on GitLab.
 #
-# What a later slice adds fails here, saying it does not work on GitLab yet:
-# `task replay` (gitlab_merge_commit, LAB-430).
+# `task replay` asks for the commit that merged a miss's merge request, by
+# REST, as GitLab's GraphQL gives no squash commit (gitlab_merge_commit).
 
 # gitlab.com, the GitLab that a plain `glab auth login` signs glab in to,
 # and the one whose version is never asked, as it runs GitLab's newest
@@ -103,7 +105,10 @@ GITLAB_COM=gitlab.com
 # GitLab's GraphQL API reference, doc/api/graphql/reference/index.md in
 # gitlab-org/gitlab, at the tags v15.0.0-ee, v15.2.0-ee, v15.3.0-ee and
 # v15.6.0-ee (LAB-427). LAB-378 put it near 15.6, from REST's
-# detailed_merge_status.
+# detailed_merge_status. The REST fields `task replay` reads of a merge
+# request, state, merge_commit_sha and squash_commit_sha, are in GitLab 13.0
+# already, as its REST API reference, doc/api/merge_requests.md, has them at
+# v13.0.0-ee (LAB-430).
 GITLAB_MIN_VERSION=15.6
 
 # The most worktrees one call asks about. GitLab caps a query's complexity
@@ -111,9 +116,6 @@ GITLAB_MIN_VERSION=15.6
 # the query, so 15 fit (LAB-378's Notes, N5). More are asked about in calls
 # of this many.
 GITLAB_BATCH=15
-
-# What does not work on GitLab yet, for the operations of later slices.
-GITLAB_NOT_YET='does not work on GitLab yet'
 
 # Whether glab is on the PATH (forge_cli).
 #   gitlab_cli
@@ -921,13 +923,45 @@ gitlab_stacks() {
   return 1
 }
 
-# --- what later slices add ----------------------------------------------------
+# --- task replay --------------------------------------------------------------
 
 # The commit a merge request merged as (forge_merge_commit), which only `task
-# replay` asks for: it does not work on GitLab yet (LAB-430).
-#   gitlab_merge_commit <a file> <URL>
+# replay` asks for: by REST, `glab api --hostname <host> projects/<its path,
+# URL-encoded>/merge_requests/<iid>`, at the host of its link, since GitLab's
+# GraphQL gives no squash commit (LAB-378, N6). GitLab's answer goes into the
+# file given. FORGE_MERGE_COMMIT is open while its state is not merged; once
+# it is, its merge_commit_sha, or else its squash_commit_sha, as a squash in
+# a project that merges by fast-forward makes no merge commit; or empty when
+# GitLab gives neither, as for a fast-forward merge without a squash. It
+# fails with why in FORGE_WHY when the URL is not a merge request on GitLab,
+# or when the call fails: glab's words, which hold GitLab's message, as 404
+# Not found (HTTP 404) for one glab's sign-in cannot see, and name how to sign
+# glab in to the host when GitLab refused its sign-in (gitlab_glab).
+#   gitlab_merge_commit <a file for GitLab's answer> <URL>
 gitlab_merge_commit() {
-  FORGE_MERGE_COMMIT=''
-  FORGE_WHY="task replay $GITLAB_NOT_YET"
-  return 1
+  local file=$1 project
+  FORGE_MERGE_COMMIT='' FORGE_WHY=''
+  if ! gitlab_pull "$2"; then
+    FORGE_WHY="$2 is not a merge request on GitLab"
+    return 1
+  fi
+  project=$(jq -rn --arg p "$GITLAB_PULL_PATH" '$p | @uri' 2>/dev/null) || project=''
+  if [ -z "$project" ]; then
+    FORGE_WHY="could not URL-encode $GITLAB_PULL_PATH, so GitLab could not be asked"
+    return 1
+  fi
+  if ! gitlab_glab "$GITLAB_PULL_HOST" api --hostname "$GITLAB_PULL_HOST" \
+    "projects/$project/merge_requests/$GITLAB_PULL_IID"; then
+    printf '%s\n' "$GITLAB_OUT" 2>/dev/null > "$file" || true
+    return 1
+  fi
+  if ! printf '%s\n' "$GITLAB_OUT" 2>/dev/null > "$file"; then
+    FORGE_WHY="could not keep GitLab's answer in $file"
+    return 1
+  fi
+  FORGE_MERGE_COMMIT=$(jq -r 'if type != "object" then ""
+      elif .state != "merged" then "open"
+      elif (.merge_commit_sha | type) == "string" and .merge_commit_sha != "" then .merge_commit_sha
+      elif (.squash_commit_sha | type) == "string" and .squash_commit_sha != "" then .squash_commit_sha
+      else "" end' "$file" 2>/dev/null) || FORGE_MERGE_COMMIT=''
 }
