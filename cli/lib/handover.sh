@@ -277,7 +277,8 @@ handover_stacked() {
 # origin, else 0: commits its default branch lacks, or where origin has its
 # branch, commits that branch lacks, and in HANDOVER_WIPS, the commit
 # origin's refs/ocnus/wip/<branch> is at, as an earlier hand-off pushed it
-# (holder_sync, in linear-holder.sh), or nothing. When the card cannot be
+# (holder_sync, in linear-holder.sh), or nothing. A wip ref at a commit
+# this branch never had (wip_ours) stops the handover. When the card cannot be
 # handed over, it fails, saying why in HANDOVER_WHY, each problem of each
 # worktree named. It changes nothing, and asks origin only with ls-remote.
 #   handover_build_check <space> <the space's folder> <card ID, in upper case>
@@ -353,6 +354,11 @@ handover_build_check() {
           ! git -C "$repo" merge-base --is-ancestor "$head" "$onorigin" 2>/dev/null; then
         problems=$problems"  ${f##*/}: origin's branch $branch has commits it does not have, so its work and origin's do not travel as one: bring them in, with git pull, then run this again"$'\n'
       fi
+      # A wip ref a take left, at a commit this branch never had, holds
+      # commits nothing here does, which a push or a delete would lose.
+      if ! wip_ours "$f" "$branch" "$wip" "$head"; then
+        problems=$problems"  ${f##*/}: origin's refs/ocnus/wip/$branch is at $wip, a commit $branch here never had, as one a take left from the machine the card came from, so a handover would lose it. Look at it with: git -C $repo fetch origin refs/ocnus/wip/$branch, then git -C $repo log FETCH_HEAD. Once it holds nothing you need, delete it with: git -C $repo push --no-verify origin :refs/ocnus/wip/$branch, then run this again"$'\n'
+      fi
     fi
     HANDOVER_WTS+=("$f") HANDOVER_REPOS+=("$repo") HANDOVER_HEADS+=("$head") HANDOVER_WIPS+=("$wip")
     if [ -n "$onorigin" ]; then
@@ -384,6 +390,23 @@ handover_build_check() {
     return 1
   fi
   HANDOVER_TASK=$tdir
+}
+
+# Whether origin's refs/ocnus/wip/<branch>, the branch $2, at the commit $3
+# as ls-remote found it, holds nothing but what the worktree $1 has had of
+# the branch, so that a push may go over it and a delete may drop it: there
+# is none, it is at a commit the branch's reflog here has, as each one this
+# machine pushed is, or the worktree's HEAD, $4, has its commit. One that a
+# take left, at a commit only the machine the card came from had (the
+# pickup's wip_clear), is none of these, and a push over it or a delete
+# would lose that commit.
+#   wip_ours <worktree> <branch> <origin's commit there, or ''> <the worktree's HEAD>
+wip_ours() {
+  local seen=''
+  [ -n "$3" ] || return 0
+  ! git -C "$1" merge-base --is-ancestor "$3" "$4" 2>/dev/null || return 0
+  seen=$(git -C "$1" reflog show --format=%H "refs/heads/$2" 2>/dev/null) || seen=''
+  grep -qxF "$3" <<< "$seen"
 }
 
 # Push the commit $4, the HEAD of the worktree $1 on the branch $2, to

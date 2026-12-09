@@ -382,7 +382,9 @@ holder_sync() {
 # a branch origin does not have, in the default branch, has nothing to push,
 # and a wip ref an earlier hand-off left for it goes (wip_drop). Any other is
 # pushed to refs/ocnus/wip/<branch> (wip_push), unless the wip ref is at its
-# HEAD already. The list goes in HOLDER_REPOS, as JSON. It fails, saying why
+# HEAD already. A wip ref at a commit the branch here never had (wip_ours, in
+# handover.sh), as one a take left, is neither pushed over nor deleted: the
+# worktree's commits are not pushed, saying so, and its entry has no wip ref. The list goes in HOLDER_REPOS, as JSON. It fails, saying why
 # in HOLDER_WHY, at the first worktree it cannot read or push, having pushed
 # those before it.
 #   holder_repos <space> <card ID, in upper case>
@@ -436,7 +438,10 @@ holder_repos() {
         push=0
       fi
     fi
-    if [ "$push" = 1 ]; then
+    if ! wip_ours "$f" "$branch" "$wip" "$head"; then
+      push=0
+      holder_note "origin's refs/ocnus/wip/$branch is at $wip, a commit $branch here never had, as one a take left from the machine $card came from, so it was left, and ${f#"$dir"/}'s commits were not pushed there: $card's attachment in Linear names none for it. Look at it with: git -C $repo fetch origin refs/ocnus/wip/$branch, then git -C $repo log FETCH_HEAD. Once it holds nothing you need, delete it with: git -C $repo push --no-verify origin :refs/ocnus/wip/$branch, and the next hand-off pushes them."
+    elif [ "$push" = 1 ]; then
       if ! wip_push "$f" "$branch" "$wip" "$head"; then
         HOLDER_WHY="could not push ${f#"$dir"/}'s commits to refs/ocnus/wip/$branch on origin (git says why above)"
         return 1
