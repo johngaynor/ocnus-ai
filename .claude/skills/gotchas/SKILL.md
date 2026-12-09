@@ -56,6 +56,13 @@ Each says what goes wrong, what to do instead, and the commit that paid for it, 
 
 ## Linear
 
+- **Linear joins the fields of one item of an `or` filter with `or` too.**
+  A question that names cards by their team and number in one item, as `{or: [{team: {key: {eq: "ABC"}}, number: {in: [1, 2]}}]}`, gets every card of the team, and every card of another team with one of the numbers, so with its `first:` it gets the team's newest cards, not the ones it names.
+  It works while the cards named are among the newest, as they are in a small team: `stack_needs` read a slice outside its team's newest 20 as blocked by nothing, the watch's holder read, `holder_read_many`, read a card another machine holds as held by no machine, and the question for the cards that wait in a team with a map got open cards it did not name.
+  Give each team's key and numbers an `and` of their own inside the `or`, as `{or: [{and: [{team: {key: {eq: "ABC"}}}, {number: {in: [1, 2]}}]}]}`, which `CARDS_NAMED_DEF` in `cli/lib/linear.sh` builds from card IDs for each question that names cards.
+  `linear_reads_filters`, in `test/helpers/linear.sh`, has the stand-in for Linear read a question's `$filter` as Linear does, and `judged_cards` gives the cards it answered with.
+  (64e940d)
+
 - **Linear leaves archived cards and their relations out of a list unless that list asks for them.**
   A list such as `issues`, `relations` or `inverseRelations` gives no archived card or relation without `includeArchived: true`, and archiving a card archives its relations with it, at both ends.
   So a question that works on an open card finds nothing once the card is archived: with archiving on, the chain asked for a merged card after the merge had archived it, found no card and started nothing, and a canceled blocker that was archived held nothing.

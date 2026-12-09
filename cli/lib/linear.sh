@@ -229,6 +229,20 @@ linear_key_writes() {
 # Linear shows them. A card that is done, cancelled or a duplicate is in one
 # of the other kinds, and is never asked for.
 OPEN_TYPES='["triage","backlog","unstarted","started"]'
+# A jq def: the IssueFilter that picks the cards of some card IDs, a JSON
+# list of IDs in upper case, by each card's team and number, as
+#   {or: [{and: [{team: {key: {eq: "ABC"}}}, {number: {in: [1, 2]}}]}, ...]}
+# with an and of its own for each team's key and numbers. Linear joins the
+# fields of one item of an or with or too, so {or: [{team, number}]} would
+# pick every card of the team, and every card of another team with one of
+# the numbers, up to the question's first, which are the newest. Each
+# question that names cards by their IDs builds its filter with it.
+#   ["ABC-1","ABC-2","XYZ-1"] | cards_named
+CARDS_NAMED_DEF='
+  def cards_named:
+    {or: (group_by(sub("-[0-9]+$"; ""))
+      | map({and: [{team: {key: {eq: (.[0] | sub("-[0-9]+$"; ""))}}},
+                   {number: {in: (map(sub("^.*-"; "") | tonumber) | unique)}}]}))};'
 # How many cards to ask for at a time, and how many times to ask before
 # deciding that Linear will never say it has no more.
 LINEAR_PAGE=100
