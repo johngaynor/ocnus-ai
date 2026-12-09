@@ -877,6 +877,7 @@ handover_message() {
 # Seconds `task handover --tell-agent` waits for an agent whose turn had
 # ended to start on the message it was sent.
 HANDOVER_TELL_WAIT=15
+HANDOVER_TELL_TURN_WAIT=300
 
 # Tell a card's agent that its card is moving to another machine, before
 # `task handover --tell-agent` puts its session away: send the message of
@@ -891,13 +892,17 @@ HANDOVER_TELL_WAIT=15
 # written from its terminal since the message was sent (turn_moved, in
 # turns.sh), for an agent that reports no status to Herdr and for a turn
 # that starts and ends between two looks. One that reports no status is
-# then waited on until its turn file says stop, as long as its turn takes,
-# since the close that follows reads it as at rest only once its turn has
-# ended (close_doing). It sends nothing, and stops, when no agent of
-# the card's runs, when one waits on a person, hit an error, or runs a
-# program that reports no status or that hc cannot answer for, and when
-# this runs in a terminal of the card's tab, where the handover would wait
-# on its own turn.
+# then waited on until its turn file says stop, since the close that
+# follows reads it as at rest only once its turn has ended (close_doing),
+# for as long as hc still reads it as an agent mid-turn that reports no
+# status, up to HANDOVER_TELL_TURN_WAIT seconds: one whose session exited
+# mid-turn, back at its shell, is left to the close, as is one that
+# reports a status now, and a turn interrupted with Esc, which marks no
+# end, stops the handover once the time is up. It sends nothing, and
+# stops, when no agent of the card's runs, when one waits on a person, hit
+# an error, or runs a program that reports no status or that hc cannot
+# answer for, and when this runs in a terminal of the card's tab, where the
+# handover would wait on its own turn.
 #   handover_tell <space> <the space's folder> <card ID, in upper case> <research | write-up | build>
 handover_tell() {
   local name=$1 dir=$2 card=$3 kind=$4 low phase msg t at i n why doing got sent before
@@ -965,8 +970,13 @@ handover_tell() {
   done
   for t in ${quiet[@]+"${quiet[@]}"}; do
     say "  agent     waiting for the turn in $t to end, as its agent reports no status to Herdr"
+    n=0
     until turn_moved "$name" "$card" "$phase" "$t" "$sent" "$before" stop; do
-      sleep 1 || die "stopped while waiting for the turn of $card's agent in $t to end. Nothing was written in Linear, and $card stays on this machine."
+      [ "$(close_doing "$t" "$name" "$card" "$phase")" = unknown ] || break
+      [ "$n" -lt "$HANDOVER_TELL_TURN_WAIT" ] ||
+        die "the turn of $card's agent in $t has not ended $HANDOVER_TELL_TURN_WAIT seconds after it started on the message, as its turn hooks mark it, and the agent reports no status to Herdr, so $card was not handed over: a turn interrupted with Esc marks no end. Look in its tab. Nothing was written in Linear, and $card stays on this machine: run this again once its agent is at rest."
+      sleep 5 || die "stopped while waiting for the turn of $card's agent in $t to end. Nothing was written in Linear, and $card stays on this machine."
+      n=$((n + 5))
     done
   done
 }

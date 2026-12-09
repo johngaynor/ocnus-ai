@@ -145,7 +145,9 @@ ocnus task handover <space> <card> --tell-agent  # tell the card's agent to stop
   It goes to each terminal of the card's tab whose agent runs, with `hc send`, as ocnus's other messages to an agent go, so that it arrives as a message from the terminal the handover runs in.
   An agent whose turn had ended is waited on until it starts on the message, for up to 15 seconds, and the card is not handed over when it does not.
   It has started once Herdr says it is working or waits on a person, or once its turn hooks have marked a turn begun or ended since the message was sent, which shows a turn too quick to be seen working and the turn of an agent that reports no status to Herdr.
-  An agent that reports no status to Herdr is then waited on until its turn hooks mark its turn ended, however long it takes, since the handover can only put its session away once it is at rest.
+  An agent that reports no status to Herdr is then waited on until its turn hooks mark its turn ended, since the handover can only put its session away once it is at rest.
+  That wait ends sooner when the agent's session exits, or it reports a status to Herdr, and the handover goes on as without `--tell-agent`.
+  It stops the handover after 5 minutes, with nothing written in Linear, since a turn interrupted with Esc marks no end.
 - **It sends nothing, and changes nothing, when no agent can take the message**: a card whose agent is not running, as a parked card's is, one whose agent waits on a person or hit an error, and one whose tab has a terminal whose program reports no status or that hc cannot answer for.
   It is never given with `--check`.
 - **Then the handover goes on as without it**: it waits for the agent's turn to end, ends its session with `/exit`, and checks the card and its task again.
