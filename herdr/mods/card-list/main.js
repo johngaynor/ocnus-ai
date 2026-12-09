@@ -156,8 +156,8 @@ const colors = (t) => ({ stuck: t.ansi1, "needs-human": t.ansi3, ready: t.ansi2,
 // ABC-17 built on ABC-12 and that on ABC-9, ABC-15, built on a card that is
 // not running, whose agent is out of date, ABC-31, whose agent can't be
 // read, and ABC-23, parked, which is not running and has a row, ABC-16,
-// parked too, whose pr step waits for the pull request of ABC-15, the slice
-// below, ABC-30, on research, the first step, and ABC-32, Delegating,
+// parked too, whose pr step waits for the pull requests of ABC-15, the slice
+// below, in one repo and ABC-12 in another, ABC-30, on research, the first step, and ABC-32, Delegating,
 // whose agent's label is on the line under its title. The cards
 // give a card being started, a held card in Todo and one in Backlog, which
 // is not approved yet, an approved card in grey, one a team's map keeps in
@@ -197,7 +197,7 @@ const SAMPLE_LOG = {
     { card: "ABC-23", stand: "review", running: false, parked: true, word: "Asking", mark: "needs-human", need: 1,
       for: "2h 10m", agent: null, tokens: { total: 2300000, short: "2.3M" }, close: false, closing: false },
     { card: "ABC-16", stand: "pr", running: false, parked: true, below: "ABC-15", word: "Waiting", mark: "working", need: 3,
-      waits: "ABC-15", for: "12m 20s", agent: null, tokens: { total: 1500000, short: "1.5M" }, close: false, closing: false },
+      waits: "ABC-15's pull request in api and ABC-12's in web", for: "12m 20s", agent: null, tokens: { total: 1500000, short: "1.5M" }, close: false, closing: false },
     { card: "ABC-32", stand: "review", running: true, word: "Delegating", mark: "working", need: 3, for: "25m 10s",
       label: "running ocnus-defects", agent: { state: "delegating", label: "running ocnus-defects", for: "3m 00s" },
       tokens: { total: 1100000, short: "1.1M" } },
@@ -405,16 +405,17 @@ function parentLine(k) {
 // the label the log gives it to show under its title, as "running
 // ocnus-defects" for a Delegating card, whose time is the row's, and its
 // steps, word, time and tokens, as the log gives them, and for a card whose
-// pr step waits for the pull request of the slice below, Waiting, the slice
-// the log says it waits on, as `waiting on ABC-15's pull request` under its
-// title. `k` is the card as `task ls` lists it, or null. A parked card's row
+// pr step waits for the pull request of the slice below, Waiting, the pull
+// requests the log says it waits on, as `waiting on ABC-15's pull request`,
+// or `waiting on ABC-15's pull request in api and ABC-12's in web` where its
+// repos sit on different slices, under its title. `k` is the card as `task ls` lists it, or null. A parked card's row
 // resumes it before it opens it (openRow).
 function runningRow(c, k, steps, withParent) {
   return {
     id: c.card, title: k?.title ?? "", parent: withParent && k ? parentLine(k) : null, outdated: c.outdated === true,
     unread: typeof c.unread === "string" ? c.unread : null,
     label: typeof c.label === "string" && c.label ? c.label : null,
-    waiting: typeof c.waits === "string" && c.waits ? `waiting on ${c.waits}'s pull request` : null,
+    waiting: typeof c.waits === "string" && c.waits ? `waiting on ${c.waits}` : null,
     steps, at: steps.indexOf(c.stand), box: c.mark ?? null, tip: c.stand ?? "",
     word: c.word ?? "", tone: c.mark ?? null,
     time: c.agent?.for ?? c.for ?? "", tok: tokens(c), opens: true, resumes: c.parked === true,
@@ -1313,7 +1314,7 @@ export default class CardList extends View {
   // says what the human can do, or the label the log gives the card, as
   // `running ocnus-defects` for a Delegating card, then `out of date: ocnus
   // task restart <space> <card>` when its card's agent is out of date, then
-  // whose pull request it waits on, as `waiting on ABC-15's pull request`,
+  // the pull requests it waits on, as `waiting on ABC-15's pull request`,
   // then the card it is built on when its row is not under that card's, as
   // `on ABC-9`, then the line about its parent. Only a running or parked
   // card's row has a click, which opens its agent, a parked card's once it

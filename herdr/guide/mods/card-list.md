@@ -60,7 +60,7 @@ It shows the cards of the space that is showing in three views, so that you can 
   A card built on no other has no note, and a card in no stack is placed by its own need and ID.
   A row under another shows all that any row of Agents shows, opens its card's agent with a click and keeps its Close, and the toggle still counts every running card.
 - **A row shows** the card's ID, its title and, under it, which sub-issue of which parent card it is, as `2/4 of LAB-30` and that card's title, or `no parent card`.
-  A Waiting card's line starts with whose pull request it waits on, as `waiting on LAB-297's pull request`.
+  A Waiting card's line starts with whose pull request it waits on, as `waiting on LAB-297's pull request`, or each repo's where its repos sit on different slices, as `waiting on LAB-297's pull request in api and LAB-290's in web`.
   A Delegating card's line under its title starts with the subagents its agent waits on, as `running ocnus-defects`, and the row's time is how long they have run.
   Then a bar of nine boxes, one for each step, research, define, plan, breakdown, start, refresh, build, review and pr: the box of the step the card stands on, as `task log` has it, is in the colour of its status, the boxes before it are done, and the bar's tooltip names the step.
   A card at its research step stands on `research`, so its first box is in the colour of its status, the other eight are still to come, and its tooltip says `research`.
@@ -76,7 +76,7 @@ It shows the cards of the space that is showing in three views, so that you can 
   | Approve? | Amber | `sdlc-breakdown` asks you to approve the card |
   | Asking | Amber | It waits on you for anything else: a question its step asked, its agent asking in its tab or waiting for a sign-in, or the question ocnus's watch asks about a card a canceled card holds (see [Tasks: the chain](../../../guide/tasks/the-chain.md)) |
   | Merge? | Green or amber | Its pull requests wait on you to merge them: green once the card is ready to merge, as its dot in the Step counts section is, and amber until then |
-  | Waiting | Blue | Its pr step waits for the pull request of the slice below to open, which asks you nothing, and the line under its title names that slice (see [Stacking slices](../../../guide/tasks/stacking-slices.md)) |
+  | Waiting | Blue | Its pr step waits for the pull request of the slice below to open, which asks you nothing, and the line under its title names the slice each of its repos sits on (see [Stacking slices](../../../guide/tasks/stacking-slices.md)) |
   | Delegating | Blue | It is running, and its agent has ended its turn to wait on subagents it runs in the background, such as the review step's defect pass (see [Tasks: the subagent hooks](../../../guide/tasks/subagents.md)) |
   | Working | Blue | It is running, and none of those holds: its step is under way |
 
