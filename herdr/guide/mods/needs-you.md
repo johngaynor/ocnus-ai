@@ -88,7 +88,7 @@ It is a second view of the `needs-you` mod, so `vibe.json` holds nothing more fo
   For a parked card, each of them resumes the card's agent with `ocnus task resume <space> <card>` first, and opens it once that is done, so that its conversation is the agent's own again.
   A click on another running card opens that one in its place.
   While another space shows, Needs you shows that space's questions.
-- **The header** has `← Needs you`, the card's ID and title, its status as its row in the card list shows it, a link to each of its pull requests, named by its repo and number, such as `acme/api#7 ↗`, or on GitLab a merge request by its repo's full path and number, such as `acme/sub/api!12 ↗`, which opens it in your browser, or `No PR yet` before it has one, and the eight steps by name, in order: define, plan, breakdown, start, refresh, build, review and pr.
+- **The header** has `← Needs you`, the card's ID and title, its status as its row in the card list shows it, a link to each of its pull requests, named by its repo and number, such as `acme/api#7 ↗`, or on GitLab a merge request by its repo's full path and number, such as `acme/sub/api!12 ↗`, which opens it in your browser, or `No PR yet` before it has one, and the nine steps by name, in order: research, define, plan, breakdown, start, refresh, build, review and pr.
   The step the card is at, as `ocnus task log` has it, is bright, with a bar in its status's colour, the steps done are grey, and the steps to come, and any its log has nothing for, are dim.
   The title is the one the card list has from `task ls`, kept while the card is open.
 - **The brief** is under the header: Task, So far and Now, as `task brief <space> <card> --json` gives them (see [Tasks: `task brief`](../../../guide/tasks/task-brief.md)), with how long ago it was made.
@@ -128,13 +128,13 @@ It is a second view of the `needs-you` mod, so `vibe.json` holds nothing more fo
   `No agent is running for this card.`
 
   The card stays open when its agent goes.
-- **Trace** shows the card's latest run on one timeline, a row for each of the eight steps, with the times `ocnus task log <space> <card>` gives.
+- **Trace** shows the card's latest run on one timeline, a row for each of the nine steps, with the times `ocnus task log <space> <card>` gives.
   Over the rows are the run's total time and how long it waited on you.
   Each row has a bar for each stretch of the step's time: grey while the agent worked, and amber while it waited on you, each at its place in the run and as long as its time beside the others, and never under 3px wide, so a step of seconds still shows beside a wait of hours.
   A step the card went through more than once has bars for each time.
   Each row says how long the step took and how long of it was waiting, with `now` on the step still going on, whose bar reaches now, as does a question still waiting, in amber.
   A step with flags has `⚑` on its row.
-  A step the card has not reached says `not reached`, and a step it went past with nothing in its log says `not logged`, as the refresh step does on a card whose task started before there was one.
+  A step the card has not reached says `not reached`, and a step it went past with nothing in its log says `not logged`, as the refresh step does on a card whose task started before there was one, and `research` on a card that was not researched.
   When the log cannot be read, Trace says why where the rows would be.
 - **A click on a step** shows what it recorded, under the rows: each time the card was in it, then each of its hand-offs, with when it happened, its summary, its flags, and any question it asked, with its options and your answer.
   Before any click, the latest step shows.
@@ -155,7 +155,7 @@ It is `null` for a card with no hand-off, and otherwise:
 | `seconds`, `took` | The run's time, in seconds and as `task log` words a time: the sum of its stretches |
 | `waited`, `waited_for` | How much of that was waiting on you, the same two ways |
 | `open` | `true` while a stretch is still going on |
-| `steps` | The eight steps in order, each as below |
+| `steps` | The nine steps in order, each as below |
 
 Each of `steps`:
 

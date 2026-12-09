@@ -253,9 +253,8 @@ one.
 
 ## Trace
 
-A card's latest run on one timeline, step by step, as `task log <space>
-<card> --json` gives it in `trace`, and as the opened agent draws it, a row
-for each of the eight steps. Its time is laid out in stretches, and each step
+A card's latest run on one timeline, step by step, as `task log <space> <card> --json` gives it in `trace`, and as the opened agent draws it, a row for each of the nine steps, from research to pr.
+Its time is laid out in stretches, and each step
 has its passes:
 
 - **A pass** is one time the card was in a step: its hand-offs of that step
