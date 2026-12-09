@@ -374,6 +374,9 @@ mod_function() { printf '%s\n' "$1" | awk -v m="$2" 'index($0, m) == 1 { on = 1 
 # failed. The mod may take the keyboard; Escape on its root, and "← Needs
 # you", clear ocnus.open; and Next opens the card of the entry after the
 # open card's in the list's order, going round from the last to the first.
+# While the open card's questions stand alone, its terminal is none, so the
+# window closes, and a change only in whether a question's agent runs draws
+# again, so that the terminal comes back once it runs.
 case_opened_agent_asks_ocnus() {
   local dir=$ROOT/herdr/mods/needs-you main opened trace both body want
   for want in main.js opened.js trace.js mod.json; do
@@ -422,6 +425,11 @@ $trace"
   done
   case $(mod_method "$main" 'terminal(') in *'const t = this.log?.terminal;'*) ;;
     *) fail "the terminal's window does not show the terminal task log gives" ;; esac
+  case $(mod_method "$main" 'terminal(') in
+    *'if (standsAlone(ofCard(this.questions, open.card))) return null;'*'const t = this.log?.terminal;'*) ;;
+    *) fail "terminal() gives the terminal while the open card's questions stand alone, with no agent in it" ;; esac
+  case $(mod_method "$main" 'redraw(') in *'q.running ?? null,'*) ;;
+    *) fail "redraw() leaves out whether a question's agent runs, so the terminal would not come back at once" ;; esac
   for want in "export const ENDED = \"Session ended: the card merged and ocnus's watch finished its task.\";" \
     'export const CLOSED_ENDED = "Session ended: the card was closed, and ocnus put its tab away.";' \
     'export const NO_AGENT = "No agent is running for this card.";' \
@@ -430,7 +438,7 @@ $trace"
   done
 
   # A question shows as the list draws it, by entry(), which answers it.
-  [ "$(printf '%s\n' "$main" | grep -c 't, true)')" = 2 ] ||
+  [ "$(printf '%s\n' "$main" | grep -c 't, true, !alone)')" = 2 ] ||
     fail "the opened agent does not draw the open card's questions with entry(), as the list does"
   case $opened in *'.children(o.entries)'*) ;; *) fail "opened.js does not draw the entries main.js gives it" ;; esac
 
@@ -564,8 +572,11 @@ $trace"
 # 320 px, round a column of the entries that keeps their height, in a box
 # with the bar laid over it. The slot under the box still takes the rest of
 # the tab, and is measured for the terminal's window, which follows it.
+# While the questions stand alone, the box is drawn the same way but takes
+# the whole tab, with no cap, and scrolls only what the tab cannot hold, and
+# there is no slot under it, for the terminal's window or its line.
 case_opened_questions_box_scrolls() {
-  local file=$ROOT/herdr/mods/needs-you/opened.js body want
+  local file=$ROOT/herdr/mods/needs-you/opened.js body want alone
   # conversation()'s code on one line, without comments, each call of a
   # chain straight after the one before it.
   body=$(mod_function "$(grep -v '^ *//' "$file")" 'function conversation(' | sed 's/^ *//' | tr -d '\n')
@@ -582,6 +593,12 @@ case_opened_questions_box_scrolls() {
   done
   grep -qE '^import [{] ([^}]*, )?Scrollbar(, [^}]*)? [}] from "gpui-base";$' "$file" ||
     fail "opened.js does not import Scrollbar from gpui-base"
+  case ${body%%opened-slot*} in *'if (o.alone) {'*) ;;
+    *) fail "conversation() has no branch for questions that stand alone, before the slot: $body" ;; esac
+  alone=${body#*if (o.alone) \{}
+  alone=${alone%%\}*}
+  [ "$alone" = 'return v_flex().flex_1().min_h(0).child(div().relative().flex_1().min_h(0).child(v_flex().id("opened-entries").size_full().overflow_y_scroll().child(v_flex().flex_none().px(20).py(12).gap(10).children(o.entries))).child(Scrollbar.vertical("opened-entries").mode("always").absolute().inset_0()));' ] ||
+    fail "conversation() does not draw questions that stand alone as the whole tab, uncapped, scrolling, with no slot: $alone"
 }
 
 # --- minimizing the question box and the brief ------------------------------
@@ -617,7 +634,9 @@ fold_js() {
 # order Needs you lists them, its kind's word in the colour its entry has,
 # its text cut to one line, and Expand, which shows the whole box again,
 # whose entries answer as they do in the list. The sample `herdr-app check`
-# draws has ABC-4 with its box and its brief minimized.
+# draws has ABC-4 with its box and its brief minimized. While the questions
+# stand alone, with no terminal to give the room to, the entries have no
+# Minimize, and a box minimized before shows whole.
 case_opened_questions_box_minimizes() {
   local dir=$ROOT/herdr/mods/needs-you main body want at_fold at_text sample
   main=$(needs_you_main)
@@ -626,7 +645,9 @@ case_opened_questions_box_minimizes() {
   body=$(mod_method "$main" 'entry(')
   [ -n "$body" ] || { fail "main.js has no entry()"; return; }
   for want in 'const color = kindColor(q, t);' \
-    '.when(inOpened, (el) => el.child(this.textLink(`ask-${q.id}-minimize`, "Minimize", t, (_e, cx) => this.foldQuestions(cx)))))'; do
+    'entry(space, q, title, st, t, inOpened = false, foldable = inOpened) {' \
+    '.when(foldable, (el) => el.child(this.textLink(`ask-${q.id}-minimize`, "Minimize", t, (_e, cx) => this.foldQuestions(cx)))))' \
+    '.when(!inOpened, (el) => el.child(this.openLink(space, q, t)));'; do
     case $body in *"$want"*) ;; *) fail "entry() does not have: $want" ;; esac
   done
   at_fold=$(printf '%s\n' "$body" | grep -n 'this.foldQuestions(cx)' | cut -d: -f1 | head -n 1)
@@ -653,7 +674,8 @@ case_opened_questions_box_minimizes() {
     *) fail "Minimize does not keep the IDs of the questions the box holds" ;; esac
   body=$(mod_method "$main" 'openedOf(')
   for want in 'const listed = ordered(questions);' 'const own = ofCard(listed, open.card);' \
-    'entries: own.map((q) => this.entry(' 'line: folded ? this.entryLine(own[0], t) : null,'; do
+    'entries: own.map((q) => this.entry(' 'answers.get(keyOf(open.space, q)) ?? null, t, true, !alone)),' \
+    'const folded = mine && !alone && ' 'line: folded ? this.entryLine(own[0], t) : null,'; do
     case $body in *"$want"*) ;; *) fail "openedOf() does not have: $want" ;; esac
   done
 
@@ -671,8 +693,8 @@ case_opened_questions_box_minimizes() {
     *) fail "the sample has no opened agent with its box and its brief minimized" ;;
   esac
   body=$(mod_method "$main" 'samples(')
-  for want in 'folded: s.folded === true,' 'line: s.folded === true ? this.entryLine(own[0], t) : null,' \
-    'briefFolded: s.briefFolded === true,'; do
+  for want in 'const folded = s.folded === true && !alone;' 'folded,' 'line: folded ? this.entryLine(own[0], t) : null,' \
+    'answers.get(keyOf(SAMPLE.space, q)) ?? null, t, true, !alone)),' 'briefFolded: s.briefFolded === true,'; do
     case $body in *"$want"*) ;; *) fail "samples() does not have: $want" ;; esac
   done
 }
@@ -732,13 +754,60 @@ false' ] || fail "stillFolded() does not keep the box minimized only while every
   ! grep -qE '^import |require\(|process\.' <<<"$(grep -v '^ *//' "$ROOT/herdr/mods/needs-you/fold.js")" ||
     fail "fold.js imports something, or reads the process it runs in, so node cannot run it as Herdr does"
   main=$(needs_you_main)
-  grep -qxF 'import { stillFolded } from "./fold.js";' <<<"$main" || fail "main.js does not import stillFolded from fold.js"
+  grep -qxF 'import { stillFolded, standsAlone } from "./fold.js";' <<<"$main" ||
+    fail "main.js does not import stillFolded and standsAlone from fold.js"
   case $(mod_method "$main" 'lookOpen(') in
     *'if (this.folded !== null && !stillFolded(this.folded, idsOf(ofCard(this.questions, open.card)))) {'*'this.folded = null;'*) ;;
     *) fail "lookOpen() does not open the box for good once a question it did not hold is listed" ;;
   esac
   case $(mod_method "$main" 'openedOf(') in *'stillFolded(this.folded, idsOf(own))'*) ;;
     *) fail "openedOf() does not draw the box minimized by stillFolded()" ;; esac
+}
+
+# While the open card's questions wait and its agent is not running, the
+# question box stands alone in Conversation, in place of the terminal, as
+# fold.js, which node runs here, says: for a parked card, and for one whose
+# agent cannot be resumed, which task asks gives as running false and parked
+# false. A question whose agent runs, one from an ocnus that gives no
+# running, and a card with no question leave the terminal as it was.
+# main.js works it out from the card's questions for the opened agent and
+# for each of the sample's faces, which `herdr-app check` draws: ABC-17,
+# parked, with its tab's shell and its box minimized before, and with no
+# tab, and ABC-18, whose agent cannot be resumed.
+case_opened_box_stands_alone_while_no_agent_runs() {
+  local out main body want sample
+  out=$(fold_js '
+console.log(standsAlone([{ id: "48", running: false, parked: true }]));
+console.log(standsAlone([{ id: "49", running: false, parked: false }]));
+console.log(standsAlone([{ id: "48", running: false, parked: true }, { id: "pa1", running: false, parked: false }]));
+console.log(standsAlone([{ id: "44", running: true, parked: false }]));
+console.log(standsAlone([{ id: "48", running: false, parked: true }, { id: "pa1", running: true, parked: false }]));
+console.log(standsAlone([{ id: "44" }]));
+console.log(standsAlone([{ id: "48", parked: true }]));
+console.log(standsAlone([]));
+console.log(standsAlone(null));') || { fail "$out"; return; }
+  [ "$out" = 'true
+true
+true
+false
+false
+false
+false
+false
+false' ] || fail "standsAlone() does not hold only while a question waits and none has its agent running: $out"
+  main=$(needs_you_main)
+  for name in openedOf samples; do
+    case $(mod_method "$main" "$name(") in *'const alone = standsAlone(own);'*'alone,'*) ;;
+      *) fail "$name() does not give opened.js whether the card's questions stand alone, by standsAlone()" ;; esac
+  done
+  sample=$(awk '/^const SAMPLE = /{ on = 1 } on { print } on && /^};/{ exit }' "$ROOT/herdr/mods/needs-you/main.js")
+  for want in '{ card: "ABC-17", log: "parked", tab: "conversation", folded: true }' \
+    '{ card: "ABC-17", log: "closed", tab: "conversation" }' '{ card: "ABC-18", log: "closed", tab: "conversation",' \
+    'options: ["start one in Docker", "use the staging database", "stop here"], running: false, parked: false },' \
+    '"ABC-18": "' 'parked: { stand: "review", word: "Asking", mark: "needs-human", terminal: "t17",' \
+    'closed: { stand: "review", word: "Asking", mark: "needs-human", terminal: null,'; do
+    case $sample in *"$want"*) ;; *) fail "the sample does not have: $want" ;; esac
+  done
 }
 
 # The question box and the brief are open each time an agent is opened:
@@ -761,7 +830,7 @@ case_opened_agent_starts_open_again() {
       *) fail "$name() does not open the box and the brief" ;; esac
   done
   body=$(mod_method "$main" 'openedOf(')
-  for want in 'const folded = mine && own.length > 0 && stillFolded(this.folded, idsOf(own));' \
+  for want in 'const folded = mine && !alone && own.length > 0 && stillFolded(this.folded, idsOf(own));' \
     'briefFolded: mine && this.briefFolded,'; do
     case $body in *"$want"*) ;; *) fail "openedOf() does not have: $want" ;; esac
   done

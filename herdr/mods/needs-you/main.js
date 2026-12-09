@@ -52,7 +52,11 @@
 // line, so that the conversation under them gets the room, and Expand, which
 // shows them whole again. A new question opens the box again (fold.js), and
 // both are open each time a card is opened: what is minimized is kept for the
-// open card alone.
+// open card alone. While the open card's questions wait and its agent is not
+// running, as `task asks` says, parked or not, its terminal has no agent in
+// it: the box stands alone (fold.js), in place of the terminal, whose window
+// closes, and takes the whole of Conversation, whole and with no Minimize.
+// Once the agent runs again, the terminal comes back under the box.
 //
 // While the Dashboard shows, a Herdr space of its own whose folder `ocnus
 // space ls --json` gives under the key dashboard, the list has every space's
@@ -73,7 +77,7 @@ import { v_flex, h_flex } from "gpui-base";
 import { exec, spaces, panes, terminals, theme, window, checking, appHome, shared, setShared, nextCommand, run, layout, notify } from "herdr";
 import { opened, place, shut, nextCard, pullName } from "./opened.js";
 import { commands, opened as spaceOpened } from "./show.js";
-import { stillFolded } from "./fold.js";
+import { stillFolded, standsAlone } from "./fold.js";
 
 // How often to see whether another space is showing, or Herdr's tabs in it
 // have changed. A change in them is read at once, so a question shows within
@@ -141,15 +145,20 @@ const ALL = Symbol("every space");
 // options and one with three; a merge with two pull requests and what its
 // card cost, and a merge whose card has no figures; a choice whose own last
 // option is Something else; a choice whose card is parked, which its
-// Something else and Brief me & open → resume; one being sent, one sent and
-// one refused; and a card with no title. It draws each line under them
-// too, and under them the opened agent: ABC-4, asking at plan after a wait
-// of hours on its approval, on Conversation with its brief and on Trace
-// with a brief being made; ABC-9, merged, with no brief, on Conversation
-// and then on Trace with its log no longer read; ABC-1, waiting on its
-// merge, on Conversation, where its entry says what the card cost; and
+// Something else and Brief me & open → resume; a choice whose agent is not
+// running and cannot be resumed, so it is not parked either; one being
+// sent, one sent and one refused; and a card with no title. It draws each
+// line under them too, and under them the opened agent: ABC-4, asking at
+// plan after a wait of hours on its approval, on Conversation with its brief
+// and on Trace with a brief being made; ABC-9, merged, with no brief, on
+// Conversation and then on Trace with its log no longer read; ABC-1, waiting
+// on its merge, on Conversation, where its entry says what the card cost;
 // ABC-4 again, with its question box and its brief minimized, each to one
-// line. Under each brief is where its card sits among slices: ABC-4, the
+// line; and the cards whose questions stand alone, in place of the
+// terminal, as the whole of Conversation: ABC-17, parked, with its tab
+// still holding its own shell and its box minimized before, which shows
+// whole, and with its tab closed, and ABC-18, which cannot be resumed.
+// Under each brief is where its card sits among slices: ABC-4, the
 // second of three slices, under its brief and under one being made; ABC-9,
 // with no brief, why that could not be read, and then a card with neither a
 // parent nor slices; and ABC-1, with two slices of its own, one with a
@@ -195,6 +204,10 @@ const SAMPLE = {
       text: "The review found the export slow on large orders. Fix it in this card, or in a card of its own?",
       summary: "Every Done when item is met; one Important finding.", options: ["fix it here", "a card of its own"],
       running: false, parked: true },
+    { id: "49", card: "ABC-18", kind: "choice", step: "review", seconds: 5400,
+      text: "The importer's tests need a database. Start one in Docker, or run them against the shared staging database?",
+      summary: "Every Done when item is shown but the importer's, whose tests cannot run without a database.",
+      options: ["start one in Docker", "use the staging database", "stop here"], running: false, parked: false },
     { id: "50", card: "ABC-10", kind: "merge", step: "pr", seconds: 1500,
       text: "Merge https://github.com/acme/web/pull/9. ocnus's watch sees the merge on GitHub and records it; tell me here if you want a change instead.",
       summary: "Opened the pull request and moved ABC-10 to In Review.",
@@ -212,6 +225,7 @@ const SAMPLE = {
     "ABC-9": "Approve means start",
     "ABC-10": "Archive merged cards",
     "ABC-17": "Export orders as CSV, quickly",
+    "ABC-18": "Import the coaches' past prices",
   },
   answers: {
     "demo/ABC-6/46": { state: "sending", label: "keep both exports" },
@@ -252,6 +266,9 @@ const SAMPLE = {
       slices: "neither" },
     { card: "ABC-1", log: "merging", tab: "conversation", brief: "merging", slices: "own" },
     { card: "ABC-4", log: "asking", tab: "conversation", brief: "made", slices: "slice", folded: true, briefFolded: true },
+    { card: "ABC-17", log: "parked", tab: "conversation", folded: true },
+    { card: "ABC-17", log: "closed", tab: "conversation" },
+    { card: "ABC-18", log: "closed", tab: "conversation", why: "There is no session of ABC-18's agents to brief." },
   ],
   briefs: {
     made: { space: "demo", card: "ABC-4", phase: "write-up", at: "2026-01-01T12:50:00Z", kept: false,
@@ -370,6 +387,31 @@ const SAMPLE = {
         { step: "build", state: "done", seconds: 1200, took: "20m 00s", waited: 0, waited_for: "0s", flags: false, passes: [] },
         { step: "review", state: "done", seconds: 120, took: "2m 00s", waited: 0, waited_for: "0s", flags: false, passes: [] },
         { step: "pr", state: "now", seconds: 7380, took: "2h 03m", waited: 7300, waited_for: "2h 01m", flags: false, passes: [] },
+      ] } },
+    // A card asking at review with no agent running: its tab holds its own
+    // shell, whose terminal task log gives, and then it has no tab, as when
+    // its tab was closed.
+    parked: { stand: "review", word: "Asking", mark: "needs-human", terminal: "t17", pulls: [],
+      trace: { run: 1, seconds: 9400, took: "2h 36m", waited: 7800, waited_for: "2h 10m", open: true, steps: [
+        { step: "define", state: "done", seconds: 60, took: "1m 00s", waited: 0, waited_for: "0s", flags: false, passes: [] },
+        { step: "plan", state: "done", seconds: 240, took: "4m 00s", waited: 0, waited_for: "0s", flags: false, passes: [] },
+        { step: "breakdown", state: "done", seconds: 20, took: "20s", waited: 0, waited_for: "0s", flags: false, passes: [] },
+        { step: "start", state: "done", seconds: 0, took: "0s", waited: 0, waited_for: "0s", flags: false, passes: [] },
+        { step: "refresh", state: "done", seconds: 60, took: "1m 00s", waited: 0, waited_for: "0s", flags: false, passes: [] },
+        { step: "build", state: "done", seconds: 1100, took: "18m 20s", waited: 0, waited_for: "0s", flags: false, passes: [] },
+        { step: "review", state: "now", seconds: 7920, took: "2h 12m", waited: 7800, waited_for: "2h 10m", flags: true, passes: [] },
+        { step: "pr", state: "not reached", seconds: 0, took: "0s", waited: 0, waited_for: "0s", flags: false, passes: [] },
+      ] } },
+    closed: { stand: "review", word: "Asking", mark: "needs-human", terminal: null, pulls: [],
+      trace: { run: 1, seconds: 9400, took: "2h 36m", waited: 7800, waited_for: "2h 10m", open: true, steps: [
+        { step: "define", state: "done", seconds: 60, took: "1m 00s", waited: 0, waited_for: "0s", flags: false, passes: [] },
+        { step: "plan", state: "done", seconds: 240, took: "4m 00s", waited: 0, waited_for: "0s", flags: false, passes: [] },
+        { step: "breakdown", state: "done", seconds: 20, took: "20s", waited: 0, waited_for: "0s", flags: false, passes: [] },
+        { step: "start", state: "done", seconds: 0, took: "0s", waited: 0, waited_for: "0s", flags: false, passes: [] },
+        { step: "refresh", state: "done", seconds: 60, took: "1m 00s", waited: 0, waited_for: "0s", flags: false, passes: [] },
+        { step: "build", state: "done", seconds: 1100, took: "18m 20s", waited: 0, waited_for: "0s", flags: false, passes: [] },
+        { step: "review", state: "now", seconds: 7920, took: "2h 12m", waited: 7800, waited_for: "2h 10m", flags: true, passes: [] },
+        { step: "pr", state: "not reached", seconds: 0, took: "0s", waited: 0, waited_for: "0s", flags: false, passes: [] },
       ] } },
   },
 };
@@ -897,10 +939,12 @@ export default class NeedsYou extends View {
     this.readSlices(open, cx);
   }
 
-  // The terminal of the open card's agent, while Conversation shows it.
+  // The terminal of the open card's agent, while Conversation shows it. None
+  // while the card's questions stand alone, as no agent is in it then.
   terminal() {
     const open = this.openCard();
     if (!open || this.tab === "trace" || this.openKey !== `${open.space}/${open.card}`) return null;
+    if (standsAlone(ofCard(this.questions, open.card))) return null;
     const t = this.log?.terminal;
     return typeof t === "string" && t !== "" ? t : null;
   }
@@ -979,12 +1023,14 @@ export default class NeedsYou extends View {
   // list draws them, by the same function. Its question box is minimized
   // while it holds no question it did not hold when it was minimized, to the
   // line of the first of them, and its brief while it was minimized: only
-  // for the card they were minimized on.
+  // for the card they were minimized on. While its questions stand alone
+  // (fold.js), the box is never minimized, and its entries have no Minimize.
   openedOf(open, questions, titles, answers, t) {
     const mine = this.openKey === `${open.space}/${open.card}`;
     const listed = ordered(questions);
     const own = ofCard(listed, open.card);
-    const folded = mine && own.length > 0 && stillFolded(this.folded, idsOf(own));
+    const alone = standsAlone(own);
+    const folded = mine && !alone && own.length > 0 && stillFolded(this.folded, idsOf(own));
     return {
       space: open.space,
       card: open.card,
@@ -997,9 +1043,10 @@ export default class NeedsYou extends View {
       slices: mine ? this.slices : null,
       slicesWhy: mine ? this.slicesWhy : null,
       entries: own.map((q) => this.entry(open.space, q, titles.get(String(q.card ?? "").toUpperCase()) ?? null,
-        answers.get(keyOf(open.space, q)) ?? null, t, true)),
+        answers.get(keyOf(open.space, q)) ?? null, t, true, !alone)),
       folded,
       line: folded ? this.entryLine(own[0], t) : null,
+      alone,
       briefFolded: mine && this.briefFolded,
       next: nextCard(listed, open.card),
       tab: mine ? this.tab : "conversation",
@@ -1010,9 +1057,12 @@ export default class NeedsYou extends View {
 
   // A redraw of a mod redraws the whole window, so only when what it draws
   // has changed. How long a question has waited is drawn in whole minutes.
+  // Whether its agent is running decides whether the opened agent shows the
+  // terminal under it.
   redraw(cx) {
     const shown = (space, questions) => (questions ?? []).map((q) =>
       [q.id, q.card, q.kind, q.step, waited(q.seconds), q.text, q.summary, q.options, q.pulls, q.used?.text ?? null,
+        q.running ?? null,
         this.titlesOf(space).get(String(q.card ?? "").toUpperCase()) ?? null]);
     const drawn = JSON.stringify([this.key, this.space, this.error, this.board
       ? this.board.map((p) => [p.space, p.error ?? null, shown(p.space, p.questions)])
@@ -1226,6 +1276,8 @@ export default class NeedsYou extends View {
     const listed = ordered(SAMPLE.questions);
     return SAMPLE.opened.map((s, i) => {
       const own = listed.filter((q) => q.card === s.card);
+      const alone = standsAlone(own);
+      const folded = s.folded === true && !alone;
       return div().id(`sample-opened-${i}`).flex_none().h(680).rounded(10)
         .border_1().border_color(t.border).child(opened(this, {
           space: SAMPLE.space,
@@ -1239,9 +1291,10 @@ export default class NeedsYou extends View {
           slices: s.slices ? SAMPLE.places[s.slices] : null,
           slicesWhy: s.slicesWhy ?? null,
           entries: own.map((q) => this.entry(SAMPLE.space, q,
-            titles.get(q.card) ?? null, answers.get(keyOf(SAMPLE.space, q)) ?? null, t, true)),
-          folded: s.folded === true,
-          line: s.folded === true ? this.entryLine(own[0], t) : null,
+            titles.get(q.card) ?? null, answers.get(keyOf(SAMPLE.space, q)) ?? null, t, true, !alone)),
+          folded,
+          line: folded ? this.entryLine(own[0], t) : null,
+          alone,
           briefFolded: s.briefFolded === true,
           next: nextCard(listed, s.card),
           tab: s.tab,
@@ -1259,8 +1312,10 @@ export default class NeedsYou extends View {
   // became of a click, or null. The list and the opened agent both draw a
   // question with this, the opened agent with `inOpened`, which leaves out
   // the link to itself and puts Minimize at the end of the header row, for
-  // every kind, which shrinks the box to one line (entryLine()).
-  entry(space, q, title, st, t, inOpened = false) {
+  // every kind, which shrinks the box to one line (entryLine()), unless
+  // `foldable` is false, as it is while the box stands alone, with no
+  // terminal to give the room to.
+  entry(space, q, title, st, t, inOpened = false, foldable = inOpened) {
     const color = kindColor(q, t);
     const taken = st?.state === "sending" || st?.state === "sent";
     const when = [q.step, waited(q.seconds)].filter(Boolean).join(" · ");
@@ -1276,7 +1331,7 @@ export default class NeedsYou extends View {
         .child(div().flex_none().text_size(11.5).text_color(t.muted).child(when))
         .child(div().flex_none().text_size(11.5).font_semibold().text_color(color)
           .child(WORDS.get(q.kind) ?? String(q.kind ?? "")))
-        .when(inOpened, (el) => el.child(this.textLink(`ask-${q.id}-minimize`, "Minimize", t, (_e, cx) => this.foldQuestions(cx)))))
+        .when(foldable, (el) => el.child(this.textLink(`ask-${q.id}-minimize`, "Minimize", t, (_e, cx) => this.foldQuestions(cx)))))
       .child(div().whitespace_normal().child(String(q.text ?? "")))
       .when(Boolean(q.summary), (el) => el.child(div().text_size(12).text_color(t.muted).whitespace_normal()
         .child(String(q.summary))))

@@ -127,6 +127,10 @@ It is a second view of the `needs-you` mod, so `vibe.json` holds nothing more fo
   `No agent is running for this card.`
 
   The card stays open when its agent goes.
+  While a question waits and the card's agent is not running, whether the card is parked or its agent cannot be resumed, as `task asks` gives it with `running` false, the terminal has no agent in it, so neither the terminal nor `No agent is running for this card.` shows in Conversation.
+  The question box takes the whole tab instead, from under the tabs to the bottom of the column, with no cap of 320 px and no `Minimize`, and scrolls only when the questions are taller than the tab.
+  A box you minimized before shows whole then.
+  Once the agent runs again, however it was resumed, its terminal comes back under the box, which is capped at 320 px and has `Minimize` again.
 - **Trace** shows the card's latest run on one timeline, a row for each of the eight steps, with the times `ocnus task log <space> <card>` gives.
   Over the rows are the run's total time and how long it waited on you.
   Each row has a bar for each stretch of the step's time: grey while the agent worked, and amber while it waited on you, each at its place in the run and as long as its time beside the others, and never under 3px wide, so a step of seconds still shows beside a wait of hours.
