@@ -475,6 +475,32 @@ case_pickup_refuses_a_card_it_cannot_take() {
   refused b 'ABC-122 has ended: its work has merged, or it was closed, so there is nothing to pick up' pickup demo ABC-122 --take
 }
 
+# With --no-focus, as the card list runs it while the Dashboard shows, the
+# pickup opens the card's tab without Herdr showing it: nothing is selected
+# or made, and the tab opens in the space's own Herdr space with focus
+# false, as `task new --no-focus` opens one. Any other option is refused,
+# with nothing changed.
+case_pickup_no_focus_keeps_the_shown_space() {
+  handover_demo
+  local dir out call
+  tab_closed
+  "$E" task handover demo ABC-122 >/dev/null 2>&1 || fail "task handover exited non-zero"
+  dir=$(cd -P "$TMP/b/spaces/demo" && pwd)
+  # As the app lists it, on several lines, which ocnus reads a line at a time.
+  jq -n --arg dir "$dir" '{spaces: [{id: "spcb", name: "demo", folder: $dir, tabs: []}], recent: []}' > "$TMP/herdr-ls.json"
+  agent_stub claude
+  refused b 'unknown option for task pickup: --focus. usage: ocnus task pickup <space> <card> [--take] [--no-focus]' \
+    pickup demo ABC-122 --focus
+  : > "$TMP/herdr-calls.log"
+  out=$(as_b task pickup demo ABC-122 --no-focus 2>&1) || fail "task pickup --no-focus exited non-zero: $out"
+  ! grep -q 'space\.\(select\|new\)' "$TMP/herdr-calls.log" ||
+    fail "selected or made a space with --no-focus: $(cat "$TMP/herdr-calls.log")"
+  call=$(grep '^do tab\.new ' "$TMP/herdr-calls.log" | tail -n 1)
+  [ "$(printf '%s' "${call#do tab.new }" | jq -c '[.name, .space, .focus, .folder]' 2>&1)" = "[\"ABC-122\",\"spcb\",false,\"$dir\"]" ] ||
+    fail "did not open ABC-122's tab in B's Herdr space with focus false: $call"
+  [ "$(jq -c '[.machine, .released]' <<< "$(kept)")" = '["mac-b",false]' ] || fail "Linear does not have the card held by mac-b: $(kept)"
+}
+
 # When the card reads back as held by another machine right after the
 # pickup wrote this one in, as when two machines pick it up at once, the
 # pickup stops: no row is added and no tab is opened.
@@ -1225,14 +1251,12 @@ summary: Revised the Plan.'
 }
 
 # A researched card approved on A, whose research task went at the
-# approval, is a write-up card from then on, waiting on task start, as when
-# task start holds it on its blockers. B, taking it once A is lost, makes no
-# research task, which would stop task start at the name it makes the
-# card's task under, and opens the write-up tab, which carries on to task
-# start with the write-up's first message.
+# approval, is taken as any card approved whose build phase has not started:
+# B makes no research task, which would stop task start at the name it makes
+# the card's task under, opens no tab, and says to start it with task start.
 case_take_makes_no_research_task_for_an_approved_researched_card() {
   research_handover_demo
-  local a=$HOME/.config/ocnus out space msg
+  local a=$HOME/.config/ocnus out
   handover_row "$a" research answered
   handover_row "$a" research done define 'Approved all of them.'
   handover_row "$a" define done plan 'Wrote the Specification.'
@@ -1244,25 +1268,57 @@ summary: Approved as one piece.'
   [ ! -e "$RA" ] || fail "A's approval did not throw its research task away: $(ls -A "$RA" 2>&1)"
   [ "$(jq -c '[.machine, .released, .step]' <<< "$(kept)")" = '["mac-a",false,"breakdown"]' ] ||
     fail "A's approval did not hold the card on mac-a in Linear: $(kept)"
-  agent_stub claude
-  : > "$TMP/herdr-calls.log"
+  : > "$TMP/hc-calls.log"; : > "$TMP/herdr-calls.log"
   out=$(as_b task pickup demo ABC-122 --take 2>&1) || fail "task pickup --take exited non-zero: $out"
   [ ! -e "$RB" ] || fail "B made a research task for an approved card: $(ls -A "$RB" 2>&1)"
   case $out in *'Making task'*) fail "B made a task for an approved card: $out" ;; esac
-  space=$(cd -P "$TMP/b/spaces/demo" && pwd)
-  [ "$(tab_opened)" = "$(jq -cn --arg dir "$space" --arg e "$REPO/cli/ocnus" \
-      '{name: "ABC-122", folder: $dir, argv: [$e, "task", "restart", "demo", "ABC-122", "--in-tab=write-up", "--picked-up=mac-a"]}')" ] ||
-    fail "did not open ABC-122's write-up tab in B's space's folder, picked up from mac-a: $(tab_opened)"
-
-  # What the tab runs, run as it runs it.
-  (cd "$TMP" && as_b task restart demo ABC-122 --in-tab=write-up --picked-up=mac-a) ||
-    fail "the tab's task restart exited non-zero"
-  agent_ran || { fail "the agent did not start"; return; }
-  msg=$(cat "$TMP/agent-message")
-  case $msg in
-    "$(sed -e 's/{card}/ABC-122/g' -e 's/{space}/demo/g' "$REPO/prompts/task-new.md")"$'\n\n'*'Its `next` is `start`'*) ;;
-    *) fail "the first message is not task-new.md's, carrying on to start: $msg" ;;
+  case $out in
+    *'Picked up ABC-122 from mac-a'*'no tab was opened. Start it here with: ocnus task start demo ABC-122.'*) ;;
+    *) fail "did not take the approved researched card and say how to start it: $out" ;;
   esac
+  [ "$(tab_calls)" = 0 ] && [ "$(hc_runs)" = 0 ] || fail "opened a tab for the approved researched card: $(hc_calls) $(tab_opened)"
+}
+
+# A card approved on A, mac-a, whose build phase has not started, has no
+# task to carry and no agent to start, so should mac-a be lost, B's take
+# holds it on mac-b, from mac-a, with A's hand-offs, opens no tab, and says
+# to start it with task start: first ABC-122 itself, whose log ends at its
+# approval, as the approval holds a card; then ABC-122 as a slice that mac-a
+# holds from its approval with an empty log (holder_approve), which gives B
+# no rows. Without --take, B's pickup refuses it. Before this, the take read
+# such a card as one in its write-up phase, and opened a write-up tab whose
+# agent started it again from define.
+case_take_holds_an_approved_card_and_opens_no_tab() {
+  handover_demo
+  local out
+  tab_closed
+  a_hands "$(printf 'step: breakdown\nstatus: done\nnext: start\nsummary: Approved as one piece.')"
+  [ "$(jq -c '[.machine, .step, .next]' <<< "$(kept)")" = '["mac-a","breakdown","start"]' ] ||
+    fail "A's approval did not hold the card on mac-a in Linear: $(kept)"
+  refused b 'is held by mac-a, which has not released it' pickup demo ABC-122
+  : > "$TMP/hc-calls.log"; : > "$TMP/herdr-calls.log"
+  out=$(as_b task pickup demo ABC-122 --take 2>&1) || fail "the take of the approved card exited non-zero: $out"
+  case $out in
+    *'Taking ABC-122 from mac-a'*'Picked up ABC-122 from mac-a'*'note      ABC-122 is approved and its build phase has not started, so no tab was opened. Start it here with: ocnus task start demo ABC-122.'*) ;;
+    *) fail "did not take the approved card and say how to start it: $out" ;;
+  esac
+  [ "$(jq -c '[.machine, .released, .from, .step, .next]' <<< "$(kept)")" = '["mac-b",false,"mac-a","breakdown","start"]' ] ||
+    fail "Linear does not have the approved card held by mac-b, from mac-a: $(kept)"
+  [ "$(rows_of b)" = "$(rows_of a)" ] || fail "B does not have every hand-off of A's: $(rows_of b) / $(rows_of a)"
+  [ "$(tab_calls)" = 0 ] && [ "$(hc_runs)" = 0 ] || fail "opened a tab for the approved card: $(hc_calls) $(tab_opened)"
+  # As a slice mac-a holds from its approval, with no hand-off of its own.
+  b_q "delete from handoffs where card = 'ABC-122'" >/dev/null
+  b_approval | jq -c '.machine = "mac-a"' > "$TMP/linear/attachment-ABC-122.json"
+  : > "$TMP/hc-calls.log"; : > "$TMP/herdr-calls.log"
+  out=$(as_b task pickup demo ABC-122 --take 2>&1) || fail "the take of the slice exited non-zero: $out"
+  case $out in
+    *'Picked up ABC-122 from mac-a'*'no tab was opened. Start it here with: ocnus task start demo ABC-122.'*) ;;
+    *) fail "did not take the slice and say how to start it: $out" ;;
+  esac
+  [ "$(jq -c '[.machine, .released, .from, .step, .next, .log]' <<< "$(kept)")" = '["mac-b",false,"mac-a","breakdown","start","[]"]' ] ||
+    fail "Linear does not have the slice held by mac-b, from mac-a: $(kept)"
+  [ "$(rows_on b)" = 0 ] || fail "recorded rows on B from an empty log: $(rows_of b)"
+  [ "$(tab_calls)" = 0 ] && [ "$(hc_runs)" = 0 ] || fail "opened a tab for the slice: $(hc_calls) $(tab_opened)"
 }
 
 # A build card is taken from what A's last hand-off left on origin: each

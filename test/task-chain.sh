@@ -979,8 +979,19 @@ case_task_ready_holds_a_card_whose_canceled_blocker_is_archived() {
 }
 
 # The questions that asked Linear for the cards of a team with a map that
-# wait, by their numbers, a line each.
-named_asked() { curl_calls | grep -F 'query($mapped' || true; }
+# wait, by their team and numbers, a line each.
+named_asked() { curl_calls | grep -F 'query($filter: IssueFilter, $first: Int, $after: String)' || true; }
+# The filter of the question for the cards of a team with a map that wait:
+# the open cards of the teams with a map, $1, a JSON list, that are the cards
+# of the team $2 with the numbers $3, a JSON list, or their sub-issues, each
+# team's key and numbers an and of their own.
+#   named_filter <the teams with a map> <team> <numbers>
+named_filter() {
+  jq -cn --argjson mapped "$1" --arg team "$2" --argjson numbers "$3" '
+    {or: [{and: [{team: {key: {eq: $team}}}, {number: {in: $numbers}}]}]} as $named
+    | {and: [{team: {key: {in: $mapped}}}, {state: {type: {in: ["triage", "backlog", "unstarted", "started"]}}},
+        {or: [$named, {parent: $named}]}]}'
+}
 
 # With ABC mapping approved to leave, `task ready` asks Linear for the cards
 # whose approval the store has in the space and whose start it has not, by
@@ -996,7 +1007,7 @@ named_asked() { curl_calls | grep -F 'query($mapped' || true; }
 # Linear still has it where it was. Before this change it asked for the
 # cards in a not-started status, so ABC-6 never started and ABC-5 did.
 case_task_ready_goes_by_the_records_in_a_team_with_a_map() {
-  local card done='{"ABC-4":"Done"}' open='["triage","backlog","unstarted","started"]'
+  local card done='{"ABC-4":"Done"}'
   STARTS=()
   start_answers ABC-6 'Left in backlog' "$done"
   ready_demo "$(waiting_page "[$(waiting_card ABC-5 Todo "$done"), $(waiting_card ABC-6 Backlog "$done"),
@@ -1018,20 +1029,16 @@ ABC-7 was not started: ABC-2, in In Review, still blocks it" ] || fail "did not 
   chain_left ABC-7 'an approved card another card still blocks'
   [ -z "$(waiting_asked)" ] || fail "asked for the cards of ABC in a not-started status: $(waiting_asked)"
   [ "$(named_asked | grep -c '')" = 1 ] || fail "did not ask once for the cards of ABC that wait, by number: $(curl_calls)"
-  case $(curl_calls | head -n 1) in
-    *"\"variables\":{\"mapped\":[\"ABC\"],\"team\":\"ABC\",\"numbers\":[6,7],\"types\":$open,\"first\":20,\"after\":null}"*) ;;
-    *) fail "the first question was not for ABC-6 and ABC-7 alone, in any open status: $(curl_calls | head -n 1)" ;;
-  esac
+  [ "$(sent_body 1 | jq -c .variables)" = "{\"filter\":$(named_filter '["ABC"]' ABC '[6,7]'),\"first\":20,\"after\":null}" ] ||
+    fail "the first question was not for ABC-6 and ABC-7 alone, in any open status: $(curl_calls | head -n 1)"
   [ "$(curl_count)" = 4 ] || fail "asked Linear $(curl_count) times, not 4: once for the cards, three for the start: $(curl_calls)"
   ready_answers "$(waiting_page "[$(waiting_card ABC-6 Backlog "$done"), $(waiting_card ABC-7 Backlog '{"ABC-2":"In Review"}')]")"
   ready demo
   [ "$READY_CODE" = 0 ] || fail "exited $READY_CODE the second time: $READY_ALL"
   [ "$READY_OUT" = 'ABC-7 was not started: ABC-2, in In Review, still blocks it' ] ||
     fail "did not leave the card that has started out, the second time: $READY_OUT"
-  case $(curl_calls | head -n 1) in
-    *'"team":"ABC","numbers":[7],'*) ;;
-    *) fail "the second run did not ask for ABC-7 alone: $(curl_calls | head -n 1)" ;;
-  esac
+  [ "$(sent_body 1 | jq -c .variables.filter)" = "$(named_filter '["ABC"]' ABC '[7]')" ] ||
+    fail "the second run did not ask for ABC-7 alone: $(curl_calls | head -n 1)"
   [ "$(curl_count)" = 1 ] || fail "asked Linear $(curl_count) times the second time, not once: $(curl_calls)"
   [ "$(start_rows ABC-6)" = 1 ] || fail "ABC-6 has $(start_rows ABC-6) start rows, not one"
 }
@@ -1069,13 +1076,48 @@ ABC-32 was not started: ABC-31, in Todo, still blocks it" ] || fail "did not say
     *'"variables":{"teams":["XYZ"],"types":["unstarted"],"first":20,"after":null}'*) ;;
     *) fail "did not ask first for the cards of XYZ, which has no map, by their status: $(curl_calls | sed -n 1p)" ;;
   esac
-  case $(curl_calls | sed -n 2p) in
-    *'"variables":{"mapped":["ABC"],"team":"ABC","numbers":[30],'*) ;;
-    *) fail "did not ask next for ABC-30, with its slices, by its number: $(curl_calls | sed -n 2p)" ;;
-  esac
+  [ "$(sent_body 2 | jq -c .variables.filter)" = "$(named_filter '["ABC"]' ABC '[30]')" ] ||
+    fail "did not ask next for ABC-30, with its slices, by its number: $(curl_calls | sed -n 2p)"
   [ "$(curl_count)" = 8 ] || fail "asked Linear $(curl_count) times, not 8: once for each team, three for each start: $(curl_calls)"
   [ "$(start_rows ABC-31)" = 1 ] || fail "ABC-31 has $(start_rows ABC-31) start rows, not one"
   [ "$(start_rows ABC-32)" = 0 ] || fail "started ABC-32, which ABC-31 still blocks"
+}
+
+# In a team with a map, the question for the cards that wait gets only the
+# approved cards it names and their sub-issues, as Linear reads its filter
+# (linear_reads_filters): with ABC and XYZ mapped, and ABC-6 approved,
+# Linear has these open cards of the two teams: XYZ-6, which has ABC-6's
+# number, ABC-5, which is not approved, ABC-6, its slice ABC-40, and ABC-41,
+# a slice of ABC-9, which is not approved either. `task ready` reads ABC-6
+# and ABC-40 alone: ABC-40 starts, a slice of ABC-6, and its lines name no
+# other card. The question costs no more than Linear lets one cost. Before
+# this change ABC's key and numbers were one item of the filter's or, which
+# Linear joins with or, so it answered with every open card of ABC and every
+# card of XYZ numbered 6, and `task ready` gave a line to each of XYZ-6,
+# ABC-5 and ABC-41.
+case_task_ready_reads_only_the_approved_cards_in_a_team_with_a_map() {
+  local done='{"ABC-4":"Done"}' card cost
+  STARTS=()
+  start_answers ABC-40 'First part' '' ABC-6 "$done"
+  ready_demo "$(waiting_page "[$(waiting_card XYZ-6 Todo), $(waiting_card ABC-5 Todo "$done"),
+    $(waiting_card ABC-6 Todo "$done" both '' '' '[["ABC-40","Todo","both",1]]'),
+    $(waiting_card ABC-40 Todo '' both ABC-6 "$done"), $(waiting_card ABC-41 Todo '' both ABC-9)]")" "${STARTS[@]}"
+  linear_reads_filters
+  "$E" space team demo ABC XYZ >/dev/null || fail "could not set demo's teams"
+  team_map ABC approved leave
+  team_map XYZ approved leave
+  approval_recorded ABC-6
+  ready demo
+  [ "$READY_CODE" = 0 ] || fail "exited $READY_CODE: $READY_ALL"
+  [ "$READY_OUT" = 'ABC-40 was started, a slice of ABC-6' ] || fail "did not read ABC-6 and ABC-40 alone: $READY_OUT"
+  [ "$(named_asked | grep -c '')" = 1 ] || fail "did not ask once for the cards of ABC that wait: $(curl_calls)"
+  [ "$(sent_body 1 | jq -c .variables.filter)" = "$(named_filter '["ABC","XYZ"]' ABC '[6]')" ] ||
+    fail "did not ask for ABC-6, with its sub-issues, in the teams with a map: $(curl_calls | head -n 1)"
+  [ "$(judged_cards 1)" = '["ABC-40","ABC-6"]' ] || fail "Linear did not answer with ABC-6 and ABC-40 alone: $(judged_cards 1)"
+  cost=$(sent_body 1 | question_cost) || fail "could not count what the question for the cards that wait costs: $(sent_body 1)"
+  [ "${cost:-10001}" -le 10000 ] || fail "the question for the cards that wait costs $cost points, more than the 10,000 Linear lets one cost"
+  chain_started ABC-40 abc-40-first-part 'the slice of an approved card in a team with a map'
+  for card in XYZ-6 ABC-5 ABC-41; do chain_left "$card" 'a card the question did not name'; done
 }
 
 # When a team's map cannot be read, `task ready` cannot tell which cards are
@@ -1354,4 +1396,103 @@ case_task_merges_looks_in_every_space() {
   esac
   case $MERGES_OUT in *"Looking for the cards of 'empty'"*) fail "looked in a space with no team: $MERGES_OUT" ;; esac
   [ "$(abc1_rows)" = "$before" ] || fail "a pass that looked in every space recorded something for the card that waits: $(abc1_rows)"
+}
+
+# --- tasks: the chain and a card held from its approval ---------------------
+
+# `task ready` on mac-a, with a key and a store, for the space demo, whose
+# team is ABC, with ABC-32 waiting to start, a slice of ABC-30 that is
+# ready: the stand-in Linear keeps attachments (stub_linear_holder), and
+# answers the list of cards that wait, then, for a start of ABC-32, what
+# start_answers put in STARTS, each at the call it comes at, between the
+# questions about its attachment. Leaves ABC-32's attachment for the case.
+held_ready() {
+  ready_demo "$(waiting_page "[$(waiting_card ABC-32 Todo '{"ABC-31":"Done"}' both ABC-30 '{"ABC-4":"Done"}')]")"
+  # The store, before the machine has a name, so that making it asks nothing.
+  records_store demo
+  machine_named mac-a
+  stub_linear_holder
+  # Call 2 asks who holds ABC-32, and 4, task start's own check, again.
+  [ "${#STARTS[@]}" = 0 ] || {
+    printf '%s\n' "${STARTS[0]}" > "$TMP/linear/3.json"
+    printf '%s\n' "${STARTS[1]}" > "$TMP/linear/5.json"
+    printf '%s\n' "${STARTS[2]}" > "$TMP/linear/6.json"
+  }
+}
+
+# A slice that mac-b approved, which mac-b holds from its approval with an
+# empty log (b_approval), is mac-b's to start: `task ready` on mac-a leaves
+# it, saying that mac-b approved it, with no task, no tab and no change in
+# Linear, after asking only for the cards that wait and who holds it. Before
+# this card, its approval wrote no attachment on a slice, so any machine's
+# catch-up started it.
+case_task_ready_leaves_a_slice_another_machine_approved() {
+  STARTS=()
+  held_ready
+  b_approval > "$TMP/linear/attachment-ABC-32.json"
+  ready demo
+  [ "$READY_CODE" = 0 ] || fail "exited $READY_CODE: $READY_ALL"
+  [ "$READY_OUT" = "ABC-32 was not started: $(approved_says ABC-32)" ] ||
+    fail "did not say mac-b approved ABC-32: $READY_OUT"
+  chain_left ABC-32 'a slice mac-b approved'
+  [ "$(curl_count)" = 2 ] || fail "asked Linear more than for the cards and who holds ABC-32: $(curl_calls)"
+  [ -z "$(attachments_sent)" ] || fail "wrote in Linear: $(attachments_sent)"
+  [ "$(cat "$TMP/linear/attachment-ABC-32.json")" = "$(b_approval)" ] || fail "changed mac-b's attachment"
+}
+
+# A slice that mac-a holds from its approval, with an empty log, as its
+# approval here holds it (holder_approve), is mac-a's to start: `task ready`
+# on mac-a starts it, and its start row holds it in Linear with mac-a's log.
+case_task_ready_starts_a_slice_it_holds_from_its_approval() {
+  STARTS=()
+  start_answers ABC-32 'Second part' '{"ABC-31":"Done"}' ABC-30 '{"ABC-4":"Done"}'
+  held_ready
+  b_approval | jq -c '.machine = "mac-a"' > "$TMP/linear/attachment-ABC-32.json"
+  ready demo
+  [ "$READY_CODE" = 0 ] || fail "exited $READY_CODE: $READY_ALL"
+  [ "$READY_OUT" = 'ABC-32 was started' ] || fail "did not start the slice mac-a holds: $READY_OUT"
+  chain_started ABC-32 abc-32-second-part 'a slice mac-a holds from its approval'
+  [ "$(jq -c '[.machine, .step, .next, (.log | fromjson | map(.step))]' "$TMP/linear/attachment-ABC-32.json")" = \
+    '["mac-a","start","refresh",["start"]]' ] ||
+    fail "Linear does not have ABC-32 held by mac-a at its start: $(cat "$TMP/linear/attachment-ABC-32.json")"
+}
+
+# A slice with no attachment, as one approved by hand in Linear, or one
+# whose approval could not hold it, starts on any machine, as before this
+# card: `task ready` on mac-a, with a name and a key, starts it, and its
+# start row holds it for mac-a.
+case_task_ready_starts_a_slice_no_machine_holds() {
+  STARTS=()
+  start_answers ABC-32 'Second part' '{"ABC-31":"Done"}' ABC-30 '{"ABC-4":"Done"}'
+  held_ready
+  ready demo
+  [ "$READY_CODE" = 0 ] || fail "exited $READY_CODE: $READY_ALL"
+  [ "$READY_OUT" = 'ABC-32 was started' ] || fail "did not start the slice no machine holds: $READY_OUT"
+  chain_started ABC-32 abc-32-second-part 'a slice no machine holds'
+  [ "$(jq -c '[.machine, .step]' "$TMP/linear/attachment-ABC-32.json")" = '["mac-a","start"]' ] ||
+    fail "the start did not hold ABC-32 for mac-a: $(cat "$TMP/linear/attachment-ABC-32.json" 2>&1)"
+}
+
+# A merge on mac-a that frees a slice mac-b approved leaves the slice to
+# mac-b, and the merge's flags say so, as the watch does. The pass asks who
+# holds the card that waits on its merge first, then the move and the
+# chain's question, as chain_demo answers them, then who holds ABC-32.
+case_task_merges_leaves_a_slice_another_machine_approved() {
+  chain_demo "$(blocks_answer ABC-1 Done "[$(waiting_card ABC-30 Todo '{"ABC-1":"Done"}' both '' '' \
+    '[["ABC-32","Todo","both",2],["ABC-31","Done","both",1]]')]")"
+  machine_named mac-a
+  stub_linear_holder
+  # chain_demo's answers, a call later: call 1 asks who holds ABC-1.
+  mv "$TMP/linear/3.json" "$TMP/linear/4.json"
+  mv "$TMP/linear/2.json" "$TMP/linear/3.json"
+  mv "$TMP/linear/1.json" "$TMP/linear/2.json"
+  b_approval > "$TMP/linear/attachment-ABC-32.json"
+  chain_pass 'a merge that frees a slice mac-b approved'
+  chain_left ABC-30 'a sliced card'
+  chain_left ABC-32 'a slice mac-b approved'
+  flag_says "ABC-32 was not started: $(approved_says ABC-32)"
+  [ "$(merged_flags)" = "ABC-32 was not started: $(approved_says ABC-32)" ] ||
+    fail "the merge's flags say more than that mac-b approved ABC-32: $(merged_flags)"
+  case $MERGES_OUT in *'could not ask Linear'*) fail "Linear was not asked as the case says: $MERGES_OUT" ;; esac
+  [ "$(cat "$TMP/linear/attachment-ABC-32.json")" = "$(b_approval)" ] || fail "changed mac-b's attachment"
 }
