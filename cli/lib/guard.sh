@@ -130,7 +130,7 @@ is_read() {
       esac
       ;;
     # status, alone or with --json, says whether the page is serving: plain
-    # web serves it, and stop ends it.
+    # web and start serve it, and stop ends it.
     web)
       [ "${2:-}" = status ] || return 1
       case $# in

@@ -49,6 +49,9 @@ Usage:
                                        every space, on 127.0.0.1 at the port (4317 when none is
                                        given), and with tailscale serve to the devices on your
                                        tailnet, at the address it prints, until Ctrl-C
+  ocnus web start [--port <port>]      serve the page as ocnus web does, in the background with no
+                                       terminal held, until ocnus web stop or a restart, and return
+                                       once it serves, printing its address
   ocnus web status [--json]            say whether ocnus web is serving the page, at what address
                                        and port (--json for programs)
   ocnus web stop                       stop the page ocnus web serves, from any terminal, as

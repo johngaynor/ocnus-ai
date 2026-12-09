@@ -48,7 +48,9 @@ web_repo() {
 # gives the state as BackendState and the name as Self's DNSName, which
 # Tailscale ends with a dot; with the state -, it fails as tailscale does
 # when its daemon is not running. Its serve writes its process to serve.pid
-# in its folder and runs until it is killed. Each call's arguments are
+# in its folder and runs until it is killed, or, while serve-fails in its
+# folder holds a message, prints it and exits 1, as Tailscale's serve does
+# with a serve already on port 443. Each call's arguments are
 # logged, a line each, in tailscale-calls.log in its folder.
 stub_tailscale() {
   local at=${3:-$TMP/bin/tailscale} dir=${4:-$TMP}
@@ -68,6 +70,7 @@ case ${1:-} in
     echo 'failed to connect to local Tailscale service; is Tailscale running?' >&2
     exit 1 ;;
   serve)
+    if [ -s "$T/serve-fails" ]; then cat "$T/serve-fails" >&2; exit 1; fi
     echo "$$" > "$T/serve.pid"
     exec sleep 600 ;;
 esac
@@ -132,11 +135,14 @@ stop_web() {
 }
 
 # web_cleanup: kill whatever a case started and left going, so that no case
-# leaves a process behind: each ocnus web's whole group, each stand-in
-# serve, another machine's in a folder of $TMP, and a server started on its
-# own.
+# leaves a process behind: each ocnus web's whole group, the one `web start`
+# started, by the process its record names, which leads a session and a
+# group of its own, each stand-in serve, another machine's in a folder of
+# $TMP, and a server started on its own.
 web_cleanup() {
   local pid
+  pid=$(jq -r '.pid // empty' "$HOME/.config/ocnus/web.json" 2>/dev/null) || pid=''
+  case $pid in '' | *[!0123456789]*) ;; *) kill -9 -- "-$pid" 2>/dev/null ;; esac
   for pid in $WEB_PIDS; do kill -9 -- "-$pid" 2>/dev/null; done
   for pid in $(cat "$TMP/serve.pid" "$TMP"/*/serve.pid "$TMP/server.pid" 2>/dev/null); do kill -9 "$pid" 2>/dev/null; done
   return 0
@@ -738,6 +744,163 @@ case_web_starts_no_second_page() {
   esac
   [ "$(grep -c '^serve' "$TMP/tailscale-calls.log")" = 1 ] || fail "tailscale serve ran other than once: $(tailscale_calls)"
   [ "$(grep -c '^status' "$TMP/tailscale-calls.log")" = 1 ] || fail "the second ocnus web asked tailscale: $(tailscale_calls)"
+  [ "$(node_calls | wc -l | tr -d ' ')" = 1 ] || fail "the server was started other than once: $(node_calls)"
+  web_status_is serving 4317
+  stop_web
+  web_cleanup
+}
+
+# --- serving the page in the background --------------------------------------
+
+# web_started_by <file>: the process `web start` started, from what it said
+# in the file when it could not serve, added to $WEB_PIDS for web_cleanup.
+web_started_by() {
+  local pid
+  pid=$(sed -n 's/.*started ocnus web, process \([0-9][0-9]*\),.*/\1/p' "$1" | head -n 1)
+  [ -z "$pid" ] || WEB_PIDS="$WEB_PIDS $pid"
+  printf '%s\n' "$pid"
+}
+
+# web_group_of <process>: the processes still in the group it leads, a line
+# each.
+web_group_of() { ps -axo pid=,pgid=,stat= | awk -v g="$1" '$2 == g && $3 !~ /Z/ { print $1 }'; }
+
+# web start, run as from a terminal, in a process group of its own, and
+# captured with $(…), which returns only once nothing holds the pipe it
+# reads, returns once the page serves, exits 0 and prints the tailnet
+# address. The page keeps serving with no terminal held: its run leads a
+# session and a group of its own, so that once the group web start ran in
+# has had HUP, as a terminal that closes sends it, and been killed, the page
+# still answers on 127.0.0.1, the stand-in serve still runs, and web status
+# says serving. No launchd agent was asked for or written, so it does not
+# start with the Mac. Its output is in web.log. web stop ends it, its serve
+# and its server.
+case_web_start_serves_in_the_background() {
+  local out code pid port pgid
+  web_repo || return
+  stub_tailscale Running mac.example.ts.net.
+  (
+    out=$(perl -e 'setpgrp(0, 0); open(my $f, ">", shift) or die "$!\n"; print $f "$$\n"; close $f; exec @ARGV or die "$!\n"' \
+      "$TMP/start.pgid" "$E" web start --port 0 2>&1) && code=0 || code=$?
+    printf '%s' "$out" > "$TMP/start.out"
+    printf '%s\n' "$code" > "$TMP/start.code"
+  ) &
+  web_waits 300 test -s "$TMP/start.code" ||
+    { fail "web start had not returned 30s later, so what it started holds its pipe: $(cat "$HOME/.config/ocnus/web.log" 2>/dev/null)"; web_cleanup; return; }
+  out=$(cat "$TMP/start.out")
+  [ "$(cat "$TMP/start.code")" = 0 ] || { fail "web start exited $(cat "$TMP/start.code"): $out"; web_cleanup; return; }
+  case $out in *'Serving the questions'*'at https://mac.example.ts.net/,'*'in the background'*'ocnus web stop stops it'*) ;;
+    *) fail "web start did not print the tailnet address: $out" ;;
+  esac
+  pid=$(jq -r '.pid' "$(web_record_file)" 2>/dev/null) || pid=''
+  port=$(jq -r '.port' "$(web_record_file)" 2>/dev/null) || port=''
+  [ -n "$pid" ] && [ -n "$port" ] && [ "$port" != 0 ] ||
+    { fail "web start left no record of the page: $(cat "$(web_record_file)" 2>/dev/null)"; web_cleanup; return; }
+  WEB_PIDS="$WEB_PIDS $pid"
+  case $out in *"from 127.0.0.1:$port,"*) ;; *) fail "web start did not say the port it serves from, $port: $out" ;; esac
+  pgid=$(cat "$TMP/start.pgid")
+  [ "$(ps -o pgid= -p "$pid" | tr -d ' ')" = "$pid" ] || fail "the page's run does not lead a group of its own"
+  kill -HUP -- "-$pgid" 2>/dev/null
+  kill -9 -- "-$pgid" 2>/dev/null
+  wait 2>/dev/null
+  sleep 0.5
+  [ "$(answer_status "$(web_ask GET "$port" /)")" = 200 ] ||
+    fail "the page did not answer on 127.0.0.1:$port once web start's group was gone: $(cat "$HOME/.config/ocnus/web.log")"
+  ! web_gone "$(cat "$TMP/serve.pid")" || fail "tailscale serve ended with web start's group"
+  web_status_is serving "$port"
+  [ -z "$(launchctl_calls)" ] || fail "web start asked launchctl: $(launchctl_calls)"
+  [ -z "$(ls -A "$HOME/Library/LaunchAgents" 2>/dev/null)" ] ||
+    fail "web start wrote a launch agent: $(ls -A "$HOME/Library/LaunchAgents")"
+  grep -q 'Serving the questions' "$HOME/.config/ocnus/web.log" ||
+    fail "the run's output was not in web.log: $(cat "$HOME/.config/ocnus/web.log")"
+
+  out=$("$E" web stop 2>&1) || fail "web stop exited non-zero: $out"
+  web_waits 100 web_gone "$pid" || fail "the page's run was still going after web stop"
+  web_gone "$(cat "$TMP/serve.pid")" || fail "tailscale serve was still going after web stop"
+  [ "$(web_ask GET "$port" /)" = refused ] || fail "the server still answered after web stop"
+  web_status_is off
+  web_cleanup
+}
+
+# When the page cannot serve, web start says why and exits 1: with no name
+# for the machine, and with Tailscale stopped, before it starts anything;
+# and with Tailscale's serve failing, as with a serve already on port 443,
+# with what Tailscale said, once the run it started has ended. Each time it
+# leaves no record, and no process of what it started.
+case_web_start_says_why_it_cannot_serve() {
+  local code pid
+  web_repo || return
+  stub_node
+  stub_tailscale Running mac.example.ts.net.
+  rm -f "$HOME/.config/ocnus/machine"
+  code=0
+  "$E" web start > "$TMP/out" 2> "$TMP/err" || code=$?
+  [ "$code" = 1 ] || fail "web start exited $code with no name for the machine"
+  case $(cat "$TMP/err") in *'this machine has no name yet'*'Run ocnus install'*) ;;
+    *) fail "web start did not say the machine has no name: $(cat "$TMP/err")" ;;
+  esac
+  [ -z "$(tailscale_calls)" ] || fail "web start asked tailscale with no name for the machine: $(tailscale_calls)"
+  machine_named mac-a
+
+  stub_tailscale Stopped
+  code=0
+  "$E" web start > "$TMP/out" 2> "$TMP/err" || code=$?
+  [ "$code" = 1 ] || fail "web start exited $code with Tailscale stopped"
+  case $(cat "$TMP/err") in *'Tailscale is not running'*) ;;
+    *) fail "web start did not say Tailscale is not running: $(cat "$TMP/err")" ;;
+  esac
+  [ "$(tailscale_calls)" = 'status --json' ] || fail "with Tailscale stopped, web start asked more than its status: $(tailscale_calls)"
+  [ -z "$(node_calls)" ] || fail "web start started the server before it could serve: $(node_calls)"
+  [ ! -e "$HOME/.config/ocnus/web.log" ] || fail "web start started a run before it could serve: $(cat "$HOME/.config/ocnus/web.log")"
+
+  stub_tailscale Running mac.example.ts.net.
+  printf 'listener already exists for port 443\n' > "$TMP/serve-fails"
+  code=0
+  "$E" web start > "$TMP/out" 2> "$TMP/err" || code=$?
+  pid=$(web_started_by "$TMP/err")
+  [ "$code" = 1 ] || fail "web start exited $code with Tailscale's serve failing: $(cat "$TMP/out")"
+  case $(cat "$TMP/err") in *'listener already exists for port 443'*'tailscale serve ended'*'nothing is served'*) ;;
+    *) fail "web start did not say what Tailscale said: $(cat "$TMP/err")" ;;
+  esac
+  [ -n "$pid" ] || fail "web start did not name the run it started: $(cat "$TMP/err")"
+  [ -z "$(cat "$TMP/out")" ] || fail "web start printed on stdout though nothing serves: $(cat "$TMP/out")"
+  [ -n "$pid" ] && web_waits 50 web_gone "$pid" || fail "the run web start started was still going"
+  [ -z "$pid" ] || web_waits 50 test -z "$(web_group_of "$pid")" ||
+    fail "processes of the run web start started were left: $(web_group_of "$pid")"
+  [ ! -e "$(web_record_file)" ] || fail "web start left a record: $(cat "$(web_record_file)")"
+  web_cleanup
+}
+
+# With a page serving, started by web start, and again with one started in a
+# terminal, web start starts no second page: it says that the page is
+# serving and at what address, and exits 0, so that tailscale ran serve
+# once, and the server was started once, for each.
+case_web_start_starts_no_second_page() {
+  local out code pid want
+  web_repo || return
+  stub_node
+  stub_tailscale Running mac.example.ts.net.
+  want='ocnus web is serving the page already, at https://mac.example.ts.net/, from 127.0.0.1:4317, so it started no second page. To stop it, run: ocnus web stop'
+  out=$("$E" web start 2>&1) || { fail "web start exited non-zero: $out"; web_cleanup; return; }
+  pid=$(jq -r '.pid' "$(web_record_file)")
+  WEB_PIDS="$WEB_PIDS $pid"
+  code=0
+  out=$("$E" web start --port 4318 2>&1) || code=$?
+  [ "$code" = 0 ] || fail "a second web start exited $code: $out"
+  [ "$out" = "$want" ] || fail "a second web start did not say the page serves, and where: $out"
+  [ "$(grep -c '^serve' "$TMP/tailscale-calls.log")" = 1 ] || fail "tailscale serve ran other than once: $(tailscale_calls)"
+  [ "$(node_calls | wc -l | tr -d ' ')" = 1 ] || fail "the server was started other than once: $(node_calls)"
+  "$E" web stop > /dev/null 2>&1 || fail "web stop exited non-zero"
+  web_waits 100 web_gone "$pid" || fail "the page's run was still going after web stop"
+
+  rm -f "$TMP/serve.pid" "$TMP/node-calls.log"
+  : > "$TMP/tailscale-calls.log"
+  web_serves_on || { web_cleanup; return; }
+  code=0
+  out=$("$E" web start 2>&1) || code=$?
+  [ "$code" = 0 ] || fail "web start, with a page started in a terminal, exited $code: $out"
+  [ "$out" = "$want" ] || fail "web start, with a page started in a terminal, did not say the page serves, and where: $out"
+  [ "$(grep -c '^serve' "$TMP/tailscale-calls.log")" = 1 ] || fail "tailscale serve ran other than once: $(tailscale_calls)"
   [ "$(node_calls | wc -l | tr -d ' ')" = 1 ] || fail "the server was started other than once: $(node_calls)"
   web_status_is serving 4317
   stop_web

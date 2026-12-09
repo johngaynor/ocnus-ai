@@ -49,7 +49,22 @@ So does a server out of reach, and a `task answer` that has not ended after 2 mi
 Each question has its own state, so one being sent holds no other, and the page reads the questions again as soon as an answer has ended.
 
 The address serves the page only while `ocnus web` runs, until you stop it with Ctrl-C.
-It is not a service that starts with the Mac, so run it in a terminal you leave open, such as a tab of its own in Herdr.
+
+## Serving it in the background
+
+`ocnus web start` serves the page as `ocnus web` does, but in the background, so you need no terminal left open:
+
+```
+Serving the questions that wait on you at https://mac.example.ts.net/, for the devices on your tailnet, from 127.0.0.1:4317, in the background, with its output in /Users/you/.config/ocnus/web.log. ocnus web stop stops it.
+```
+
+It returns once the page serves, and prints its address.
+The page then keeps serving with no terminal held, after you close the terminal or quit Herdr too, until `ocnus web stop` or the Mac restarts.
+It does not start again by itself when the Mac starts: run `ocnus web start` again then.
+What it would have printed in a terminal goes to `~/.config/ocnus/web.log`, which each `ocnus web start` begins anew.
+
+When the page cannot serve, as with no name for the machine, Tailscale not running or a serve already on port 443, it says why, with what Tailscale said, and exits non-zero.
+While a page is serving, however it was started, it starts no second page: it says that the page is serving and at what address, and exits 0.
 
 ## Seeing whether it serves, and stopping it
 
@@ -197,6 +212,19 @@ The tailnet is the only gate: the page has no login of its own, so any device yo
     `ocnus web status` then finds the record off, though the serve and the server, which that run can no longer end, may go on until you end them.
   - It refuses to start while the record says a page is serving, before it asks Tailscale anything.
   - A worktree's copy of ocnus refuses it, as it does every command that changes the machine (see [Tasks: working on ocnus itself](working-on-ocnus.md)).
+- **`ocnus web start [--port <port>]`** serves the page as `ocnus web` does, in the background.
+
+  ```sh
+  ocnus web start [--port <port>]
+  ```
+
+  - With a page serving already, as the record says, it says so, with the address and the port, and exits 0, starting nothing.
+  - It runs the checks `ocnus web` runs, and stops as `ocnus web` does when one fails, before it starts anything.
+  - Then it starts `ocnus web --port <port>` in a session and a process group of its own, with its input from `/dev/null` and its output in `~/.config/ocnus/web.log`, so that it holds no terminal, and no pipe of whatever started it, such as a Herdr mod.
+  - It waits, up to 20 seconds, until that run's record names it, then 2 seconds more to see that the serve holds, as one refused for a serve already on port 443 does not.
+  - It then prints the address and exits 0, or, when the run has ended, or has not served after 20 seconds and is told to stop, prints what `web.log` holds and exits 1.
+  - It writes no launchd agent, so the page does not start with the Mac.
+  - A worktree's copy refuses it, as it does `ocnus web`.
 - **`ocnus web status [--json]`** says whether the page is serving, from the record.
 
   ```sh

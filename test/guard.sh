@@ -84,13 +84,16 @@ case_guard_refuses_space_changes() {
 }
 
 # Serving the web page starts a server and changes what this machine serves
-# to the tailnet, with any port or none, and stopping it ends them. Only
-# web status, alone or with --json, reads.
+# to the tailnet, with any port or none, in a terminal or in the background
+# with start, and stopping it ends them. Only web status, alone or with
+# --json, reads.
 case_guard_refuses_web() {
   guard_machine
   refused web
   refused web --port 4318
   refused web --port 0
+  refused web start
+  refused web start --port 4318
   refused web stop
   refused web stop --json
   refused web status --json extra
