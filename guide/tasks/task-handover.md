@@ -97,6 +97,30 @@ ocnus task handover <space> <card> --check --json  # the same, as one line of JS
 - **The Orchestrate chat runs it before it hands a card over**, and runs the handover only for `ready` (see [Tasks: the Orchestrate chat](the-orchestrate-chat.md)).
 - **In a worktree**, `./cli/ocnus task handover <space> <card> --check`, alone or with `--json`, reads as the installed copy does; `task handover` without `--check` is refused.
 
+## Listing what can be handed over
+
+```sh
+ocnus task handover <space> --check         # check each card of the space
+ocnus task handover <space> --check --json  # the same, as one line of JSON
+ocnus task handover --all --check           # check each card of every space
+ocnus task handover --all --check --json    # the same, as one line of JSON
+```
+
+- **Given no card, `--check` checks each card of the space** that has hand-offs on this machine and has neither ended nor been handed over, as [`--check`](#checking-a-card-before-a-handover) checks one card, and changes nothing.
+  A card that has merged or was closed, and one handed over already, are left out, and a card approved whose build phase has not started is there, refused.
+- **Its words list the cards by their result**: those ready to hand over now, those ready once their agent has done what is said, those refused, and any whose check stopped, each card in the order of its ID.
+  Each card's line gives its latest hand-off, its phase and what its agent is doing, its reasons follow under it, and a card ready now has the command that hands it over.
+  With no card to check, it says so.
+- **With `--json`, it prints one object**, such as `{"space":"demo","cards":[…]}`, in which each card's part is what `task handover <space> <card> --check --json` prints for it, with the card's space.
+  A card whose check stopped is `{"card","space","error"}`, with what it said.
+- **With `--all` in the space's place, it checks every space**, in the order `ocnus space ls` lists them, each under a line that names it, each card's line starting with its space.
+  It leaves out a space with no card to check, says so when no space has one, and names a space it could not read, with why, as `ocnus task asks --all` does (see [Tasks: every space at once](every-space-at-once.md)).
+  With `--json`, it prints `{"spaces":[…]}`, each space's part what `--check` prints for that space, or `{"space","error"}` for a space it could not read.
+- **It exits 0 whatever it finds.**
+- **It never hands anything over**: `task handover` without `--check` takes the one card it is given, and with no card, or with `--all`, it is a usage error.
+- **The Orchestrate chat runs it when you ask what else your other machine could take**, and adds the Backlog cards that can be started there, from `ocnus task ls --json` (see [Tasks: the Orchestrate chat](the-orchestrate-chat.md)).
+- **In a worktree**, `./cli/ocnus task handover <space> --check` and `./cli/ocnus task handover --all --check`, alone or with `--json`, read as the installed copy does.
+
 ## Picking a card up
 
 - **It reads the attachment first**, and refuses, changing nothing, a card that has none, which was never handed over, a card that has ended, and a card another machine holds and has not released, naming that machine and when it last wrote the attachment, and saying how to take it with `--take`.

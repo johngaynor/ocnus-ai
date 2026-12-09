@@ -67,6 +67,12 @@
 # runs the checks a handover runs before it puts the agent away, but for the
 # one that asks Linear, and reads what the card's agent is doing, so that an
 # Orchestrate chat can tell the human before it runs the handover itself.
+# Given no card, `task handover <space> --check [--json]` says the same of
+# each card of the space with hand-offs here that has neither ended nor
+# been handed over (handover_check_space), and `task handover --all --check
+# [--json]` of each card of every space (handover_check_all), so that the
+# chat can say what else the other machine could take. Without --check, a
+# handover takes the one card it is given, and no form hands over more.
 #
 # `task pickup <space> <card>` reads the attachment, and refuses a card that
 # has none, which was never handed over, one that has ended, and one another
@@ -147,7 +153,7 @@
 # committed: handover refuses a change or an untracked file, and an ignored
 # file stays behind.
 
-HANDOVER_USAGE='usage: ocnus task handover <space> <card>, or: ocnus task handover <space> <card> --check [--json]'
+HANDOVER_USAGE='usage: ocnus task handover <space> <card>, or: ocnus task handover <space> [<card>] --check [--json], or: ocnus task handover --all --check [--json]'
 # A commit's full name, as git gives it, SHA-1 or SHA-256: each digit
 # spelled out, since a range lets other characters through in some locales.
 HANDOVER_COMMIT_RE='^[0123456789abcdef]{40}([0123456789abcdef]{24})?$'
@@ -614,6 +620,120 @@ handover_check() {
   [ -z "$agent" ] || say "  agent     $agent${tab:+, in its tab $tab}"
 }
 
+# The cards of the space $1 that a handover could take up, one ID per line,
+# in the order of their IDs: each with hand-offs on this machine whose
+# latest row has neither ended, done with merged next, nor been handed over,
+# as handover_state finds them. It fails when the store cannot be read.
+#   handover_cards <space>
+handover_cards() {
+  [ -f "$STORE" ] || return 0
+  store "$STORE" "select h.card from handoffs h
+      join (select card, max(id) as last from handoffs where space = $(sql_str "$1") group by card) l on h.id = l.last
+    where h.step <> 'handover' and not (h.status = 'done' and coalesce(h.next, '') = 'merged')
+    order by substr(h.card, 1, instr(h.card, '-') - 1), cast(substr(h.card, instr(h.card, '-') + 1) as integer);"
+}
+
+# Stop unless the two programs every card is listed with are here: the
+# store's and jq, which puts each card's answer together.
+handover_list_tools() {
+  have_sqlite || die "$SQLITE is not installed, so no hand-offs have been recorded on this machine, and no card has any to hand over."
+  command -v jq >/dev/null 2>&1 || die "jq is not installed, and task handover --check needs it to list every card. Install it, then run this again."
+}
+
+# `task handover <space> --check [--json]`: handover_check's answer for each
+# card of the space that handover_cards gives, each card checked in a
+# subshell of its own, so that a check that stops names its card and the
+# others are still listed. It changes nothing and asks Linear nothing, as
+# handover_check does for one card. With --json, one line: {space, cards},
+# each card's part what `task handover <space> <card> --check --json`
+# prints, which names its space, or {card, space, error} for a card whose
+# check stopped, saying why. Without it, the cards by their result, ready,
+# agent, refused, then any whose check stopped, each with its latest
+# hand-off, its phase and its agent on its line and its reasons under it,
+# and for a card that can go, the command that hands it over. With all 1,
+# as `--all` lists the space, each card's line starts with the space's name,
+# and a space with no card to check prints nothing.
+#   handover_check_space <space> <json: 1 or 0> <all: 1 or 0>
+handover_check_space() {
+  local name=$1 json=$2 all=$3 dir cards card out list='' lead=''
+  space_named "$name" || die "no space called '$name'. Make it with: ocnus space new $name"
+  dir=$(space_dir "$name" 2>/dev/null) ||
+    die "could not open the space's folder, $SPACES/$name, to check its cards: check its owner and permissions, then run this again."
+  cards=$(handover_cards "$name") || die "could not read the hand-offs in $STORE. It may not be ocnus's store."
+  while IFS= read -r card; do
+    [ -n "$card" ] || continue
+    # One line of JSON, after anything the check said on stderr. It reads
+    # nothing of the list of cards, which is on this loop's stdin.
+    if out=$(handover_check "$name" "$dir" "$card" 1 2>&1 < /dev/null) && out=${out##*$'\n'} &&
+        jq -e 'type == "object" and has("result")' <<< "$out" >/dev/null 2>&1; then
+      :
+    else
+      out=${out#ocnus: }
+      out=$(jq -cn --arg card "$card" --arg space "$name" --arg error "${out:-it stopped and did not say why.}" \
+        '{card: $card, space: $space, error: $error}')
+    fi
+    list=$list$out$'\n'
+  done <<< "$cards"
+  list=$(printf '%s' "$list" | jq -cs --arg space "$name" '{space: $space, cards: .}') ||
+    die "could not put the cards together with jq."
+  if [ "$json" = 1 ]; then
+    printf '%s\n' "$list"
+    return 0
+  fi
+  if [ "$(jq '.cards | length' <<< "$list")" = 0 ]; then
+    [ "$all" = 1 ] ||
+      say "No card in '$name' to check: none has hand-offs on this machine that have not ended or been handed over."
+    return 0
+  fi
+  [ "$all" = 0 ] || lead="$name  "
+  # Text is anyone's, such as a file name in a reason: each control
+  # character becomes a space (PLAIN_DEF, in linear-read.sh).
+  jq -r --arg lead "$lead" --arg space "$name" "$PLAIN_DEF"'
+    def why: (.why // .error // "") | split("\n")[] | select(. != "") | "      " + plain;
+    def line:
+      "  " + $lead + (.card | plain) + "  "
+      + ([(if .step then .step + " " + .status + (if .next then ", then " + .next else "" end) else empty end),
+          (if .phase then .phase + " phase" else empty end),
+          (if .agent then "agent " + .agent else empty end)] | join(", ") | plain);
+    .cards as $cards
+    | "Cards in '"'"'\($space)'"'"' and whether each can be handed over now",
+      ((["ready", "Ready to hand over now:"],
+        ["agent", "Ready once its agent has done what is said, and not handed over until then:"],
+        ["refused", "Refused:"],
+        ["error", "Could not be checked:"]) as [$result, $head]
+       | [$cards[] | select((.result // "error") == $result)] as $group
+       | select($group | length > 0)
+       | $head,
+         ($group[] | line, why,
+           (if $result == "ready" then "      hand it over with: ocnus task handover \($space) \(.card)" else empty end)))
+  ' <<< "$list" || die "could not put the cards together with jq."
+}
+
+# `task handover --all --check [--json]`: every space's cards, as
+# handover_check_space lists them, each space in a subshell of its own
+# (each_space), in the order `space ls` lists the spaces. The plain list
+# leaves out a space with no card to check, and says so in one line when no
+# space has one. With --json, one line, {"spaces":[…]}: each space's part
+# what `task handover <space> --check --json` prints, or {"space","error"}
+# for a space that could not be read, saying why. It exits 0 once it has
+# been through every space.
+#   handover_check_all <json: 1 or 0>
+handover_check_all() {
+  local json=$1
+  handover_list_tools
+  if [ -z "$(space_names)" ]; then
+    if [ "$json" = 1 ]; then printf '{"spaces":[]}\n'; else say "$NO_SPACES"; fi
+    return 0
+  fi
+  each_space handover_check_space "$json" 1
+  if [ "$json" = 1 ]; then
+    each_json '.'
+    return 0
+  fi
+  each_plain 'Could not check the cards in'
+  [ "$EACH_LISTED" != 0 ] || each_none 'No card to check for a handover'
+}
+
 # Hand a card over to another machine: check it, and that no other machine
 # has taken it in Linear, put its session away, check both again and push a
 # build card's work to origin's wip refs, write the attachment as released
@@ -621,12 +741,13 @@ handover_check() {
 # research or build card's task away. With --check, it only says whether
 # the card can be handed over now, and changes nothing (handover_check).
 task_handover() {
-  local name='' card='' check=0 json=0 a dir me low step='' status='' next='' kind='' at log meta back
+  local name='' card='' check=0 json=0 all=0 a dir me low step='' status='' next='' kind='' at log meta back
   local repos='[]' i=0 f='' branch='' wip='' on='' n=0
   for a in "$@"; do
     case $a in
       --check) check=1 ;;
       --json) json=1 ;;
+      --all) all=1 ;;
       -*) die "unknown option for task handover: $a. $HANDOVER_USAGE" ;;
       *)
         n=$((n + 1))
@@ -639,6 +760,18 @@ task_handover() {
     esac
   done
   [ "$json" = 0 ] || [ "$check" = 1 ] || die "--json goes with --check alone. $HANDOVER_USAGE"
+  # Every card of a space, or of every space, is only ever checked: a
+  # handover takes the one card it is given.
+  if [ "$all" = 1 ]; then
+    [ "$check" = 1 ] && [ "$n" = 0 ] || die "$HANDOVER_USAGE"
+    handover_check_all "$json"
+    return 0
+  fi
+  if [ "$check" = 1 ] && [ "$n" = 1 ]; then
+    handover_list_tools
+    handover_check_space "$name" "$json" 0
+    return 0
+  fi
   dir=$(space_dir "$name")
   card=$(handoff_card "$name" "$card" handover) || exit 1
   if [ "$check" = 1 ]; then

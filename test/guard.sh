@@ -152,7 +152,8 @@ case_guard_refuses_linear_changes() {
 
 # Starting a card, starting its task, putting its write-up session away,
 # handing it over, which pushes its work and writes Linear, in any form but
-# its space and card then --check, alone or with --json, which only reads,
+# its space and card, its space alone or --all, then --check, alone or with
+# --json, which only reads,
 # bringing a stacked slice's branches up to date, which rebases and pushes
 # them, recording a hand-off, which leaves the store with the one it started
 # with, ocnus's watch on the merges, which records them, answering a question,
@@ -173,6 +174,13 @@ case_guard_refuses_task_changes() {
   refused task handover demo ABC-122 --json --check
   refused task handover --check demo ABC-122
   refused task handover demo ABC-122 --check --json extra
+  refused task handover demo
+  refused task handover --all
+  refused task handover --all --json
+  refused task handover demo --json --check
+  refused task handover --all demo --check
+  refused task handover --all --check --json extra
+  refused task handover demo --check --json extra
   refused task restack demo ABC-122
   refused task ready demo
   refused task handoff demo ABC-122 <<< "$BLOCK"
@@ -493,6 +501,10 @@ task report --all 2026-11-01..2026-11-29 --json
 task findings demo ocnus
 task flags demo
 task flags demo --json
+task handover demo --check
+task handover demo --check --json
+task handover --all --check
+task handover --all --check --json
 task handover demo ABC-122 --check
 task handover demo ABC-122 --check --json
 task asks demo
@@ -602,6 +614,10 @@ options: CSV | JSON' || fail "could not record a question to start from"
   case $usual in
     *'$ ocnus task handover demo ABC-122 --check'$'\n''ABC-122 cannot be handed over now:'*'has no task on this machine'*'[exit 0]'*'$ ocnus task handover demo ABC-122 --check --json'$'\n''{"card":"ABC-122","space":"demo","result":"refused"'*'[exit 0]'*) ;;
     *) fail "task handover --check did not say ABC-122, which has no task here, cannot be handed over: $usual" ;;
+  esac
+  case $usual in
+    *'$ ocnus task handover demo --check'$'\n'"Cards in 'demo' and whether each can be handed over now"*'Refused:'*'  ABC-122  build done, then review'*'[exit 0]'*'$ ocnus task handover --all --check --json'$'\n''{"spaces":[{"space":"demo","cards":['*'{"card":"ABC-122","space":"demo","result":"refused"'*'[exit 0]'*) ;;
+    *) fail "task handover --check did not list demo's cards: $usual" ;;
   esac
   case $usual in *'$ ocnus usage'$'\n''Claude usage limits, read (time) ago:'$'\n''  five-hour  12% used'*'"used":34'*) ;; *) fail "usage did not give the reading: $usual" ;; esac
   case $usual in *'ABC-7  choice  '*'asked '*', (time) ago, agent not running'*'    options: CSV | JSON'*'"kind":"choice","text":"The export has two formats. Which one?","options":["CSV","JSON"]'*) ;;
