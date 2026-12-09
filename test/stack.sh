@@ -175,8 +175,24 @@ merges_pass() {
 
 # ABC-101 started, with a commit of its own, past its review step, its
 # branch pushed and its pull request open, checks pending; then a pass of the
-# watch that starts ABC-102 on it, with Linear's answers for both.
+# watch that starts ABC-102 on it, with Linear's answers for both. It takes
+# 6 s or so, and over 40 cases start from it, so in a run it is built once,
+# by stacked_once, and each case starts from a copy of that (stacked_copy).
+# A case with no run's folder, as run.sh --case alone, builds it itself, as
+# does one whose run could not build it.
 stacked_demo() {
+  local run=${TMP%/*} built=''
+  case ${run##*/}/${TMP##*/} in
+    ocnus-test-run.?*/case.?*) ! stacked_once "$run" || IFS= read -r built < "$run/stacked" || built='' ;;
+  esac
+  if [ -z "$built" ] || [ "${#built}" != "${#TMP}" ]; then
+    stacked_build
+  else
+    stacked_copy "$built" "$run/stacked.vars" || fail "could not copy the run's stacked demo from $built"
+  fi
+}
+# Build what stacked_demo gives a case, in the case's own folder.
+stacked_build() {
   stack_demo
   start_slice ABC-101 'First slice'
   commit_in "$W1" one.txt
@@ -189,6 +205,88 @@ stacked_demo() {
   start_answers ABC-102 'Second slice' "$(slice_below ABC-101)"
   linear_next "${ANSWERS[@]}"
   merges_pass
+}
+# stacked_once <run's folder>: make sure the run has its one build of
+# stacked_demo, and succeed once it has. The first case of the run to get
+# here builds it, under the lock folder stacked.lock, which mkdir makes for
+# one case alone, and the others wait until it is there. It is built in a
+# subshell, set up as a case of its own is, in a folder of the run's made as
+# each case's is, case.XXXXXX, so that its path is as long as each case's.
+# Then the folder's path goes in <folder>/stacked, and the shell variables
+# the build set, which each copy sets too, in <folder>/stacked.vars. What the
+# build printed goes in <folder>/stacked.out. Fails, and the case builds it
+# itself, when the build fails, or the case building it has gone without
+# building it.
+stacked_once() {
+  local d=$1/stacked pid=''
+  [ -f "$d" ] && return 0
+  if mkdir "$d.lock" 2>/dev/null; then
+    echo "$$" > "$d.lock/pid"
+    if (
+      failures=0
+      OCNUS_TEST_RUN_DIR=$1
+      setup
+      stacked_build
+      [ "$failures" = 0 ] && stacked_vars > "$d.vars" && printf '%s\n' "$TMP" > "$d.tmp"
+    ) > "$d.out" 2>&1 && mv "$d.tmp" "$d"; then
+      return 0
+    fi
+    : > "$d.failed"
+    return 1
+  fi
+  until [ -f "$d" ]; do
+    [ ! -e "$d.failed" ] || return 1
+    [ ! -f "$d.lock/pid" ] || IFS= read -r pid < "$d.lock/pid" || pid=''
+    if [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null && [ ! -f "$d" ]; then return 1; fi
+    /bin/sleep 0.05
+  done
+}
+# The shell variables stacked_build sets, as lines that set them again.
+stacked_vars() {
+  local v
+  for v in API T B1 B2 B3 W1 W2 W3 MERGES_OUT MERGES_CODE; do printf '%s=%q\n' "$v" "${!v}"; done
+  printf 'ANSWERS=('
+  printf '%q ' ${ANSWERS[@]+"${ANSWERS[@]}"}
+  printf ')\n'
+}
+# stacked_copy <the build's folder> <its variables>: give the case what
+# stacked_build left in the folder, and the shell variables it set, with the
+# folder's path in them made the case's own. The worktrees' git files, the
+# origin's url.<path>.insteadOf, the stand-ins and their logs, Herdr's and
+# Claude Code's links and the hand-off store all hold it. The repo is the
+# case's own, which setup made as it made the build's, so it is not copied.
+stacked_copy() {
+  local from=$1 name f
+  for name in $(ls -A "$from"); do
+    [ "$name" != repo ] || continue
+    rm -rf "${TMP:?}/$name" && cp -pR "$from/$name" "$TMP/$name" || return 1
+    # Links first, whose targets grep does not read.
+    while IFS= read -r f; do
+      [ -n "$f" ] || continue
+      case $(readlink "$f") in "$from"/*) ln -sfn "$TMP$(readlink "$f" | cut -c"$((${#from} + 1))"-)" "$f" || return 1 ;; esac
+    done <<< "$(find "$TMP/$name" -type l)"
+    while IFS= read -r f; do
+      [ -n "$f" ] || continue
+      if [ "$(head -c 15 "$f")" = 'SQLite format 3' ]; then
+        stacked_store "$f" "$from" "$TMP" || return 1
+      else
+        OLD=$from NEW=$TMP perl -0777 -pi -e 's/\Q$ENV{OLD}\E/$ENV{NEW}/g' "$f" || return 1
+      fi
+    done <<< "$(grep -rlF -- "$from" "$TMP/$name" || true)"
+  done
+  eval "$(OLD=$from NEW=$TMP perl -pe 's/\Q$ENV{OLD}\E/$ENV{NEW}/g' "$2")" || return 1
+  export LINEAR_API_KEY=$KEY
+  # The watch's catch-up ran just now, as the build left it.
+  ready_ran 0
+}
+# stacked_store <the store> <old> <new>: put <new> in place of <old> in each
+# value of each table of the SQLite file, as in the paths of tasks and
+# worktrees.
+stacked_store() {
+  local sql old=${2//\'/\'\'} new=${3//\'/\'\'}
+  sql=$(sqlite3 "$1" "select 'update \"' || m.name || '\" set \"' || p.name || '\" = replace(\"' || p.name || '\", ''$old'', ''$new'')
+    where instr(\"' || p.name || '\", ''$old'');' from sqlite_master m, pragma_table_info(m.name) p where m.type = 'table'") &&
+    sqlite3 "$1" "$sql"
 }
 
 # --- a stack handed over whole ----------------------------------------------
