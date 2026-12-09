@@ -76,6 +76,7 @@ The words these docs use, such as step, phase and harness, are in [GLOSSARY.md](
 - [Tasks: the approval](guide/tasks/approving.md)
 - [Tasks: the Brainstorm chat](guide/tasks/the-brainstorm-chat.md)
 - [Tasks: the chain](guide/tasks/the-chain.md)
+- [Tasks: the Machine label](guide/tasks/machine-label.md)
 - [Tasks: the Orchestrate chat](guide/tasks/the-orchestrate-chat.md)
 - [Tasks: the pr step](guide/tasks/pr-step.md)
 - [Tasks: the refresh step](guide/tasks/refresh-step.md)

@@ -32,6 +32,7 @@ On a machine with no name, both refuse the card and say to run `ocnus install`.
   A worktree whose commits are all in origin's branch of its name, or in its default branch for a branch origin does not have, has nothing to push, and a wip ref an earlier hand-off left for it is deleted from origin.
   A wip ref is pushed in place of the one an earlier hand-off pushed, though the branch was rebased since, but not of one that has moved since that machine last saw it.
 - **It never fails the hand-off**: what goes wrong, such as a Linear that cannot be asked or a push origin refuses, is a note on stderr, and the attachment keeps what an earlier hand-off left there.
+- **Each write that holds the card puts this machine's label from the `Machine` label group on it**, and takes any other machine's off, and a write at the end of the card's run takes it off, as [the Machine label](machine-label.md) says.
 - **A machine with no name, or no Linear key, writes nothing**, and asks Linear nothing.
 
 ## Handing a card over
@@ -59,6 +60,7 @@ On a machine with no name, both refuse the card and say to run `ocnus install`.
   Nothing in ocnus that looks for a pushed branch takes the wip ref for one: `task start`, `task close --task`, the build step's restack and the stack pass all leave it alone.
 - **Then it writes the ocnus attachment on the card in Linear**, released by this machine, and reads it back.
   The attachment says which machine released the card, when, the step its latest hand-off is at and how that step ended, and it carries the card's whole hand-off log.
+  Once it reads back, the card's label from the `Machine` label group comes off, as [the Machine label](machine-label.md) says.
   For a build card, it also names each repo of the card's task, with its branch and the commit pushed, or that it had none to push, and whether origin has the branch, with the worktree's commit, which the pickup fetches by its hash should GitHub delete the branch.
   A card has one such attachment, at an address of ocnus's own that leads nowhere, so handing the card over again, from any machine, updates it.
 - **Then it records the card's handover on this machine**, a row of the card's own, which `task log` shows as handed over.
@@ -96,6 +98,7 @@ On a machine with no name, both refuse the card and say to run `ocnus install`.
   Once the card is held here and its hand-offs are added, it deletes from origin each wip ref it took its commit from, so that a pickup that stops before then leaves the commits there.
 - **It holds the card on this machine in Linear**: it writes the attachment as held by this machine, and reads it back.
   When the card reads back as held by another machine, as when two machines pick it up at once, it stops, with nothing recorded, no tab opened and no task kept.
+  Once it reads back as held here, the card gets this machine's label from the `Machine` label group, and the label of the machine it came from comes off, as [the Machine label](machine-label.md) says, after a take too.
 - **It adds the card's hand-offs to this machine's**, in order and each once, so that `task log` shows every hand-off the other machine had.
   A card that comes back to a machine it was on gets only the hand-offs that machine has not seen, after its own handover, which stays in its log.
 - **Then it opens the card's tab**, named after the card, as [`task new`](task-new.md) opens it: in the space's folder, a researched card's too, whose research step works in its task by the task's path.

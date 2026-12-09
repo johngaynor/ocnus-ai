@@ -1434,3 +1434,24 @@ case_forge_is_kept_while_a_card_waits_on_its_merge() {
   out=$("$E" forge gitlab 2>&1) || fail "forge gitlab exited non-zero once the merge was recorded: $out"
   [ "$(jq -r .forge "$f")" = gitlab ] || fail "the file does not hold the forge: $(cat "$f")"
 }
+
+# The merge that ocnus's watch records ends the card's run, so the
+# attachment it writes then holds the card for no machine, and the card's
+# Machine label comes off, alone.
+case_task_merges_takes_the_machine_label_off_at_the_merge() {
+  merges_demo api web
+  # No canned answers: the stand-in answers from the attachments and labels
+  # it keeps.
+  rm -rf "$TMP/linear"
+  machine_named mac-a
+  export LINEAR_API_KEY=$KEY
+  stub_linear_holder
+  card_labels ABC-1 '[{"id":"type-feat","name":"feat","parent":{"name":"Type"}},{"id":"machine-mac-a","name":"mac-a","parent":{"name":"Machine"}}]'
+  both_merged
+  merges --once
+  [ "$MERGES_CODE" = 0 ] || fail "the pass exited $MERGES_CODE: $MERGES_OUT"
+  [ "$(abc1_rows | grep -c '^pr done merged$')" = 1 ] || fail "did not record the merge: $(abc1_rows) $MERGES_OUT"
+  [ -z "$(machine_label ABC-1)" ] || fail "did not take the Machine label off at the merge: $(label_changes)"
+  [ "$(label_changes)" = '{"id":"uuid-ABC-1","input":{"removedLabelIds":["machine-mac-a"]}}' ] ||
+    fail "did not take mac-a's label off alone: $(label_changes)"
+}

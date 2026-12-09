@@ -533,6 +533,8 @@ task_handover() {
   [ "$(printf '%s' "$back" | jq -r --arg m "$me" --arg at "$at" --arg log "$log" \
       '.machine == $m and .released == true and .at == $at and .log == $log' 2>/dev/null)" = true ] ||
     die "$card's attachment in Linear does not read back as released by $me with its whole log, so $card was not handed over. Look at $card in Linear, then run this again."
+  # Released, so no machine's Machine label is on it (linear-machine.sh).
+  holder_label "$card" off
   { store_ready && store_handoff "$name" "$card" handover done '' \
       "Handed over by $me at $at: released in Linear, for another machine to pick up with task pickup." \
       '' '' '' '' '' '' '' '' '' >/dev/null; } ||
@@ -858,6 +860,9 @@ task_pickup() {
     if [ -n "$held" ]; then held="held by $held"; else held="not held by $me"; fi
     die "$card reads back from Linear as $held, so it was not picked up here: nothing was recorded and no tab was opened${tdir:+, and the task made for it was removed}. See who has it in Linear."
   fi
+  # Held here, so this machine's Machine label is on it, and no other
+  # machine's (linear-machine.sh).
+  holder_label "$card" on
 
   log_import "$name" "$card" "$log" "$me" >/dev/null ||
     die "$card is held by $me in Linear now, but its hand-offs could not be added to $STORE, and no tab was opened${tdir:+, and the task made for it was removed}. Run this again."

@@ -1336,8 +1336,10 @@ case_handoff_holds_each_open_sub_issue_at_the_approval() {
   holder_demo
   local out card last_write first_change
   four_slices
-  # Calls 1 to 4 read the sub-issues and their attachments and write two.
-  approval_moves 5 "[$(move_card ABC-123 Backlog),$(move_card ABC-124 Backlog),$(move_card ABC-125 Canceled),$(move_card ABC-126 Backlog)]" 4
+  # Calls 1 to 8 read the sub-issues and their attachments, and write two,
+  # each followed by the question for its Machine label and the change that
+  # puts mac-a's on.
+  approval_moves 9 "[$(move_card ABC-123 Backlog),$(move_card ABC-124 Backlog),$(move_card ABC-125 Canceled),$(move_card ABC-126 Backlog)]" 4
   out=$(hand "$APPROVE_BLOCK" 2>"$TMP/err") || fail "the approval exited non-zero: $(cat "$TMP/err")"
   [ "$out" = "$APPROVE_BLOCK" ] || fail "did not print the block alone: $out"
   for card in ABC-123 ABC-124; do
@@ -1354,10 +1356,14 @@ ABC-124 ocnus: held by mac-a breakdown done, then start' ] ||
   [ "$(attachments_sent | jq -r .issueId | paste -sd ' ' -)" = 'ABC-123 ABC-124 ABC-122' ] ||
     fail "did not write the open sub-issues', then the card's, alone: $(attachments_sent)"
   last_write=$(grep -n attachmentCreate "$TMP/curl-calls.log" | sed -n 2p | cut -d: -f1)
-  first_change=$(grep -n issueUpdate "$TMP/curl-calls.log" | head -n 1 | cut -d: -f1)
+  first_change=$(grep -n issueUpdate "$TMP/curl-calls.log" | grep -F stateId | head -n 1 | cut -d: -f1)
   [ -n "$first_change" ] && [ "${last_write:-999}" -lt "$first_change" ] ||
     fail "did not hold the sub-issues before the move: $(curl_calls)"
-  [ "$(changes_sent | grep -c '')" = 4 ] || fail "did not move the card and its three open sub-issues: $(changes_sent)"
+  [ "$(changes_sent | grep -c stateId)" = 4 ] || fail "did not move the card and its three open sub-issues: $(changes_sent)"
+  [ "$(machine_label ABC-123),$(machine_label ABC-124),$(machine_label ABC-122)" = mac-a,mac-a,mac-a ] ||
+    fail "did not put mac-a's Machine label on each sub-issue held and on the card: $(label_changes)"
+  [ -z "$(machine_label ABC-125)$(machine_label ABC-126)" ] ||
+    fail "put the Machine label on a sub-issue it did not hold: $(label_changes)"
   [ "$(jq -c '[.machine, .released, .step, .status, .next]' <<< "$(held)")" = '["mac-a",false,"breakdown","done","start"]' ] ||
     fail "Linear does not have ABC-122 held by mac-a at the approval: $(held)"
   case $(cat "$TMP/err") in
@@ -1427,13 +1433,15 @@ case_handoff_approval_notes_each_sub_issue_it_could_not_hold() {
   esac
   [ "$(approval_flags)" = "ABC-122's sub-issues, if it has any, were not held for mac-a in Linear: Linear could not be asked for them: Linear answered with an error: Linear is down for maintenance" ] ||
     fail "the approval's flags do not say the sub-issues were not held: $(approval_flags)"
-  [ "$(changes_sent | grep -c '')" = 3 ] || fail "did not move the card and its sub-issues: $(changes_sent)"
+  [ "$(changes_sent | grep -c stateId)" = 3 ] || fail "did not move the card and its sub-issues: $(changes_sent)"
   [ -z "$(held_of ABC-123)$(held_of ABC-124)" ] || fail "held a sub-issue it could not read: $(attachments_sent)"
   # Again, with the write of ABC-123 refused.
   q "delete from handoffs where card = 'ABC-122'"
   rm -f "$TMP/linear/"[0-9]*.json "$TMP/curl-calls.log"; linear_afresh
   echo '{"errors":[{"message":"Linear refused the write"}]}' > "$TMP/linear/3.json"
-  approval_moves 5 "$subs" 3
+  # ABC-124's write is followed by the question for its Machine label and
+  # the change that puts mac-a's on.
+  approval_moves 7 "$subs" 3
   hand "$APPROVE_BLOCK" >/dev/null 2>"$TMP/err" || fail "the approval exited non-zero when a write was refused: $(cat "$TMP/err")"
   case $(cat "$TMP/err") in
     *'note      ABC-123 was not held for mac-a in Linear: its attachment could not be written: Linear answered with an error: Linear refused the write'*) ;;
@@ -1444,7 +1452,83 @@ case_handoff_approval_notes_each_sub_issue_it_could_not_hold() {
   [ -z "$(held_of ABC-123)" ] || fail "the stand-in kept a write it refused: $(held_of ABC-123)"
   [ "$(jq -c '[.machine, .step, .next]' <<< "$(held_of ABC-124)")" = '["mac-a","breakdown","start"]' ] ||
     fail "did not hold ABC-124 once ABC-123's write was refused: $(held_of ABC-124)"
-  [ "$(changes_sent | grep -c '')" = 3 ] || fail "did not move the card and its sub-issues: $(changes_sent)"
+  [ "$(changes_sent | grep -c stateId)" = 3 ] || fail "did not move the card and its sub-issues: $(changes_sent)"
   "$E" task log demo ABC-122 > "$TMP/log" 2>&1 || fail "task log exited non-zero: $(cat "$TMP/log")"
   grep -qF 'ABC-123 was not held for mac-a in Linear' "$TMP/log" || fail "task log does not show ABC-123 was not held: $(cat "$TMP/log")"
+}
+
+# --- the Machine label ------------------------------------------------------
+
+# A hand-off on mac-a puts mac-a's label of the Machine group on the card,
+# and takes mac-b's off, in one change that sends nothing of the card's
+# other labels, and says nothing but the block. A second hand-off finds the
+# label there, and changes nothing. Before this card, ocnus changed no label
+# at a hand-off.
+case_handoff_puts_this_machines_label_on_the_card() {
+  holder_demo
+  local out
+  card_labels ABC-122 '[{"id":"type-fix","name":"fix","parent":{"name":"Type"}},{"id":"machine-mac-b","name":"mac-b","parent":{"name":"Machine"}}]'
+  out=$(hand "$DONE_BLOCK" 2>&1) || fail "the hand-off exited non-zero: $out"
+  [ "$out" = "$DONE_BLOCK" ] || fail "said more than the block: $out"
+  [ "$(label_changes)" = '{"id":"uuid-ABC-122","input":{"addedLabelIds":["machine-mac-a"],"removedLabelIds":["machine-mac-b"]}}' ] ||
+    fail "did not put mac-a's label on and take mac-b's off, alone, in one change: $(label_changes)"
+  [ "$(machine_label ABC-122)" = mac-a ] || fail "the card's Machine label is not mac-a's alone: $(machine_label ABC-122)"
+  [ "$(jq -r '[.[].name] | join(",")' "$TMP/linear/labels-ABC-122.json")" = fix,mac-a ] ||
+    fail "the card's other labels did not stay: $(cat "$TMP/linear/labels-ABC-122.json")"
+  out=$(hand "$PLAN_BLOCK" 2>&1) || fail "the second hand-off exited non-zero: $out"
+  [ "$out" = "$PLAN_BLOCK" ] || fail "the second hand-off said more than the block: $out"
+  [ "$(grep -c 'mine: issueLabels(' "$TMP/curl-calls.log")" = 2 ] || fail "did not ask for the label at each hand-off: $(curl_calls)"
+  [ "$(label_changes | grep -c '')" = 1 ] || fail "changed the label of a card that had it: $(label_changes)"
+}
+
+# A card closed during its write-up, as done or canceled, ends its run, so
+# the hand-off that records the end takes its Machine label off, and sends
+# nothing of its other labels.
+case_handoff_takes_the_label_off_a_closed_card() {
+  holder_demo
+  stub_core
+  local closed out
+  for closed in done canceled; do
+    q "delete from handoffs"
+    rm -f "$TMP/linear/attachment-ABC-122.json" "$TMP/curl-calls.log"
+    card_labels ABC-122 '[{"id":"type-fix","name":"fix","parent":{"name":"Type"}}]'
+    hand "$DONE_BLOCK" >/dev/null 2>&1 || fail "the hand-off before the $closed end exited non-zero"
+    [ "$(machine_label ABC-122)" = mac-a ] || fail "did not put mac-a's label on before the $closed end: $(label_changes)"
+    out=$(hand "$(printf 'step: plan\nstatus: done\nnext: merged\nsummary: The human closed it.\nclosed: %s' "$closed")" 2>&1) ||
+      fail "the $closed end exited non-zero: $out"
+    [ -z "$(machine_label ABC-122)" ] || fail "did not take the label off at the $closed end: $(label_changes)"
+    [ "$(label_changes | tail -n 1)" = '{"id":"uuid-ABC-122","input":{"removedLabelIds":["machine-mac-a"]}}' ] ||
+      fail "did not take mac-a's label off alone at the $closed end: $(label_changes)"
+  done
+}
+
+# When Linear has no Machine group, or the group has no label named as this
+# machine, the hand-off is recorded and its block printed as usual, the card
+# is not changed, and a note says which is missing and how to make it.
+case_handoff_notes_a_missing_machine_group_or_label() {
+  holder_demo
+  local out err
+  card_labels ABC-122 '[{"id":"type-fix","name":"fix","parent":{"name":"Type"}}]'
+  machine_group
+  out=$(hand "$DONE_BLOCK" 2>"$TMP/err") || fail "the hand-off with no group exited non-zero: $(cat "$TMP/err")"
+  [ "$out" = "$DONE_BLOCK" ] || fail "did not print the block with no group: $out"
+  err=$(cat "$TMP/err")
+  case $err in
+    *"note      Linear has no label group called Machine in team ABC or the workspace, so ABC-122 carries no Machine label. ocnus makes no label and no group: make a label group called Machine in Linear, with a label in it named mac-a, as this machine names itself in ocnus."*) ;;
+    *) fail "did not note the missing group: $err" ;;
+  esac
+  machine_group mac-b
+  out=$(hand "$PLAN_BLOCK" 2>"$TMP/err") || fail "the hand-off with no label exited non-zero: $(cat "$TMP/err")"
+  [ "$out" = "$PLAN_BLOCK" ] || fail "did not print the block with no label: $out"
+  err=$(cat "$TMP/err")
+  case $err in
+    *"note      Linear's Machine label group has no label named mac-a, as this machine names itself in ocnus, in team ABC or the workspace, so ABC-122 carries no Machine label. ocnus makes no label: add a label named mac-a to the Machine group in Linear."*) ;;
+    *) fail "did not note the missing label: $err" ;;
+  esac
+  [ -z "$(changes_sent)" ] || fail "changed the card: $(changes_sent)"
+  ! grep -qF 'issueLabelCreate' "$TMP/curl-calls.log" || fail "made a label: $(curl_calls)"
+  [ "$(jq -c '[.[].name]' "$TMP/linear/labels-ABC-122.json")" = '["fix"]' ] ||
+    fail "the card's labels changed: $(cat "$TMP/linear/labels-ABC-122.json")"
+  [ "$(q "select count(*) from handoffs where card = 'ABC-122'")" = 2 ] ||
+    fail "did not record each hand-off: $(q "select step, status from handoffs where card = 'ABC-122'")"
 }
