@@ -71,13 +71,29 @@
 # that many at a time. The file is read with jq as the run starts, and with
 # no file, no jq, or anything else in "tests", the runs share.
 #
+# The human can put a card on the fast track, with `ocnus tests fast <card>
+# on`, which adds it to "fast" in the same file, for a small fix that
+# unblocks other cards. With queue, a run started in the task of a card on
+# it, its checkout in a task's folder under the spaces' tasks/, as `ocnus
+# tests ls` names a run, that names areas does not wait its turn: it says
+# that it is on the fast track, and takes slots as a run that shares does at
+# once. So the run that has its turn takes no new slot past its fair share,
+# and the fast run's first case starts as soon as one of the turn's cases
+# ends: nothing is stopped or started again. The runs waiting were numbered
+# before it, so they keep their order, and a run that starts after it waits
+# for it as for any run ahead. A run of the whole suite, which names no area,
+# still waits its turn, and with share the fast track has nothing to skip.
+#
 # The runs share the processors through a pool, the folder test-runs in
 # ocnus's own folder ($OCNUS_HOME, or ~/.config/ocnus). Each entry
 # is an empty file whose name says whose it is:
-#   runs/<number>.<pid>.<share|jobs|wait>  a run going, numbered in the order
-#                                     the runs started; jobs is a run that set
-#                                     OCNUS_TEST_JOBS, and wait one that is
-#                                     waiting its turn, which takes no share
+#   runs/<number>.<pid>.<share|jobs|wait|fast>
+#                                     a run going, numbered in the order the
+#                                     runs started; jobs is a run that set
+#                                     OCNUS_TEST_JOBS, wait one that is
+#                                     waiting its turn, which takes no share,
+#                                     and fast one on the fast track, which
+#                                     takes its share as share does
 #   slots/<number>.<pid>.<run's pid>  a case being run, by the worker <pid>
 # A run that shares takes slots 1 to the number of processors. A run that set
 # OCNUS_TEST_JOBS never waits for a slot: it takes the lowest number free,
@@ -187,8 +203,9 @@ claim() {
 }
 
 # take_slot <run's pid> <processors>: take a slot to run a case in. A run that
-# shares waits until fewer slots are held than there are processors, and its
-# own are fewer than its fair share. A run that set OCNUS_TEST_JOBS passes
+# shares, or is on the fast track, waits until fewer slots are held than there
+# are processors, and its own are fewer than its fair share, the processors
+# divided by the runs that share and those on the fast track. A run that set OCNUS_TEST_JOBS passes
 # 0, and takes the lowest number free at once. Fails, having taken none, once
 # the run has gone. While it waits it starts no process but sleep, and rm for
 # an entry whose process has gone.
@@ -203,7 +220,9 @@ take_slot() {
   while :; do
     runs=0 held=0 mine=0
     for f in "$POOL"/runs/*; do
-      if entry "$f" && [ "$e_more" = share ]; then runs=$((runs + 1)); fi
+      if entry "$f"; then
+        case $e_more in share | fast) runs=$((runs + 1)) ;; esac
+      fi
     done
     for f in "$POOL"/slots/*; do
       entry "$f" || continue
@@ -319,6 +338,9 @@ fi
 
 # --- the run ----------------------------------------------------------------
 
+# NAMED is 1 when the run was given areas, 0 for the whole suite.
+NAMED=0
+[ "$#" = 0 ] || NAMED=1
 # shellcheck disable=SC2086
 [ "$#" -gt 0 ] || set -- $AREAS
 for area in "$@"; do
@@ -374,14 +396,42 @@ if [ -n "$TIMES" ] && ! { : > "$TIMES"; } 2>/dev/null; then
 fi
 
 # QUEUE is 1 when the runs go one at a time: "tests" in ocnus's settings
-# file is "queue". The file is read with jq alone, not with cli/ocnus,
-# whose copy in a worktree would load the env file and the guard for this one
-# value.
+# file is "queue". FAST_CARDS is "fast" in the same file, the cards on the
+# fast track, in capitals, a line each. The file is read with jq alone, in
+# one read, not with cli/ocnus, whose copy in a worktree would load the env
+# file and the guard for these values.
 SETTINGS=${OCNUS_HOME:-$HOME/.config/ocnus}/settings.json
-QUEUE=0
-if [ -f "$SETTINGS" ] && command -v jq >/dev/null 2>&1 &&
-  [ "$(jq -r 'if type == "object" then .tests else empty end | strings' "$SETTINGS" 2>/dev/null)" = queue ]; then
-  QUEUE=1
+QUEUE=0 FAST_CARDS=
+if [ -f "$SETTINGS" ] && command -v jq >/dev/null 2>&1; then
+  while IFS=$'\t' read -r key value; do
+    case $key in
+      tests) [ "$value" != queue ] || QUEUE=1 ;;
+      fast) FAST_CARDS=$FAST_CARDS$value$'\n' ;;
+    esac
+  done < <(jq -r 'if type == "object" then
+      (.tests | strings | "tests\t" + .),
+      (.fast | arrays | .[] | strings | select(test("^[A-Za-z][A-Za-z0-9]*-[0-9]+$")) | "fast\t" + ascii_upcase)
+    else empty end' "$SETTINGS" 2>/dev/null)
+fi
+
+# FAST is the run's card when it goes on the fast track: the runs queue, it
+# named areas, and its checkout is in the task's folder of a card on the
+# list, in one of the spaces' tasks/ folders, compared as real paths, as
+# `ocnus tests ls` names a run by its card.
+FAST= TASK_RE='^([A-Za-z][A-Za-z0-9]*-[0-9]+)(-.*)?$'
+if [ "$QUEUE" = 1 ] && [ "$NAMED" = 1 ] && [ -n "$FAST_CARDS" ] &&
+  checkout=$(cd -P "$HERE/.." 2>/dev/null && pwd); then
+  for tasks in "${OCNUS_HOME:-$HOME/.config/ocnus}"/spaces/*/tasks; do
+    root=$(cd -P "$tasks" 2>/dev/null && pwd) || continue
+    case $checkout in "$root"/?*) ;; *) continue ;; esac
+    task=${checkout#"$root"/}
+    task=${task%%/*}
+    if [[ $task =~ $TASK_RE ]]; then
+      card=$(printf '%s' "${BASH_REMATCH[1]}" | tr '[:lower:]' '[:upper:]')
+      case $'\n'$FAST_CARDS in *$'\n'"$card"$'\n'*) FAST=$card ;; esac
+    fi
+    break
+  done
 fi
 
 # The folder where this run's folders go, TMPDIR or /tmp. It is named in the
@@ -504,7 +554,8 @@ while read -r _ area c; do
 done < "$OUT/cases" > "$OUT/list"
 
 # This run's entry in the pool, numbered after every run in it. A run that
-# waits its turn is a wait entry until its turn comes.
+# waits its turn is a wait entry until its turn comes, and a run on the fast
+# track is a fast entry.
 NUMBER=
 if mkdir -p "$POOL/runs" "$POOL/slots" 2>/dev/null; then
   last=0
@@ -514,7 +565,10 @@ if mkdir -p "$POOL/runs" "$POOL/slots" 2>/dev/null; then
     case $k in '' | *[!0-9]* | 0*) ;; *) [ "$k" -le "$last" ] || last=$k ;; esac
   done
   NUMBER=$((last + 1))
-  if [ "$QUEUE" = 1 ]; then ENTRY=$POOL/runs/$NUMBER.$$.wait; else ENTRY=$POOL/runs/$NUMBER.$$.$MODE; fi
+  if [ -n "$FAST" ]; then ENTRY=$POOL/runs/$NUMBER.$$.fast
+  elif [ "$QUEUE" = 1 ]; then ENTRY=$POOL/runs/$NUMBER.$$.wait
+  else ENTRY=$POOL/runs/$NUMBER.$$.$MODE
+  fi
   { : > "$ENTRY"; } 2>/dev/null || ENTRY=
 fi
 if [ -z "$ENTRY" ]; then
@@ -546,8 +600,11 @@ ahead() {
 # One at a time, wait for this run's turn, saying so each time the number of
 # runs ahead of it changes. While it waits it starts no process but sleep,
 # and rm for an entry whose process has gone. Then its entry is one that
-# shares, or that set OCNUS_TEST_JOBS, as a run's is that does not wait.
-if [ "$QUEUE" = 1 ] && [ -n "$ENTRY" ]; then
+# shares, or that set OCNUS_TEST_JOBS, as a run's is that does not wait. A
+# run on the fast track says so, and does not wait.
+if [ -n "$FAST" ] && [ -n "$ENTRY" ]; then
+  echo "on the fast track: $FAST is on it, so this run skips the queue of test runs and starts at once" >&2
+elif [ "$QUEUE" = 1 ] && [ -n "$ENTRY" ]; then
   said=
   while ahead; [ "$AHEAD" -gt 0 ]; do
     if [ "$AHEAD" != "$said" ]; then

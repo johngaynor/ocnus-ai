@@ -28,11 +28,17 @@
 #             head being the commit pushed, or {repo, branch, wip: false}
 #             for one with nothing its default branch lacks (handover.sh)
 #   stack     for a card in its build phase in a stack of slices, stacked
-#             on the slice below or the slice below another, why task
-#             handover refuses it, as handover_stacked says it (handover.sh),
-#             which task pickup refuses it with too: written at each
-#             hand-off while the card is in one, and dropped once it is in
-#             none. A handover, which refuses such a card, writes none
+#             on the slice below or the slice below another, one of two:
+#             at each hand-off while the card is in one, the text that says
+#             so (stack_said, in stack.sh), which task pickup --take refuses
+#             the card with, and which goes once it is in none; and at a
+#             handover, which hands the whole stack over, the stack's
+#             record, {cards, rows, links, merged} (stack_export, in
+#             stack.sh): the slices of the stack, which task pickup picks up
+#             together, the card's rows of the stacks and github_stacks
+#             tables, which it records (stack_import), and the merge of each
+#             slice below that has merged, which it records too
+#             (stack_merged_sql)
 #   log       the card's hand-offs, oldest first, as one string of JSON
 #             (log_export), so that Linear keeps it as it was given
 #   from      the machine the holder picked the card up from, or took it
@@ -189,11 +195,20 @@ log_missing() {
 # machine's again. It fails when the store cannot be written.
 #   log_import <space> <card ID, in upper case> <the log> <this machine's name>
 log_import() {
-  local s c
-  s=$(sql_str "$1") c=$(sql_str "$2")
   store_ready || return 1
   printf '%s\n' "begin immediate;
-    with $(log_missing_sql "$@")
+    $(log_import_sql "$@")
+    commit;" | store -bail "$STORE"
+}
+
+# The statements of log_import, without the transaction around them, so
+# that task pickup can import the logs of every slice of a stack in one
+# (handover.sh), and none of them when one fails.
+#   log_import_sql <space> <card ID, in upper case> <the log> <this machine's name>
+log_import_sql() {
+  local s c
+  s=$(sql_str "$1") c=$(sql_str "$2")
+  printf '%s\n' "with $(log_missing_sql "$@")
     insert into handoffs (at, space, card, step, status, next, summary, flags, question, options,
       answer, reason, approved, closed, risk, findings, origin, origin_id)
     select json_extract(r, '\$.at'), $s, $c, json_extract(r, '\$.step'), json_extract(r, '\$.status'),
@@ -203,8 +218,7 @@ log_import() {
       json_extract(r, '\$.risk'), json_extract(r, '\$.findings'), origin, origin_id
     from missing order by nth;
     delete from handoffs where id = (select id from handoffs where space = $s and card = $c order by id desc limit 1)
-      and step = 'handover';
-    commit;" | store -bail "$STORE"
+      and step = 'handover';"
 }
 
 # --- every hand-off, and a card taken ---------------------------------------
@@ -360,7 +374,7 @@ HOLDER_TAKE_OVER='def take_over($machine):
 # (log_export), and in the build phase with each repo of its task, its
 # commits that origin lacks pushed to the wip ref first (holder_repos), and
 # while the card is in a stack of slices, why in its stack
-# (handover_stacked, in handover.sh), which a take refuses it with. It
+# (stack_said, in stack.sh), which a take refuses it with. It
 # reads the attachment first, and writes nothing when another machine is
 # named there, held or released: when that machine took the card from here
 # (holder_took), the card is recorded as handed over here (holder_moved),
@@ -447,10 +461,11 @@ holder_sync() {
         holder_note "$HOLDER_WHY, so $card's attachment in Linear names the commits of its task that an earlier hand-off pushed, or none."
       fi
     fi
-    # A slice in a stack of slices, which task handover refuses: a take
-    # refuses it too, since the machine that took it would have no record of
-    # the stack. The field goes once the card is in none.
-    ! handover_stacked "$name" "$card" || stack=$HANDOVER_WHY
+    # A slice in a stack of slices, which a take refuses, since the machine
+    # that took it would have no record of the stack: a handover hands the
+    # stack over whole, with its record. The field goes once the card is in
+    # none.
+    stack=$(stack_said "$name" "$card") || stack=''
   fi
   at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
   # A run that took the card over from one that ended (HOLDER_TAKE_OVER).
