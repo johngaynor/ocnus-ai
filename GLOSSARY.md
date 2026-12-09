@@ -47,7 +47,7 @@ It has Orchestrate chats of its own too, which `ocnus orchestrate --dashboard` n
 
 ## Step
 
-One of the stages a card goes through: define, plan, breakdown, start, refresh, build, review, pr and merged, in this order, or research and then merged for a research card.
+One of the stages a card goes through: define, plan, breakdown, start, refresh, build, review, pr and merged, in this order, with research before define for a researched card.
 Each step but start
 and merged is the skill of its name, such as `sdlc-define`. Start is the
 `ocnus task start` command, which the write-up agent runs once the card is
@@ -56,8 +56,9 @@ canceled card blocks has two more start rows: the question ocnus's watch
 asks the human about it, `start` `needs-human`, and the human's answer,
 `start` `answered`, which `task answer` records. Merged is where a card
 ends: it is only ever named as the next step.
-A research card, one typed `research`, asks a question instead of asking for a change, and its one step, research, answers the question on the card.
-Its research step names merged next once the human closes the card, which moves the card to Done in Linear, and `task log` shows that end as closed, since nothing merged.
+A researched card, one started with `task new --research` or one still typed `research`, asks a question first, which its research step answers on the card, before it lists the things worth doing that it found.
+Its research step names define next once the human has approved some of those things, which the card is written up from, or names merged next once the human approves none of them, which moves the card to Done in Linear, and `task log` shows that end as closed, since nothing merged.
+No step names research next: the human chooses the research step before the card's run starts.
 Define, plan and breakdown name merged next the same way when the human says the card is done before it is built, as when other cards have built what it asks, and `task log` shows that end as closed too.
 When the human says at one of those steps, or at research, to cancel the card instead, the end says so in its `closed:` line, and the card moves to Canceled in Linear, never to Done.
 A quick card, one started with `task new --quick` or one with the `quick` label of the `Flow` group, goes through quick in the place of define, plan and breakdown, then start and the steps after it.
@@ -76,7 +77,7 @@ The steps one agent runs. There are two:
   with the breakdown approval off, by the setting, on a card breakdown has
   no doubt about.
   It also ends when the human closes the card as done, or cancels it, at define, plan or breakdown, which ends the card there.
-  For a research card, it is the research step alone, run by the agent `task new` starts for it in the write-up agent's place, and it ends when the human closes the card.
+  For a researched card, it starts with the research step, run by the write-up agent, and goes on with define, plan and breakdown in the same session once the human has chosen which of the things it found to do.
   For a quick card, it is the quick step, run by the write-up agent, and it ends when the human approves the card, which no setting does, unless the card gets the full write-up, which goes on with define, plan and breakdown in the same session.
 - **The build phase**: refresh, build, review and pr, run by the agent
   `task build` starts. It ends when the pull requests have merged.
@@ -122,7 +123,7 @@ reviewer found.
 **The defect pass** is the part of the review step that the `ocnus-defects` subagent runs, each round, with none of the build session's context: it reads the round's change against the codebase and reports each defect it finds.
 **A finding**, in lower case, is one defect it reports, graded Critical, Important or Minor, which the Review lists under **Findings:**.
 A Critical or Important finding sends the work back to the build step, as a Done when item not met does, and a Minor one sends nothing back.
-The Findings, with a capital F, are something else: the section the research step writes on a research card.
+The Findings, with a capital F, are something else: a part of the Research section the research step writes on a researched card.
 
 **The risk tier** is high, normal or low: how much care a change calls for, which the review step sets each round from the files the change touches, never from the card.
 It is high when a file matches a path the repo's `REVIEW.md` lists as sensitive, low when every file is documentation, and normal otherwise.
@@ -196,7 +197,7 @@ under way. A running card's agent
 may still be stuck, as when it has exited in a tab that is open.
 The card list's Agents view lists the running cards, and the parked ones, and `task log <space> --json` says which they are.
 A parked card is not running, though its tab may still hold its own shell.
-A research card's tab is its write-up tab, and the card is running while that tab is open, until the human closes the card.
+A researched card's tab is its write-up tab, from its research step to its approval.
 A card the human closes as done during its write-up is not running once that end is recorded, though its write-up tab is still open until its agent's turn ends.
 
 ## Parked
@@ -218,7 +219,7 @@ Moving a card from the machine it is on to another, so that its work goes on the
 `ocnus task pickup` picks it up on another machine: it holds the card there in the same attachment, adds the log to that machine's hand-offs, and opens the card's tab with a fresh agent, which carries on from the card's latest hand-off.
 The holder is the machine the attachment names, by the name `ocnus install` gives each machine: the one that holds the card, or the one that released it last.
 A machine that has handed a card over keeps a row of the card's own, its handover, and leaves the card alone from then on, until it picks the card up again.
-A card is handed over in its write-up phase, a research card among them, whose task is thrown away on the machine that hands it over and made again, from the default branches, on the one that picks it up.
+A card is handed over in its write-up phase, a researched card among them, whose research task is thrown away on the machine that hands it over and made again, from the default branches, on the one that picks it up.
 A card is handed over in its build phase too, while its pull requests wait on their merge as well: the commits origin lacks go to origin under `refs/ocnus/wip/<branch>`, never under the branch's own name, its task is thrown away on the machine that hands it over, and the one that picks it up makes its task again on its branch from those commits, on top of the branch the pr step pushed where there is one.
 A card waiting on its merge is watched by the machine that holds it alone: only that machine's watch wakes its agent for a pull request in conflict or closed without merging, records its merge and finishes its task.
 
@@ -295,9 +296,9 @@ and `task asks` does not list it: a question it asks mid-step with Claude
 Code's own list of options, a plan to approve, or a sign-in. `task log`
 says that such an agent is waiting in its tab.
 
-**The Question**, with a capital Q, is something else: the section the research step writes on a research card, saying what the card asks and what would count as an answer.
-The research step writes two more after it: the Findings, which open with the answer and end with the cards the step proposes to build, and the Notes, the material the Findings rest on.
-The research step's own question, which of those cards to make before the card is closed, or whether to look further, is a choice, and so is the one it asks when the Findings propose none, whether they answer the card so that it can be closed.
+**The Question**, with a capital Q, is something else: the first part of the Research section the research step writes on a researched card, saying what the card asks and what would count as an answer.
+The section goes on with the Findings, which open with the answer, the Material, which the Findings rest on, and Worth doing, a numbered list of the things worth doing that the step found.
+The research step's own question, which of those things the card should do, or whether to look further, is a choice, and so is the one it asks when Worth doing lists nothing, whether the Findings answer the card so that it can be closed.
 
 ## Phase profile and dev profile
 
@@ -307,7 +308,7 @@ tools. There are two kinds:
 - **The phase profiles**, `write-up` and `build`, in `agents/`. `claude` starts
   with `ocnus-write-up` for the write-up phase and with `ocnus-build`
   for the build phase.
-  For a research card, `task new` starts `claude` with a third, `ocnus-research`, on the `research` profile's model and effort.
+  A researched card's research step runs on `ocnus-write-up` too, since it is a step of the write-up phase.
 - **The dev profiles**, `reviewer` and `verifier`, in `.claude/profiles/`. They
   are the `ocnus-reviewer` and `ocnus-verifier` subagents, for work on
   ocnus itself.

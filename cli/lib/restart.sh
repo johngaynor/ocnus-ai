@@ -15,7 +15,7 @@
 #
 # The session is the one of the phase the card is in, as `task resume` finds
 # it (resume_find, in resume.sh, with fresh): its write-up session, or a
-# research card's, until the work starts, then its build session. Its
+# researched card's, until the work starts, then its build session. Its
 # transcript is not needed, since nothing of it is continued, and is left as
 # it is, so that the old session can still be opened with `claude --resume`.
 #
@@ -41,8 +41,8 @@
 # which `task resume` brings back; a card that has ended, merged or closed;
 # a phase with no session recorded, or whose session runs on another
 # harness; a harness here other than claude, since the fresh session is
-# given its ID with claude's --session-id=; a research card or a build phase
-# with no task; a session a `task close` still waits to put away, as the
+# given its ID with claude's --session-id=; a build phase with no task; a
+# session a `task close` still waits to put away, as the
 # one that parks the card once its agent asks (session_closing, in
 # agents.sh), since its tab may yet close with the fresh session in it; and
 # a phase whose skills or first message are missing, or whose profile
@@ -52,8 +52,9 @@
 # The fresh session's first message is in two parts. First the phase's own,
 # filled in for the card, as `task new` and `task build` start the phase
 # with it: the build phase's, or the write-up phase's, which is the quick
-# path's for a card whose latest new row names quick next, or a research
-# card's (restart_phase). Then the carry-on part, from task-restart.md,
+# path's for a card whose latest new row names quick next, or the research
+# step's for a researched card, whose latest new row names research next
+# (restart_phase). Then the carry-on part, from task-restart.md,
 # filled in from the card's latest hand-off (restart_carry_on). The fresh
 # session is recorded as the card's newest of its phase (sessions.sh), so
 # `task resume`, `task build --continue` and ocnus's watch continue it from
@@ -61,8 +62,10 @@
 #
 # The tab `task pickup` opens for a card picked up from another machine
 # runs `task restart --in-tab=write-up --picked-up=<that machine>`, or
-# --in-tab=research for a research card, or --in-tab=build for a card in its
-# build phase, in the task the pickup made for it (handover.sh). Its fresh session is the card's first on this machine, so
+# --in-tab=research for a researched card, both in the space's folder, or
+# --in-tab=build for a card in its build phase, in the task the pickup made
+# for it (handover.sh). Its fresh session is the card's first on this
+# machine, so
 # no session recorded here is asked for (resume_find, with picked-up), and
 # its carry-on part opens with task-pickup.md, which names the machine the
 # card came from, in place of task-restart.md's shared part.
@@ -81,8 +84,9 @@ RESTART_PROMPT=$REPO/prompts/task-restart.md
 # it: the prompt its first message starts with, in RESTART_FIRST, its
 # profile and the profile's name in the settings file, in RESTART_PROFILE
 # and RESTART_SETTINGS, and the phase its session is recorded in, in
-# RESTART_PHASE. A research card's session is recorded as a write-up
-# session, as `task new` records it. It fails, saying why in RESTART_WHY,
+# RESTART_PHASE. A researched card's session is recorded as a write-up
+# session on the write-up profile, as `task new` records it, with the
+# research step's first message and skills, from research to breakdown. It fails, saying why in RESTART_WHY,
 # when a skill the prompt names is not linked or a prompt is missing,
 # task-pickup.md among them for a card picked up from the machine $3.
 #   restart_phase <space> <card ID, in upper case> [<the machine it was picked up from>]
@@ -128,8 +132,8 @@ restart_phase() {
 # (task_restart), so that `task log` never marks a card out of date with a
 # command that would refuse it (agents_table, in agents.sh). It is false for
 # a card that has ended, merged or closed, one with no session of its phase
-# recorded, or one on another harness, a research card or a build phase with
-# no task on this machine (resume_find, with fresh), with no harness on the
+# recorded, or one on another harness, a build phase with no task on this
+# machine (resume_find, with fresh), with no harness on the
 # PATH, with the phase's skills or first message missing (restart_phase),
 # and while a `task close` waits to put its session away, as the card list's
 # Close or the one that parks the card (session_closing, in agents.sh, read

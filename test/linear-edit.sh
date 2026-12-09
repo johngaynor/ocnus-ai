@@ -242,8 +242,8 @@ case_linear_edit_refuses_a_description_that_would_change_the_sections() {
   # in any way Markdown reads as that heading, which Linear may tidy into it:
   # with blank space around it or inside it, up to three spaces in, or with
   # a closing run of #.
-  for heading in '## Breakdown' '## Findings' '+++ ## Specification ' '  >>>  ## Plan' '   ## Breakdown' \
-      '## Breakdown ##' '## Findings #' '+++ ## Plan ##'; do
+  for heading in '## Breakdown' '## Research' '+++ ## Specification ' '  >>>  ## Plan' '   ## Breakdown' \
+      '## Breakdown ##' '## Research #' '+++ ## Plan ##'; do
     fresh_answers "$(edit_read_written)"
     out=$(printf '%s\n\n%s\n\nTwo pieces.\n' "$EDIT_NEW_ABOVE" "$heading" | "$E" linear edit ABC-122 --description 2>&1) &&
       fail "changed a card to a description with the heading '$heading': $out"

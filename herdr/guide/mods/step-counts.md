@@ -12,7 +12,7 @@ On the `default` layout, the Step counts section sits in the sidebar right above
 - **A card stands where `ocnus task log <space>` has it**: on the step that comes next after one that is done, or on the step that is asking while it waits on you; and so on the step that was answered, or that failed.
   Each card is counted once.
   A card whose pull requests have merged is on no row, and neither is a card with no hand-offs.
-  A research card is on no row either: it stands on `research`, its one step, which is none of the eight.
+  A researched card is on no row either while it stands on `research`, which is none of the eight, until its research step hands on to define.
 - **A dot's colour says how its card is doing:**
 
   | Colour | The card |

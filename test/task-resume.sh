@@ -151,11 +151,13 @@ case_task_resume_opens_a_write_up_card_in_its_tab() {
   [ "$(sessions_of ABC-122)" = "write-up claude $RS_WRITE" ] || fail "recorded a session: $(sessions_of ABC-122)"
 }
 
-# A research card's tab runs in its task, in the worktree when the task has
-# one and in the task's folder when it has several, under the card's name,
-# as `task new` opened it, and its session continues on the research
-# profile. It is recorded as a write-up session, as `task new` records it.
-case_task_resume_opens_a_research_card_in_its_task() {
+# A researched card's tab runs in the space's folder, under the card's name,
+# as `task new` opened it, at its research step and at each write-up step
+# after it, and its session continues on the write-up profile. It is
+# recorded as a write-up session, as `task new` records it. Its research
+# task, where the research step runs code by its path, is not needed: the
+# tab comes back the same way once the task is gone.
+case_task_resume_opens_a_researched_card_in_the_spaces_folder() {
   resume_demo
   local rt=$P/demo/tasks/abc-1-how-are-orders-exported
   mkdir -p "$rt/api"
@@ -163,16 +165,21 @@ case_task_resume_opens_a_research_card_in_its_task() {
   resume_row ABC-1 new done research
   resume_row ABC-1 research needs-human
   session_at ABC-1 write-up "$RS_LATER" 10:00:00
-  write_transcript "$RS_LATER" "$rt/api" >/dev/null
+  write_transcript "$RS_LATER" "$P/demo" >/dev/null
   "$E" task resume demo ABC-1 >/dev/null 2>"$TMP/err" || fail "task resume exited non-zero: $(cat "$TMP/err")"
-  [ "$(last_call)" = "$(resume_tab ABC-1 ABC-1 "$rt/api")" ] || fail "did not open the research tab in the task's worktree: $(last_call)"
-  (cd "$P/demo" && "$E" task resume demo ABC-1 --in-tab --) || fail "task resume --in-tab exited non-zero"
-  resumed_with "$rt/api" ocnus-research ABC-1 write-up "$RS_LATER"
-  mkdir -p "$rt/web"
-  : > "$rt/web/.git"
+  [ "$(last_call)" = "$(resume_tab ABC-1 ABC-1 "$P/demo")" ] || fail "did not open the researched card's tab in the space's folder: $(last_call)"
+  (cd "$TMP" && "$E" task resume demo ABC-1 --in-tab --) || fail "task resume --in-tab exited non-zero"
+  resumed_with "$P/demo" ocnus-write-up ABC-1 write-up "$RS_LATER"
+  rm -rf "$rt"
+  resume_row ABC-1 research answered
+  resume_row ABC-1 research done define
+  resume_row ABC-1 define needs-human
   : > "$TMP/herdr-calls.log"
-  "$E" task resume demo ABC-1 >/dev/null 2>"$TMP/err" || fail "task resume exited non-zero with two worktrees: $(cat "$TMP/err")"
-  [ "$(last_call)" = "$(resume_tab ABC-1 ABC-1 "$rt")" ] || fail "did not open the research tab in the task's folder: $(last_call)"
+  rm -f "$TMP/agent-folder"
+  "$E" task resume demo ABC-1 >/dev/null 2>"$TMP/err" || fail "task resume exited non-zero at define with no task: $(cat "$TMP/err")"
+  [ "$(last_call)" = "$(resume_tab ABC-1 ABC-1 "$P/demo")" ] || fail "did not open the researched card's tab in the space's folder at define: $(last_call)"
+  (cd "$TMP" && "$E" task resume demo ABC-1 --in-tab --) || fail "task resume --in-tab exited non-zero at define"
+  resumed_with "$P/demo" ocnus-write-up ABC-1 write-up "$RS_LATER"
 }
 
 # A card in its build phase gets its task's tab back, named after the task's

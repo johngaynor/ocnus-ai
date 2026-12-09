@@ -17,7 +17,7 @@
 # lines, then the agent's instructions. The reviewer and the verifier are for
 # work on ocnus itself, in the repo's own .claude/profiles/, which a clone
 # writes into Claude Code's agents folder with their model and effort. The
-# write-up, the build and the research ship in agents/, and factory_profiles,
+# write-up and the build ship in agents/, and factory_profiles,
 # in test/shared/skills.sh, lists them. agents/ also ships the subagents the
 # steps start, which are no phase profiles: no phase starts with one, and
 # none reads the card.
@@ -67,13 +67,23 @@ case_review_profiles_carry_the_review_rules() {
   done
 }
 
-# The write-up profile has only the tools a write-up uses, and the Linear
-# server its session is given is the only one it has.
+# The write-up profile has only the tools a write-up uses, the web's among
+# them for a researched card's research step, and no Edit or Write, and the
+# Linear server its session is given is the only one it has. It says where a
+# researched card's task is, and that code runs only there. The research
+# profile a research card once had is gone: a researched card runs on the
+# write-up profile.
 case_write_up_profile_has_only_its_tools() {
-  local f=$REPO/agents/ocnus-write-up.md mcp=$REPO/agents/linear-mcp.json
+  local f=$REPO/agents/ocnus-write-up.md mcp=$REPO/agents/linear-mcp.json text want
   [ -f "$f" ] || { fail "there is no agents/ocnus-write-up.md"; return; }
   [ "$(profile_field "$f" name)" = ocnus-write-up ] || fail "the write-up profile is not named ocnus-write-up"
-  profile_tools_are "$f" 'Bash, Read, Skill, mcp__linear-server__get_issue, mcp__linear-server__list_comments, mcp__linear-server__list_issues, mcp__linear-server__save_issue'
+  profile_tools_are "$f" 'Bash, Read, Skill, WebSearch, WebFetch, mcp__linear-server__get_issue, mcp__linear-server__list_comments, mcp__linear-server__list_issues, mcp__linear-server__save_issue'
+  text=$(tr '\n' ' ' < "$f")
+  for want in 'WebSearch and WebFetch' 'no Edit or Write tool' "under the space's \`tasks/\` folder" \
+      "never in a repo's own checkout" 'approved or closed'; do
+    case $text in *"$want"*) ;; *) fail "the write-up profile does not say: $want" ;; esac
+  done
+  [ ! -e "$REPO/agents/ocnus-research.md" ] || fail "agents/ocnus-research.md is still there"
   jq -e '.mcpServers | keys == ["linear-server"]' "$mcp" >/dev/null 2>&1 ||
     fail "agents/linear-mcp.json does not parse, or names other servers than linear-server: $(cat "$mcp" 2>&1)"
   jq -e '.mcpServers["linear-server"] | .type == "http" and .url == "https://mcp.linear.app/mcp"' "$mcp" >/dev/null 2>&1 ||
@@ -111,7 +121,7 @@ case_defects_subagent_has_only_its_tools_and_rules() {
   done
 }
 
-# The write-up, the build and the research say Opus, though --model= beats it: the settings
+# The write-up and the build say Opus, though --model= beats it: the settings
 # file picks each profile's model and effort (settings.sh). The defect pass's
 # subagent says Opus too, which it runs on, since no setting names it. No source sets an
 # effort, and the reviewer's and verifier's set no model either, since

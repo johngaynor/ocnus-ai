@@ -21,7 +21,7 @@
 #   step, status, next
 #             the card's newest hand-off, which the subtitle says too
 #   repos     the repos the card's work is in, none for a card that has no
-#             branch, such as a write-up or research card: for a card
+#             branch, such as a write-up or researched card: for a card
 #             handed over in its build phase, one for each worktree of its
 #             task, as {repo, branch, head, wip: true} for one whose commits
 #             the handover pushed to refs/ocnus/wip/<branch> on origin,

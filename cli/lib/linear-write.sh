@@ -14,9 +14,10 @@
 # what Linear saved too, but it never stops.
 
 # The types a card can have. Each of the branch types is the start of the
-# card's branch name. A research card asks a question instead, which its
-# agent answers on the card, so research names no branch: `task start`
-# refuses one, and `task new` starts its agent (task.sh).
+# card's branch name. A card typed research asks a question first, which
+# its research step answers on the card before define gives it a type of
+# its own, so research names no branch: `task start` refuses one, and `task
+# new` starts its write-up at the research step (task.sh).
 BRANCH_TYPES='feat fix chore'
 CARD_TYPES="$BRANCH_TYPES research"
 
@@ -193,16 +194,17 @@ linear_flow_mark() {
 }
 
 # The sections the card skills write, in the order they come on a card.
-# Specification, Plan and Review are folded away; the human reads the
-# Breakdown to approve the card, so it is left open. The Review, which
-# sdlc-review writes, comes last: an open Breakdown ends at the next fold,
-# which is the Review's heading. A research card has its own three, which
-# sdlc-research writes in this order: the Question and the Notes folded
-# away, and the Findings left open, since the human reads them to close the
-# card. The open Findings end at the Notes' fold.
-CARD_SECTIONS='Specification Plan Breakdown Review Question Findings Notes'
+# The Research, which sdlc-research writes on a researched card before define
+# writes the Specification, comes first and is left open, since the human
+# reads it to choose which of the things it found to do: an open section
+# ends at the next fold, which is the Specification's heading, so its own
+# parts are ### headings. Specification, Plan and Review are folded away;
+# the human reads the Breakdown to approve the card, so it is left open. The
+# Review, which sdlc-review writes, comes last: an open Breakdown ends at the
+# next fold, which is the Review's heading.
+CARD_SECTIONS='Research Specification Plan Breakdown Review'
 # The sections left open, headed "## <name>"; the rest are folded.
-OPEN_SECTIONS='Breakdown Findings'
+OPEN_SECTIONS='Research Breakdown'
 
 # The question for linear section: the card and its description.
 SECTION_QUERY='query($team: String!, $number: Float!) {
@@ -304,7 +306,7 @@ SECTION_BODY_CHECK=$SECTION_FORMS'
 # the heading and the folding are added here. The whole description is sent
 # back, then what Linear saved is read: the text above the section must be as
 # it was, and the section there once.
-#   ocnus linear section <card> <Specification|Plan|Breakdown|Review|Question|Findings|Notes> [--replace]
+#   ocnus linear section <card> <Research|Specification|Plan|Breakdown|Review> [--replace]
 linear_section() {
   local card=${1:-} name=${2:-} replace=false open=false body key vars data id placed new before check
   [ "$#" -ge 2 ] && [ "$#" -le 3 ] ||

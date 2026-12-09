@@ -4,7 +4,7 @@ The card list, at the top of the `vibe` layout's middle column, and in a column 
 Agents lists the cards running now, and the parked ones, which wait on you with no agent running, the ones that need you first; Linear lists every open card under its parent card, with Start for a card not approved yet.
 In Agents, a card built on another running card, as a stacked slice is on the slice below, is drawn under it.
 In Linear, a slice in a stack says how its stack stands, and the one that can be merged now says so.
-A row in Agents has Close once the card's session has nothing left to do, in its write-up phase, for research or in its build phase.
+A row in Agents has Close once the card's session has nothing left to do, in its write-up phase, at research or in its build phase.
 A running card whose agent is out of date says so under its title, naming `ocnus task restart`.
 A click on a running card opens its agent on the right, and a click on a parked card resumes its agent first.
 A search box at its top narrows the view to the cards whose ID, title or row has what you type.
@@ -54,7 +54,7 @@ It shows the cards of the space that is showing in two views, so that you can te
   A row under another shows all that any row of Agents shows, opens its card's agent with a click and keeps its Close, and the toggle still counts every running card.
 - **A row shows** the card's ID, its title and, under it, which sub-issue of which parent card it is, as `2/4 of LAB-30` and that card's title, or `no parent card`.
   Then a bar of eight boxes, one for each step, define, plan, breakdown, start, refresh, build, review and pr: the box of the step the card stands on, as `task log` has it, is in the colour of its status, the boxes before it are done, and the bar's tooltip names the step.
-  A research card stands on `research`, its one step, which has no box, so its eight boxes are all still to come, and its tooltip says `research`.
+  A researched card stands on `research` until its research step hands on to define, and `research` has no box, so its eight boxes are all still to come, and its tooltip says `research`.
   Then its status, and how long it has been so, as `ocnus task log <space>` gives it, over the tokens the card's agents have used so far over all its steps, as `640k tok` or `1.2M tok` (see [Tasks: `task log`](../../../guide/tasks/task-log.md)).
   A card with no figures shows the time alone, never 0.
 - **A status is the first of these that holds**, in its colour:
@@ -111,11 +111,11 @@ It shows the cards of the space that is showing in two views, so that you can te
 - **Close puts away a session with nothing left to do**, from the card's row in Agents.
   A card has Close while it is running and is Stuck, or while its agent's turn has ended, as when it waits on your answer or your approval, or on you to merge its pull requests.
   A parked card has no Close, since no agent runs to put away.
-  That holds in its write-up phase, for a research card and in its build phase alike.
+  That holds in its write-up phase, at research and in its build phase alike.
   A row that is not Stuck has no Close while its agent is working or blocked on a prompt in its tab, nor has any row in Linear.
   Close runs `ocnus task close <space> <card> --detach` (see [Tasks: `task close`](../../../guide/tasks/task-close.md)): it ends the agent's Claude session with `/exit`, so that the Claude app archives it, then closes the tab of the phase the card is in, its write-up tab or, once the work has started, its task's tab, and the row leaves Agents, unless the card is then parked.
   A card that waits on your answer, your approval or your merge is parked once its tab has closed, while ocnus can continue the session Close put away, so its row stays in Agents with its word, and without Close, and a click on it resumes that session.
-  Nothing else changes: the card stays where it is in Linear and in `task log`, a research card's task stays as it was, and so does the task of a card in its build phase, with its folder, its worktrees and its branch, for `task finish` or for you.
+  Nothing else changes: the card stays where it is in Linear and in `task log`, a researched card's research task stays as it was, and so does the task of a card in its build phase, with its folder, its worktrees and its branch, for `task finish` or for you.
   It never ends an agent whose turn goes on: when its turn goes on as you press Close, herdr-core waits for the turn to end, and the button reads Closing…, with no click, until the tab has closed.
   One card closes at a time, and the other rows' Close waits until it is done.
   When ocnus cannot put the session away, as when a program in the tab reports no status, a notification shows what ocnus said, and the row and its tab stay.
