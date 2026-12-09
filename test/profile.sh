@@ -819,11 +819,15 @@ case_approval_off_makes_a_missing_file() {
   [ "$(all_values)" = "$(printf '%s\n' 'build opus xhigh' 'research opus xhigh' 'reviewer opus xhigh' 'verifier opus xhigh' 'write-up opus xhigh')" ] ||
     fail "the file made does not name every profile on the defaults: $(cat "$(settings)" 2>&1)"
   approval_says off
+  # Turning the rebuild approval off makes the same file, but for its
+  # approval: every profile on the defaults, as checked just above.
+  local defaults
+  defaults=$(all_values)
   rm -f "$(settings)"
   "$E" approval --rebuild off >/dev/null || fail "approval --rebuild off exited non-zero with no file"
   [ "$(jq -c '.approval' "$(settings)" 2>&1)" = '{"rebuild":false}' ] ||
     fail "the file made does not hold \"approval\": {\"rebuild\": false}: $(cat "$(settings)" 2>&1)"
-  [ "$(all_values)" = "$(printf '%s\n' 'build opus xhigh' 'research opus xhigh' 'reviewer opus xhigh' 'verifier opus xhigh' 'write-up opus xhigh')" ] ||
+  [ "$(all_values)" = "$defaults" ] ||
     fail "the file made does not name every profile on the defaults: $(cat "$(settings)" 2>&1)"
   approval_says on off
 }
