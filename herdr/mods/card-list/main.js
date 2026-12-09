@@ -132,12 +132,13 @@ const colors = (t) => ({ stuck: t.ansi1, "needs-human": t.ansi3, ready: t.ansi2,
 // can be closed and one whose close waits, a stack of three running cards,
 // ABC-17 built on ABC-12 and that on ABC-9, ABC-15, built on a card that is
 // not running, whose agent is out of date, and ABC-23, parked, which is not
-// running and has a row. The cards give a card being started, a held card in
-// Todo and one in Backlog, which is not approved yet, an approved card in
-// grey, one a team's map keeps in Backlog, which has no Start, a running
-// parent, a parent with no agent that is not in the list, a stack of two
-// slices, the lower one that can be merged now, and cards with no parent.
-const SAMPLE_STEPS = ["define", "plan", "breakdown", "start", "refresh", "build", "review", "pr"];
+// running and has a row, and ABC-30, on research, the first step. The cards
+// give a card being started, a held card in Todo and one in Backlog, which
+// is not approved yet, an approved card in grey, one a team's map keeps in
+// Backlog, which has no Start, a running parent, a parent with no agent that
+// is not in the list, a stack of two slices, the lower one that can be
+// merged now, and cards with no parent.
+const SAMPLE_STEPS = ["research", "define", "plan", "breakdown", "start", "refresh", "build", "review", "pr"];
 const SAMPLE_LOG = {
   steps: SAMPLE_STEPS,
   cards: [
@@ -156,7 +157,7 @@ const SAMPLE_LOG = {
       agent: null, tokens: { total: 520000, short: "520k" }, close: true, closing: false },
     { card: "ABC-23", stand: "review", running: false, parked: true, word: "Asking", mark: "needs-human", need: 1,
       for: "2h 10m", agent: null, tokens: { total: 2300000, short: "2.3M" }, close: false, closing: false },
-    { card: "ABC-30", stand: "define", running: true, word: "Working", mark: "working", need: 3, for: "2m 00s",
+    { card: "ABC-30", stand: "research", running: true, word: "Working", mark: "working", need: 3, for: "2m 00s",
       agent: null, tokens: { total: 0, short: "0" }, close: true, closing: true },
     { card: "ABC-5", stand: "pr", running: true, word: "Working", mark: "working", need: 3, for: "40s", agent: null, tokens: null },
     { card: "ABC-19", stand: "pr", running: false, word: "Merge?", mark: "needs-human", need: 2, for: "2h 00m", agent: null, tokens: null },
@@ -978,11 +979,11 @@ export default class CardList extends View {
           .child("×"))));
   }
 
-  // The boxes of a card's steps, one for each step the log names, eight in
-  // all: those before the step it stands on as done, that step's in the
-  // colour of the card's mark, or in grey with none, and the rest empty, with
-  // the step's name in the tooltip. A card that stands on no step has empty
-  // boxes and no tooltip.
+  // The boxes of a card's steps, one for each step the log names, nine in
+  // all, from research to pr: those before the step it stands on as done,
+  // that step's in the colour of the card's mark, or in grey with none, and
+  // the rest empty, with the step's name in the tooltip. A card that stands
+  // on no step has empty boxes and no tooltip.
   bar(key, r, t) {
     const now = colors(t)[r.box] ?? t.muted;
     return h_flex().id(`${key}-steps`).flex_none().gap(3).items_center()

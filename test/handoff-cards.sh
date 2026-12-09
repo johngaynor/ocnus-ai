@@ -13,7 +13,8 @@
 # its text.
 counts() { printf '%s' "$out" | jq -r '.counts[]? | "\(.step) \(.count) [\(.marks | join(","))] \(.text)"'; }
 # What they are with no card on any step.
-NO_COUNTS='define 0 [] 0
+NO_COUNTS='research 0 [] 0
+define 0 [] 0
 plan 0 [] 0
 breakdown 0 [] 0
 start 0 [] 0 held
@@ -25,8 +26,8 @@ pr 0 [] 0'
 # the steps $2 and no other with a card on it: each as `<step> <count>
 # [<marks>]`, the marks with a comma between, with `; ` between two steps, in
 # the order of the steps, or nothing when no step has a card. The counts must
-# also name the eight steps in order, each with its count as its text, and
-# start with how many are held. $1 says what the case is.
+# also name the nine steps in order, research first, each with its count as
+# its text, and start with how many are held. $1 says what the case is.
 counts_are() {
   local what=$1 got
   out=$("$E" task log demo --json) || { fail "$what: task log --json exited non-zero: $out"; return; }
@@ -34,15 +35,16 @@ counts_are() {
     jq -r '[.counts[]? | select(.count > 0) | "\(.step) \(.count) [\(.marks | join(","))]"] | join("; ")')
   [ "$got" = "$2" ] || fail "$what: the counts are '$got', not '$2'"
   got=$(printf '%s' "$out" | jq -r '[.counts[]? | .step] | join(" ")')
-  [ "$got" = 'define plan breakdown start refresh build review pr' ] || fail "$what: the counts name the steps '$got'"
+  [ "$got" = 'research define plan breakdown start refresh build review pr' ] || fail "$what: the counts name the steps '$got'"
   printf '%s' "$out" | jq -e '[.counts[]? | .text == (if .step == "start" then "\(.count) held" else "\(.count)" end)] | all' >/dev/null ||
     fail "$what: a step's text is not its count: $(counts)"
 }
 
 # The list's JSON counts the cards at each step, for the Step counts section:
-# counts names the eight steps in order, each with how many cards are on it,
-# a mark for each card and its text. With no store, with only another space's
-# cards and with only merged ones, every step has 0 and no marks. A card
+# counts names the nine steps in order, research first, in front of define,
+# each with how many cards are on it, a mark for each card and its text.
+# With no store, with only another space's cards and with only merged ones,
+# every step has 0 and no marks. A card
 # stands on the step that comes next after one that is done, or on the step
 # of its question, its answer or its failure, and is counted once: it moves
 # from define to pr as its hand-offs are recorded, and is on no step once its
@@ -53,7 +55,7 @@ case_log_counts_the_cards_at_each_step() {
   demo
   out=$("$E" task log demo --json) || fail "task log --json exited non-zero with no store"
   [ "$(counts)" = "$NO_COUNTS" ] || fail "with no store, the counts are: $(counts)"
-  j_is '.counts | length' 8; j_is '.cards | length' 0
+  j_is '.counts | length' 9; j_is '.cards | length' 0
   "$E" space new other >/dev/null
   printf '%s\n' "$DONE_BLOCK" | "$E" task handoff other ABC-1 >/dev/null
   out=$("$E" task log demo --json) || fail "task log --json exited non-zero"
@@ -439,6 +441,40 @@ case_log_gives_the_step_each_card_stands_on() {
   out=$("$E" task log demo) || fail "task log exited non-zero"
   [ "$(printf '%s\n' "$out" | grep -c '')" = 2 ] || fail "the plain list is not its heading and one card: $out"
   log_has '^ABC-122 +breakdown done, then setup +for [0-9]+d [0-9]{2}h, tokens not recorded$'
+}
+
+# A card at its research step stands on research, the first of the nine
+# steps, in front of define, and is counted there with its mark, as a card at
+# define is: once task new has recorded research as the step that comes
+# next, while research asks, once it is answered, and when it fails. Its own
+# JSON's Trace has research now and the eight steps after it not reached.
+# Once research hands on to define, the card stands on define, and research
+# is done in its Trace. A research card's end, research done with merged
+# next, stands it on no step. Before this change a card at research stood on
+# a step that the counts, the card list and the Trace did not have.
+case_log_counts_a_card_at_its_research_step() {
+  demo; make_store
+  q 'delete from handoffs'
+  put 2026-01-01T10:00:00Z new done research;            stands_on 'started at research' research
+  counts_are 'started at research' 'research 1 [working]'
+  out=$("$E" task log demo ABC-122 --json) || fail "task log --json for the card exited non-zero: $out"
+  j_is .stand research
+  j_is '[.trace.steps[] | "\(.step) \(.state)"] | join(", ")' \
+    'research now, define not reached, plan not reached, breakdown not reached, start not reached, refresh not reached, build not reached, review not reached, pr not reached'
+  put 2026-01-01T10:01:00Z research needs-human;         stands_on 'a question at research' research
+  counts_are 'a question at research' 'research 1 [needs-human]'
+  put 2026-01-01T10:02:00Z research answered '' 'make all of them'
+  counts_are 'an answer at research' 'research 1 [working]'
+  put 2026-01-01T10:03:00Z research failed;              stands_on 'research failed' research
+  counts_are 'research failed' 'research 1 [stuck]'
+  put 2026-01-01T10:04:00Z research done define;         stands_on 'research done' define
+  counts_are 'research done' 'define 1 [working]'
+  out=$("$E" task log demo ABC-122 --json) || fail "task log --json for the card exited non-zero: $out"
+  j_is '[.trace.steps[0:3][] | "\(.step) \(.state)"] | join(", ")' 'research done, define now, plan not reached'
+  q 'delete from handoffs'
+  put 2026-01-01T10:00:00Z new done research
+  put 2026-01-01T10:05:00Z research done merged;         stands_on 'a research card that has ended' null
+  counts_are 'a research card that has ended' ''
 }
 
 # A card is running while a tab ocnus opened for it is open for the phase
@@ -1120,8 +1156,9 @@ case_log_marks_nothing_in_a_store_made_before_profiles() {
 # the README gives it: red for stuck, amber for needs-human, green for ready
 # and blue for working. In place of the rows it has a line for a space that
 # is not an ocnus space, and one for an ocnus too old to give the counts. The
-# sample holds every mark, a row with more dots than fit, and a held count.
-# While the Dashboard shows, which it tells by the folder `space ls --json`
+# sample holds every mark, a row with more dots than fit, a held count, and a
+# row for each of the nine steps, research among them, which it draws in two
+# columns, of five and four. While the Dashboard shows, which it tells by the folder `space ls --json`
 # gives under the key dashboard, it reads every space's counts from `task log
 # --all --json`, and draws each space's name over its rows, in a list that
 # scrolls; its sample is the Dashboard, with two spaces and one that could
@@ -1143,7 +1180,7 @@ case_step_counts_mod_asks_ocnus() {
   grep -qE '^const REREAD_MS = 6000;' "$f" || fail "main.js does not read again every 6 seconds"
   # Its code, without comments or the sample `herdr-app check` draws.
   code=$(awk '/^const SAMPLE = /{ skip = 1 } !skip && !/^ *\/\//{ print } skip && /^};/{ skip = 0 }' "$f")
-  for want in '"define"' '"plan"' '"breakdown"' '"start"' '"build"' '"review"' '"pr"' '"merged"' '"setup"' \
+  for want in '"research"' '"define"' '"plan"' '"breakdown"' '"start"' '"build"' '"review"' '"pr"' '"merged"' '"setup"' \
     held '"done"' '"failed"' '"answered"' '"blocked"' '"error"' '"stopped"' '"not running"' '"unwatched"' \
     '"conflict"' '"closed"' '.cards' '.agent' '.next' ocnus.db readTextFile writeTextFile watchFolder; do
     case $code in *"$want"*) fail "main.js names $want outside its sample: that is ocnus's to say" ;; esac
@@ -1169,9 +1206,16 @@ case_step_counts_mod_asks_ocnus() {
     'space: "demo"' 'space: "other"' 'error: "'; do
     case $sample in *"$want"*) ;; *) fail "main.js's sample does not have: $want" ;; esac
   done
-  for want in define plan breakdown start build review pr; do
+  for want in research define plan breakdown start refresh build review pr; do
     case $sample in *"step: \"$want\""*) ;; *) fail "main.js's sample has no row for $want" ;; esac
   done
+  # Its rows are in two columns, of five and four: research to start, then
+  # refresh to pr.
+  grep -qE '^const LEFT = 5;' "$f" || fail "main.js does not put five rows in the left column"
+  case $(mod_method "$code" 'render()') in
+    *'.child(column(counts ?? [], 0, LEFT, at))'*'.child(column(counts ?? [], LEFT, (counts ?? []).length, at))'*) ;;
+    *) fail "render() does not split the rows at LEFT" ;;
+  esac
 }
 
 # The card list. The order of Agents' rows, and how far in each starts, is
