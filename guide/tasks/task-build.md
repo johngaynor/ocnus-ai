@@ -25,7 +25,8 @@ See [herdr/README.md](../../herdr/README.md#tasks) for the details.
 Then the build step reads the card's Plan, as [the refresh step](refresh-step.md) left it, makes the change in the task's worktrees, runs the tests and commits on the task's branch.
 Since setup is off, it first installs into each worktree what the tests need, the way that repo's own docs say.
 It installs only: it starts no app, server or database, and asks you when the tests need one running.
-It runs the whole test suite once its change is done, not before, and a test that fails then and that the change does not explain, it runs on the commit the task started from, to tell one it broke from one that was broken already.
+It runs the tests once its change is done, not before: the test areas the repo's docs map the task's changed files to, or the whole suite where they cannot tell (see [Tasks: test areas](test-areas.md)).
+A test that fails then and that the change does not explain, it runs on the commit the task started from, to tell one it broke from one that was broken already.
 It pushes nothing and opens no pull request: that comes after the review step.
 Like each step of the write-up phase, it records how it ended, and `task log` shows it: `done` only when the tests pass, `needs-human` with a question, or `failed` with the reason.
 A card with no Plan is not built.

@@ -1,6 +1,6 @@
 # Tasks: the review step
 
-Then the review step runs the tests itself, unless its own session has just seen them pass on exactly what it reviews, checks each Done when item against the test the Plan names for it, and writes what it found on the card as a Review.
+Then the review step runs the tests itself, the test areas the change affects or the whole suite where the build step would run it (see [Tasks: test areas](test-areas.md)), unless a step has seen them pass on exactly what it reviews, checks each Done when item against the test the Plan names for it, and writes what it found on the card as a Review.
 It changes no code, pushes nothing and opens no pull request.
 Each round, it sets the change's risk tier from the files its whole diff touches, never from the card: high when one matches a path the default branch's `REVIEW.md` lists as sensitive, low when every file is documentation, and normal otherwise (see [Tasks: a repo's `REVIEW.md`](review-md.md)).
 The Review names the tier and the paths that set it on its **Risk:** line, and the review step's `done` hand-off records the tier as `risk:`.
