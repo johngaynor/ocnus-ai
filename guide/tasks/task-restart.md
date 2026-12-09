@@ -26,7 +26,7 @@ The review step names this command when its session cannot start the `ocnus-defe
 - **A tab that holds only its shell**, as once its agent has exited there, has nothing to end, and gets the command typed into its shell straight away.
 - **Run in the card's own tab**, in its shell once its agent has exited there, it starts the fresh session in that terminal, in its own place, and types nothing.
   Run by the card's agent, in its own terminal, it is refused, since it would wait on its own turn.
-- **The first message is the phase's own**, as `task new` or `task build` starts the phase with it: the write-up phase's, the quick path's for a card started with `--quick`, the research step's for a researched card, at research or after it, or the build phase's.
+- **The first message is the phase's own**, as `task new` or `task build` starts the phase with it: the write-up phase's, the quick path's for a card started with `--quick`, the research step's for a researched card, at research or after it until the card is approved, or the build phase's.
 - **Then it carries on from the card's latest hand-off**, from `prompts/task-restart.md`: it names the step, how it ended and what comes next, and has the agent read the card and its hand-offs first, since the old conversation is not there.
   After `done`, the agent goes straight on to the step in `next`.
   After `failed`, it runs that step again, given the reason it failed.

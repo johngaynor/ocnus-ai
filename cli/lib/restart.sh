@@ -86,7 +86,7 @@ RESTART_PROMPT=$REPO/prompts/task-restart.md
 # and RESTART_SETTINGS, and the phase its session is recorded in, in
 # RESTART_PHASE. A researched card's session is recorded as a write-up
 # session on the write-up profile, as `task new` records it, with the
-# research step's first message and skills, from research to breakdown. It fails, saying why in RESTART_WHY,
+# research step's first message and skills, from research until its approval (close_kind, in close.sh). It fails, saying why in RESTART_WHY,
 # when a skill the prompt names is not linked or a prompt is missing,
 # task-pickup.md among them for a card picked up from the machine $3.
 #   restart_phase <space> <card ID, in upper case> [<the machine it was picked up from>]

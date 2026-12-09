@@ -154,8 +154,8 @@ profile_now() {
 # starts and then its build session, holds the hash of a profile other than
 # the one there now. The profile is the build's for a build session, and for
 # a write-up session the research step's for a researched card, whose latest
-# new row names research next, as close_kind tells it (close.sh), which is
-# the write-up's (task.sh), and the write-up's for any other. SESSION_PROFILE is that profile when it is
+# new row names research next, until its approval, as close_kind tells it
+# (close.sh), which is the write-up's (task.sh), and the write-up's for any other. SESSION_PROFILE is that profile when it is
 # out of date, and empty when not. A row with no profile, recorded before
 # profiles were, is never out of date, nor is one when the profile cannot
 # be hashed now, and a store whose sessions table has no profile column,
@@ -172,8 +172,11 @@ session_outdated() {
     if have_sqlite && [ -f "$STORE" ]; then
       SESSION_ROWS=$(store -separator "$sep" "$STORE" "select s.card, s.phase,
           case when s.phase = 'build' then 'build'
-            when (select h.next from handoffs h where h.space = s.space and h.card = s.card and h.step = 'new'
-              order by h.id desc limit 1) = 'research' then 'research'
+            when (select h.next || case when exists (select 1 from handoffs a
+                  where a.space = h.space and a.card = h.card and a.id > h.id
+                    and a.step = 'breakdown' and a.status = 'done' and a.next = 'start') then ' approved' else '' end
+                from handoffs h where h.space = s.space and h.card = s.card and h.step = 'new'
+                order by h.id desc limit 1) = 'research' then 'research'
             else 'write-up' end,
           s.profile
         from sessions s where s.space = $(sql_str "$name") and s.profile is not null

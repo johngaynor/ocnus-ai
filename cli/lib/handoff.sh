@@ -511,14 +511,15 @@ task_handoff() {
   # A researched card's research task goes at its approval too, breakdown
   # done with start next, before the agent runs `task start`, which makes
   # the card's task under the same name: the research step that worked in
-  # it is over. One that cannot be thrown away is a note: `task start` says
-  # what is left there.
+  # it is over (card_researched, in close.sh, since close_kind names the card's
+  # session write-up once this row is recorded). One that cannot be thrown
+  # away is a note: `task start` says what is left there.
   # Any needs-human hand-off of an agent's parks its card, besides any move
   # (handoff_park): its session is put away once the turn that asked ends,
   # with the card's task left as it is, and an answer brings it back.
   if [ "$status" = done ] && [ "$next" = start ] && { [ "$step" = breakdown ] || [ "$step" = quick ]; }; then
     handoff_move "$card" approved "$id"
-    if [ "$step" = breakdown ] && [ "$(close_kind "$name" "$card")" = research ]; then
+    if [ "$step" = breakdown ] && card_researched "$name" "$card"; then
       throw_task_away "$(cd -P "$SPACES/$name" && pwd)" "$card" >&2 ||
         printf "  note      %s's research task was left, as said above. Look at what is there, then remove it yourself (see guide/tasks/research-cards.md): ocnus task start makes the card's task under the same name.\n" "$card" >&2
     fi

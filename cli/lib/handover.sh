@@ -607,14 +607,21 @@ task_pickup() {
   # A card in its build phase, whose attachment names the repos of its task,
   # as its handover wrote them: a write-up or researched card's names none.
   # Else a researched card, whose latest start, the new row task new recorded,
-  # names research next, as close_kind reads it once the log is here, since
-  # a build card's latest start names define or quick.
+  # names research next, until its approval, breakdown done with start next,
+  # as close_kind reads it once the log is here, since a build card's latest
+  # start names define or quick. An approved researched card is a write-up
+  # card waiting on task start, as when task start holds it on its blockers,
+  # whose research task went at the approval: it gets none, which would stop
+  # task start at the name it makes the card's task under.
   wips=$(printf '%s' "$meta" | jq -c '.repos // [] | if type == "array" then . else error("not a list") end' 2>/dev/null) ||
     die "$card's attachment in Linear holds repos ocnus cannot read. Look at $card in Linear. Nothing was changed."
   if [ "$wips" != '[]' ]; then
     kind=build
   else
-    kind=$(printf '%s' "$log" | jq -r '[.[] | select(.step == "new")] | last | .next // ""' 2>/dev/null) || kind=''
+    kind=$(printf '%s' "$log" | jq -r '([to_entries[] | select(.value.step == "new")] | last) as $n
+      | if $n == null then ""
+        elif any(.[$n.key + 1:][]; .step == "breakdown" and .status == "done" and .next == "start") then "approved"
+        else $n.value.next // "" end' 2>/dev/null) || kind=''
     [ "$kind" = research ] || kind=write-up
   fi
   # A build card's task is made again on its branch, as task start makes it,

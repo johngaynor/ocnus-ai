@@ -1224,6 +1224,47 @@ summary: Revised the Plan.'
     fail "did not open the card's tab, picked up from mac-a: $(tab_opened)"
 }
 
+# A researched card approved on A, whose research task went at the
+# approval, is a write-up card from then on, waiting on task start, as when
+# task start holds it on its blockers. B, taking it once A is lost, makes no
+# research task, which would stop task start at the name it makes the
+# card's task under, and opens the write-up tab, which carries on to task
+# start with the write-up's first message.
+case_take_makes_no_research_task_for_an_approved_researched_card() {
+  research_handover_demo
+  local a=$HOME/.config/ocnus out space msg
+  handover_row "$a" research answered
+  handover_row "$a" research done define 'Approved all of them.'
+  handover_row "$a" define done plan 'Wrote the Specification.'
+  handover_row "$a" plan done breakdown 'Wrote the Plan.'
+  a_hands 'step: breakdown
+status: done
+next: start
+summary: Approved as one piece.'
+  [ ! -e "$RA" ] || fail "A's approval did not throw its research task away: $(ls -A "$RA" 2>&1)"
+  [ "$(jq -c '[.machine, .released, .step]' <<< "$(kept)")" = '["mac-a",false,"breakdown"]' ] ||
+    fail "A's approval did not hold the card on mac-a in Linear: $(kept)"
+  agent_stub claude
+  : > "$TMP/herdr-calls.log"
+  out=$(as_b task pickup demo ABC-122 --take 2>&1) || fail "task pickup --take exited non-zero: $out"
+  [ ! -e "$RB" ] || fail "B made a research task for an approved card: $(ls -A "$RB" 2>&1)"
+  case $out in *'Making task'*) fail "B made a task for an approved card: $out" ;; esac
+  space=$(cd -P "$TMP/b/spaces/demo" && pwd)
+  [ "$(tab_opened)" = "$(jq -cn --arg dir "$space" --arg e "$REPO/cli/ocnus" \
+      '{name: "ABC-122", folder: $dir, argv: [$e, "task", "restart", "demo", "ABC-122", "--in-tab=write-up", "--picked-up=mac-a"]}')" ] ||
+    fail "did not open ABC-122's write-up tab in B's space's folder, picked up from mac-a: $(tab_opened)"
+
+  # What the tab runs, run as it runs it.
+  (cd "$TMP" && as_b task restart demo ABC-122 --in-tab=write-up --picked-up=mac-a) ||
+    fail "the tab's task restart exited non-zero"
+  agent_ran || { fail "the agent did not start"; return; }
+  msg=$(cat "$TMP/agent-message")
+  case $msg in
+    "$(sed -e 's/{card}/ABC-122/g' -e 's/{space}/demo/g' "$REPO/prompts/task-new.md")"$'\n\n'*'Its `next` is `start`'*) ;;
+    *) fail "the first message is not task-new.md's, carrying on to start: $msg" ;;
+  esac
+}
+
 # A build card is taken from what A's last hand-off left on origin: each
 # hand-off on A pushed the task's commits to the wip ref and named them in
 # the attachment, so B's task starts at that commit, and a commit A made

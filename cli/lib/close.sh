@@ -331,8 +331,10 @@ end_agent() {
 # or with write-up as $3, as `task close --write-up` gives it, it is the
 # session in the tab named after the card: research for a researched card,
 # whose latest start, the new row `task new` recorded, names research next,
-# from its research step to its approval, and write-up for any other card,
-# or when the store cannot be read.
+# from its research step until its approval, breakdown done with start next,
+# which throws its research task away (handoff.sh), and write-up for any
+# other card, a researched card once approved among them, or when the store
+# cannot be read.
 #   close_kind <space> <card ID, in upper case> [write-up]
 close_kind() {
   local pin=${3:-} step='' next=''
@@ -345,10 +347,24 @@ close_kind() {
         return 0
       fi
     fi
-    next=$(store "$STORE" "select next from handoffs where space = $(sql_str "$1") and card = $(sql_str "$2")
-      and step = 'new' order by id desc limit 1;") || next=''
+    next=$(store "$STORE" "select coalesce(n.next, '') || case when exists (select 1 from handoffs a
+        where a.space = n.space and a.card = n.card and a.id > n.id
+          and a.step = 'breakdown' and a.status = 'done' and a.next = 'start') then ' approved' else '' end
+      from handoffs n where n.space = $(sql_str "$1") and n.card = $(sql_str "$2") and n.step = 'new'
+      order by n.id desc limit 1;") || next=''
   fi
   if [ "$next" = research ]; then printf 'research\n'; else printf 'write-up\n'; fi
+}
+
+# Whether a card is researched: its latest start, the new row `task new`
+# recorded, names research next, as at its approval, which throws its
+# research task away, though close_kind names its session write-up from
+# then on. Without the store, it is not.
+#   card_researched <space> <card ID, in upper case>
+card_researched() {
+  have_sqlite && [ -f "$STORE" ] || return 1
+  [ "$(store "$STORE" "select next from handoffs where space = $(sql_str "$1") and card = $(sql_str "$2")
+    and step = 'new' order by id desc limit 1;" 2>/dev/null)" = research ]
 }
 
 # Whether a card was closed before it was built: its latest hand-off is

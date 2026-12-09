@@ -316,7 +316,8 @@ case_task_restart_starts_fresh_in_the_cards_own_tab() {
 # answer. The phase's prompt comes first: the quick path's for a card whose
 # latest start names quick next, and the research prompt for a researched
 # card, whose session starts in the space's folder on the write-up profile,
-# at research and at define, with its research task there or gone.
+# at research and at define, with its research task there or gone, until
+# the card is approved.
 case_task_restart_carries_on_from_the_latest_handoff() {
   restart_demo
   restart_build_card
@@ -368,6 +369,12 @@ case_task_restart_carries_on_from_the_latest_handoff() {
   (cd "$TMP" && "$E" task restart demo ABC-2 --in-tab) || fail "task restart --in-tab exited non-zero for a researched card at define"
   started_fresh "$P/demo" ocnus-write-up opus xhigh ABC-2 write-up task-research.md
   message_says 'the `define` step ended `needs-human`' 'with the sdlc-define skill' 'Which users?'
+  # Once approved, its research is over: the write-up's first message, which
+  # goes straight on to task start.
+  restart_row ABC-2 breakdown done start
+  (cd "$TMP" && "$E" task restart demo ABC-2 --in-tab) || fail "task restart --in-tab exited non-zero for an approved researched card"
+  started_fresh "$P/demo" ocnus-write-up opus xhigh ABC-2 write-up task-new.md
+  message_says 'the `breakdown` step ended `done`' 'Its `next` is `start`' 'go straight on to it'
 }
 
 # The fresh session is the card's newest session of its phase, so `task
