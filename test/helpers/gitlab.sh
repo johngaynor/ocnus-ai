@@ -123,17 +123,23 @@
 # not URL-encoded. It is logged as it is, with the path as it was sent.
 # With ?include_rebase_in_progress=true after it, as gitlab_update looks at a
 # merge request after its rebase, it answers its rebase_in_progress, false,
-# its merge_error, what came of the last rebase, else null, and its sha: the
-# commit at the head of its branch, its sourceBranch, on the case's bare
-# origin of the repo the project's last part names,
-# $HOME/Dev/<repo>.origin.git, else its diffHeadSha, else null.
+# its merge_error, what came of the last rebase, else null, its
+# source_branch, its sourceBranch, and its sha: the head its branch had
+# before the last rebase, as GitLab's sha lags a rebase until it has
+# refreshed the merge request, which the stand-in never does, else the
+# commit at the head of its branch on the case's bare origin of the repo
+# the project's last part names, $HOME/Dev/<repo>.origin.git, else its
+# diffHeadSha, else null. `glab api --hostname <host> projects/<path,
+# URL-encoded>/repository/branches/<branch, URL-encoded>` answers that
+# branch on that origin, its name and its commit's id, or fails 404 for one
+# the origin does not have.
 # `glab api --hostname <host> --method PUT projects/<path, URL-encoded>/
 # merge_requests/<iid>/rebase` is GitLab's Rebase: on that origin, the merge
 # request's branch is rebased onto its target branch, its targetBranch,
 # else the project's default branch, and pushed with a force, as GitLab
 # rewrites it, and from then on every answer of its project gives the merge
-# request that head as its diffHeadSha and the detailedMergeStatus
-# CI_MUST_PASS, as while its pipeline runs again. It answers 202's
+# request the detailedMergeStatus CI_MUST_PASS, as while its pipeline runs
+# again. It answers 202's
 # {"rebase_in_progress": true}. A rebase that conflicts changes nothing,
 # and leaves GitLab's words for it as the merge request's merge_error. With
 # $TMP/glab/<key>/rebase.err, GitLab refuses it with 403 and that file's
@@ -292,14 +298,17 @@ if [ "$#" = 2 ] && [ "$1" = api ] && [[ $2 =~ $re ]]; then
     target=$(jq -r --arg d "$(default_of "$key")" '.targetBranch // $d' <<< "$mr")
     work=$TMP/glab-rebase
     rm -rf "$work" "$TMP/glab/$key/$iid.rebase-error"
+    # The head GitLab's diff of the merge request knows, which a rebase does
+    # not move until GitLab has refreshed the merge request after its push:
+    # the stand-in never does, so its sha lags for the rest of the case.
+    git --git-dir="$origin" rev-parse -q --verify "refs/heads/$branch^{commit}" > "$TMP/glab/$key/$iid.sha" 2>/dev/null ||
+      rm -f "$TMP/glab/$key/$iid.sha"
     git clone -q "$origin" "$work" 2>/dev/null && git -C "$work" checkout -q "$branch" 2>/dev/null ||
       { echo '{"message":"500 Internal Server Error"}'; echo 'glab: 500 Internal Server Error (HTTP 500)' >&2; exit 1; }
     if git -C "$work" -c user.name=GitLab -c user.email=noreply@gitlab.com rebase -q "origin/$target" >/dev/null 2>&1; then
       git -C "$work" push -q -f origin "$branch" 2>/dev/null ||
         { echo '{"message":"500 Internal Server Error"}'; echo 'glab: 500 Internal Server Error (HTTP 500)' >&2; exit 1; }
-      head=$(git -C "$work" rev-parse HEAD)
-      change "$key" 'map(if .webUrl == $u then .diffHeadSha = $h | .detailedMergeStatus = "CI_MUST_PASS" else . end)' \
-        --arg u "$url" --arg h "$head"
+      change "$key" 'map(if .webUrl == $u then .detailedMergeStatus = "CI_MUST_PASS" else . end)' --arg u "$url"
     else
       git -C "$work" rebase --abort >/dev/null 2>&1 || true
       echo 'Rebase failed: Rebase locally, resolve all conflicts, then push the branch.' > "$TMP/glab/$key/$iid.rebase-error"
@@ -308,20 +317,48 @@ if [ "$#" = 2 ] && [ "$1" = api ] && [[ $2 =~ $re ]]; then
     echo '{"rebase_in_progress":true}'
     exit 0
   fi
-  sha=''
-  [ -z "$branch" ] || sha=$(git --git-dir="$origin" rev-parse -q --verify "refs/heads/$branch^{commit}" 2>/dev/null) || sha=''
+  sha=$(cat "$TMP/glab/$key/$iid.sha" 2>/dev/null) || sha=''
+  [ -n "$sha" ] || [ -z "$branch" ] ||
+    sha=$(git --git-dir="$origin" rev-parse -q --verify "refs/heads/$branch^{commit}" 2>/dev/null) || sha=''
   jq -c --argjson iid "$iid" --arg sha "$sha" --arg e "$(cat "$TMP/glab/$key/$iid.rebase-error" 2>/dev/null)" \
     --argjson rebase "$([ -z "$what" ] && echo false || echo true)" \
     '{iid: $iid, web_url: .webUrl, state, merge_commit_sha: (.mergeCommitSha // null),
       squash_commit_sha: (.squashCommitSha // null)}
      + (if $rebase then {rebase_in_progress: false, merge_error: (if $e == "" then null else $e end),
+          source_branch: (.sourceBranch // null),
           sha: (if $sha != "" then $sha else (.diffHeadSha // null) end)} else {} end)' <<< "$mr"
+  exit 0
+fi
+
+# glab api projects/<path, URL-encoded>/repository/branches/<branch,
+# URL-encoded>: the branch on the case's bare origin of the repo the
+# project's last part names, with the commit at its head, read from the
+# repository itself, as GitLab gives it at once after a push; 404 for a
+# branch it does not have.
+re='^projects/([^/]+)/repository/branches/([^/]+)$'
+if [ "$#" = 2 ] && [ "$1" = api ] && [[ $2 =~ $re ]]; then
+  enc=${BASH_REMATCH[1]} benc=${BASH_REMATCH[2]} slash=%2F
+  logged "$*"
+  path=${enc//$slash//} branch=${benc//$slash//}
+  [ "$(jq -rn --arg p "$path" '$p | @uri')" = "$enc" ] && [ "$(jq -rn --arg b "$branch" '$b | @uri')" = "$benc" ] ||
+    { echo "glab stand-in: the project's path or the branch is not URL-encoded: $2" >&2; exit 2; }
+  if [ -f "$at/signed-out" ]; then
+    echo '{"message":"401 Unauthorized"}'
+    echo 'glab: 401 Unauthorized (HTTP 401)' >&2
+    exit 1
+  fi
+  head=$(git --git-dir="$HOME/Dev/${path##*/}.origin.git" rev-parse -q --verify "refs/heads/$branch^{commit}" 2>/dev/null) || {
+    echo '{"message":"404 Branch Not Found"}'
+    echo 'glab: 404 Branch Not Found (HTTP 404)' >&2
+    exit 1
+  }
+  jq -cn --arg b "$branch" --arg h "$head" '{name: $b, commit: {id: $h}}'
   exit 0
 fi
 
 if [ "${1:-} ${2:-}" != 'api graphql' ]; then
   logged "$*"
-  echo "glab stand-in: answers only glab api graphql, glab api user, glab api version, glab api projects/<path>/merge_requests/<iid>, its rebase and glab mr diff, not: $*" >&2
+  echo "glab stand-in: answers only glab api graphql, glab api user, glab api version, glab api projects/<path>/merge_requests/<iid>, its rebase, glab api projects/<path>/repository/branches/<branch> and glab mr diff, not: $*" >&2
   exit 2
 fi
 

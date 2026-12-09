@@ -886,8 +886,13 @@ gitlab_merge() {
 # GET projects/<path>/merge_requests/<iid>?include_rebase_in_progress=true,
 # until rebase_in_progress is false. GitLab's REST API takes no commit to
 # check the head against, so the head given is only what the rebase is told
-# by: the merge request's head, its sha, has moved from it once GitLab has
-# rebased. It fails with why in FORGE_WHY: glab's words, which hold
+# by: the head of the merge request's branch, its source_branch, has moved
+# from it once GitLab has rebased. That head is read from the repository,
+# by GET projects/<path>/repository/branches/<branch, URL-encoded>, never
+# from the merge request's sha, which is its diff's head: GitLab moves that
+# only once it has refreshed the merge request after the rebase's push,
+# which may be after rebase_in_progress is false. It fails with why in
+# FORGE_WHY: glab's words, which hold
 # GitLab's message and its HTTP code; GitLab's merge_error, as for a rebase
 # that conflicts; that the rebase left the branch where it was; or that the
 # rebase was still going after the wait, for a later pass to take
@@ -897,7 +902,7 @@ gitlab_merge() {
 # and 0 when it failed otherwise, as when GitLab could not be reached.
 #   gitlab_update <URL> <head commit>
 gitlab_update() {
-  local url=$1 head=$2 host project path n=0 answer progress sha error
+  local url=$1 head=$2 host project path n=0 answer progress branch where sha error
   FORGE_WHY='' FORGE_UPDATE_REFUSED=0
   if ! gitlab_pull "$url"; then
     FORGE_WHY="$url is not a merge request on GitLab"
@@ -933,9 +938,23 @@ gitlab_update() {
     sleep 1 || { FORGE_WHY='stopped while waiting for GitLab to rebase'; return 1; }
     n=$((n + 1))
   done
-  sha=$(jq -r '.sha // empty | strings' <<< "$answer" 2>/dev/null) || sha=''
+  branch=$(jq -r '.source_branch // empty | strings' <<< "$answer" 2>/dev/null) || branch=''
+  where=$(jq -rn --arg b "$branch" '$b | @uri' 2>/dev/null) || where=''
+  if [ -z "$branch" ] || [ -z "$where" ]; then
+    FORGE_WHY="GitLab took the rebase, but did not say which branch the merge request is from"
+    return 1
+  fi
+  if ! gitlab_glab "$host" api --hostname "$host" "projects/$project/repository/branches/$where"; then
+    FORGE_WHY="GitLab took the rebase, but could not be asked where $branch is now ($FORGE_WHY)"
+    return 1
+  fi
+  sha=$(jq -r '.commit.id // empty | strings' <<< "$GITLAB_OUT" 2>/dev/null) || sha=''
+  if [ -z "$sha" ]; then
+    FORGE_WHY="GitLab took the rebase, but its answer about $branch could not be read"
+    return 1
+  fi
   # The branch moved: GitLab rebased it, whatever an older merge_error says.
-  [ -z "$sha" ] || [ "$sha" = "$head" ] || return 0
+  [ "$sha" = "$head" ] || return 0
   error=$(jq -r '.merge_error // empty | strings' <<< "$answer" 2>/dev/null) || error=''
   error=${error//[[:cntrl:]]/ }
   if [ -n "$error" ]; then
