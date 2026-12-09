@@ -25,6 +25,7 @@ A day is a local one, and a card falls on the day its merge was recorded, in loc
 A card is in a day's digest when ocnus's watch recorded the merge of its pull requests that day, whoever merged them: you on GitHub, or ocnus itself.
 Under each card's line come the links to its pull requests, as the watch recorded them when it saw them merged.
 A card you closed before it was built did not merge, and is not in it, nor is a pull request merged outside an ocnus card.
+Nor is a merge another machine recorded, as one that came with a [stack handed over](task-handover.md#handing-a-stack-over) for the slice below it: that machine's digest lists it.
 
 A card that was sliced counts as merged once its last slice has merged.
 Its line names that slice, as `its last slice merged: ABC-124`, and gives no links of its own, since each slice has a line of its own with its links.

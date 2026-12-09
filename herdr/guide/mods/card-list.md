@@ -18,7 +18,8 @@ See [The card list](#the-card-list).
 On the `vibe` layout, the card list fills the top of the middle column, above the place for Brainstorm, and `showcase` has it in a column of its own beside the terminals.
 It shows the cards of the space that is showing in three views, so that you can tell where each card stands, start one and open its agent with a click, without looking for a tab or opening Linear.
 
-- **A toggle at its top picks the view**: Agents, Linear or Machines, each with how many cards it has, the running cards in Agents and the open ones in Linear and in Machines.
+- **A toggle at its top picks the view**: Agents, Linear or Machines, each with a number: how many cards are running in Agents, how many are open in Linear, and how many machines hold an open card in Machines.
+  Machines counts as many machines as it has machine rows, so `No machine` is not counted, and it shows 0 when no machine holds a card.
   The list shows Agents until you click another side, and a click on a side shows that view.
   Herdr starts it on Agents again.
   A list too long for its place scrolls there, and Brainstorm's place below it stays as it is.
@@ -37,7 +38,7 @@ It shows the cards of the space that is showing in three views, so that you can 
   The search holds as the list updates, so a card that starts running, changes status or is added shows or stays hidden by it.
   Both views share the search, which stays when you switch views or another space shows, and Herdr starts with it empty.
   Escape in the box, or the `×` at its end, empties it, and the view shows as it does with no search.
-  The toggle's counts go on counting every card.
+  A search leaves the toggle's numbers as they are.
 - **Agents lists the cards that are running, and the parked ones**, and no others, one row each however many tabs a card has.
   A card is running while a tab ocnus opened for it is open and the phase that tab is for is still going on: its write-up tab until the card is approved and its agent's turn there has ended, then its task's tab, from when `task start` records the start until its pull requests have merged.
   So when the build phase starts, the card's row goes on with the newer agent.
@@ -45,7 +46,7 @@ It shows the cards of the space that is showing in three views, so that you can 
   A card you start with `task new` is running as soon as its write-up tab is open.
   A parked card is not running, but keeps its row: it waits on your answer, your approval or your merge with no agent running, its tab closed or holding only its own shell, and ocnus can continue its agent's Claude Code session, as [`task resume`](../../../guide/tasks/task-resume.md) does.
   A stacked slice whose pr step waits for the pull request of the slice below to open is parked the same way, though it waits on that slice and not on you, and keeps its row too.
-- **Its rows come in order of need**: Stuck first, then Permission, Approve? and Asking together, then Merge?, then Waiting and Working together.
+- **Its rows come in order of need**: Stuck first, then Permission, Approve? and Asking together, then Merge?, then Waiting, Delegating and Working together.
   Rows of the same need come in the order of their IDs, by number, so a row moves only when its status changes.
 - **A card built on another is drawn under it.**
   With stacking on, a slice starts on the slice below's branch before that slice has merged (see [Stacking slices](../../../guide/tasks/stacking-slices.md)), so what happens to the slice below, such as a conflict, a change you ask for or its merge, reaches the slice built on it.
@@ -60,6 +61,7 @@ It shows the cards of the space that is showing in three views, so that you can 
   A row under another shows all that any row of Agents shows, opens its card's agent with a click and keeps its Close, and the toggle still counts every running card.
 - **A row shows** the card's ID, its title and, under it, which sub-issue of which parent card it is, as `2/4 of LAB-30` and that card's title, or `no parent card`.
   A Waiting card's line starts with whose pull request it waits on, as `waiting on LAB-297's pull request`.
+  A Delegating card's line under its title starts with the subagents its agent waits on, as `running ocnus-defects`, and the row's time is how long they have run.
   Then a bar of nine boxes, one for each step, research, define, plan, breakdown, start, refresh, build, review and pr: the box of the step the card stands on, as `task log` has it, is in the colour of its status, the boxes before it are done, and the bar's tooltip names the step.
   A card at its research step stands on `research`, so its first box is in the colour of its status, the other eight are still to come, and its tooltip says `research`.
   A card that was not researched has gone past `research` all the same, so its first box shows as done.
@@ -69,16 +71,19 @@ It shows the cards of the space that is showing in three views, so that you can 
 
   | Status | Colour | The card |
   |---|---|---|
-  | Stuck | Red | `task log` says its agent is stuck or has stopped: it hit an error, stopped without handing off, had its question dismissed, is not running, can't be read or is still working 10 minutes after it asked, or a pull request of the card's is closed, in conflict or unwatched |
+  | Stuck | Red | `task log` says its agent is stuck or has stopped: it hit an error, stopped without handing off, had its question dismissed, is not running, can't be read, is still working 10 minutes after it asked or waits on a subagent of its own that has run in the background for 30 minutes, or a pull request of the card's is closed, in conflict or unwatched |
   | Permission | Amber | Its agent waits on a permission prompt in its tab |
   | Approve? | Amber | `sdlc-breakdown` asks you to approve the card |
   | Asking | Amber | It waits on you for anything else: a question its step asked, its agent asking in its tab or waiting for a sign-in, or the question ocnus's watch asks about a card a canceled card holds (see [Tasks: the chain](../../../guide/tasks/the-chain.md)) |
   | Merge? | Green or amber | Its pull requests wait on you to merge them: green once the card is ready to merge, as its dot in the Step counts section is, and amber until then |
   | Waiting | Blue | Its pr step waits for the pull request of the slice below to open, which asks you nothing, and the line under its title names that slice (see [Stacking slices](../../../guide/tasks/stacking-slices.md)) |
+  | Delegating | Blue | It is running, and its agent has ended its turn to wait on subagents it runs in the background, such as the review step's defect pass (see [Tasks: the subagent hooks](../../../guide/tasks/subagents.md)) |
   | Working | Blue | It is running, and none of those holds: its step is under way |
 
   A card whose step failed is Stuck too.
   A card whose pr step waits for the pull request below is Waiting whether it is running or parked, and is not Stuck for having no agent running.
+  A Delegating card is not Stuck, and has no Close, as a Working card has none: it only waits on its subagents.
+  Once the first of them has run for 30 minutes, as when one has hung, it is Stuck, and has Close.
   A parked card has the status of what it asks, Asking, Approve? or Merge?, and is not Stuck for having no agent running, but is Stuck for its pull requests as any card with no agent running is: while one is closed or in conflict, until ocnus's watch has resumed it, and while nothing can watch them (see [Hand-offs](../hand-offs/stuck-agents.md)).
 
   Answering is Needs you's: a row only shows that a card is asking.
@@ -103,6 +108,7 @@ It shows the cards of the space that is showing in three views, so that you can 
 - **Machines lists the same open cards as Linear, under the machine that holds each**, to show what each machine is doing now.
   A machine holds a card while `task ls` gives the card a holder that has not released it (see [Seeing a space's cards](../seeing-a-spaces-cards.md)).
   Each machine that holds a card has a row of its own, with its name, `this machine` for the machine Herdr runs on, and how many cards it holds, as `3 cards`.
+  The number on the Machines side of the toggle is how many machines hold an open card, one for each such row.
   This machine's row comes first, then the other machines by name.
   Under each machine's row come the cards it holds, the highest number first.
   The cards no machine holds come last, under `No machine`, the highest number first: those a machine has released, and those no machine has held, or whose run has ended.
@@ -167,6 +173,7 @@ It shows the cards of the space that is showing in three views, so that you can 
   It reads the cards of `task ls` again about once a minute, so a change in Linear, such as a new card, a merge or a blocker that is done, shows within about a minute, and at once when another space is shown.
 - **One line stands in place of the rows** when the space that is showing is not an ocnus space, when the `ocnus` on the machine is too old to say which cards are running, when `task log` fails, in which case it is what `ocnus` said, with no card running, in Agents, and with no open card, in Linear and in Machines.
   When the cards cannot be read from Linear, Linear and Machines say why in the words of `task ls`, such as no Linear key saved or Linear out of reach, and Agents still lists the running cards, each with its ID, its bar, its status and its time.
+  Linear and Machines then show no number on the toggle.
 - **It works nothing out itself.**
   The space comes from `ocnus space ls --json`, the cards, with their parents, places, blockers, stacks and holders, and this machine's name, from `ocnus task ls <space> --json`, and where each card stands, whether it is running or parked, its status, its colour and its place in the order of need, with its time and its tokens, from `ocnus task log <space> --json` (see [Hand-offs](../hand-offs/stuck-agents.md)), joined by card ID.
   The card each card is built on comes from `task log` too, as its `below`: the card list draws a stack in Agents, and the note on a card whose slice below is not in Agents, from that alone, and runs no other command for it.
@@ -187,7 +194,8 @@ While the Dashboard shows, the card list has every space's cards, each space's u
   The cards of one machine come the highest number first, a team's after those of a team whose key sorts after it, and two cards of one ID in the order of their spaces.
   A space whose cards could not be listed has a line above the machines' rows, with its name and why, in the words of `task ls`, which a search leaves out.
 - **The search narrows every space's cards**, as it narrows one space's, and leaves out a space with no card that matches, as it does a space whose cards could not be listed.
-- **The toggle's counts are every space's added up**.
+- **The toggle's numbers for Agents and Linear are every space's added up**.
+  Machines counts the machines that hold an open card in any space, each machine once, however many spaces it holds cards in.
 - **Start, Pick up, Take and Close act in the card's own space**, and the Dashboard stays.
   Start runs `ocnus task new <space> <card> --no-focus`, which opens the card's tab in its space without Herdr showing it.
   Pick up and Take run `ocnus task pickup <space> <card> --no-focus` the same way, Take with `--take` too.

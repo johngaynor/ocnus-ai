@@ -189,6 +189,7 @@ A slice below that has failed, or has no task on this machine, may never open it
 It rebuilds only each repo that sits on a slice whose pull request was closed, and a repo on a slice whose pull request is open keeps that slice's work, so the slice stays stacked there.
 `ocnus stack` says whether stacking is on, and the settings button calls it Stack slices.
 A card under another parent never stacks, with stacking on or off.
+A stack is handed over to another machine as one: `ocnus task handover` of any slice of it hands over every slice that has not ended, and `ocnus task pickup` of any slice picks them all up there.
 
 ## Running
 

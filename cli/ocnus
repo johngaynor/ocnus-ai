@@ -49,6 +49,13 @@ Usage:
                                        every space, on 127.0.0.1 at the port (4317 when none is
                                        given), and with tailscale serve to the devices on your
                                        tailnet, at the address it prints, until Ctrl-C
+  ocnus web start [--port <port>]      serve the page as ocnus web does, in the background with no
+                                       terminal held, until ocnus web stop or a restart, and return
+                                       once it serves, printing its address
+  ocnus web status [--json]            say whether ocnus web is serving the page, at what address
+                                       and port (--json for programs)
+  ocnus web stop                       stop the page ocnus web serves, from any terminal, as
+                                       Ctrl-C in its own terminal would
   ocnus profile ls [--json]             show the model and effort each agent profile runs on
                                        (--json for programs)
   ocnus profile set <profile> <model|effort> <value>
@@ -339,8 +346,13 @@ Usage:
                                        (--json for programs)
   ocnus tests ls [--json]              list the runs of ocnus's own tests going on this machine,
                                        each with its card or folder, whether it is sharing, waiting,
-                                       having its turn or running with OCNUS_TEST_JOBS, how long
-                                       ago it started and the processors it holds (--json for programs)
+                                       having its turn, on the fast track or running with
+                                       OCNUS_TEST_JOBS, how long ago it started and the processors
+                                       it holds (--json for programs)
+  ocnus tests fast [<card> on|off | --json]
+                                       say which cards are on the fast track, whose test runs that
+                                       name areas skip the queue, or put a card on it or take it off
+                                       (--json for programs)
   ocnus tests run <command> [<arg>...] run a test command as it is, and record the test run while
                                        the host is recorded, as the build phase's skills do
   ocnus approval [--json | --breakdown on|off | --rebuild on|off]

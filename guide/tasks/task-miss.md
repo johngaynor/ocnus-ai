@@ -23,6 +23,7 @@ It takes three things:
 The card must have its merge recorded in the space, as `task report` counts one: ocnus's watch on the merges recorded the merge of its pull requests, or, for a card that was sliced, the merge of its last slice.
 A card with no merge recorded is refused, saying so, since work that has not merged cannot have missed anything yet.
 A card closed before it was built did not merge, and is refused too.
+A merge another machine recorded, as one that came with a [stack handed over](task-handover.md#handing-a-stack-over) for the slice below it, is refused too, naming that machine, since its misses go in that machine's report.
 
 It refuses as well, saying why, a repo that is not one of the space's, an `--at` not in the form `<repo>/<path>:<line>`, both `--fix` and `--revert` or neither, a fix that is not a card ID and a revert that is not a commit's hash.
 What it refuses, it records nothing of.

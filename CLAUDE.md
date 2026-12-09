@@ -21,6 +21,7 @@ To run one case at a time, set `OCNUS_TEST_JOBS=1`.
 `OCNUS_TEST_SHARD=<i>/<n>` has a run run only the i-th of n shards of the cases, those whose number in the whole run's order is i, i+n, i+2n and so on, as each job of the [pull request check](guide/pull-request-checks.md) does.
 `ocnus tests queue` has the runs go one at a time instead, which `ocnus tests share` undoes: a run that starts while another is going waits its turn, saying so, then has every processor, and a run with `OCNUS_TEST_JOBS` set waits too.
 The setting is `"tests"` in `settings.json`, which `test/run.sh` reads with `jq` as it starts.
+`ocnus tests fast <card> on` puts a card on the fast track, `"fast"` in the same file, which only the human does: with the runs set to queue, a run started in that card's task that names areas starts at once, saying so, while a run of the whole suite still waits its turn.
 
 To see where a run's time goes, ask it for each case's times with `OCNUS_TEST_TIMES=<file> npm test`.
 The run empties the file as it starts, or refuses a file it cannot write, with exit 2, before any case runs.
@@ -127,8 +128,10 @@ Which copy to run for what:
   - `task shells <space> <card>` alone or with `--json`
   - `task stack <space> <card>` alone or with `--json`
   - `tests` alone or with `--json`
+  - `tests fast` alone or with `--json`
   - `tests ls` alone or with `--json`
   - `usage` alone or with `--json`
+  - `web status` alone or with `--json`
 
   Any other command stops before it does anything and says so, and the hand-off store is opened read-only.
 - **A test case to try a command that changes the machine.**

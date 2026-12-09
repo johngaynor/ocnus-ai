@@ -49,14 +49,16 @@ key_seen_nowhere() {
 }
 
 # Fail unless the --settings= JSON $1 is the apiKeyHelper, the hook behind
-# the agent's permission prompts, the rules hook, the turn hooks and the
-# statusLine alone, whose command is usage_line's for the space $2, the
-# card $3 and the phase $4 on the account api. $5 says which run it was.
+# the agent's permission prompts, the rules hook, the turn hooks, the
+# subagent hooks and the statusLine alone, whose command is usage_line's for
+# the space $2, the card $3 and the phase $4 on the account api. $5 says
+# which run it was.
 helper_and_line() {
   jq -e --arg line "$(usage_line "$2" "$3" "$4" api)" \
-    'keys == ["apiKeyHelper", "hooks", "statusLine"] and (.hooks | keys) == ["PermissionRequest", "PreToolUse", "SessionStart", "Stop", "StopFailure", "UserPromptSubmit"]
+    'keys == ["apiKeyHelper", "hooks", "statusLine"]
+     and (.hooks | keys) == ["PermissionRequest", "PreToolUse", "SessionStart", "Stop", "StopFailure", "SubagentStart", "SubagentStop", "UserPromptSubmit"]
      and .statusLine == {type: "command", command: $line}' <<< "$1" >/dev/null 2>&1 ||
-    fail "the --settings= JSON is not the apiKeyHelper, the permission hook, the rules hook, the turn hooks and the statusLine for $3 on api ($5): $1"
+    fail "the --settings= JSON is not the apiKeyHelper, the permission hook, the rules hook, the turn hooks, the subagent hooks and the statusLine for $3 on api ($5): $1"
 }
 
 # With billing on api, the write-up agent runs on the saved key: claude

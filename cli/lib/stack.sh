@@ -164,6 +164,13 @@
 # slice's pull request, keeping its branch, and moves the card to Canceled
 # (`linear move <card> canceled`).
 #
+# A stack goes to another machine as one (handover.sh): a handover of any
+# slice hands over every slice of the stack that has not ended (stack_group),
+# each with its rows of the stacks tables in its attachment (stack_export),
+# which the pickup of any slice records on the other machine
+# (stack_import), so that its watch keeps the stack lined up there. This
+# machine's watch leaves a stack handed over alone (stack_cards).
+#
 # Stacking is off unless the settings file says "stack": true (settings.sh),
 # which `ocnus stack on` writes. Off, none of it runs: a slice waits for the
 # slice below to merge, and the watch starts and moves nothing for a stack.
@@ -538,6 +545,200 @@ stack_rows() {
 #   stack_slice_of <default branch> <base> <onto> <the row's slice>
 stack_slice_of() {
   if [ "$2" != "$1" ] || [ -n "$3" ]; then printf '%s\n' "$4"; fi
+}
+
+# The slices of the stack a card is in, one ID per line, the bottom first:
+# the card, and each card the stacks table links to it through a slice
+# below or a slice a repo sits on (stack_slice_sql), down and up, in turn,
+# whose run here has not ended, done with
+# merged next, nor been handed over, as the card's latest row says. A slice
+# that has ended links nothing, so two stacks that once met at a slice that
+# has merged since are two stacks. Each comes after the slice below it, and
+# slices as high as each other in the order of their IDs. The bottom slice
+# of a stack on GitHub has a row of its own, with no slice below, and one
+# that is not on GitHub has none, as it is only the slice below another. A
+# card in no stack is a stack of one: it prints the card alone, as it does
+# for a card that has ended or was handed over. It fails when the store
+# cannot be read. Task handover hands such a stack over as one, and task
+# pickup picks it up as one (handover.sh).
+#   stack_group <space> <card ID, in upper case>
+stack_group() {
+  local name=$1 card=$2 s c out=''
+  if stack_has_table; then
+    s=$(sql_str "$name") c=$(sql_str "$card")
+    out=$(store "$STORE" "with recursive
+        latest as (
+          select card, step, status, coalesce(next, '') as next from (
+            select card, step, status, next,
+              row_number() over (partition by card order by id desc) as nth
+            from handoffs where space = $s)
+          where nth = 1),
+        gone as (
+          select card from latest where step = 'handover' or (status = 'done' and next = 'merged')),
+        edges as (
+          select distinct card, below from stacks where space = $s and below <> ''
+          union
+          select card, $(stack_slice_sql) from stacks where space = $s and $(stack_slice_sql) <> ''),
+        links (a, b) as (
+          select card, below from edges union select below, card from edges),
+        grp (card) as (
+          select $c where $c not in (select card from gone)
+          union
+          select l.b from links l join grp g on l.a = g.card where l.b not in (select card from gone)),
+        depth (card, n) as (
+          select g.card, 0 from grp g
+          where not exists (select 1 from edges e join grp h on h.card = e.below where e.card = g.card)
+          union
+          select e.card, d.n + 1 from edges e join depth d on e.below = d.card join grp g on g.card = e.card
+          where d.n < 50)
+      select card from depth group by card order by max(n), card;") || return 1
+  fi
+  if [ -n "$out" ]; then printf '%s\n' "$out"; else printf '%s\n' "$card"; fi
+}
+
+# Why a card is in a stack of slices, as the attachment of a card that is
+# says at each hand-off, which task pickup --take refuses it with
+# (holder_sync, in linear-holder.sh): the other slices of its stack
+# (stack_group), else the slice below it, else that its pull request is in
+# a stack on GitHub, as its own rows of the stacks table say. It fails,
+# printing nothing, for a card in no stack, and when the store cannot be
+# read.
+#   stack_said <space> <card ID, in upper case>
+stack_said() {
+  local name=$1 card=$2 group rows below others
+  stack_has_table || return 1
+  group=$(stack_group "$name" "$card") || return 1
+  rows=$(stack_rows "$name" "$card") || return 1
+  others=$(printf '%s\n' "$group" | jq -Rsc --arg c "$card" 'split("\n") | map(select(length > 0 and . != $c))') || return 1
+  below=$(awk -F $'\x1f' '$2 != "" { print $2; exit }' <<< "$rows")
+  if [ "$others" != '[]' ]; then
+    printf '%s is in a stack of slices with %s (see: ocnus task stack %s %s).' "$card" "$(stack_ids_said "$others")" "$name" "$card"
+  elif [ -n "$below" ]; then
+    printf '%s is stacked on %s (see: ocnus task stack %s %s).' "$card" "$below" "$name" "$card"
+  elif [ -n "$rows" ]; then
+    printf "%s's pull request is in a stack on GitHub (see: ocnus task stack %s %s)." "$card" "$name" "$card"
+  else
+    return 1
+  fi
+}
+
+# A card's part of the stack it is in, as one line of JSON, for the
+# attachment a handover writes (handover.sh): cards, the IDs of the slices
+# given, the stack as stack_group lists it, which the pickup picks up as
+# one; rows, the card's rows of the stacks table, each as {repo, below,
+# base, sha, at, onto, lease, base_slice}, onto and lease null but while a
+# rebase is left to settle, and base_slice the slice the repo sits on, null
+# for a row from before the column, and left out by a store that has none;
+# links, its rows of the github_stacks table, each as {repo, url, stack};
+# and merged, for each slice below or slice sat on that a row names whose
+# merge is recorded here, {card, row}, that merge as log_export gives it
+# (linear-holder.sh), for this machine, named $4. A row keeps naming its
+# slice below once that has merged, and the stack pass, task stack and the
+# card list tell a merged slice below by its merge in the store
+# (chain_merged), so the pickup records it there too (stack_merged_sql), or
+# the machine it goes to would take the slice for one still below the card.
+# It fails when the store cannot be read.
+#   stack_export <space> <card ID, in upper case> <the slices of its stack, one ID per line> <this machine's name>
+stack_export() {
+  local s c rows='[]' links='[]' merged='[]' b='' row='' slice=''
+  s=$(sql_str "$1") c=$(sql_str "$2")
+  if stack_has_table; then
+    ! stack_has_slice || slice=", 'base_slice', base_slice"
+    rows=$(store "$STORE" "select coalesce(json_group_array(json_object('repo', repo, 'below', below,
+        'base', base, 'sha', sha, 'at', at, 'onto', onto, 'lease', lease$slice)), '[]')
+      from (select * from stacks where space = $s and card = $c order by repo);") || return 1
+    while IFS= read -r b; do
+      [ -n "$b" ] && chain_merged "$1" "$b" || continue
+      row=$(log_export "$1" "$b" "$4" | jq -c 'last // empty') && [ -n "$row" ] || return 1
+      merged=$(jq -c --arg b "$b" --argjson row "$row" '. + [{card: $b, row: $row}]' <<< "$merged") || return 1
+    done < <(jq -r '[.[] | .below, .base_slice | select(. != null and . != "")] | unique | .[]' <<< "${rows:-[]}")
+  fi
+  if stack_has_links; then
+    links=$(store "$STORE" "select coalesce(json_group_array(json_object('repo', repo, 'url', url, 'stack', stack)), '[]')
+      from (select * from github_stacks where space = $s and card = $c order by repo);") || return 1
+  fi
+  jq -Rsc --argjson rows "${rows:-[]}" --argjson links "${links:-[]}" --argjson merged "$merged" \
+    '{cards: (split("\n") | map(select(length > 0))), rows: $rows, links: $links, merged: $merged}' <<< "$3"
+}
+
+# The statements that record here the merge of each slice below that a
+# card's part of a stack carries (stack_export's merged), as log_import_sql
+# adds a card's rows (linear-holder.sh), each once, for this machine, named
+# $3: task pickup runs them in the transaction that adds the slices' logs
+# (handover.sh). It prints nothing for a part with none, and fails, having
+# printed nothing, when one is not a merge ocnus can read: a card that is
+# no card ID, or a row that is not done with merged next, or does not say
+# where it was first recorded.
+#   stack_merged_sql <space> <the card's part of the stack, as JSON> <this machine's name>
+stack_merged_sql() {
+  local name=$1 part=$2 me=$3 items='' item='' b='' row='' sql=''
+  items=$(jq -c '.merged // [] | if type == "array" then .[] else error("not a list") end
+    | if type == "object" and (.card | type) == "string" and (.row | type) == "object"
+        and .row.status == "done" and .row.next == "merged"
+        and (.row.origin | type) == "string" and (.row.origin | length) > 0 and (.row.id | type) == "number"
+      then [.card, (.row | tojson)] else error("not a merge") end' <<< "$part" 2>/dev/null) || return 1
+  while IFS= read -r item; do
+    [ -n "$item" ] || continue
+    b=$(jq -r '.[0]' <<< "$item") row=$(jq -r '.[1]' <<< "$item")
+    [[ $b =~ $CARD_RE ]] && [ "$b" = "$(printf '%s' "$b" | tr '[:lower:]' '[:upper:]')" ] || return 1
+    sql=$sql$(log_import_sql "$name" "$b" "[$row]" "$me")$'\n'
+  done <<< "$items"
+  printf '%s' "$sql"
+}
+
+# Record a card's part of a stack, as a handover's attachment carries it
+# (stack_export), in place of any record of the card's stack here
+# (stack_forget): each row as a stacked start records it (stack_record),
+# with a rebase left to settle (stack_hold), and each pull request in a
+# stack on GitHub (stack_link_record), so that ocnus's watch here keeps the
+# stack lined up from then on (stack_follow), and task stack shows it as the
+# machine it came from did. Task pickup records it once the card is held
+# here (handover.sh). It fails, having recorded nothing, when the record is
+# not one ocnus can read, as one whose repo is not a folder's name or
+# whose base is no branch's, and
+# when the store cannot be written.
+#   stack_import <space> <card ID, in upper case> <the card's part of the stack, as JSON>
+STACK_HEX_RE='^[0123456789abcdef]+$'
+stack_import() {
+  local name=$1 card=$2 part=$3 sep=$'\x1f' rows links repo below base sha onto lease slice url num
+  # A row with no base_slice, from before the column, gives - for it, which
+  # no card ID is, so that it is recorded with none and read as before.
+  rows=$(jq -r '.rows | if type == "array" then .[] else error("not a list") end
+    | [.repo, .below, .base, .sha, (.onto // ""), (.lease // ""), (.base_slice // "-")]
+    | map(. // "" | tostring) | join("\u001f")' \
+    <<< "$part" 2>/dev/null) || return 1
+  links=$(jq -r '.links // [] | if type == "array" then .[] else error("not a list") end
+    | [.repo, .url, .stack] | map(. // "" | tostring) | join("\u001f")' <<< "$part" 2>/dev/null) || return 1
+  # All of it is read before anything is recorded.
+  while IFS=$sep read -r repo below base sha onto lease slice; do
+    [ -n "$repo" ] || continue
+    case $repo in . | .. | */*) return 1 ;; esac
+    case $base in -*) return 1 ;; esac
+    { [ -z "$below" ] || [[ $below =~ $CARD_RE ]]; } && [[ $sha =~ $STACK_HEX_RE ]] &&
+      { [ -z "$slice" ] || [ "$slice" = - ] || [[ $slice =~ $CARD_RE ]]; } &&
+      git check-ref-format "refs/heads/$base" 2>/dev/null || return 1
+    { [ -z "$onto" ] || [[ $onto =~ $STACK_HEX_RE ]]; } && { [ -z "$lease" ] || [[ $lease =~ $STACK_HEX_RE ]]; } || return 1
+  done <<< "$rows"
+  while IFS=$sep read -r repo url num; do
+    [ -n "$repo" ] || continue
+    case $repo in . | .. | */*) return 1 ;; esac
+    [ -n "$url" ] && [[ $num =~ ^[0123456789]+$ ]] || return 1
+  done <<< "$links"
+  stack_table || return 1
+  stack_forget "$name" "$card" || return 1
+  while IFS=$sep read -r repo below base sha onto lease slice; do
+    [ -n "$repo" ] || continue
+    if [ "$slice" = - ]; then
+      stack_record "$name" "$card" "$below" "$repo" "$base" "$sha" || return 1
+    else
+      stack_record "$name" "$card" "$below" "$repo" "$base" "$sha" "$slice" || return 1
+    fi
+    [ -z "$onto" ] || stack_hold "$name" "$card" "$repo" "$onto" "$lease" || return 1
+  done <<< "$rows"
+  while IFS=$sep read -r repo url num; do
+    [ -n "$repo" ] || continue
+    stack_link_record "$name" "$card" "$repo" "$url" "$num" || return 1
+  done <<< "$links"
 }
 
 # SQL for the slice below of a card of a space, which the list's JSON of
@@ -1790,15 +1991,18 @@ stack_due() {
 # repo of it sits on, is not recorded: its branches sit on those slices'
 # branches, and a change pushed there is for it to take (stack_follow). A card whose latest
 # hand-off is failed is left out, as its work is left as it is for the
-# human, until its agent records another. Its task is a folder, or a link to
-# one, as task_folder finds it (task_folders' folder rule, in finish.sh).
+# human, until its agent records another, and so is one whose latest row is
+# its handover (handover.sh): its stack is another machine's now, and a task
+# a handover left behind here keeps no stack open. Its task is a folder, or
+# a link to one, as task_folder finds it (task_folders' folder rule, in
+# finish.sh).
 stack_cards() {
   local rows sep=$'\x1f' space card
   stack_has_table || return 0
   rows=$(store -separator "$sep" "$STORE" "with recursive
       latest as (
-        select space, card, status, coalesce(next, '') as next from (
-          select space, card, status, next,
+        select space, card, step, status, coalesce(next, '') as next from (
+          select space, card, step, status, next,
             row_number() over (partition by space, card order by id desc) as nth
           from handoffs)
         where nth = 1),
@@ -1809,7 +2013,7 @@ stack_cards() {
       open as (
         select distinct s.space, s.card, s.slice from sits s
         where not exists (select 1 from latest l where l.space = s.space and l.card = s.card
-            and (l.status = 'failed' or (l.status = 'done' and l.next = 'merged')))
+            and (l.status = 'failed' or l.step = 'handover' or (l.status = 'done' and l.next = 'merged')))
           and not exists (select 1 from latest l where l.space = s.space and l.card = s.slice
             and l.status = 'done' and l.next = 'merged')),
       depth (space, card, n) as (

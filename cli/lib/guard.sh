@@ -77,11 +77,13 @@ is_read() {
         *) return 1 ;;
       esac
       ;;
+    # fast with a card after it puts the card on the fast track or takes it
+    # off, which changes the settings file.
     tests)
       case $# in
         1) return 0 ;;
-        2) [ "$2" = --json ] || [ "$2" = ls ] ;;
-        3) [ "$2" = ls ] && [ "$3" = --json ] ;;
+        2) [ "$2" = --json ] || [ "$2" = ls ] || [ "$2" = fast ] ;;
+        3) { [ "$2" = ls ] || [ "$2" = fast ]; } && [ "$3" = --json ] ;;
         *) return 1 ;;
       esac
       ;;
@@ -126,6 +128,16 @@ is_read() {
             *) return 1 ;;
           esac
           ;;
+        *) return 1 ;;
+      esac
+      ;;
+    # status, alone or with --json, says whether the page is serving: plain
+    # web and start serve it, and stop ends it.
+    web)
+      [ "${2:-}" = status ] || return 1
+      case $# in
+        2) return 0 ;;
+        3) [ "$3" = --json ] ;;
         *) return 1 ;;
       esac
       ;;

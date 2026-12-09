@@ -1,7 +1,8 @@
 # The agent on each card's current step, as Herdr sees it: waiting on a
 # person in its tab, hit an error, stopped without handing off, not running,
-# or not to be read. `task log` reads it each time it runs and stores none of
-# it, with the Herdr app open or closed. Sourced by cli/ocnus.
+# not to be read, or waiting on subagents it runs in the background. `task
+# log` reads it each time it runs and stores none of it, with the Herdr app
+# open or closed. Sourced by cli/ocnus.
 #
 # A card's agent is the one running its current phase. That is the write-up
 # phase, in the tab `task new` names after the card, until the work starts,
@@ -44,6 +45,18 @@
 #     hand-off is an answer, but for an answer to the watch's question, or
 #     done with a step an agent runs next: not start (or setup, its old
 #     name), which the human runs, nor merged.
+#   - While a step is under way, an agent hc says is working, whose own turn
+#     has ended while subagents it started run on in the background, is
+#     delegating, labelled with their types, as "running ocnus-defects", for
+#     as long as the first of them has run (subagents_seen, in
+#     subagents.sh). Claude Code tells hc that the terminal is working while
+#     a background subagent runs, so without the subagent hooks such a card
+#     reads as working, as it did before them.
+#   - Such an agent is overdue once the first of those subagents has run for
+#     30 minutes or more (AGENT_DELEGATE_LIMIT), as when one has hung,
+#     labelled "subagent running for over 30 minutes: ocnus-defects", and
+#     timed as delegating is. It is not delegating, so its card is Stuck,
+#     and the stall shows.
 #   - An agent whose question the human dismissed, its latest hand-off an
 #     answer that is ASK_DISMISS (ask_dismissed, in asks.sh), waits for them
 #     to type in its chat, its turn over: done or idle is dismissed then, in
@@ -130,6 +143,9 @@ AGENT_START_GRACE=15
 # The seconds after its agent's question from which a card whose tab still
 # reads as working is busy.
 AGENT_ASKED_BUSY=600
+# The seconds the first of the subagents an agent waits on may run before
+# the agent is overdue, no longer delegating, as when one has hung.
+AGENT_DELEGATE_LIMIT=1800
 
 # The space's tabs, read once per run by agents_read from herdr-core and from
 # the Herdr app: one line per tab, its name and its terminals, separated by
@@ -388,14 +404,19 @@ card_seen() {
 # Work out a card's agent from its latest hand-off, as AGENT_JSON: null when
 # there is nothing to say, or one line of JSON, {state, kind, tab, label,
 # for, seconds, pulls}. state is blocked, error, stopped, dismissed, not
-# running, unread, busy, closed, conflict, unwatched or asked; kind is
-# permission, question, auth or null; tab is the tab's name, or null when it
-# is closed or there is no agent; pulls are the URLs of the pull requests the label
-# names, a list that is empty for any state but closed and conflict. for and
-# seconds count from when hc says the status last changed, or from the
-# hand-off when it gives no time, and always from the hand-off for closed,
-# conflict and unwatched, which are about the pull requests, for busy, which
-# is about the question, and for asked, the watch's question.
+# running, unread, busy, closed, conflict, unwatched, asked, delegating or
+# overdue; kind is permission, question, auth or null; tab is the tab's name,
+# or null when it is closed or there is no agent; pulls are the URLs of the
+# pull requests the label names, a list that is empty for any state but
+# closed and conflict. for and seconds count from when hc says the status
+# last changed, or from the hand-off when it gives no time, and always from
+# the hand-off for closed, conflict and unwatched, which are about the pull
+# requests, for busy, which is about the question, and for asked, the
+# watch's question. For delegating they count from when the first of the
+# subagents it waits on started, which its label names, as "running
+# ocnus-defects", and so they do for overdue, once that first one has run
+# for AGENT_DELEGATE_LIMIT seconds, as "subagent running for over 30
+# minutes: ocnus-defects".
 # AGENT_LABEL and AGENT_FOR are the label and for as they are, for the card's
 # own log. It runs for every card in the log, so it starts no
 # program for a card with no tab open whose pull requests do not wait on the
@@ -475,6 +496,16 @@ card_agent() {
       fi
       ;;
   esac
+  # An agent hc says is working, whose own turn has ended while subagents it
+  # started from that terminal run on in the background (subagents.sh), in
+  # the folder of the phase its step is in.
+  if [ -z "$state" ] && [ "$under" = 1 ] && [ "$seen" = working ]; then
+    local phase=build
+    ! write_up_step "$step" || phase=write-up
+    ! subagents_seen "$space" "$card" "$phase" "$AGENT_TERMINAL" "$ms" || state=delegating
+    # The first of them has run too long, as when one has hung.
+    [ "$state" != delegating ] || [ "$SUBAGENTS_SECS" -lt "$AGENT_DELEGATE_LIMIT" ] || state=overdue
+  fi
   # An agent that `task new` or `task start` has only just started.
   case $state in
     stopped | 'not running' | unread)
@@ -550,6 +581,8 @@ card_agent() {
     closed) kind='' label="$names closed without merging, no agent running" ;;
     conflict) kind='' label="$names in conflict, no agent running" ;;
     unwatched) kind='' label="nothing watching its pull requests: $MERGES_WHY" ;;
+    delegating) kind='' label="running $SUBAGENTS_TYPES" ;;
+    overdue) kind='' label="subagent running for over $((AGENT_DELEGATE_LIMIT / 60)) minutes: $SUBAGENTS_TYPES" ;;
     *) return 0 ;;
   esac
 
@@ -558,6 +591,7 @@ card_agent() {
     '' | *[!0-9]*) ;;
     *) now=$(date +%s); secs=$((now - ms / 1000)); [ "$secs" -ge 0 ] || secs=0 ;;
   esac
+  case $state in delegating | overdue) secs=$SUBAGENTS_SECS ;; esac
   local k=null tb=null list=''
   [ -z "$kind" ] || k="\"$kind\""
   [ "$seen" = closed ] || tb="\"$(json_str "$tab")\""

@@ -9,7 +9,8 @@
 // space with the agent running in it. A card whose agent is stuck or has
 // stopped, or whose pull requests have no agent to wake or nothing watching
 // them, as `ocnus task log <space> --json` says, has a mark, with what
-// that command says in its tooltip.
+// that command says in its tooltip. One whose agent waits on subagents it
+// runs in the background has none: it is working.
 //
 // A click on a status opens or closes its group.
 //
@@ -49,10 +50,11 @@ const SPINNER = "mods/workspace-chrome/spinner.svg";
 // draw one line of text and none of the rows. It is given the Dashboard to
 // draw instead, with three spaces. The first has an open group, a closed
 // one, an empty one, a card being started, a card whose tab is open, whose
-// agent is waiting on a permission prompt, and three whose pull requests wait
-// on the human with their tabs closed: one closed without merging, one in
-// conflict, and one that nothing is watching. The second has a card of its
-// own, and the third's cards cannot be listed.
+// agent is waiting on a permission prompt, one whose agent waits on a
+// subagent it runs in the background, which has no mark, and three whose
+// pull requests wait on the human with their tabs closed: one closed without
+// merging, one in conflict, and one that nothing is watching. The second has
+// a card of its own, and the third's cards cannot be listed.
 const SAMPLE = {
   dashboard: true,
   parts: [{
@@ -65,7 +67,10 @@ const SAMPLE = {
         { id: "ABC-2", title: "A card being started", url: "" },
       ] },
       { name: "Todo", type: "unstarted", cards: [{ id: "ABC-3", title: "A card in a closed group", url: "" }] },
-      { name: "In Progress", type: "started", cards: [{ id: "ABC-4", title: "A card with its tab open", url: "" }] },
+      { name: "In Progress", type: "started", cards: [
+        { id: "ABC-4", title: "A card with its tab open", url: "" },
+        { id: "ABC-8", title: "A card whose agent waits on a subagent", url: "" },
+      ] },
       { name: "In Review", type: "started", cards: [
         { id: "ABC-5", title: "A card whose pull request was closed", url: "" },
         { id: "ABC-6", title: "A card whose pull request is in conflict", url: "" },
@@ -83,7 +88,10 @@ const SAMPLE = {
 };
 const SAMPLE_STARTING = "sample/ABC-2";
 const SAMPLE_CLOSED = new Set(["sample/Todo"]);
-const SAMPLE_TABS = new Map([["/sample/sample", new Map([["ABC-4", { space: { id: "s", active: false }, tab: { id: "t", active: true } }]])]]);
+const SAMPLE_TABS = new Map([["/sample/sample", new Map([
+  ["ABC-4", { space: { id: "s", active: false }, tab: { id: "t", active: true } }],
+  ["ABC-8", { space: { id: "s", active: false }, tab: { id: "t8", active: false } }],
+])]]);
 const SAMPLE_AGENTS = new Map([
   ["sample/ABC-4", { state: "blocked", kind: "permission", tab: "ABC-4", label: "agent waiting on a permission prompt", for: "1m 10s", seconds: 70, pulls: [] }],
   ["sample/ABC-5", { state: "closed", kind: null, tab: null, label: "acme/api#7 closed without merging, no agent running", for: "3h 10m", seconds: 11400,
@@ -91,7 +99,13 @@ const SAMPLE_AGENTS = new Map([
   ["sample/ABC-6", { state: "conflict", kind: null, tab: null, label: "acme/api#8, acme/web#3 in conflict, no agent running", for: "1d 02h", seconds: 93600,
     pulls: ["https://github.com/acme/api/pull/8", "https://github.com/acme/web/pull/3"] }],
   ["sample/ABC-7", { state: "unwatched", kind: null, tab: null, label: "nothing watching its pull requests: ocnus's watch not running", for: "40m 05s", seconds: 2405, pulls: [] }],
+  ["sample/ABC-8", { state: "delegating", kind: null, tab: "abc-8-a-card", label: "running ocnus-defects", for: "3m 00s", seconds: 180, pulls: [] }],
 ]);
+
+// Whether what `task log` says about a card's agent marks it: any state
+// but delegating, an agent that waits on subagents it runs in the
+// background, which is working.
+const stuck = (agent) => Boolean(agent) && agent.state !== "delegating";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -397,9 +411,10 @@ export default class Cards extends View {
   }
 
   // A card: its ID, its title and its button, with a mark before the button
-  // when its agent is stuck or has stopped. `open`: its tab, or null.
-  // `starting`: the card being started, if any. `agent`: what `task log`
-  // says about its agent, or null.
+  // when its agent is stuck or has stopped, but not when it waits on
+  // subagents it runs in the background, which is working (delegating).
+  // `open`: its tab, or null. `starting`: the card being started, if any.
+  // `agent`: what `task log` says about its agent, or null.
   row(space, card, open, starting, agent, t) {
     const on = Boolean(open?.space.active && open.tab.active);
     const mine = starting === `${space}/${card.id}`;
@@ -420,7 +435,7 @@ export default class Cards extends View {
       .child(div().flex_none().text_size(11.5).text_color(t.dim).child(card.id))
       .child(div().id(`card-title-${space}-${card.id}`).flex_1().min_w(0).truncate().tooltip(card.title ?? "")
         .text_color(open ? t.foreground : t.muted).child(card.title ?? ""))
-      .when(Boolean(agent), (el) => el.child(this.mark(space, card, agent, t)))
+      .when(stuck(agent), (el) => el.child(this.mark(space, card, agent, t)))
       .child(button);
   }
 
@@ -433,7 +448,8 @@ export default class Cards extends View {
   }
 
   // On the sidebar's rail: the card's number, in the colour of the mark when
-  // its agent is stuck or has stopped, with what `task log` says in its
+  // its agent is stuck or has stopped, but not when it waits on subagents
+  // it runs in the background (delegating), with what `task log` says in its
   // tooltip. A click does what its button would.
   compact(space, card, open, starting, agent, t) {
     const on = Boolean(open?.space.active && open.tab.active);
@@ -448,7 +464,7 @@ export default class Cards extends View {
         .on_click((_e, cx) => this.act(space, card, open, cx))
         .child(mine
           ? svg(SPINNER).size(11).text_color(t.working).spin(900)
-          : div().text_color(agent ? t.blocked : open ? t.foreground : t.dim).child(card.id.split("-").pop())));
+          : div().text_color(stuck(agent) ? t.blocked : open ? t.foreground : t.dim).child(card.id.split("-").pop())));
   }
 
   // A space's part of the list, into `items`: its statuses, each with its

@@ -77,13 +77,16 @@ PROFILE_MCP=$REPO/agents/linear-mcp.json
 # asks.sh), which lets the human see a prompt with `task asks` and answer it
 # with `task answer`, and, on a machine with perl, the rules hook
 # (rule_hooks, in rules.sh), which denies merging, turning on auto-merge and
-# reading ocnus's env file, and the turn hooks (turn_hooks, in turns.sh),
-# which tell `task close` when the agent's turn has ended. While recording is
-# on, it has the hooks that mark the time of the agent of that card's phase
-# too (host_hooks, in host.sh), the permission, rules and turn hooks beside
-# theirs; when they cannot be given, the agent starts without them. They are
-# put together with jq, which those hooks need anyway; the rest needs no jq,
-# so an agent starts on a machine that has none (hooks_join).
+# reading ocnus's env file, the turn hooks (turn_hooks, in turns.sh), which
+# tell `task close` when the agent's turn has ended, and the subagent hooks
+# (subagent_hooks, in subagents.sh), which tell `task log` when the agent
+# has ended its turn to wait on a subagent it runs in the background. While
+# recording is on, it has the hooks that mark the time of the agent of that
+# card's phase too (host_hooks, in host.sh), the permission, rules, turn and
+# subagent hooks beside theirs; when they cannot be given, the agent starts
+# without them. They are put together with jq, which those hooks need
+# anyway; the rest needs no jq, so an agent starts on a machine that has
+# none (hooks_join).
 #
 # The object also puts the session on the account billing names, and gives it
 # the statusLine that goes with it (account_args, below). The profile's model
@@ -92,7 +95,7 @@ PROFILE_MCP=$REPO/agents/linear-mcp.json
 #   $3 the space     $4 the card   $5 the phase, write-up or build
 PROFILE_ARGS=() AGENT_ENV=()
 profile_args() {
-  local profile=$1 settings=$2 hooks ask rule turn more both
+  local profile=$1 settings=$2 hooks ask rule turn sub more both
   PROFILE_ARGS=() AGENT_ENV=()
   [ "${HARNESS##*/}" = claude ] || return 0
   [ -f "$AGENTS_HOME/$profile.md" ] ||
@@ -105,26 +108,28 @@ profile_args() {
   ask=$(ask_hooks "$3" "$4") || ask=''
   rule=$(rule_hooks) || rule=''
   turn=$(turn_hooks "$3" "$4" "$5") || turn=''
+  sub=$(subagent_hooks "$3" "$4" "$5") || sub=''
   hooks=$(host_hooks "$3" "$4" "$5") || hooks=''
   # Each event's hooks go after the ones the recording gives it, in the
-  # order ask, rule and turn give them.
+  # order ask, rule, turn and sub give them.
   if [ -n "$hooks" ] && both=$(jq -c --argjson ask "${ask:-null}" --argjson rule "${rule:-null}" \
-      --argjson turn "${turn:-null}" --argjson more "$more" '
-      reduce ($ask, $rule, $turn | select(. != null) | .hooks | to_entries[]) as $e (.; .hooks[$e.key] += $e.value)
+      --argjson turn "${turn:-null}" --argjson sub "${sub:-null}" --argjson more "$more" '
+      reduce ($ask, $rule, $turn, $sub | select(. != null) | .hooks | to_entries[]) as $e (.; .hooks[$e.key] += $e.value)
       + $more' <<< "$hooks" 2>/dev/null) && [ -n "$both" ]; then
     hooks=$both
   else
-    hooks=$(hooks_join "$ask" "$rule" "$turn")
+    hooks=$(hooks_join "$ask" "$rule" "$turn" "$sub")
     if [ -n "$hooks" ]; then hooks="{\"hooks\":{$hooks},${more#\{}"; else hooks=$more; fi
   fi
   PROFILE_ARGS+=("--settings=$hooks")
 }
 
 # Join the hooks of the objects given, each one line, {"hooks":{...}}, as
-# ask_hooks, rule_hooks and turn_hooks print them, without jq, into what goes
-# inside one hooks object: each event once, in the order the objects first
-# give it, with the groups each object gives it one after another, as the
-# rules hook's and the turn hooks' PreToolUse. An empty one gives nothing.
+# ask_hooks, rule_hooks, turn_hooks and subagent_hooks print them, without
+# jq, into what goes inside one hooks object: each event once, in the order
+# the objects first give it, with the groups each object gives it one after
+# another, as the rules hook's and the turn hooks' PreToolUse. An empty one
+# gives nothing.
 # It finds where an event's list of groups ends by the `],"` after it, which
 # no string in such an object holds, since json_str puts a \ before each "
 # in one, and no group either, since each group ends with its list of hooks,
@@ -943,18 +948,39 @@ task_bases() {
 
 # What the current `task start` is in the middle of making, so that it can be
 # removed if the run fails or is interrupted. Empty when nothing is half-made.
+# A run that makes several tasks, as task pickup makes one for each slice of
+# a stack, keeps each task made before the current one in UNDO_DONE, a line
+# each: its folder, its branch and its repos, separated by the unit
+# separator.
 UNDO_DIR='' UNDO_BRANCH=''
 MADE=()   # the repos a worktree has been started in
+UNDO_DONE=()
 
-# Remove a half-made task. The task folder and the branch did not exist before
-# the run (task_start and task_new check both), so this never removes
-# someone's work. A researched card's research task has no branch to
-# delete.
+# Remove a half-made task, and each task made before it in the same run
+# (UNDO_DONE). The task folder and the branch did not exist before the run
+# (task_start and task_new check both, as task_pickup does for each), so
+# this never removes someone's work. A researched card's research task has
+# no branch to delete.
 task_undo() {
-  local tdir=$UNDO_DIR branch=$UNDO_BRANCH repo
+  local tdir=$UNDO_DIR branch=$UNDO_BRANCH done line parts
   [ -n "$tdir" ] || return 0
   UNDO_DIR=''
-  for repo in ${MADE[@]+"${MADE[@]}"}; do
+  task_unmake "$tdir" "$branch" ${MADE[@]+"${MADE[@]}"}
+  for line in ${UNDO_DONE[@]+"${UNDO_DONE[@]}"}; do
+    parts=()
+    while IFS= read -r -d $'\x1f' done; do parts+=("$done"); done <<< "$line"$'\x1f'
+    task_unmake ${parts[@]+"${parts[@]}"}
+  done
+  UNDO_DONE=()
+}
+
+# Remove one task task_make made: each repo's worktree in it, and the branch
+# in each, then the folder.
+#   task_unmake <the task's folder> <branch, or ''> <repo>...
+task_unmake() {
+  local tdir=$1 branch=$2 repo
+  shift 2
+  for repo in "$@"; do
     git -C "$repo" worktree remove --force "$tdir/${repo##*/}" >/dev/null 2>&1 || true
     [ -z "$branch" ] || git -C "$repo" branch -q -D "$branch" >/dev/null 2>&1 || true
   done
@@ -971,11 +997,18 @@ task_undo() {
 # worktree is on the branch given, new from that ref, or with none, detached
 # at it, as a researched card's research task is. From here until the caller turns it
 # off, with UNDO_DIR='' and `trap - EXIT INT TERM`, any failure or
-# interruption removes what was made (task_undo).
+# interruption removes what was made (task_undo). Called again before then,
+# as task pickup does for each slice of a stack, it keeps the task made
+# before in UNDO_DONE, so that the undo removes that one too.
 #   task_make <the task's folder> <branch, or ''> <repo>...
 task_make() {
-  local tdir=$1 branch=$2 repo base i=0
+  local tdir=$1 branch=$2 repo base i=0 line
   shift 2
+  if [ -n "$UNDO_DIR" ]; then
+    line="$UNDO_DIR"$'\x1f'"$UNDO_BRANCH"
+    for repo in ${MADE[@]+"${MADE[@]}"}; do line="$line"$'\x1f'"$repo"; done
+    UNDO_DONE+=("$line")
+  fi
   MADE=() UNDO_DIR=$tdir UNDO_BRANCH=$branch
   trap task_undo EXIT
   trap 'exit 130' INT

@@ -869,6 +869,47 @@ kill t3' ] || fail "the close herdr-core was given did not wait for the build ag
   [ "$(grep -c '' "$TMP/hc-runs.jsonl")" = 1 ] || fail "started something for a tab it cannot close: $(cat "$TMP/hc-runs.jsonl")"
 }
 
+# With --detach, as the card list's Close runs it on the row of a card whose
+# build agent is overdue, its own turn ended while the first of the
+# subagents it started has run for 30 minutes, as when one has hung
+# (agents.sh), the agent is put away at once, in the same run, as one whose
+# turn has ended: hc says it is working, and the subagent's tool calls keep
+# the turn hooks' file at go, for as long as it hangs, so a close left to
+# herdr-core would wait on it for ever. Under 30 minutes, while it is
+# delegating, the close is left to herdr-core, as for any turn that goes on.
+# Before this change it was left to herdr-core past 30 minutes too, where it
+# waited for as long as the subagent hung.
+case_task_close_detach_puts_an_overdue_agent_away_at_once() {
+  close_demo idle
+  close_row build done review
+  local d out
+  d=$(sub_dir demo ABC-122 build)
+  mkdir -p "$d"
+  turn_at ABC-122 build go t3
+  printf 'stop %s t3\n' "$(date +%s)" > "$d/turn"
+  printf 'ocnus-defects %s t3\n' "$(($(date +%s) - 1740))" > "$d/agent.a1"
+  out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-122 --detach 2>&1) || fail "task close --detach exited non-zero at 29 minutes: $out"
+  [ -n "$(close_run ABC-122 build)" ] || fail "did not leave the close of a delegating agent to herdr-core: $(cat "$TMP/hc-runs.jsonl" 2>&1) $out"
+  ! grep -Eq '^(send|kill) |^app do ' "$TMP/hc-calls.log" || fail "ended something of a delegating agent's: $(hc_calls)"
+  # Past 30 minutes.
+  printf 'ocnus-defects %s t3\n' "$(($(date +%s) - 1860))" > "$d/agent.a1"
+  close_term t3 shell after-send
+  : > "$TMP/hc-calls.log"; rm -f "$TMP/hc-runs.jsonl"
+  out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-122 --detach 2>&1) || fail "task close --detach exited non-zero at 31 minutes: $out"
+  [ "$(close_order t3)" = 'get t3 --json
+send t3 /exit
+get t3 --json
+app do tab.close {"id":"tb-abc-122-x"}
+kill t3' ] || fail "did not send /exit to the overdue agent at once, wait for its shell, then close the task's tab: $(close_order t3)"
+  ! grep -Eq '^(wait|run) ' "$TMP/hc-calls.log" && [ ! -s "$TMP/hc-runs.jsonl" ] ||
+    fail "waited, or started something in herdr-core, for an overdue agent: $(hc_calls)"
+  close_left_the_rest build
+  case $out in
+    *"Putting away ABC-122's build session"*"/exit"*"closing abc-122-x"*"Put away ABC-122's build session") ;;
+    *) fail "did not say what it did: $out" ;;
+  esac
+}
+
 # --- tasks: parking a card once its agent asks the human --------------------
 
 # The sessions the parking cases record, as `task new` and `task build`

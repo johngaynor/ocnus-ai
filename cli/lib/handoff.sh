@@ -1034,12 +1034,15 @@ stand_sql() {
 #   - none, at start: the card is held, approved with its work not started,
 #     whatever the agent of its write-up phase is doing
 #   - needs-human  its agent is blocked on a prompt in its tab
+#   - working      its agent waits on subagents it runs in the background
+#                  (delegating, in agents.sh)
 #   - stuck        its agent has any other state, as the log says it: it hit
 #                  an error, stopped without handing off, had its question
-#                  dismissed, is not running, can't be read or is still
-#                  working 10 minutes after it asked, or a pull request of
-#                  the card's is closed, in conflict or unwatched; or its
-#                  step failed
+#                  dismissed, is not running, can't be read, is still
+#                  working 10 minutes after it asked or waits on a subagent
+#                  that has run for 30 minutes (overdue, in agents.sh), or a
+#                  pull request of the card's is closed, in conflict or
+#                  unwatched; or its step failed
 #   - ready        it waits on the human at pr, and ocnus's watch says its
 #                  pull requests are ready to merge (the agents table's ready)
 #   - needs-human  it waits on the human
@@ -1061,6 +1064,7 @@ counts_sql() {
       select stand,
         case when stand = 'start' then null
           when doing = 'blocked' then 'needs-human'
+          when doing = 'delegating' then 'working'
           when doing is not null or status = 'failed' then 'stuck'
           when status = 'needs-human' and stand = 'pr' and ready = 1 then 'ready'
           when status = 'needs-human' then 'needs-human'
@@ -1100,10 +1104,10 @@ counts_none() {
 }
 
 # What the card list in Herdr shows of each card, for the list's JSON: SQL
-# for the table shows (card, stand, running, parked, word, mark, need, waits,
-# close, closing), a row for each card of the space <space>. It reads the
-# tables latest and agents, as counts_sql does, and the card list draws it,
-# holding no rules of its own.
+# for the table shows (card, stand, running, parked, word, label, mark, need,
+# waits, close, closing), a row for each card of the space <space>. It reads
+# the tables latest and agents, as counts_sql does, and the card list draws
+# it, holding no rules of its own.
 #
 # stand is the step the card stands on (stand_sql). running is 1 while a tab
 # ocnus opened for the card is open for the phase going on: the tab its
@@ -1123,9 +1127,11 @@ counts_none() {
 # word is the card's status in the list, the first of these that holds, with
 # its mark, the colour the counts give it, and its need, its place in the
 # order of need, from 0, the most urgent:
-#   Stuck       stuck        0  its agent has any state but blocked or asked,
-#                               as the log says it, one that can't be read
-#                               among them, or its step failed
+#   Stuck       stuck        0  its agent has any state but blocked, asked or
+#                               delegating, as the log says it, one that
+#                               can't be read and overdue, a subagent that
+#                               has run for 30 minutes (agents.sh), among
+#                               them, or its step failed
 #   Permission  needs-human  1  its agent is blocked on a permission prompt
 #   Approve?    needs-human  1  breakdown, or quick for a quick card, asks
 #                               the human to approve the card
@@ -1140,12 +1146,20 @@ counts_none() {
 #                               the slice below to open (pr waiting), which
 #                               is no question to the human, whether it is
 #                               parked, as a wait parks it, or running
+#   Delegating  working      3  it is running, and its agent has ended its
+#                               turn to wait on subagents it runs in the
+#                               background (delegating, in agents.sh)
 #   Working     working      3  it is running
 # A card none of these holds for is not running, and its word, mark and need
 # are null. waits is the slice below a Waiting card waits on, as the stacks
 # table names it (stack_below_sql, in stack.sh), and null for any other
 # card. An approval and a merge are told as `task asks` tells them
 # (ask_kind_sql, in asks.sh).
+#
+# label is what the card list shows first under the card's title: its
+# agent's label while it is Delegating, naming the subagents it waits on, as
+# "running ocnus-defects", whose time is the agent's for, and null for any
+# other word.
 #
 # close is 1 when the card list offers Close on the card's row, which puts
 # its agent's session away (`task close --detach`, in close.sh): the card is
@@ -1154,34 +1168,39 @@ counts_none() {
 # is Stuck, but for an agent that can't be read, which ocnus cannot tell is
 # safe to end, or its agent's turn has ended there, idle or done, as while its
 # pull requests wait on the human to merge them, or no agent runs there, or a
-# close already waits for it. closing is 1 while such a close waits in
-# herdr-core for the agent's turn to end (the agents table's closing), when
-# the card list's Close reads Closing….
+# close already waits for it. A Delegating card has no Close, as a Working
+# one has none, since hc says its agent is working. closing is 1 while such
+# a close waits in herdr-core for the agent's turn to end (the agents
+# table's closing), when the card list's Close reads Closing….
 #   cards_sql <space>
 cards_sql() {
   printf "shows as (
       select card, stand, running, parked, word,
+        case when word = 'Delegating' then said end as label,
         case when word is null then null when word = 'Stuck' then 'stuck'
-          when word in ('Working', 'Waiting') then 'working' when word = 'Merge?' and ready = 1 then 'ready'
+          when word in ('Working', 'Waiting', 'Delegating') then 'working' when word = 'Merge?' and ready = 1 then 'ready'
           else 'needs-human' end as mark,
         case word when 'Stuck' then 0 when 'Permission' then 1 when 'Approve?' then 1
-          when 'Asking' then 1 when 'Merge?' then 2 when 'Waiting' then 3 when 'Working' then 3 end as need,
+          when 'Asking' then 1 when 'Merge?' then 2 when 'Waiting' then 3 when 'Delegating' then 3
+          when 'Working' then 3 end as need,
         case when word = 'Waiting' then below end as waits,
         coalesce(running and ((word = 'Stuck' and coalesce(doing, '') <> 'unread')
           or seen in ('idle', 'done', 'none') or closing), 0) as close,
         closing
       from (
         select *,
-          case when (doing is not null and doing not in ('blocked', 'asked')) or status = 'failed' then 'Stuck'
+          case when (doing is not null and doing not in ('blocked', 'asked', 'delegating')) or status = 'failed' then 'Stuck'
             when doing = 'blocked' and prompt = 'permission' then 'Permission'
             when asked = 'approval' then 'Approve?'
             when doing = 'blocked' or asked = 'choice' then 'Asking'
             when asked = 'merge' then 'Merge?'
             when status = 'waiting' then 'Waiting'
+            when doing = 'delegating' and running then 'Delegating'
             when running then 'Working' end as word
         from (
           select latest.card as card, stand, status, coalesce(ready, 0) as ready,
             json_extract(agent, '\$.state') as doing, json_extract(agent, '\$.kind') as prompt,
+            json_extract(agent, '\$.label') as said,
             case when status = 'needs-human' then %s end as asked,
             case when status = 'waiting' then %s end as below,
             coalesce(seen, 'closed') as seen, coalesce(closing, 0) <> 0 as closing,
@@ -1199,8 +1218,9 @@ cards_sql() {
 # card's total as tokens and cost, each null when nothing is recorded, and
 # partial, true when a step of the card is not recorded; what the card list
 # in Herdr shows of it, its stand, running, parked, word, mark and need, the
-# slice below a Waiting card waits on, waits, and whether its row has Close
-# and a close waits for it, close and closing (cards_sql);
+# label under its title, the slice below a Waiting card waits on, waits, and
+# whether its row has Close and a close waits for it, close and closing
+# (cards_sql);
 # whether its agent is out of date, outdated, true when an agent in its tab
 # started before its phase's profile last changed (agents_table), which the
 # plain list says after where the card stands, as `, out of date`;
@@ -1232,7 +1252,7 @@ log_cards() {
             'partial', json(case when t.missing > 0 then 'true' else 'false' end),
             'stand', s.stand, 'running', json(case when s.running then 'true' else 'false' end),
             'parked', json(case when s.parked then 'true' else 'false' end),
-            'word', s.word, 'mark', s.mark, 'need', s.need, 'waits', s.waits,
+            'word', s.word, 'mark', s.mark, 'need', s.need, 'label', s.label, 'waits', s.waits,
             'below', $(stack_below_sql "$name" latest.card),
             'close', json(case when s.close then 'true' else 'false' end),
             'closing', json(case when s.closing then 'true' else 'false' end),

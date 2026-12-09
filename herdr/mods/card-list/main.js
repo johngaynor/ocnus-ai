@@ -33,7 +33,7 @@
 // it empty. search.js says which rows a search shows, a matching card with
 // the rows that place it, and marks the ones that match, which are drawn
 // with a border. The list narrows what it draws each time, so it holds as
-// the list updates, and the toggle's counts stay every card's. Escape in the
+// the list updates, and the toggle's counts stay as they were. Escape in the
 // box, or its ×, empties it.
 //
 // A click on a running card's row sets Herdr's shared value `ocnus.open` to
@@ -64,8 +64,9 @@
 // listed for a space that `task ls` could not list. Machines is one list of
 // every space's cards, each row with its space before its ID, so that a
 // machine's cards from every space come together under its head, with why
-// a space's cards could not be listed above them. The toggle's counts are
-// the sums.
+// a space's cards could not be listed above them. The toggle's counts for
+// Agents and Linear are the sums, and Machines counts each machine once,
+// however many spaces it holds cards in.
 // Start, Pick up, Take and Close act in the card's own space, and Start runs
 // `task new` with --no-focus, so that Herdr keeps showing the Dashboard, as
 // Pick up and Take run `task pickup`, and as a parked card is resumed. A
@@ -80,7 +81,7 @@ import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { exec, spaces, panes, terminals, notify, theme, window, checking, appHome, shared, setShared, run, layout } from "herdr";
 import { idOrder, agentOrder } from "./order.js";
 import { narrowAgents, narrowLinear } from "./search.js";
-import { machineRows } from "./machines.js";
+import { machineRows, machineCount } from "./machines.js";
 import { commands, opened } from "./show.js";
 
 // How often to see whether another space is showing, or Herdr's tabs in it
@@ -156,7 +157,8 @@ const colors = (t) => ({ stuck: t.ansi1, "needs-human": t.ansi3, ready: t.ansi2,
 // not running, whose agent is out of date, ABC-31, whose agent can't be
 // read, and ABC-23, parked, which is not running and has a row, ABC-16,
 // parked too, whose pr step waits for the pull request of ABC-15, the slice
-// below, and ABC-30, on research, the first step. The cards
+// below, ABC-30, on research, the first step, and ABC-32, Delegating,
+// whose agent's label is on the line under its title. The cards
 // give a card being started, a held card in Todo and one in Backlog, which
 // is not approved yet, an approved card in grey, one a team's map keeps in
 // Backlog, which has no Start, a running parent, a parent with no agent that
@@ -196,6 +198,9 @@ const SAMPLE_LOG = {
       for: "2h 10m", agent: null, tokens: { total: 2300000, short: "2.3M" }, close: false, closing: false },
     { card: "ABC-16", stand: "pr", running: false, parked: true, below: "ABC-15", word: "Waiting", mark: "working", need: 3,
       waits: "ABC-15", for: "12m 20s", agent: null, tokens: { total: 1500000, short: "1.5M" }, close: false, closing: false },
+    { card: "ABC-32", stand: "review", running: true, word: "Delegating", mark: "working", need: 3, for: "25m 10s",
+      label: "running ocnus-defects", agent: { state: "delegating", label: "running ocnus-defects", for: "3m 00s" },
+      tokens: { total: 1100000, short: "1.1M" } },
     { card: "ABC-30", stand: "research", running: true, word: "Working", mark: "working", need: 3, for: "2m 00s",
       agent: null, tokens: { total: 0, short: "0" }, close: true, closing: true },
     { card: "ABC-5", stand: "pr", running: true, word: "Working", mark: "working", need: 3, for: "40s", agent: null, tokens: null },
@@ -234,6 +239,7 @@ const SAMPLE_CARDS = {
         stack: { below: "ABC-9", inGitHubStack: null, changeComing: true, canMerge: false } }),
       sampleCard("ABC-17", "Retry failed Linear sync"),
       sampleCard("ABC-31", "Say when an agent can't be read"),
+      sampleCard("ABC-32", "Show an agent that waits on its subagents"),
       sampleCard("ABC-14", "Coach price snapshot importer"),
       sampleCard("ABC-23", "Resume a parked card"),
       sampleCard("ABC-27", "Export the hand-off log", { holder: sampleHolder("mac-b", false, "build") }),
@@ -396,15 +402,18 @@ function parentLine(k) {
 // The row of a running or parked card: its ID and title, with the line
 // about its parent when `withParent`, whether its agent is out of date, the
 // label of an agent that can't be read, which says what the human can do,
-// and its steps, word, time and tokens, as the log gives them, and for a
-// card whose pr step waits for the pull request of the slice below,
-// Waiting, the slice the log says it waits on, as `waiting on ABC-15's pull
-// request` under its title. `k` is the card as `task ls` lists it, or null.
-// A parked card's row resumes it before it opens it (openRow).
+// the label the log gives it to show under its title, as "running
+// ocnus-defects" for a Delegating card, whose time is the row's, and its
+// steps, word, time and tokens, as the log gives them, and for a card whose
+// pr step waits for the pull request of the slice below, Waiting, the slice
+// the log says it waits on, as `waiting on ABC-15's pull request` under its
+// title. `k` is the card as `task ls` lists it, or null. A parked card's row
+// resumes it before it opens it (openRow).
 function runningRow(c, k, steps, withParent) {
   return {
     id: c.card, title: k?.title ?? "", parent: withParent && k ? parentLine(k) : null, outdated: c.outdated === true,
     unread: typeof c.unread === "string" ? c.unread : null,
+    label: typeof c.label === "string" && c.label ? c.label : null,
     waiting: typeof c.waits === "string" && c.waits ? `waiting on ${c.waits}'s pull request` : null,
     steps, at: steps.indexOf(c.stand), box: c.mark ?? null, tip: c.stand ?? "",
     word: c.word ?? "", tone: c.mark ?? null,
@@ -589,10 +598,11 @@ function openCards(got) {
 // `found`, the space, or why it is not known; `got`, its cards as `task ls`
 // lists them, with this machine's name, or what it said; and `log`, what
 // `task log` gives, or what it said. Each view is { rows } or { line }, the
-// one line that stands in their place, and counts are how many cards each
-// side of the toggle has: the running cards, and the open ones in Linear
-// and in Machines, or null when they are not known. Machines stands as
-// Linear does, with the same line when Linear has one.
+// one line that stands in their place, and counts are what each side of the
+// toggle shows: how many cards are running, how many are open in Linear,
+// and how many machines hold an open card in Machines, without No machine,
+// as machines.js counts them, or null when they are not known. Machines
+// stands as Linear does, with the same line when Linear has one.
 function shape(folder, found, got, log) {
   const line = (text, error = false) => ({ line: text, error });
   const counts = { agents: null, linear: null, machines: null };
@@ -604,7 +614,10 @@ function shape(folder, found, got, log) {
   if (found.error) return { space: null, counts, ...all(line(found.error, true)) };
   const cards = openCards(got);
   const listed = new Map(cards.map((k) => [k.id.toUpperCase(), k]));
-  if (got?.statuses) counts.linear = counts.machines = cards.length;
+  if (got?.statuses) {
+    counts.linear = cards.length;
+    counts.machines = machineCount(cards);
+  }
   let agents;
   if (!log) agents = line(READING);
   else if (log.error) agents = line(log.error, true);
@@ -640,7 +653,10 @@ function shape(folder, found, got, log) {
 // list of every space's open cards, each with its space, so that each
 // machine's cards from every space come under one head, after a line for
 // each space whose cards could not be listed, which says why. The toggle's
-// counts are the sums of the spaces' counts that are known.
+// counts for Agents and Linear are the sums of the spaces' counts that are
+// known, and Machines counts the machines that hold an open card in any
+// space whose count is known, each machine once, however many spaces it
+// holds cards in, so it is no sum.
 function board(listed, got, log) {
   const line = (text, error = false) => ({ line: text, error });
   const counts = { agents: null, linear: null, machines: null };
@@ -649,10 +665,12 @@ function board(listed, got, log) {
   }
   const mine = (read, name) => (read?.parts ? read.parts.find((p) => p?.space === name) ?? null : read);
   const each = listed.map((s) => ({ space: s.name, ...shape(s.folder, { space: s.name }, mine(got, s.name), mine(log, s.name)) }));
-  for (const name of ["agents", "linear", "machines"]) {
+  for (const name of ["agents", "linear"]) {
     const known = each.map((s) => s.counts[name]).filter((n) => n !== null);
     if (known.length) counts[name] = known.reduce((a, b) => a + b, 0);
   }
+  const counted = each.filter((s) => s.counts.machines !== null);
+  if (counted.length) counts.machines = machineCount(counted.flatMap((s) => openCards(mine(got, s.space))));
   // In place of every space's part: a read not done yet, or one that failed
   // as a whole.
   const whole = (read) => (!read ? line(READING) : read.error ? line(read.error, true) : null);
@@ -1167,10 +1185,11 @@ export default class CardList extends View {
     cx.notify();
   }
 
-  // The toggle, each side with how many cards it has, and the search box of
-  // the view that shows, with what that view lists as its placeholder while
-  // it is empty, and × to empty it while `query`, the search, is not. Escape
-  // in the box empties it too.
+  // The toggle, each side with its count, as shape() and board() give them:
+  // how many cards Agents and Linear have, and how many machines hold one in
+  // Machines. Then the search box of the view that shows, with what that view
+  // lists as its placeholder while it is empty, and × to empty it while
+  // `query`, the search, is not. Escape in the box empties it too.
   header(view, counts, query, t) {
     const side = (name, label, n) => h_flex().id(`card-list-${name}`).flex_none().h(26).px(12).gap(6).items_center()
       .rounded(7).text_size(12.5).font_semibold()
@@ -1291,20 +1310,21 @@ export default class CardList extends View {
   // drawn under the card it is built on starts further in, by its depth, and
   // is in all else the row it would be alone. The line under the title
   // starts with the label of its card's agent when it can't be read, which
-  // says what the human can do, then `out of date: ocnus task restart
-  // <space> <card>` when its card's agent is out of date, then whose pull
-  // request it waits on, as `waiting on ABC-15's pull request`, then the card
-  // it is built on when its row is not under that card's, as `on ABC-9`,
-  // then the line about its parent. Only a running or parked card's row has
-  // a click, which opens its agent, a parked card's once it has resumed it
-  // (openRow), and it is drawn selected while its agent is the one open. A
-  // parked card's row has no Close: the log gives it none. A row that
-  // matches the search has a border in the accent colour (search.js), which
-  // the rows shown with it do not.
+  // says what the human can do, or the label the log gives the card, as
+  // `running ocnus-defects` for a Delegating card, then `out of date: ocnus
+  // task restart <space> <card>` when its card's agent is out of date, then
+  // whose pull request it waits on, as `waiting on ABC-15's pull request`,
+  // then the card it is built on when its row is not under that card's, as
+  // `on ABC-9`, then the line about its parent. Only a running or parked
+  // card's row has a click, which opens its agent, a parked card's once it
+  // has resumed it (openRow), and it is drawn selected while its agent is
+  // the one open. A parked card's row has no Close: the log gives it none. A
+  // row that matches the search has a border in the accent colour
+  // (search.js), which the rows shown with it do not.
   row(r, key, space, open, starting, wide, t) {
     const word = colors(t)[r.tone] ?? t.dim;
     const end = v_flex().w(wide ? 96 : 60).flex_none().items_end().justify_center().text_size(11.5).text_color(t.dim);
-    const under = [r.unread, r.outdated ? `out of date: ocnus task restart ${space} ${r.id}` : null, r.waiting ?? null,
+    const under = [r.unread, r.label, r.outdated ? `out of date: ocnus task restart ${space} ${r.id}` : null, r.waiting ?? null,
       r.on ? `on ${r.on}` : null, r.parent].filter(Boolean).join(" · ");
     return h_flex().id(key).flex_none().min_h(36).px(10).py(4).gap(10).items_center().rounded(8)
       .when(Boolean(r.hit), (el) => el.border_1().border_color(t.accent))

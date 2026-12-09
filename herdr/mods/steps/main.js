@@ -12,7 +12,8 @@
 // `task log` says a card's agent is stuck or has stopped, or that a pull
 // request of the card's has no agent to wake or nothing is watching them,
 // that shows in place of where the card stands in the list, and on a line
-// after its steps.
+// after its steps, standing out. So does what subagents an agent waits on
+// while they run in the background, which does not stand out.
 //
 // While the Dashboard shows, a Herdr space of its own whose folder `ocnus
 // space ls --json` gives under the key dashboard, the list has every space's
@@ -40,8 +41,9 @@ const CARD = /^[A-Za-z][A-Za-z0-9]*-[0-9]+$/;
 // of them open, so a mistake in a row fails the check: the Dashboard's list
 // of cards, of two spaces and one that could not be read, and a card's
 // steps, with the way back from one to the other. Their agents are one
-// blocked, one whose pull requests nothing is watching, and one whose pull
-// request is in conflict with no agent running.
+// blocked, one whose pull requests nothing is watching, one that waits on a
+// subagent it runs in the background, and one whose pull request is in
+// conflict with no agent running.
 const SAMPLE_CARDS = {
   spaces: [{
     space: "demo",
@@ -55,7 +57,11 @@ const SAMPLE_CARDS = {
     ],
   }, {
     space: "other",
-    cards: [{ card: "XYZ-1", state: "define done, then plan", waiting: null, for: "5m 10s" }],
+    cards: [
+      { card: "XYZ-2", state: "build done, then review", waiting: null, for: "25m 10s",
+        agent: { state: "delegating", kind: null, tab: "xyz-2-a-card", label: "running ocnus-defects", for: "3m 00s", seconds: 180, pulls: [] } },
+      { card: "XYZ-1", state: "define done, then plan", waiting: null, for: "5m 10s" },
+    ],
   }, {
     space: "notes",
     error: "could not read the hand-offs in the store. It may not be ocnus's store.",
@@ -296,13 +302,14 @@ export default class Steps extends View {
   }
 
   // One card of the list: its ID and how long it has stood where it is,
-  // then where that is. When its agent is stuck or has stopped, that is shown
-  // in their place. A card waiting on the human stands out, and so does one
-  // whose agent is stuck. A click shows its steps. `space`: the card's space,
-  // on the Dashboard, or null.
+  // then where that is. When `task log` says what its agent is doing, that is
+  // shown in their place. A card waiting on the human stands out, and so does
+  // one whose agent is stuck, but not one whose agent waits on subagents it
+  // runs in the background, which is working (delegating). A click shows its
+  // steps. `space`: the card's space, on the Dashboard, or null.
   card(c, i, t, space = null) {
     const agent = c.agent ?? null;
-    const out = Boolean(c.waiting || agent);
+    const out = Boolean(c.waiting || (agent && agent.state !== "delegating"));
     return v_flex().id(space ? `card-${space}-${i}` : `card-${i}`).flex_none().px(8).py(4).gap(1).rounded(8)
       .hover((el) => el.bg(t.hover))
       .on_click((_e, cx) => this.pick(c.card, space, cx))
@@ -314,13 +321,16 @@ export default class Steps extends View {
         .child((agent ? agent.label : c.state) ?? ""));
   }
 
-  // What the card's agent is doing now, when it is stuck or has stopped: a
-  // line after its steps, as `task log` ends a card's log with `now:`.
+  // What the card's agent is doing now, when `task log` says: a line after
+  // its steps, as `task log` ends a card's log with `now:`. It stands out
+  // when the agent is stuck or has stopped, but not when it waits on
+  // subagents it runs in the background (delegating).
   now(agent, t) {
+    const out = agent.state !== "delegating";
     return h_flex().id("now").flex_none().px(8).py(4).gap(8).items_center()
       .child(div().w(38).flex_none().text_size(11.5).text_color(t.dim).child("now"))
-      .child(div().flex_1().min_w(0).whitespace_normal().text_color(t.blocked).child(agent.label ?? ""))
-      .child(div().flex_none().text_size(11.5).text_color(t.blocked).child(agent.for ?? ""));
+      .child(div().flex_1().min_w(0).whitespace_normal().text_color(out ? t.blocked : t.foreground).child(agent.label ?? ""))
+      .child(div().flex_none().text_size(11.5).text_color(out ? t.blocked : t.dim).child(agent.for ?? ""));
   }
 
   // The way from a card chosen from the list back to the list.

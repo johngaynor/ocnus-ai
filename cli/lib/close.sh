@@ -159,11 +159,15 @@ terminal_doing() {
 # $3 of the space $2 in the phase $4 says for that terminal, no earlier than
 # hc says its status last changed (turn_over, in turns.sh): Claude Code says
 # working for as long as a background shell its session started still runs,
-# even once the turn that started it has ended. A terminal that reports no
-# status is idle, not unknown, when the card's own agent is at rest there,
-# as its turn hooks say (turn_rest, in turns.sh), since Herdr may report no
-# status for it. Another terminal of the tab, whose agent wrote no stop of
-# its own, is read as hc says.
+# even once the turn that started it has ended. So it is idle too once that
+# agent is overdue, its own turn ended while the first subagent it started
+# has run for 30 minutes, as when one has hung (subagents_overdue, in
+# subagents.sh): Claude Code says working while it runs, and its tool calls
+# write go in that turn file. A terminal that reports no status is idle, not
+# unknown, when the card's own agent is at rest there, as its turn hooks say
+# (turn_rest, in turns.sh), since Herdr may report no status for it. Another
+# terminal of the tab, whose agent wrote no stop of its own, is read as hc
+# says.
 #   close_doing <terminal> <space> <card ID, in upper case> <write-up | build>
 close_doing() {
   local out=''
@@ -187,7 +191,9 @@ close_doing_in() {
     out=unknown
   doing=${out%% *} ms=${out#"$doing"} ms=${ms# }
   [ -n "$doing" ] || doing=unknown
-  if [ "$doing" = working ] && turn_over "$3" "$4" "$5" "$2" "$ms"; then doing=idle; fi
+  if [ "$doing" = working ]; then
+    if turn_over "$3" "$4" "$5" "$2" "$ms" || subagents_overdue "$3" "$4" "$5" "$2" "$ms"; then doing=idle; fi
+  fi
   if [ "$doing" = unknown ] && turn_rest "$3" "$4" "$5" "$2" "$got"; then doing=idle; fi
   printf '%s\n' "$doing"
 }
@@ -415,8 +421,9 @@ close_wanted() {
 # card $4 of the space $3 in the phase $5, idle where hc says working once
 # its turn has ended since the card's latest hand-off, or where hc reports no
 # status while the card's own agent is at rest there, as the turn hooks tell
-# it (close_doing). Without them, working is working, and no status is not
-# known, as for ocnus's watch on the merges (merges.sh).
+# it, or once it is overdue, as the subagent hooks tell it (close_doing).
+# Without them, working is working, and no status is not known, as for
+# ocnus's watch on the merges (merges.sh).
 #   end_agent <terminal> [nowait] [<space> <card ID, in upper case> <write-up | build> [<the question's id> <the other close's name>]]
 end_agent() {
   local t=$1 nowait=${2:-} space=${3:-} card=${4:-} phase=${5:-} asked=${6:-} other=${7:-} doing='' said=0 n=0 sender='' sent=0 gone=0 out='' kept=''
