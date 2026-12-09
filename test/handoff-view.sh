@@ -693,13 +693,35 @@ case_log_shows_an_agent_that_is_not_running() {
   herdr_tabs ABC-122:
   out=$("$E" task log demo ABC-122 --json); j_is .agent.state 'not running'
   # Something other than its shell is running there but reports no status, as
-  # an agent that never reported does: what it is doing is not known, so
-  # nothing is said about it.
+  # an agent that never reported does: what it is doing is not known, so its
+  # agent can't be read, and the log says what the human can do.
+  local going="agent can't be read: look in its tab, or end what runs there, then run: ocnus task resume demo ABC-122"
+  local asked="agent can't be read: answer it in its tab, or end what runs there so ocnus can resume it with your answer"
   herdr_tabs ABC-122:t1
   hc_term t1 none
-  out=$("$E" task log demo ABC-122 --json); j_is .agent null
-  # A terminal hc cannot answer for says nothing either.
+  out=$("$E" task log demo ABC-122 --json)
+  j_is .agent.state unread; j_is .agent.tab ABC-122; j_is .agent.kind null; j_is .agent.label "$going"
+  out=$("$E" task log demo ABC-122) || fail "task log exited non-zero"
+  grep -Eq "^    now: $going, for [0-9]+d [0-9]{2}h\$" <<<"$(tail -n 1 <<<"$out")" ||
+    fail "the card's log does not end with its agent that can't be read: $out"
+  out=$("$E" task log demo) || fail "task log exited non-zero"
+  log_has "^ABC-122 +$going +for [0-9]+d [0-9]{2}h, tokens not recorded\$"
+  # A terminal hc cannot answer for can't be read either.
   herdr_tabs ABC-122:t7
+  out=$("$E" task log demo ABC-122 --json); j_is .agent.state unread; j_is .agent.label "$going"
+  # Waiting on its agent's question, as LAB-467 was: the human can answer it
+  # in its tab, or end what runs there.
+  put 2026-01-01T10:01:00Z plan needs-human
+  herdr_tabs ABC-122:t1
+  out=$("$E" task log demo ABC-122 --json); j_is .agent.state unread; j_is .agent.label "$asked"
+  out=$("$E" task log demo ABC-122) || fail "task log exited non-zero"
+  grep -Eq "^    now: $asked, for [0-9]+d [0-9]{2}h\$" <<<"$(tail -n 1 <<<"$out")" ||
+    fail "the card's log does not end with its agent that can't be read: $out"
+  # A step that failed, or a card approved and not yet started, waits on
+  # nothing its agent does, so nothing is said.
+  put 2026-01-01T10:02:00Z plan failed
+  out=$("$E" task log demo ABC-122 --json); j_is .agent null
+  put 2026-01-01T10:03:00Z breakdown done start
   out=$("$E" task log demo ABC-122 --json); j_is .agent null
   # After `task start`, the task's tab missing is the agent not running.
   put 2026-01-01T10:05:00Z breakdown done start
@@ -902,10 +924,11 @@ case_log_reads_agents_from_herdr_core() {
   hc_term t1 none '' shell
   open_then_closed ABC-122:t1
   j_is .agent.state 'not running'; j_is .agent.tab ABC-122
-  # A program other than its shell that reports nothing is not known.
+  # A program other than its shell that reports nothing can't be read.
   hc_term t1 none
   open_then_closed ABC-122:t1
-  j_is .agent null
+  j_is .agent.state unread; j_is .agent.tab ABC-122
+  closed_has "^ABC-122 +agent can't be read: look in its tab, .* +for \(time\), tokens not recorded\$"
   # Once the work has started, it is the task's tab, and the write-up
   # phase's is not looked at.
   put 2026-01-01T10:05:00Z breakdown done start
