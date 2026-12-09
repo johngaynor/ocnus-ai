@@ -35,18 +35,22 @@
 //
 // A click on a running card's row sets Herdr's shared value `ocnus.open` to
 // that card, which the opened agent shows on the right of the layout, and the
-// row is drawn selected while that value names it. A click on a parked
-// card's row runs `ocnus task resume <space> <card>` first, which opens its
-// tab and continues its agent's session there, and sets `ocnus.open` once
-// ocnus says it has, or shows a notification with what ocnus said when it
-// could not. A card not approved yet has Start, which runs `ocnus task new
-// <space> <card>` as the Cards panel's Start does. A row of Agents whose
-// card the log says can be closed has Close, which runs `ocnus task close
-// <space> <card> --detach` to put its agent's session away, and reads
-// Closing… while a close waits for the card. The row of a running card
-// whose agent the log says is out of date, as it started before its phase's
-// profile last changed, says so under its title, with the command that
-// starts it afresh, `ocnus task restart <space> <card>`.
+// row is drawn selected while that value names it. A click on a parked card's
+// row runs `ocnus task resume <space> <card>` first, which opens its tab and
+// continues its agent's session there, and sets `ocnus.open` once ocnus says
+// it has, or shows a notification with what ocnus said when it could not. A
+// card not approved yet has Start, which runs `ocnus task new <space> <card>`
+// as the Cards panel's Start does. A card that another machine has released
+// in Linear, as `task ls` says with its holder and the list's machine, has
+// Pick up in Start's place, which runs `ocnus task pickup <space> <card>`,
+// and one another machine holds has Take, which asks first, Take from
+// <machine>?, and only on a second click runs it with --take. A row of Agents
+// whose card the log says can be closed has Close, which runs `ocnus task
+// close <space> <card> --detach` to put its agent's session away, and reads
+// Closing… while a close waits for the card. The row of a running card whose
+// agent the log says is out of date, as it started before its phase's profile
+// last changed, says so under its title, with the command that starts it
+// afresh, `ocnus task restart <space> <card>`.
 //
 // While the Dashboard shows, a Herdr space of its own whose folder `ocnus
 // space ls --json` gives under the key dashboard, the list has every space:
@@ -56,15 +60,15 @@
 // or parked, and Linear has every space, with why its cards could not be
 // listed for a space that `task ls` could not list. The toggle's counts are
 // the sums.
-// Start and Close act in the card's own space, and Start runs `task new`
-// with --no-focus, so that Herdr keeps showing the Dashboard, and so does
-// the resume of a parked card. A click on a running or parked card's row
-// there sets `ocnus.open` too, and then shows the card's own space, where
-// the opened agent shows it, as a click on that space in the Ocnus spaces
-// panel does: with the commands show.js gives, a copy of that panel's own,
-// for the Herdr space at its folder, or once `ocnus space open` has opened
-// it when Herdr has none. No other click leaves the Dashboard, and no row
-// there is drawn selected.
+// Start, Pick up, Take and Close act in the card's own space, and Start runs
+// `task new` with --no-focus, so that Herdr keeps showing the Dashboard, as
+// Pick up and Take run `task pickup`, and as a parked card is resumed. A
+// click on a running or parked card's row there sets `ocnus.open` too, and
+// then shows the card's own space, where the opened agent shows it, as a
+// click on that space in the Ocnus spaces panel does: with the commands
+// show.js gives, a copy of that panel's own, for the Herdr space at its
+// folder, or once `ocnus space open` has opened it when Herdr has none. No
+// other click leaves the Dashboard, and no row there is drawn selected.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { exec, spaces, panes, terminals, notify, theme, window, checking, appHome, shared, setShared, run, layout } from "herdr";
@@ -86,6 +90,13 @@ const RESUME_TIMEOUT_MS = 60000;
 // task close --detach puts a session away at once, or leaves the wait to
 // herdr-core, and gives each agent it ends 30 seconds to exit.
 const CLOSE_TIMEOUT_MS = 120000;
+// task pickup reads the card in Linear, makes a research or build card's
+// task again from origin, writes Linear and reads it back, then opens the
+// card's tab, as task new does.
+const PICKUP_TIMEOUT_MS = 120000;
+// How long Take waits for its second click, reading Take from <machine>?,
+// before it reads Take again.
+const TAKE_MS = 5000;
 // How long after `space open` has answered a click on the Dashboard looks,
 // among Herdr's spaces, for the space it opened, to show it: a few frames,
 // as the Ocnus spaces panel waits for the same reason (see show.js).
@@ -113,6 +124,9 @@ const NOT_STARTED = new Set(["triage", "backlog"]);
 // step. Whether it is approved is task ls's waits, not its status, which a
 // team's map can put an unapproved card in or keep an approved one out of.
 const HELD_AT = "start";
+// How wide Pick up or Take may grow, as Take from <machine>? does: a longer
+// machine's name is cut short.
+const PICK_MAX_PX = 200;
 // How much further in a row of Agents starts for each level of its depth,
 // as order.js gives it: a level for each card its row is drawn under.
 const STACK_PX = 20;
@@ -132,12 +146,19 @@ const colors = (t) => ({ stuck: t.ansi1, "needs-human": t.ansi3, ready: t.ansi2,
 // can be closed and one whose close waits, a stack of three running cards,
 // ABC-17 built on ABC-12 and that on ABC-9, ABC-15, built on a card that is
 // not running, whose agent is out of date, and ABC-23, parked, which is not
-// running and has a row. The cards give a card being started, a held card in
-// Todo and one in Backlog, which is not approved yet, an approved card in
-// grey, one a team's map keeps in Backlog, which has no Start, a running
-// parent, a parent with no agent that is not in the list, a stack of two
-// slices, the lower one that can be merged now, and cards with no parent.
-const SAMPLE_STEPS = ["define", "plan", "breakdown", "start", "refresh", "build", "review", "pr"];
+// running and has a row, and ABC-30, on research, the first step. The cards
+// give a card being started, a held card in Todo and one in Backlog, which
+// is not approved yet, an approved card in grey, one a team's map keeps in
+// Backlog, which has no Start, a running parent, a parent with no agent that
+// is not in the list, a stack of two slices, the lower one that can be
+// merged now, and cards with no parent.
+// This machine is mac-a: of the cards another machine has in Linear, one
+// mac-b released, with Pick up, one mac-b holds, with Take, and one mac-c
+// holds whose Take waits on its second click, and one mac-a holds itself,
+// which has no button. Pick up and Take while their pickup runs are drawn
+// alone, after the lines, since in a row they would have every other Pick up
+// and Take wait.
+const SAMPLE_STEPS = ["research", "define", "plan", "breakdown", "start", "refresh", "build", "review", "pr"];
 const SAMPLE_LOG = {
   steps: SAMPLE_STEPS,
   cards: [
@@ -156,7 +177,7 @@ const SAMPLE_LOG = {
       agent: null, tokens: { total: 520000, short: "520k" }, close: true, closing: false },
     { card: "ABC-23", stand: "review", running: false, parked: true, word: "Asking", mark: "needs-human", need: 1,
       for: "2h 10m", agent: null, tokens: { total: 2300000, short: "2.3M" }, close: false, closing: false },
-    { card: "ABC-30", stand: "define", running: true, word: "Working", mark: "working", need: 3, for: "2m 00s",
+    { card: "ABC-30", stand: "research", running: true, word: "Working", mark: "working", need: 3, for: "2m 00s",
       agent: null, tokens: { total: 0, short: "0" }, close: true, closing: true },
     { card: "ABC-5", stand: "pr", running: true, word: "Working", mark: "working", need: 3, for: "40s", agent: null, tokens: null },
     { card: "ABC-19", stand: "pr", running: false, word: "Merge?", mark: "needs-human", need: 2, for: "2h 00m", agent: null, tokens: null },
@@ -168,9 +189,11 @@ const SAMPLE_LOG = {
 const SAMPLE_PARENT = { id: "ABC-30", title: "Vibe layout in Herdr", subIssues: 4, done: 0 };
 const SAMPLE_OTHER = { id: "ABC-8", title: "Sidebar polish", subIssues: 3, done: 1 };
 const sampleCard = (id, title, more = {}) => ({ id, title, url: "", parent: null, place: null, waits: false, held: false, waitsOn: [],
-  stack: null, ...more });
+  holder: null, stack: null, ...more });
+const sampleHolder = (machine, released, step) => ({ machine, released, at: "2026-12-08T09:30:00.000Z", step });
 const SAMPLE_CARDS = {
   space: "sample",
+  machine: "mac-a",
   statuses: [
     { name: "Backlog", type: "backlog", cards: [
       sampleCard("ABC-20", "Board keyboard nav"),
@@ -178,6 +201,7 @@ const SAMPLE_CARDS = {
       sampleCard("ABC-22", "Held cards show their blockers", { parent: SAMPLE_PARENT, place: 3 }),
       sampleCard("ABC-25", "Approved cards keep their place", { waits: true }),
       sampleCard("ABC-24", "Blocked cards say why", { held: true, waitsOn: [{ id: "ABC-9", title: "Space colors", status: { name: "In Review", type: "started" } }] }),
+      sampleCard("ABC-26", "Hand a card over", { holder: sampleHolder("mac-b", true, "plan") }),
     ] },
     { name: "Todo", type: "unstarted", cards: [
       sampleCard("ABC-11", "Space marks on the rail", { waits: true, held: true, waitsOn: [{ id: "ABC-9", title: "Space colors", status: { name: "In Review", type: "started" } }] }),
@@ -192,6 +216,9 @@ const SAMPLE_CARDS = {
       sampleCard("ABC-17", "Retry failed Linear sync"),
       sampleCard("ABC-14", "Coach price snapshot importer"),
       sampleCard("ABC-23", "Resume a parked card"),
+      sampleCard("ABC-27", "Export the hand-off log", { holder: sampleHolder("mac-b", false, "build") }),
+      sampleCard("ABC-28", "Card list sort order", { holder: sampleHolder("mac-c", false, "review") }),
+      sampleCard("ABC-29", "Machine names in Linear", { holder: sampleHolder("mac-a", false, "build") }),
     ] },
     { name: "In Review", type: "started", cards: [
       sampleCard("ABC-9", "Space colors in the sidebar", { parent: SAMPLE_OTHER, place: 1,
@@ -201,6 +228,11 @@ const SAMPLE_CARDS = {
   ],
 };
 const SAMPLE_STARTING = "sample/ABC-21";
+const SAMPLE_TAKING = "sample/ABC-28";
+const SAMPLE_PICKS = [
+  { id: "ABC-26", pick: { machine: "mac-b", released: true, at: "2026-12-08 09:30 UTC" } },
+  { id: "ABC-27", pick: { machine: "mac-b", released: false, at: "2026-12-08 09:30 UTC" } },
+];
 const SAMPLE_OPEN = { space: "sample", card: "ABC-14" };
 // Below them, both views of the Dashboard, with three spaces: the first with
 // a running card that can be closed and a card to start; the second with a
@@ -357,11 +389,32 @@ function stackLine(k) {
   return { stack: parts.length ? parts.join(" · ") : null, mergeNow: s.canMerge === true };
 }
 
+// When a machine last wrote a card's ocnus attachment in Linear, as `task
+// ls` gives it, to the minute, as "2026-12-08 14:02 UTC".
+function whenWritten(at) {
+  return typeof at === "string" && at.length >= 16 ? `${at.slice(0, 10)} ${at.slice(11, 16)} UTC` : "a time Linear did not say";
+}
+
+// The row `row` of a card that another machine has in Linear, as `task ls`
+// gives its holder `h`: its steps at the step of its newest hand-off,
+// Released, for one that machine has released, or Elsewhere, for one it
+// holds, and `pick`, which draws Pick up or Take in place of Start, with the
+// machine and when it last wrote the card's attachment.
+function awayRow(row, h, steps) {
+  const released = h.released === true;
+  const step = typeof h.step === "string" ? h.step : "";
+  return { ...row, at: steps.indexOf(step), box: null, tip: step, word: released ? "Released" : "Elsewhere", tone: null,
+    pick: { machine: h.machine, released, at: whenWritten(h.at) } };
+}
+
 // The row of a card in Linear, under its parent's row: `k` as `task ls`
 // lists it, with its status, `c` as the log gives it, or null for a card
-// with no hand-offs, and `place` its place among its parent's sub-issues,
-// undefined for a card with no parent.
-// The first that fits: a running or parked card's row; Held, with what it
+// with no hand-offs, `place` its place among its parent's sub-issues,
+// undefined for a card with no parent, and `me` this machine's name, as
+// `task ls` gives it, or null.
+// The first that fits: a running or parked card's row; Released, with Pick
+// up, or Elsewhere, with Take, for a card whose holder is another machine,
+// whatever its status, that machine's (awayRow); Held, with what it
 // waits on and no Start, whatever its status, its steps at HELD_AT once it
 // is approved, as its waits says, and none reached before; Not
 // started, with Start, for a card of a status of NOT_STARTED that nothing
@@ -369,10 +422,12 @@ function stackLine(k) {
 // write an approved card up again; else its steps and its word, or its
 // status in Linear in grey when it has none.
 // Each has its stack's line under its title, when it is in one.
-function linearRow(k, c, steps, place) {
+function linearRow(k, c, steps, place, me) {
   if (c?.running === true || c?.parked === true) return { ...runningRow(c, k, steps, false), place, ...stackLine(k) };
   const row = { id: k.id, title: k.title ?? "", parent: null, place, steps, time: null, tok: null, opens: false,
     ...stackLine(k) };
+  const h = k.holder;
+  if (h && typeof h.machine === "string" && h.machine !== me) return awayRow(row, h, steps);
   if (k.held === true) {
     const waits = (Array.isArray(k.waitsOn) ? k.waitsOn : []).map((w) => w?.id).filter(Boolean);
     const approved = k.waits === true;
@@ -408,7 +463,8 @@ function agentRows(log, listed) {
 // parent under a line of their own. A parent's row is its ID, its title, its
 // word when it is running or parked or "no agent", and how many of its
 // sub-issues have merged. A card that is a parent heads its own group alone.
-function linearRows(cards, log) {
+// `me` is this machine's name, as `task ls` gives it, or null.
+function linearRows(cards, log, me) {
   const logged = new Map(log.cards.filter((c) => typeof c?.card === "string").map((c) => [c.card.toUpperCase(), c]));
   const heads = new Set(cards.filter((k) => k.parent?.id).map((k) => String(k.parent.id).toUpperCase()));
   const groups = new Map();
@@ -436,13 +492,13 @@ function linearRows(cards, log) {
     const of = `${g.parent.id} ${g.parent.title ?? ""}`.trim();
     for (const k of g.kids) {
       const place = `${k.place ?? "?"}/${g.parent.subIssues ?? "?"}`;
-      rows.push({ ...linearRow(k, logged.get(k.id.toUpperCase()) ?? null, log.steps, place), of });
+      rows.push({ ...linearRow(k, logged.get(k.id.toUpperCase()) ?? null, log.steps, place, me), of });
     }
   }
   if (loose.length) {
     rows.push({ loose: true });
     for (const k of loose.sort((a, b) => idOrder(b.id, a.id))) {
-      rows.push(linearRow(k, logged.get(k.id.toUpperCase()) ?? null, log.steps, undefined));
+      rows.push(linearRow(k, logged.get(k.id.toUpperCase()) ?? null, log.steps, undefined, me));
     }
   }
   return rows;
@@ -450,10 +506,11 @@ function linearRows(cards, log) {
 
 // What each view shows of the space in `folder`, from what was read for it:
 // `found`, the space, or why it is not known; `got`, its cards as `task ls`
-// lists them, or what it said; and `log`, what `task log` gives, or what it
-// said. Each view is { rows } or { line }, the one line that stands in their
-// place, and counts are how many cards each side of the toggle has: the
-// running cards and the open ones, or null when they are not known.
+// lists them, with this machine's name, or what it said; and `log`, what
+// `task log` gives, or what it said. Each view is { rows } or { line }, the
+// one line that stands in their place, and counts are how many cards each
+// side of the toggle has: the running cards and the open ones, or null when
+// they are not known.
 function shape(folder, found, got, log) {
   const line = (text, error = false) => ({ line: text, error });
   const counts = { agents: null, linear: null };
@@ -484,7 +541,7 @@ function shape(folder, found, got, log) {
   else if (!log) linear = line(READING);
   else if (log.error) linear = line(log.error, true);
   else {
-    const rows = linearRows(cards, log);
+    const rows = linearRows(cards, log, typeof got.machine === "string" ? got.machine : null);
     linear = rows.length ? { rows } : line(NONE_OPEN);
   }
   return { space: found.space, counts, agents, linear };
@@ -570,6 +627,12 @@ export default class CardList extends View {
     this.starting = null; // the card whose `task new` is running, by its key (cardKey)
     this.closing = null; // the card whose `task close` is running, by its key
     this.resuming = null; // the card whose `task resume` is running, by its key
+    // The card whose `task pickup` is running, from Pick up or Take, by its
+    // key, and the card whose Take waits on its second click, the sample's
+    // under check, with when it was first clicked.
+    this.picking = null;
+    this.taking = checking() ? SAMPLE_TAKING : null;
+    this.takingAt = 0;
     this.opening = null; // the space whose `space open` is running, from a click on the Dashboard
     // Each close that `task close` did, by space and card (cardKey): { id,
     // at, again }, with when it was done and whether it was the run once
@@ -723,10 +786,11 @@ export default class CardList extends View {
     }
   }
 
-  // The space's open cards, under their statuses, or what `task ls` said.
+  // The space's open cards, under their statuses, with this machine's name,
+  // which tells the cards another machine holds, or what `task ls` said.
   // With null, every space's, for the Dashboard: { parts }, a part for each
-  // space, { space, statuses } or { space, error } with what `task ls --all`
-  // says for a space it could not list.
+  // space, { space, statuses, machine } or { space, error } with what `task
+  // ls --all` says for a space it could not list.
   async readList(space) {
     try {
       if (space === null) {
@@ -734,12 +798,12 @@ export default class CardList extends View {
         const all = r.code === 0 ? parse(r.stdout)?.spaces : null;
         if (!Array.isArray(all)) return { error: r.code === 0 ? OLD_CLI : failure(r, "ocnus task ls --all") };
         return { parts: all.map((p) => Array.isArray(p?.statuses)
-          ? { space: p.space, statuses: p.statuses }
+          ? { space: p.space, statuses: p.statuses, machine: p.machine ?? null }
           : { space: String(p?.space ?? ""), error: p?.error || "ocnus task ls failed" }) };
       }
       const r = await this.ocnus(["task", "ls", space, "--json"], { fallback: true, timeout: LIST_TIMEOUT_MS });
       const list = r.code === 0 ? parse(r.stdout) : null;
-      if (Array.isArray(list?.statuses)) return { statuses: list.statuses };
+      if (Array.isArray(list?.statuses)) return { statuses: list.statuses, machine: list.machine ?? null };
       return { error: r.code === 0 ? OLD_CLI : failure(r, "ocnus task ls") };
     } catch (e) {
       return { error: `Could not run ocnus: ${e?.message ?? e}` };
@@ -787,6 +851,58 @@ export default class CardList extends View {
       }
       if (failed !== null) notify({ title: `Could not start ${id}`, body: failed, level: "error" });
       this.starting = null;
+      cx.notify();
+      this.logAgain = true;
+      this.lookLog(cx);
+    });
+  }
+
+  // A click on Pick up, which picks the card up at once, or on Take: its
+  // first click asks, and turns the button into Take from <machine>? for
+  // TAKE_MS, and only a second click in that time takes the card.
+  pickClick(space, r, cx) {
+    const key = cardKey(space, r.id);
+    if (!r.pick.released && (this.taking !== key || Date.now() - this.takingAt >= TAKE_MS)) {
+      const at = Date.now();
+      this.taking = key;
+      this.takingAt = at;
+      cx.timer.after(TAKE_MS, (cx) => {
+        if (this.taking !== key || this.takingAt !== at) return;
+        this.taking = null;
+        cx.notify();
+      });
+      cx.notify();
+      return;
+    }
+    this.taking = null;
+    this.pickUp(space, r.id, !r.pick.released, cx);
+  }
+
+  // Runs `task pickup` for a card, with --take for one another machine holds
+  // and has not released, in its own space, one card at a time, as start()
+  // runs task new, with no fallback, since one that timed out may have
+  // opened the tab. On the Dashboard it runs it with --no-focus, so that the
+  // Dashboard stays. When it fails, a notification shows what ocnus said.
+  // Once it is done, the log is read again, and the cards at the next look:
+  // the card's tab is open, its row a running one, and Linear has it held
+  // by this machine.
+  pickUp(space, id, take, cx) {
+    if (this.picking) return;
+    this.picking = cardKey(space, id);
+    const stay = this.onDashboard() ? ["--no-focus"] : [];
+    cx.notify();
+    cx.spawn(async (cx) => {
+      let failed = null;
+      try {
+        const r = await this.ocnus(["task", "pickup", space, id, ...(take ? ["--take"] : []), ...stay],
+          { timeout: PICKUP_TIMEOUT_MS });
+        if (r.code !== 0) failed = said(r) || "ocnus task pickup failed";
+      } catch (e) {
+        failed = `Could not run ocnus: ${e?.message ?? e}`;
+      }
+      if (failed !== null) notify({ title: `Could not ${take ? "take" : "pick up"} ${id}`, body: failed, level: "error" });
+      this.picking = null;
+      this.cardsAt = 0;
       cx.notify();
       this.logAgain = true;
       this.lookLog(cx);
@@ -978,11 +1094,11 @@ export default class CardList extends View {
           .child("×"))));
   }
 
-  // The boxes of a card's steps, one for each step the log names, eight in
-  // all: those before the step it stands on as done, that step's in the
-  // colour of the card's mark, or in grey with none, and the rest empty, with
-  // the step's name in the tooltip. A card that stands on no step has empty
-  // boxes and no tooltip.
+  // The boxes of a card's steps, one for each step the log names, nine in
+  // all, from research to pr: those before the step it stands on as done,
+  // that step's in the colour of the card's mark, or in grey with none, and
+  // the rest empty, with the step's name in the tooltip. A card that stands
+  // on no step has empty boxes and no tooltip.
   bar(key, r, t) {
     const now = colors(t)[r.box] ?? t.muted;
     return h_flex().id(`${key}-steps`).flex_none().gap(3).items_center()
@@ -1004,6 +1120,34 @@ export default class CardList extends View {
       .when(!mine && !waiting, (el) => el.cursor_pointer().tooltip(`Start ${id}: open its tab with the agent running`)
         .hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.start(space, id, cx)))
       .child(mine ? "Starting…" : "Start");
+  }
+
+  // Pick up, on a row of Linear whose card another machine has released,
+  // and Take, on one another machine holds, in Start's place. One card is
+  // picked up at a time: it reads Picking up… or Taking… while its `task
+  // pickup` runs, and the others wait. Take reads Take from <machine>? while
+  // it waits on its second click (pickClick), cut short for a long name.
+  // Its tooltip names the machine and when it last wrote the card's
+  // attachment in Linear. `mine` says whether its card's pickup runs.
+  pickButton(space, r, t, mine = this.picking === cardKey(space, r.id)) {
+    const key = cardKey(space, r.id);
+    const p = r.pick;
+    const waiting = Boolean(this.picking) && !mine;
+    const asking = !p.released && this.taking === key;
+    const label = mine ? (p.released ? "Picking up…" : "Taking…")
+      : p.released ? "Pick up" : asking ? `Take from ${p.machine}?` : "Take";
+    const tip = p.released
+      ? `Released by ${p.machine} at ${p.at}. Pick up ${r.id}: hold it on this machine and open its tab with a fresh agent`
+      : asking ? `Click again to take ${r.id} from ${p.machine}: what ${p.machine} did after ${p.at} stays there`
+      : `Held by ${p.machine}, which last wrote it at ${p.at} and has not released it. Take ${r.id} from ${p.machine}, as from a machine that is lost: click twice`;
+    return h_flex().id(`card-list-pick-${space}-${r.id}`).h(24).flex_none().max_w(PICK_MAX_PX).px(10).gap(5).items_center()
+      .rounded(7).border_1().border_color(asking ? t.ansi3 : t.input).bg(t.raised).text_size(11.5).text_color(t.foreground)
+      .when(mine, (el) => el.text_color(t.muted)
+        .child(svg(SPINNER).size(10).flex_none().text_color(t.working).spin(900)))
+      .when(waiting, (el) => el.opacity(0.45))
+      .when(!mine && !waiting, (el) => el.cursor_pointer().tooltip(tip)
+        .hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.pickClick(space, r, cx)))
+      .child(div().min_w(0).truncate().child(label));
   }
 
   // Close, on a row of Agents whose card can be closed. One card closes at a
@@ -1032,8 +1176,9 @@ export default class CardList extends View {
   // A card's row: its place under its parent in Linear, its ID, its title
   // and, in Agents, the line under it, or in Linear its stack's line, green
   // when it can be merged now, its steps, its word, Close when its card can
-  // be closed, and at the end its time and tokens, Start, or what it waits
-  // on, which `wide` makes room for in Linear. In Agents, the row of a card
+  // be closed, and at the end its time and tokens, Start, Pick up or Take,
+  // or what it waits on, which `wide` makes room for in Linear, and which
+  // Take from <machine>? may grow past. In Agents, the row of a card
   // drawn under the card it is built on starts further in, by its depth, and
   // is in all else the row it would be alone. The line under the title
   // starts with `out of date: ocnus task restart <space> <card>` when its
@@ -1066,7 +1211,9 @@ export default class CardList extends View {
       .child(div().w(84).flex_none().truncate().text_size(12).text_color(word)
         .when(Boolean(r.tone), (el) => el.font_semibold()).child(r.word))
       .when(r.close, (el) => el.child(this.closeButton(space, r, t)))
-      .child(r.start
+      .child(r.pick
+        ? h_flex().min_w(wide ? 96 : 60).flex_none().justify_end().child(this.pickButton(space, r, t))
+        : r.start
         ? end.child(this.startButton(space, r.id, starting, t))
         : end
           .when(Boolean(r.waits), (el) => el.child(div().w_full().text_right().truncate().text_size(11).child(r.waits)))
@@ -1145,6 +1292,7 @@ export default class CardList extends View {
           ...this.items(s.agents.rows, "agents", "sample", SAMPLE_OPEN, SAMPLE_STARTING, t),
           ...this.items(s.linear.rows, "linear", "sample", SAMPLE_OPEN, SAMPLE_STARTING, t),
           ...SAMPLE_LINES.map((v) => this.line(v, t)),
+          ...SAMPLE_PICKS.map((r) => this.pickButton("picking", r, t, true)),
           ...this.parts(b.agents, "agents", SAMPLE_STARTING, t),
           ...this.parts(b.linear, "linear", SAMPLE_STARTING, t),
           ...this.items(q.agents.rows, "agents", "found", SAMPLE_OPEN, SAMPLE_STARTING, t),
