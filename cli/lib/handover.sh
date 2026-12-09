@@ -11,7 +11,8 @@
 # machine has a name for this (machine.sh), which `ocnus install` sets.
 #
 # A card is handed over in its write-up phase or in its build phase, until
-# it ends, while its pull requests wait on their merge too. A write-up card
+# it ends, while its pull requests wait on their merge too, and between the
+# two, approved and not started yet, with its open sub-issues. A write-up card
 # has no branch and no task. A researched card's research task, until the
 # card is approved, is a worktree of each repo on no branch, which its
 # research step runs code in, so that nothing in it has to travel. A card in its
@@ -28,10 +29,10 @@
 # commits from origin. No wip ref outlives its task: a handover with nothing
 # to push deletes one an earlier hand-off left, a pickup deletes each, and
 # task finish and task close --task delete it once they remove the task
-# (wip_clear). A card that has ended and one approved but not started yet
-# are refused. A card in a stack of slices goes with every slice of the
-# stack that has not ended (stack_group, in stack.sh), all or none, and is
-# picked up with them, as below.
+# (wip_clear). A card that has ended is refused. A card in a stack of
+# slices goes with every slice of the stack that has not ended
+# (stack_group, in stack.sh), all or none, and is picked up with them, as
+# below.
 #
 # `task handover <space> <card>` checks everything before it changes
 # anything: this machine's name, the Linear key, and the card's latest
@@ -71,6 +72,22 @@
 # away, such as one with a worktree put on another branch, is left as it is,
 # and the card is handed over all the same, with a note naming what was
 # left.
+#
+# A card approved whose build phase has not started (approved_unstarted) has
+# no task and no agent at work on it, so its handover puts nothing away
+# first, and checks Linear once, before it writes. It releases each open
+# sub-issue of the card first, as the approval held it, with the card's ID
+# in parent (holder_release, in linear-holder.sh), or stops, writing
+# nothing, when one has started here or another machine has it. Then it
+# releases the card, with its whole log, reads it back and records its
+# handover row, as for any card, and takes the Machine label off the card
+# and each sub-issue. Last, it puts the write-up session away once its
+# agent's turn ends, detached, as task start does once it holds a card
+# (start_close, in close.sh). This machine then leaves the card alone, by
+# its handover row, and each sub-issue, by its attachment (holder_check),
+# until the card is picked up here again; the pickup on any machine holds
+# the card and each sub-issue released with it there (holder_hold_released),
+# opens no write-up tab, and starts its build phase there (pickup_start).
 #
 # `task handover <space> <card> --check [--json]` says whether the card can
 # be handed over now, and why not, and changes nothing (handover_check): it
@@ -138,6 +155,19 @@
 # opens in the space's folder, as `task new` opens it, and runs `ocnus task
 # restart <space> <card> --in-tab=research --picked-up=<the machine it came
 # from>`, on the write-up profile, with the research step's first message.
+#
+# A card approved whose build phase has not started (approved_unstarted)
+# opens no write-up tab. Released by its handover, it is held here with its
+# hand-offs, and each open sub-issue released with it is held here too
+# (holder_hold_released, in linear-holder.sh). Then its build phase starts
+# here, as `task start` starts it (pickup_start): the card itself, when it
+# has no open sub-issue, or each sub-issue held, in order. A sub-issue that
+# a slice it needs still blocks is held by `task start`, and ocnus's watch
+# here starts it once that slice is done, with the chain on. Each start that
+# stops is said, with how to start that card, and the pickup goes on. A card
+# taken with --take, which was never released, is held alone and starts
+# nothing, nor does one whose sub-issues Linear could not say or none of
+# which was held here: the pickup says how to start each.
 #
 # A card in its build phase, whose attachment names the repos of its task,
 # gets its task made again on its branch, as `task start` makes it, in a
@@ -229,8 +259,9 @@ handover_machine() {
 
 # Read the card's latest hand-off here, and say whether the card can be
 # handed over as it stands: it has hand-offs on this machine, was not handed
-# over already, has not ended, and is not approved and waiting for its build
-# phase. Its step, status and next are left in HANDOVER_STEP,
+# over already, and has not ended. A card approved and waiting for its
+# build phase (approved_unstarted) can be, and its phase is write-up. Its
+# step, status and next are left in HANDOVER_STEP,
 # HANDOVER_STATUS and HANDOVER_NEXT, and its phase in HANDOVER_KIND,
 # write-up, research or build (close_kind, in close.sh); when it cannot be,
 # it fails, saying why in HANDOVER_WHY. A card in its build phase is checked
@@ -262,9 +293,12 @@ handover_state() {
     HANDOVER_WHY="$card has ended: its work has merged, or it was closed, so there is nothing to hand over (see: ocnus task log $name $card)."
     return 1
   fi
+  # A card approved whose build phase has not started has no task, and its
+  # session is its write-up's, though the chain's question at start names
+  # no write-up step.
   if approved_unstarted "$HANDOVER_STEP" "$HANDOVER_STATUS" "$HANDOVER_NEXT"; then
-    HANDOVER_WHY="$card is approved and its build phase has not started, so it is not handed over: task handover hands over a card in its write-up phase, or in its build phase once its task is started. Start it here with: ocnus task start $name $card."
-    return 1
+    HANDOVER_KIND=write-up
+    return 0
   fi
   HANDOVER_KIND=$(close_kind "$name" "$card")
 }
@@ -273,9 +307,12 @@ handover_state() {
 # and the next step $3, is approved and its build phase has not started: its
 # approval, at breakdown or at the quick step, or the question the chain
 # asks of a card it did not start (chain_ask, in chain.sh) and its answer.
-# Such a card has no task to carry, so task handover refuses it, and a
-# machine that takes it from one that is lost holds it with its hand-offs
-# and opens no tab, for task start or the chain to start (task_pickup).
+# Such a card has no task to carry, so task handover releases it with its
+# open sub-issues and puts no session away first (task_handover). A
+# machine that picks it up holds it with its hand-offs, opens no write-up
+# tab, and starts its build phase (task_pickup, with pickup_start), and one
+# that takes it from a machine that is lost holds it and opens no tab, for
+# task start or the chain to start.
 #   approved_unstarted <step> <status> <next, or empty>
 approved_unstarted() {
   case "$1 $2 ${3:-}" in
@@ -616,9 +653,9 @@ handover_uncommitted() {
 # machine's name, the Linear key and the tools that ask Linear, and for each
 # slice of the stack the card is in, the card alone when it is in none
 # (handover_group), what handover_check_one checks. It asks Linear nothing,
-# so whether another machine has taken the card (holder_check) is for the
-# handover alone to find. A stack is handed over whole, so its result is the
-# stack's:
+# so whether another machine has taken the card (holder_check), or one of
+# its sub-issues, is for the handover alone to find. A stack is handed over
+# whole, so its result is the stack's:
 #   ready    nothing stands in the way of any slice, and each terminal's
 #            agent is idle, done or not running, as a parked card's is
 #   agent    only agents stand in the way: one is mid-turn, which a
@@ -735,7 +772,7 @@ CHECK_REASONS='' CHECK_WAITS='' CHECK_STEP='' CHECK_STATUS='' CHECK_NEXT='' CHEC
 CHECK_RANK=8 CHECK_UNCOMMITTED='[]'
 handover_check_one() {
   local name=$1 dir=$2 card=$3 json=$4 low kind='' seen='' phase='' i=0 t='' at='' r=0 dirty='' running=0 f files
-  local reasons='' waits=''
+  local reasons='' waits='' approved=0 kept=''
   CHECK_REASONS='' CHECK_WAITS='' CHECK_STEP='' CHECK_STATUS='' CHECK_NEXT='' CHECK_KIND='' CHECK_AGENT='' CHECK_TAB=''
   CHECK_RANK=8 CHECK_UNCOMMITTED='[]'
   low=$(printf '%s' "$card" | tr '[:upper:]' '[:lower:]')
@@ -747,6 +784,7 @@ handover_check_one() {
   else
     kind=$HANDOVER_KIND CHECK_KIND=$HANDOVER_KIND
     CHECK_STEP=$HANDOVER_STEP CHECK_STATUS=$HANDOVER_STATUS CHECK_NEXT=$HANDOVER_NEXT
+    ! approved_unstarted "$CHECK_STEP" "$CHECK_STATUS" "$CHECK_NEXT" || approved=1
     # A build card's task, where changes not committed and nothing else are
     # the agent's to settle while it runs.
     if [ "$kind" = build ] && ! handover_build_check "$name" "$dir" "$card"; then
@@ -760,7 +798,11 @@ handover_check_one() {
       done
     fi
     # The agent, which a handover puts away first, as task close finds it,
-    # which takes jq too, said to be missing by handover_check.
+    # which takes jq too, said to be missing by handover_check. An approved
+    # card's handover waits on no agent and needs no tab: it puts the
+    # write-up session away once its turn ends, detached, so what the agent
+    # is doing is read, and stands in nothing's way.
+    kept=$reasons
     if ! command -v jq >/dev/null 2>&1; then
       :
     elif ! have_hc; then
@@ -807,6 +849,7 @@ handover_check_one() {
         done
       fi
     fi
+    [ "$approved" = 0 ] || reasons=$kept waits=''
     if [ -n "$dirty" ] && [ "$running" = 1 ]; then
       waits=$waits$dirty$'\n'"$card's agent runs in its tab $CHECK_TAB, so it can commit them or remove them first."$'\n'
     elif [ -n "$dirty" ]; then
@@ -1134,6 +1177,9 @@ handover_told_note() {
 # machine's run that has ended, the handover takes the card over from it,
 # as a hand-off would (HOLDER_TAKE_OVER). When neither check could read
 # the attachment, it writes nothing over it, since it would lose them.
+# A card approved whose build phase has not started is checked in Linear
+# once, its open sub-issues are released before it (holder_release), and
+# its write-up session is put away once its turn ends, after the release.
 # With --check, it only says whether the card can be handed over now, and
 # changes nothing (handover_check).
 # With --tell-agent, it tells the card's agent first, once no check stands
@@ -1142,7 +1188,7 @@ handover_told_note() {
 # agent to commit.
 task_handover() {
   local name='' card='' check=0 json=0 all=0 tell=0 a dir me low step='' status='' next='' kind='' at log meta back
-  local repos='[]' i=0 f='' branch='' wip='' on='' n=0 k=0 g=1 s='' whole='' who='' none=''
+  local repos='[]' i=0 f='' branch='' wip='' on='' n=0 k=0 g=1 s='' whole='' who='' none='' approved=0 sub=''
   local put='' put_s='' put_b='' written='' stackrec='' members='' summary='' rc=0
   local kinds=() dirties=() olds=() unreads=() steps=() statuses=() nexts=() overs=() reposs=() branches=() logs=() ats=()
   local told='' tmsgs=() tphases=() ttolds=() twaits=() tquiets=() tsents=() tbefores=()
@@ -1205,17 +1251,26 @@ task_handover() {
     s=${HANDOVER_GROUP[$k]}
     handover_state "$name" "$s" || die "$HANDOVER_WHY ${whole}Nothing was changed."
     kinds[$k]=$HANDOVER_KIND dirties[$k]=0
+    steps[$k]=$HANDOVER_STEP statuses[$k]=$HANDOVER_STATUS nexts[$k]=$HANDOVER_NEXT
     if [ "${kinds[$k]}" = build ] && ! handover_build_check "$name" "$dir" "$s"; then
       [ "$tell" = 1 ] && [ "$HANDOVER_DIRTY_ONLY" = 1 ] || die "$HANDOVER_WHY"$'\n'"${whole}Nothing was changed."
       dirties[$k]=1
     fi
   done
+  # A card approved whose build phase has not started has no task and no
+  # agent at work on it, and so is in no stack: it is released with its
+  # sub-issues, and its write-up session is put away once its turn ends,
+  # after the release (holder_release, in linear-holder.sh, and start_close,
+  # in close.sh).
+  [ "$g" != 1 ] || ! approved_unstarted "${steps[0]}" "${statuses[0]}" "${nexts[0]}" || approved=1
   # The log the attachment carries is read from columns a store made before
   # handovers has only once store_ready has added them.
   store_ready ||
     die "could not open the hand-off store, $STORE, to read $card's hand-offs. Nothing was changed."
   # A close that still waits to put a session away would send /exit too.
-  if command -v jq >/dev/null 2>&1 && have_hc; then
+  # An approved card's session is put away by such a close, which finds one
+  # waiting already.
+  if [ "$approved" = 0 ] && command -v jq >/dev/null 2>&1 && have_hc; then
     agents_read "$name" "$dir"
     if [ "$AGENTS_ON" = 1 ]; then
       for ((k = 0; k < g; k++)); do
@@ -1236,92 +1291,111 @@ task_handover() {
 
   if [ "$g" = 1 ]; then
     say "Handing $card over from $me"
-    put="its ${kinds[0]} session was put away" put_s='Its session was put away' put_b="Its ${kinds[0]} session was put away"
+    put="its ${kinds[0]} session was put away" put_s='Its session was put away' put_b="Its ${kinds[0]} session was put away, as said above"
   else
     say "Handing over the stack of $members from $me, as $card is in it, and a stack is handed over whole"
-    put="each slice's session was put away" put_s="Each slice's session was put away" put_b=$put_s
+    put="each slice's session was put away" put_s="Each slice's session was put away" put_b="$put_s, as said above"
   fi
-  # Each agent is told before its session is put away, so that the turn the
-  # close waits on is the one in which it commits and stops. In a stack, a
-  # slice whose task has nothing to commit may have no agent running.
-  # A stack's slices are each judged before any agent is told, so that one
-  # whose agent cannot take the message stops it with nothing sent; then
-  # each is told, and only then waited on.
-  if [ "$tell" = 1 ] && [ "$g" = 1 ]; then
-    handover_tell "$name" "$dir" "$card" "${kinds[0]}"
-  elif [ "$tell" = 1 ]; then
+  if [ "$approved" = 1 ]; then
+    # Nothing is put away first, so one check of Linear is all there is,
+    # and one with no answer could lose what the attachment names.
+    [ "${unreads[0]}" = 0 ] ||
+      die "Linear did not say who holds $card, so $card was not handed over: what is on it in Linear could be lost. Nothing was changed: run this again."
+    # Its open sub-issues first, each released with it, or none: the
+    # machine that picks it up takes its slices too.
+    holder_release "$name" "$card" || die "$HOLDER_WHY"
+    put_b="Nothing of it here was put away"
+    if [ "${#HOLDER_RELEASED[@]}" != 0 ]; then
+      say "  released  ${HOLDER_RELEASED[*]}, its sub-issues, with it"
+      put_b="$put_b, and Linear has its sub-issues ${HOLDER_RELEASED[*]} released by $me"
+    fi
+    overs[0]=false
+    if [ -n "${olds[0]}" ] && [ "$(jq -r '.machine // ""' <<< "${olds[0]}" 2>/dev/null)" != "$me" ] && holder_ended "${olds[0]}"; then
+      overs[0]=true
+    fi
+  else
+    # Each agent is told before its session is put away, so that the turn the
+    # close waits on is the one in which it commits and stops. In a stack, a
+    # slice whose task has nothing to commit may have no agent running.
+    # A stack's slices are each judged before any agent is told, so that one
+    # whose agent cannot take the message stops it with nothing sent; then
+    # each is told, and only then waited on.
+    if [ "$tell" = 1 ] && [ "$g" = 1 ]; then
+      handover_tell "$name" "$dir" "$card" "${kinds[0]}"
+    elif [ "$tell" = 1 ]; then
+      for ((k = 0; k < g; k++)); do
+        rc=1
+        [ "${dirties[$k]}" != 1 ] || rc=0
+        handover_tell_judge "$name" "$dir" "${HANDOVER_GROUP[$k]}" "${kinds[$k]}" "$rc"
+        tmsgs[$k]=$TELL_MSG tphases[$k]=$TELL_PHASE ttolds[$k]=${TELL_TOLD[*]-}
+        twaits[$k]=${TELL_WAITS[*]-} tquiets[$k]=${TELL_QUIET[*]-}
+      done
+      told=''
+      for ((k = 0; k < g; k++)); do
+        [ -n "${ttolds[$k]}" ] || continue
+        s=${HANDOVER_GROUP[$k]}
+        tsents[$k]=$(date +%s) tbefores[$k]=$(turn_line "$name" "$s" "${tphases[$k]}")
+        # shellcheck disable=SC2086
+        handover_tell_send "$s" "${tmsgs[$k]}" "$(handover_told_note "$told")" ${ttolds[$k]}
+        told="$told${told:+$'\n'}$s"
+      done
+      for ((k = 0; k < g; k++)); do
+        [ -n "${ttolds[$k]}" ] || continue
+        handover_tell_wait "$name" "${HANDOVER_GROUP[$k]}" "${tphases[$k]}" "${tsents[$k]}" "${tbefores[$k]}" \
+          "$(handover_told_note "$told")" "${twaits[$k]}" "${tquiets[$k]}"
+      done
+    fi
+    # Each session goes as task close puts it away, in the foreground: it
+    # waits for the agent's turn to end and never kills an agent. In a
+    # subshell, since task close stops with die when it leaves the tab open.
+    # With --write-up, it is the one in the tab named after the card, a
+    # researched card's too (close_kind); without it, a build card's is the
+    # one in the task's tab.
     for ((k = 0; k < g; k++)); do
-      rc=1
-      [ "${dirties[$k]}" != 1 ] || rc=0
-      handover_tell_judge "$name" "$dir" "${HANDOVER_GROUP[$k]}" "${kinds[$k]}" "$rc"
-      tmsgs[$k]=$TELL_MSG tphases[$k]=$TELL_PHASE ttolds[$k]=${TELL_TOLD[*]-}
-      twaits[$k]=${TELL_WAITS[*]-} tquiets[$k]=${TELL_QUIET[*]-}
-    done
-    told=''
-    for ((k = 0; k < g; k++)); do
-      [ -n "${ttolds[$k]}" ] || continue
       s=${HANDOVER_GROUP[$k]}
-      tsents[$k]=$(date +%s) tbefores[$k]=$(turn_line "$name" "$s" "${tphases[$k]}")
-      # shellcheck disable=SC2086
-      handover_tell_send "$s" "${tmsgs[$k]}" "$(handover_told_note "$told")" ${ttolds[$k]}
-      told="$told${told:+$'\n'}$s"
+      if [ "${kinds[$k]}" = build ]; then
+        ( task_close "$name" "$s" ) ||
+          die "$who was not handed over, since $(handover_its "$s") build session was not put away, as said above. Nothing was pushed or written in Linear, and $who stays on this machine. Once $(handover_its "$s") agent has exited, run this again."
+      else
+        ( task_close "$name" "$s" --write-up ) ||
+          die "$who was not handed over, since $(handover_its "$s") ${kinds[$k]} session was not put away, as said above. Nothing was written in Linear, and $who stays on this machine. Once $(handover_its "$s") agent has exited, run this again."
+      fi
     done
+    # The turn waited on may have moved each card on: its agent may have
+    # recorded a hand-off, started its task, or ended it. So each is read
+    # again, now that no agent can move it, and handed over as it is now, or
+    # not at all. A card now in another phase than the session put away, as
+    # one whose build phase started during the turn, has an agent of that
+    # phase that was not put away.
     for ((k = 0; k < g; k++)); do
-      [ -n "${ttolds[$k]}" ] || continue
-      handover_tell_wait "$name" "${HANDOVER_GROUP[$k]}" "${tphases[$k]}" "${tsents[$k]}" "${tbefores[$k]}" \
-        "$(handover_told_note "$told")" "${twaits[$k]}" "${tquiets[$k]}"
+      s=${HANDOVER_GROUP[$k]}
+      handover_state "$name" "$s" ||
+        die "$HANDOVER_WHY It changed while $(handover_its "$s") agent's turn ended: $put, as said above, but nothing was written in Linear, and $who stays on this machine."
+      [ "$HANDOVER_KIND" = "${kinds[$k]}" ] ||
+        die "$s is in its $(handover_phase "$HANDOVER_KIND") now, not its $(handover_phase "${kinds[$k]}"), so its agent of that phase was not put away. It changed while its agent's turn ended: $put, as said above, but nothing was written in Linear, and $who stays on this machine."
+      steps[$k]=$HANDOVER_STEP statuses[$k]=$HANDOVER_STATUS nexts[$k]=$HANDOVER_NEXT
+      # The agent may have left a change in the task as its turn ended, or
+      # pushed its branch, or, told to commit, not have committed.
+      if [ "${kinds[$k]}" = build ] && ! handover_build_check "$name" "$dir" "$s"; then
+        [ "$tell" = 0 ] ||
+          die "$HANDOVER_WHY"$'\n'"$(handover_its "$s" Its) agent was told to commit and to end its turn, and its turn has ended with the task as said: $put, as said above, but nothing was pushed or written in Linear, and $who stays on this machine. Commit or remove what is named, then run this again."
+        die "$HANDOVER_WHY"$'\n'"It changed while $(handover_its "$s") agent's turn ended: $put, as said above, but nothing was pushed or written in Linear, and $who stays on this machine."
+      fi
+      # Another machine may have taken it while the turn ended.
+      holder_check "$name" "$s" ||
+        die "$HOLDER_WHY It was taken while $(handover_its "$s") agent's turn ended: $put, as said above, but nothing was pushed or written in Linear."
+      # The first check's attachment, should Linear not answer this one. When
+      # it answered neither, the attachment may name the machines the card was
+      # taken from, which a write would lose.
+      [ "$HOLDER_UNREAD" = 1 ] && [ "${unreads[$k]}" = 1 ] &&
+        die "Linear did not say who holds $s, before $(handover_its "$s") ${kinds[$k]} session was put away or after, so $who was not handed over: what is on it in Linear could be lost. $put_s, as said above, but nothing was pushed or written in Linear, and $who stays on this machine: run this again."
+      [ -z "$HOLDER_META" ] || olds[$k]=$HOLDER_META
+      overs[$k]=false
+      if [ -n "${olds[$k]}" ] && [ "$(jq -r '.machine // ""' <<< "${olds[$k]}" 2>/dev/null)" != "$me" ] && holder_ended "${olds[$k]}"; then
+        overs[$k]=true
+      fi
     done
   fi
-  # Each session goes as task close puts it away, in the foreground: it
-  # waits for the agent's turn to end and never kills an agent. In a
-  # subshell, since task close stops with die when it leaves the tab open.
-  # With --write-up, it is the one in the tab named after the card, a
-  # researched card's too (close_kind); without it, a build card's is the
-  # one in the task's tab.
-  for ((k = 0; k < g; k++)); do
-    s=${HANDOVER_GROUP[$k]}
-    if [ "${kinds[$k]}" = build ]; then
-      ( task_close "$name" "$s" ) ||
-        die "$who was not handed over, since $(handover_its "$s") build session was not put away, as said above. Nothing was pushed or written in Linear, and $who stays on this machine. Once $(handover_its "$s") agent has exited, run this again."
-    else
-      ( task_close "$name" "$s" --write-up ) ||
-        die "$who was not handed over, since $(handover_its "$s") ${kinds[$k]} session was not put away, as said above. Nothing was written in Linear, and $who stays on this machine. Once $(handover_its "$s") agent has exited, run this again."
-    fi
-  done
-  # The turn waited on may have moved each card on: its agent may have
-  # recorded a hand-off, started its task, or ended it. So each is read
-  # again, now that no agent can move it, and handed over as it is now, or
-  # not at all. A card now in another phase than the session put away, as
-  # one whose build phase started during the turn, has an agent of that
-  # phase that was not put away.
-  for ((k = 0; k < g; k++)); do
-    s=${HANDOVER_GROUP[$k]}
-    handover_state "$name" "$s" ||
-      die "$HANDOVER_WHY It changed while $(handover_its "$s") agent's turn ended: $put, as said above, but nothing was written in Linear, and $who stays on this machine."
-    [ "$HANDOVER_KIND" = "${kinds[$k]}" ] ||
-      die "$s is in its $(handover_phase "$HANDOVER_KIND") now, not its $(handover_phase "${kinds[$k]}"), so its agent of that phase was not put away. It changed while its agent's turn ended: $put, as said above, but nothing was written in Linear, and $who stays on this machine."
-    steps[$k]=$HANDOVER_STEP statuses[$k]=$HANDOVER_STATUS nexts[$k]=$HANDOVER_NEXT
-    # The agent may have left a change in the task as its turn ended, or
-    # pushed its branch, or, told to commit, not have committed.
-    if [ "${kinds[$k]}" = build ] && ! handover_build_check "$name" "$dir" "$s"; then
-      [ "$tell" = 0 ] ||
-        die "$HANDOVER_WHY"$'\n'"$(handover_its "$s" Its) agent was told to commit and to end its turn, and its turn has ended with the task as said: $put, as said above, but nothing was pushed or written in Linear, and $who stays on this machine. Commit or remove what is named, then run this again."
-      die "$HANDOVER_WHY"$'\n'"It changed while $(handover_its "$s") agent's turn ended: $put, as said above, but nothing was pushed or written in Linear, and $who stays on this machine."
-    fi
-    # Another machine may have taken it while the turn ended.
-    holder_check "$name" "$s" ||
-      die "$HOLDER_WHY It was taken while $(handover_its "$s") agent's turn ended: $put, as said above, but nothing was pushed or written in Linear."
-    # The first check's attachment, should Linear not answer this one. When
-    # it answered neither, the attachment may name the machines the card was
-    # taken from, which a write would lose.
-    [ "$HOLDER_UNREAD" = 1 ] && [ "${unreads[$k]}" = 1 ] &&
-      die "Linear did not say who holds $s, before $(handover_its "$s") ${kinds[$k]} session was put away or after, so $who was not handed over: what is on it in Linear could be lost. $put_s, as said above, but nothing was pushed or written in Linear, and $who stays on this machine: run this again."
-    [ -z "$HOLDER_META" ] || olds[$k]=$HOLDER_META
-    overs[$k]=false
-    if [ -n "${olds[$k]}" ] && [ "$(jq -r '.machine // ""' <<< "${olds[$k]}" 2>/dev/null)" != "$me" ] && holder_ended "${olds[$k]}"; then
-      overs[$k]=true
-    fi
-  done
 
   # A build card's commits go to origin, under refs/ocnus/wip/<branch>,
   # never under the branch's own name, which the pr step pushes. Each repo of
@@ -1345,7 +1419,7 @@ task_handover() {
           wip=true
         elif [ "${HANDOVER_PUSH[$i]}" = 1 ]; then
           wip_push "$f" "$branch" "${HANDOVER_WIPS[$i]}" "${HANDOVER_HEADS[$i]}" ||
-            die "could not push ${f##*/}'s commits to refs/ocnus/wip/$branch on origin (git says why above), so $who was not handed over. $put_b, as said above, nothing was written in Linear, and $who stays on this machine: run this again."
+            die "could not push ${f##*/}'s commits to refs/ocnus/wip/$branch on origin (git says why above), so $who was not handed over. $put_b, nothing was written in Linear, and $who stays on this machine: run this again."
           say "  ${f##*/}: pushed $branch to refs/ocnus/wip/$branch on origin"
           wip=true
         elif [ "$on" = true ]; then
@@ -1369,7 +1443,7 @@ task_handover() {
         repos=$(jq -c --arg repo "${f##*/}" --arg branch "$branch" --arg head "${HANDOVER_HEADS[$i]}" --argjson wip "$wip" \
           --argjson on "$on" '. + [{repo: $repo, branch: $branch} + (if $wip or $on then {head: $head} else {} end) + {wip: $wip}
             + (if $on then {onOrigin: true} else {} end)]' <<< "$repos") ||
-          die "could not put $s's attachment together, so $who was not handed over. $put_b, as said above: run this again."
+          die "could not put $s's attachment together, so $who was not handed over. $put_b: run this again."
       done
     fi
     reposs[$k]=$repos branches[$k]=$branch
@@ -1387,14 +1461,14 @@ task_handover() {
     fi
     at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
     log=$(log_export "$name" "$s" "$me") && [ -n "$log" ] ||
-      die "could not read $s's hand-offs in $STORE, so $who was not handed over. $put_b, as said above, and $written: run this again."
+      die "could not read $s's hand-offs in $STORE, so $who was not handed over. $put_b, and $written: run this again."
     # The stack's record, for a slice of a stack, and for a card whose own
     # rows of the stacks table say it is stacked, though no other slice of
     # its stack is open here.
     stackrec=''
     if [ "${kinds[$k]}" = build ]; then
       stackrec=$(stack_export "$name" "$s" "$(printf '%s\n' "${HANDOVER_GROUP[@]}")" "$me") ||
-        die "could not read $s's stack in $STORE, so $who was not handed over. $put_b, as said above, and $written: run this again."
+        die "could not read $s's stack in $STORE, so $who was not handed over. $put_b, and $written: run this again."
       [ "$g" != 1 ] || [ "$(jq -c '.rows' <<< "$stackrec" 2>/dev/null)" != '[]' ] || stackrec=''
     fi
     meta=$(jq -cn --arg machine "$me" --arg at "$at" --arg step "${steps[$k]}" --arg status "${statuses[$k]}" \
@@ -1405,7 +1479,7 @@ task_handover() {
         + {machine: $machine, released: true, at: $at, step: $step, status: $status,
         next: (if $next == "" then null else $next end), repos: $repos}
         + (if $stack == null then {} else {stack: $stack} end) + {log: $log}') ||
-      die "could not put $s's attachment together, so $who was not handed over. $put_b, as said above: run this again."
+      die "could not put $s's attachment together, so $who was not handed over. $put_b: run this again."
     holder_write "$s" "$meta"
     back=$(holder_read "$s")
     [ "$(printf '%s' "$back" | jq -r --arg m "$me" --arg at "$at" --arg log "$log" \
@@ -1427,6 +1501,22 @@ task_handover() {
       die "$s is released in Linear, but its handover could not be recorded in $STORE, so this machine still has it as its own. Don't go on with it here: pick it up on the other machine, or here, with: ocnus task pickup $name $s"
     say "Handed over $s: Linear has it released by $me, with its $(printf '%s' "${logs[$k]}" | jq length 2>/dev/null || echo '') hand-offs, at ${steps[$k]} ${statuses[$k]}${nexts[$k]:+, then ${nexts[$k]}}"
   done
+  # An approved card's sub-issues are released too, so no machine's Machine
+  # label is on them, and its write-up session, which nothing waited on, is
+  # put away once its agent's turn ends, as task start puts it away once it
+  # holds a card (start_close, in close.sh): detached in herdr-core, so that
+  # a handover run in that tab ends too.
+  if [ "$approved" = 1 ]; then
+    for sub in ${HOLDER_RELEASED[@]+"${HOLDER_RELEASED[@]}"}; do holder_label "$sub" off; done
+    if command -v jq >/dev/null 2>&1 && have_hc; then
+      agents_read "$name" "$dir"
+      if [ "$AGENTS_ON" = 1 ]; then
+        low=$(printf '%s' "$card" | tr '[:upper:]' '[:lower:]')
+        close_terms "$card" "$low" write-up
+        [ "${#CLOSE_TABS[@]}" = 0 ] || start_close "$name" "$card" "$dir"
+      fi
+    fi
+  fi
   for ((k = 0; k < g; k++)); do
     s=${HANDOVER_GROUP[$k]}
     # A researched card's research task holds nothing that travels: the
@@ -1460,13 +1550,62 @@ handover_its() {
   if [ "${#HANDOVER_GROUP[@]}" -le 1 ]; then printf '%s' "${2:-its}"; else printf "%s's" "$1"; fi
 }
 
+# Start the build phase of the card $2 of the space $1, as `task start`
+# starts it, once `task pickup` holds it here (task_pickup): a card approved
+# whose build phase has not started, or a sub-issue of the card $3 that was
+# released with it. task start runs in a subshell of its own, so that its
+# stops, with die, end it alone, and --no-focus stays in force for its tab
+# (AGENT_FOCUS). It runs as a command of its own, with set -e off around it
+# and on again inside it, since a subshell in a test, as in `if` or before
+# `||`, or in $( ), would run with set -e off, going on past what fails, and
+# one in the background would not stop at Ctrl-C. What it says is
+# said, then how it ended, as the chain reads it (chain_start, in
+# chain.sh): started, held, when a card that blocks it, as a slice it
+# needs, is not done yet, so that ocnus's watch here starts it once that
+# card is done, or stopped, with why, and how to start it. It never fails,
+# since the card is picked up by then.
+#   pickup_start <space> <card ID, in upper case> [<the card it was sliced from>]
+pickup_start() {
+  local name=$1 card=$2 of=${3:+, a slice of $3,} out rc=0 line stopped=''
+  if ! out=$(mktemp 2>/dev/null); then
+    say "  note      $card$of was not started, since a file for what task start says could not be made. Start it here with: ocnus task start $name $card"
+    return 0
+  fi
+  say "Starting $card$of here"
+  set +e
+  ( set -e; task_start "$name" "$card" ) < /dev/null > "$out" 2>&1
+  rc=$?
+  set -e
+  cat "$out"
+  if [ "$rc" = 0 ]; then
+    rm -f "$out"
+    return 0
+  fi
+  # Why it stopped is the line die printed, the last one.
+  while IFS= read -r line; do
+    case $line in 'ocnus: '*) stopped=${line#ocnus: } ;; esac
+  done < "$out"
+  rm -f "$out"
+  case $stopped in
+    "$card $HELD_SAYS"*) ;;
+    *)
+      stopped=$(first_sentence "$stopped")
+      say "  note      $card$of was not started: task start stopped${stopped:+: $stopped}. Start it here with: ocnus task start $name $card"
+      ;;
+  esac
+  return 0
+}
+
 # Pick a card up from the machine that handed it over: read the attachment,
 # make a researched or build card's task again, write the attachment as held
 # by this machine and read it back, add the rows of the log this machine
 # does not have, delete a build card's wip refs from origin, and open the
 # card's tab with a fresh agent. A card approved whose build phase has not
-# started, which only --take reaches, since task handover refuses it, gets no
-# task and no tab: task start, or the chain here, starts it.
+# started gets no write-up tab. Once its handover released it, each of its
+# open sub-issues released with it is held here too (holder_hold_released,
+# in linear-holder.sh), and its build phase starts here (pickup_start): the
+# card, or each sub-issue held. Taken with --take, it starts nothing: task
+# start, or the chain here, starts it.
 #
 # A slice of a stack handed over whole, whose attachment carries the
 # stack's record (stack_export, in stack.sh), is picked up with every slice
@@ -1484,7 +1623,7 @@ handover_its() {
 # slice's wip refs go, each slice's tab opens, and the watch is woken once.
 task_pickup() {
   local name='' card='' take=0 a dir me meta stackobj=0 cards='' metas='' m c k j n=0 src='' held back at
-  local folder='' tab='' kind='' tdir='' from='' released='' sql='' failed='' trusted=' ' first='' count=0 group=''
+  local folder='' tab='' kind='' tdir='' from='' released='' sql='' failed='' trusted=' ' first='' count=0 group='' sub='' starts=''
   for a in "$@"; do
     case $a in
       --take) take=1 ;;
@@ -1520,7 +1659,7 @@ task_pickup() {
   meta=$(holder_read "$card")
   [ -n "$meta" ] ||
     die "$card was never handed over: it has no ocnus attachment in Linear, so there is nothing to pick up. Hand it over first, on the machine that has it, with: ocnus task handover <space> $card. Nothing was changed."
-  PU_CARDS=() PU_METAS=() PU_FROMS=() PU_RELEASED=() PU_LOGS=() PU_KINDS=() PU_TDIRS=() PU_BRANCHES=()
+  PU_CARDS=() PU_METAS=() PU_FROMS=() PU_RELEASED=() PU_LOGS=() PU_KINDS=() PU_TDIRS=() PU_BRANCHES=() PU_AGAIN=()
   PU_R_OF=() PU_R_REPOS=() PU_R_NAMES=() PU_R_WIPS=() PU_R_HEADS=() PU_R_KEEP=()
   # A stack handed over whole: released, or held here by a pickup of it
   # that stopped part way, with the stack's record.
@@ -1638,10 +1777,32 @@ task_pickup() {
     done
   done
 
-  # An approved card waits for its start here, as it waited on the machine
-  # it came from: no tab, and the watch woken for its catch-up.
+  # An approved card opens no write-up tab. A sliced card's open sub-issues
+  # that the machine it came from released with it are held here too
+  # (holder_hold_released), and it is they that start: at a pickup run
+  # again, too, after one that stopped once it held the card, whose
+  # attachment says this machine holds it by then. Then its build phase
+  # starts here (pickup_start): each sub-issue held, in order, or the card
+  # itself when Linear says it has no open sub-issue. A take, of a card that
+  # was never released, holds none and starts nothing, as on the machine it
+  # came from: task start, or the chain here, starts it, as it does a card
+  # whose sub-issues Linear could not say or none of which was held here.
   if [ "$count" = 1 ] && [ "${PU_KINDS[0]}" = approved ]; then
-    say "  note      $card is approved and its build phase has not started, so no tab was opened. Start it here with: ocnus task start $name $card. With the chain on, ocnus's watch here starts it once it is ready."
+    from=${PU_FROMS[0]}
+    HOLDER_HELD=() HOLDER_SUBS='' HOLDER_UNHELD=''
+    [ "${PU_RELEASED[0]}" != true ] && [ "${PU_AGAIN[0]}" = 0 ] || holder_hold_released "$name" "$card" "$from"
+    if [ "$take" = 0 ] && [ "${#HOLDER_HELD[@]}" != 0 ]; then
+      say "  held      ${HOLDER_HELD[*]}, its sub-issues, which $from released with it"
+      for sub in "${HOLDER_HELD[@]}"; do pickup_start "$name" "$sub" "$card"; done
+    elif [ "$take" = 0 ] && [ "$HOLDER_SUBS" = '[]' ] && [ -z "$HOLDER_UNHELD" ]; then
+      pickup_start "$name" "$card"
+    elif [ "${#HOLDER_HELD[@]}" = 0 ]; then
+      say "  note      $card is approved and its build phase has not started, so no tab was opened. Start it here with: ocnus task start $name $card. With the chain on, ocnus's watch here starts it once it is ready."
+    else
+      for sub in "${HOLDER_HELD[@]}"; do starts="${starts:+$starts, then }ocnus task start $name $sub"; done
+      say "  held      ${HOLDER_HELD[*]}, its sub-issues, which $from released with it"
+      say "  note      $card is approved and its build phase has not started, so no tab was opened. Start each of its sub-issues here once it is ready: $starts. With the chain on, ocnus's watch here starts each once it is ready."
+    fi
     merges_wake
     return 0
   fi
@@ -1728,13 +1889,13 @@ pickup_wip() {
 # as $7, the card is a slice of a stack handed over whole, whose record its
 # attachment carries, which task_pickup has checked.
 #   pickup_prepare <space> <the space's folder> <this machine's name> <1 for --take, else 0> <card ID, in upper case> <its attachment's metadata> <1 for a stack handed over, else 0>
-PU_CARDS=() PU_METAS=() PU_FROMS=() PU_RELEASED=() PU_LOGS=() PU_KINDS=() PU_TDIRS=() PU_BRANCHES=()
+PU_CARDS=() PU_METAS=() PU_FROMS=() PU_RELEASED=() PU_LOGS=() PU_KINDS=() PU_TDIRS=() PU_BRANCHES=() PU_AGAIN=()
 PU_R_OF=() PU_R_REPOS=() PU_R_NAMES=() PU_R_WIPS=() PU_R_HEADS=() PU_R_KEEP=()
 pickup_prepare() {
   local name=$1 dir=$2 me=$3 take=$4 card=$5 meta=$6 stacked=$7 from released took log n
   local kind='' task='' tdir='' repo='' repos=() sep=$'\x1f' wips='[]' branch='' i=0 got=''
   local rname='' rbranch='' rwip='' rhead='' ron='' path='' found='' names=() wipped=() heads=() ons=() gone=() keep=() onany=0 out='' rc=0
-  local stack='' astep='' astatus='' anext=''
+  local stack='' astep='' astatus='' anext='' again=0
   from=$(printf '%s' "$meta" | jq -r '.machine')
   released=$(printf '%s' "$meta" | jq -r '.released')
   took=$(printf '%s' "$meta" | jq -r '.at')
@@ -1787,6 +1948,7 @@ pickup_prepare() {
     say "Taking $card from $from, which holds it and has not released it: what $from recorded of it after its last hand-off, at $took, and any commits of it that $from had not pushed by then, stay on $from"
   elif [ "$released" != true ]; then
     # This machine holds it: a pickup here stopped part way, or it is done.
+    again=1
     n=$(log_missing "$name" "$card" "$log" "$me") ||
       die "could not read the hand-offs in $STORE. It may not be ocnus's store. Nothing was changed."
     [ "$n" != 0 ] || handed_over "$name" "$card" ||
@@ -1986,7 +2148,7 @@ pickup_prepare() {
 
   # What the steps after this one need of the card.
   PU_CARDS+=("$card") PU_METAS+=("$meta") PU_FROMS+=("$from") PU_RELEASED+=("$released") PU_LOGS+=("$log")
-  PU_KINDS+=("$kind") PU_TDIRS+=("$tdir") PU_BRANCHES+=("$branch")
+  PU_KINDS+=("$kind") PU_TDIRS+=("$tdir") PU_BRANCHES+=("$branch") PU_AGAIN+=("$again")
   for ((i = 0; i < ${#repos[@]}; i++)); do
     PU_R_OF+=("$((${#PU_CARDS[@]} - 1))") PU_R_REPOS+=("${repos[$i]}")
     if [ "$kind" = build ]; then

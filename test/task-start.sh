@@ -193,6 +193,32 @@ case_task_start_stops_at_a_card_another_machine_approved() {
   [ "$(cat "$TMP/linear/attachment-ABC-1.json")" = "$(b_approval)" ] || fail "changed mac-b's attachment: $(cat "$TMP/linear/attachment-ABC-1.json")"
 }
 
+# A sub-issue mac-a released with the card it was sliced from, ABC-30, as
+# a handover of that card releases each (holder_release), is left alone on
+# mac-a until ABC-30 is picked up here again: task start stops before it
+# makes anything, says it was released and how to pick it up, and makes no
+# task, branch or tab, records no row and writes nothing in Linear. It has
+# no row here, so nothing but its attachment says it went.
+case_task_start_stops_at_a_slice_this_machine_released() {
+  task_demo api
+  local out meta
+  printf 'step: define\nstatus: done\nnext: plan\nsummary: Done.\n' | LINEAR_API_KEY='' "$E" task handoff demo ABC-9 >/dev/null ||
+    fail "could not make the hand-off store"
+  held_by_b ABC-1
+  meta=$(b_approval | jq -c '.machine = "mac-a" | .released = true | .parent = "ABC-30"')
+  printf '%s\n' "$meta" > "$TMP/linear/attachment-ABC-1.json"
+  out=$("$E" task start demo ABC-1 2>&1) && fail "task start exited zero for a slice mac-a released: $out"
+  case $out in
+    *'ABC-1 was not started: ABC-1 is released by mac-a in Linear, with ABC-30, the card it was sliced from, for another machine to pick up, so this machine leaves it alone until ABC-30 is picked up here again, with: ocnus task pickup demo ABC-30. Nothing was made.') ;;
+    *) fail "did not say the slice was released and how to pick it up: $out" ;;
+  esac
+  [ ! -e "$T/abc-1-x" ] && ! has_branch "$API" feat/abc-1-x || fail "made the task or its branch"
+  [ "$(tab_calls)" = 0 ] || fail "asked Herdr for a tab: $(cat "$TMP/herdr-calls.log")"
+  [ "$(abc1_rows)" = '' ] || fail "recorded a row of ABC-1's: $(abc1_rows)"
+  [ -z "$(attachments_sent)" ] || fail "wrote in Linear: $(attachments_sent)"
+  [ "$(cat "$TMP/linear/attachment-ABC-1.json")" = "$meta" ] || fail "changed the attachment: $(cat "$TMP/linear/attachment-ABC-1.json")"
+}
+
 # A card mac-a holds from its approval, with an empty log, as its approval
 # holds a sub-issue (holder_approve), is mac-a's to start: task start on
 # mac-a makes its task, and its start row brings the attachment up to date,
