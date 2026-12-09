@@ -13,6 +13,8 @@ The `brainstorm` case that runs the brainstorm mod's `pills.js`, the `digest` ca
 The `banner` and `progress` cases run ocnus in a terminal, which `in_terminal` in `test/helpers/terminal.sh` makes with `script`.
 No test reaches Linear: a stand-in `curl` answers from canned files.
 Cases run side by side, each in a process of its own, so a case must not depend on another case or on anything outside its own throwaway folder.
+In a run, `setup` links the CLI, the skills, prompts, agents and the other read-only trees it gives each case to the run's one copy of them, rather than copying them into the case's folder.
+A case that changes one of them calls `own_copy <path>` first, for a copy of its own, or the run fails as it ends, naming what changed.
 Test runs going at the same time on one machine share its processors, through `test-runs` in ocnus's folder: together they run one case per processor, and a run alone runs one per processor.
 `OCNUS_TEST_JOBS` still sets how many cases a run runs at a time, however many others are going.
 To run one case at a time, set `OCNUS_TEST_JOBS=1`.

@@ -25,6 +25,7 @@ case_works_through_the_path_link() {
 # A file put in cli/lib/ is loaded by every command, with no change to
 # cli/ocnus. This one notes the command it was loaded for.
 case_ocnus_loads_a_new_file_in_its_lib() {
+  own_copy cli/lib
   local cmd
   stub_core
   printf 'echo "loaded for ${1:-}" >> %q\n' "$TMP/loaded" > "$REPO/cli/lib/made-up.sh"
@@ -52,6 +53,7 @@ case_each_lib_loads_alone() {
 # With no files in cli/lib/, or no cli/lib/ at all, as when ocnus was
 # installed in part, a command says to reinstall ocnus and exits 1.
 case_ocnus_says_to_reinstall_with_no_libs() {
+  own_copy cli/lib
   local out code
   rm -f "$REPO"/cli/lib/*.sh
   out=$("$E" help 2>&1)
@@ -68,6 +70,8 @@ case_ocnus_says_to_reinstall_with_no_libs() {
 # What is new in the repo since install is linked by update: a mod, a skill
 # and a profile, each with a name no real one has.
 case_update_links_what_is_new() {
+  own_copy skills
+  own_copy agents
   "$E" install >/dev/null
   mkdir "$REPO/herdr/mods/made-up-mod" && echo x > "$REPO/herdr/mods/made-up-mod/main.js"
   echo '{}' > "$REPO/herdr/mods/made-up-mod/mod.json"
@@ -1959,6 +1963,7 @@ case_status_lists_skills() {
 }
 
 case_update_removes_a_stale_skill_link() {
+  own_copy skills
   "$E" install >/dev/null
   rm -rf "$REPO/skills/sdlc-plan"
   "$E" update --no-pull >/dev/null || fail "update exited non-zero"
@@ -1969,6 +1974,7 @@ case_update_removes_a_stale_skill_link() {
 # A skill folder left in the repo with no SKILL.md is not a skill any more:
 # update drops its link and leaves the folder.
 case_update_drops_a_skill_left_without_skill_file() {
+  own_copy skills
   "$E" install >/dev/null
   rm "$REPO/skills/sdlc-plan/SKILL.md"
   echo x > "$REPO/skills/sdlc-plan/notes.md"
@@ -1981,6 +1987,7 @@ case_update_drops_a_skill_left_without_skill_file() {
 }
 
 case_a_folder_without_a_skill_file_is_not_linked() {
+  own_copy skills
   mkdir "$REPO/skills/notes" && echo x > "$REPO/skills/notes/README.md"
   "$E" install >/dev/null || fail "install exited non-zero"
   [ ! -e "$SK/notes" ] || fail "linked a folder that has no SKILL.md"
@@ -2035,6 +2042,7 @@ case_status_lists_the_profiles() {
 }
 
 case_update_removes_a_stale_profile_link() {
+  own_copy agents
   "$E" install >/dev/null
   rm "$REPO/agents/ocnus-build.md"
   out=$("$E" update --no-pull) || fail "update exited non-zero"
@@ -2142,6 +2150,7 @@ case_install_writes_the_review_profiles() {
 # A review subagent is stale when the settings or its source have changed
 # since it was written. update writes it again, and only it.
 case_update_rewrites_a_stale_review_profile() {
+  own_copy .claude/profiles
   stub_core
   "$E" install >/dev/null
   local f=$HOME/.config/ocnus/settings.json
@@ -2205,6 +2214,7 @@ case_status_lists_the_review_profiles() {
 # One ocnus wrote from a source that has left the repo is removed. One
 # written from another clone is that clone's, and is left.
 case_update_removes_a_review_profile_whose_source_is_gone() {
+  own_copy .claude/profiles
   "$E" install >/dev/null
   printf -- '---\nname: ocnus-other\n# Written by ocnus from %s\n---\n' "$TMP/other/.claude/profiles/ocnus-other.md" > "$AG/ocnus-other.md"
   rm "$REPO/.claude/profiles/ocnus-verifier.md"
