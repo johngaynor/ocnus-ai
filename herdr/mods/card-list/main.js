@@ -153,18 +153,19 @@ const colors = (t) => ({ stuck: t.ansi1, "needs-human": t.ansi3, ready: t.ansi2,
 // that the cards do not list, a row with tokens and rows without, a row that
 // can be closed and one whose close waits, a stack of three running cards,
 // ABC-17 built on ABC-12 and that on ABC-9, ABC-15, built on a card that is
-// not running, whose agent is out of date, and ABC-23, parked, which is not
-// running and has a row, ABC-16, parked too, whose pr step waits for the
-// pull request of ABC-15, the slice below, and ABC-30, on research, the
-// first step. The cards
+// not running, whose agent is out of date, ABC-31, whose agent can't be
+// read, and ABC-23, parked, which is not running and has a row, ABC-16,
+// parked too, whose pr step waits for the pull request of ABC-15, the slice
+// below, and ABC-30, on research, the first step. The cards
 // give a card being started, a held card in Todo and one in Backlog, which
 // is not approved yet, an approved card in grey, one a team's map keeps in
 // Backlog, which has no Start, a running parent, a parent with no agent that
 // is not in the list, a stack of two slices, the lower one that can be
 // merged now, and cards with no parent.
 // This machine is mac-a: of the cards another machine has in Linear, one
-// mac-b released, with Pick up, one mac-b holds, with Take, and one mac-c
-// holds whose Take waits on its second click, and one mac-a holds itself,
+// mac-b released, with Pick up, one mac-b holds, with Take, one mac-c
+// holds whose Take waits on its second click, one a machine with a long
+// name holds, which its word cuts short, and one mac-a holds itself,
 // which has no button. Pick up and Take while their pickup runs are drawn
 // alone, after the lines, since in a row they would have every other Pick up
 // and Take wait. Machines has the same cards under mac-a, this machine, then
@@ -183,6 +184,10 @@ const SAMPLE_LOG = {
     { card: "ABC-15", stand: "review", running: true, below: "ABC-19", word: "Permission", mark: "needs-human", need: 1,
       for: "20m 00s", agent: { state: "blocked", kind: "permission", label: "agent waiting on a permission prompt", for: "1m 10s" },
       tokens: null, outdated: true },
+    { card: "ABC-31", stand: "build", running: true, word: "Stuck", mark: "stuck", need: 0, for: "35m 10s",
+      agent: { state: "unread", label: "agent can't be read: look in its tab, or end what runs there, then run: ocnus task resume sample ABC-31",
+        for: "35m 10s" }, tokens: { total: 410000, short: "410k" }, close: false, closing: false,
+      unread: "agent can't be read: look in its tab, or end what runs there, then run: ocnus task resume sample ABC-31" },
     { card: "ABC-22", stand: "breakdown", running: true, word: "Approve?", mark: "needs-human", need: 1, for: "3m 05s",
       agent: null, tokens: { total: 640000, short: "640k" } },
     { card: "ABC-14", stand: "plan", running: true, word: "Asking", mark: "needs-human", need: 1, for: "6m 40s",
@@ -228,10 +233,12 @@ const SAMPLE_CARDS = {
       sampleCard("ABC-12", "Steps timeline for each card", { parent: SAMPLE_OTHER, place: 2,
         stack: { below: "ABC-9", inGitHubStack: null, changeComing: true, canMerge: false } }),
       sampleCard("ABC-17", "Retry failed Linear sync"),
+      sampleCard("ABC-31", "Say when an agent can't be read"),
       sampleCard("ABC-14", "Coach price snapshot importer"),
       sampleCard("ABC-23", "Resume a parked card"),
       sampleCard("ABC-27", "Export the hand-off log", { holder: sampleHolder("mac-b", false, "build") }),
       sampleCard("ABC-28", "Card list sort order", { holder: sampleHolder("mac-c", false, "review") }),
+      sampleCard("ABC-31", "Machine with a long name", { holder: sampleHolder("john-mbp-m1-upstairs-studio", false, "plan") }),
       sampleCard("ABC-29", "Machine names in Linear", { holder: sampleHolder("mac-a", false, "build") }),
     ] },
     { name: "In Review", type: "started", cards: [
@@ -387,15 +394,17 @@ function parentLine(k) {
 }
 
 // The row of a running or parked card: its ID and title, with the line
-// about its parent when `withParent`, whether its agent is out of date, and
-// its steps, word, time and tokens, as the log gives them, and for a card
-// whose pr step waits for the pull request of the slice below, Waiting,
-// the slice the log says it waits on, as `waiting on ABC-15's pull request`
-// under its title. `k` is the card as `task ls` lists it, or null. A parked
-// card's row resumes it before it opens it (openRow).
+// about its parent when `withParent`, whether its agent is out of date, the
+// label of an agent that can't be read, which says what the human can do,
+// and its steps, word, time and tokens, as the log gives them, and for a
+// card whose pr step waits for the pull request of the slice below,
+// Waiting, the slice the log says it waits on, as `waiting on ABC-15's pull
+// request` under its title. `k` is the card as `task ls` lists it, or null.
+// A parked card's row resumes it before it opens it (openRow).
 function runningRow(c, k, steps, withParent) {
   return {
     id: c.card, title: k?.title ?? "", parent: withParent && k ? parentLine(k) : null, outdated: c.outdated === true,
+    unread: typeof c.unread === "string" ? c.unread : null,
     waiting: typeof c.waits === "string" && c.waits ? `waiting on ${c.waits}'s pull request` : null,
     steps, at: steps.indexOf(c.stand), box: c.mark ?? null, tip: c.stand ?? "",
     word: c.word ?? "", tone: c.mark ?? null,
@@ -427,13 +436,17 @@ function whenWritten(at) {
 
 // The row `row` of a card that another machine has in Linear, as `task ls`
 // gives its holder `h`: its steps at the step of its newest hand-off,
-// Released, for one that machine has released, or Elsewhere, for one it
-// holds, and `pick`, which draws Pick up or Take in place of Start, with the
-// machine and when it last wrote the card's attachment.
+// Released, for one that machine has released, or the machine's name, for
+// one it holds, with `held`, the line under its title that names the
+// machine whole and the step, as `held by mac-b at build`, since the word's
+// cell cuts a long name short, and `pick`, which draws Pick up or Take in
+// place of Start, with the machine and when it last wrote the card's
+// attachment.
 function awayRow(row, h, steps) {
   const released = h.released === true;
   const step = typeof h.step === "string" ? h.step : "";
-  return { ...row, at: steps.indexOf(step), box: null, tip: step, word: released ? "Released" : "Elsewhere", tone: null,
+  return { ...row, at: steps.indexOf(step), box: null, tip: step, word: released ? "Released" : h.machine, tone: null,
+    held: released ? null : `held by ${h.machine}${step ? ` at ${step}` : ""}`,
     pick: { machine: h.machine, released, at: whenWritten(h.at) } };
 }
 
@@ -443,9 +456,9 @@ function awayRow(row, h, steps) {
 // undefined for a card with no parent, and `me` this machine's name, as
 // `task ls` gives it, or null.
 // The first that fits: a running or parked card's row; Released, with Pick
-// up, or Elsewhere, with Take, for a card whose holder is another machine,
-// whatever its status, that machine's (awayRow); Held, with what it
-// waits on and no Start, whatever its status, its steps at HELD_AT once it
+// up, or the machine's name, with Take, for a card whose holder is another
+// machine, whatever its status, that machine's (awayRow); Held, with what
+// it waits on and no Start, whatever its status, its steps at HELD_AT once it
 // is approved, as its waits says, and none reached before; Not
 // started, with Start, for a card of a status of NOT_STARTED that nothing
 // holds and that its waits does not say is approved, since Start would
@@ -1267,27 +1280,31 @@ export default class CardList extends View {
   }
 
   // A card's row: its place under its parent in Linear, or its space in
-  // Machines on the Dashboard, its ID, its title
-  // and, in Agents, the line under it, or in Linear its stack's line, green
-  // when it can be merged now, its steps, its word, Close when its card can
-  // be closed, and at the end its time and tokens, Start, Pick up or Take,
-  // or what it waits on, which `wide` makes room for in Linear, and which
-  // Take from <machine>? may grow past. In Agents, the row of a card
+  // Machines on the Dashboard, its ID, its title and, in Agents, the line
+  // under it, or in Linear and Machines the line that names the machine
+  // that holds it and its step there, for a card another machine holds,
+  // and its stack's line, green when it can be merged now, its steps, its
+  // word, Close when its card can be closed, and at the end its time and
+  // tokens, Start, Pick up or Take, or what it waits on, which `wide` makes
+  // room for in Linear, and which Take from <machine>? may grow past. In
+  // Agents, the row of a card
   // drawn under the card it is built on starts further in, by its depth, and
   // is in all else the row it would be alone. The line under the title
-  // starts with `out of date: ocnus task restart <space> <card>` when its
-  // card's agent is out of date, then whose pull request it waits on, as
-  // `waiting on ABC-15's pull request`, then the card it is built on when
-  // its row is not under that card's, as `on ABC-9`, then the line about its
-  // parent. Only a running or parked card's row has a click, which opens its
-  // agent, a parked card's once it has resumed it (openRow), and it is drawn
-  // selected while its agent is the one open. A parked card's row has no
-  // Close: the log gives it none. A row that matches the search has a border
-  // in the accent colour (search.js), which the rows shown with it do not.
+  // starts with the label of its card's agent when it can't be read, which
+  // says what the human can do, then `out of date: ocnus task restart
+  // <space> <card>` when its card's agent is out of date, then whose pull
+  // request it waits on, as `waiting on ABC-15's pull request`, then the card
+  // it is built on when its row is not under that card's, as `on ABC-9`,
+  // then the line about its parent. Only a running or parked card's row has
+  // a click, which opens its agent, a parked card's once it has resumed it
+  // (openRow), and it is drawn selected while its agent is the one open. A
+  // parked card's row has no Close: the log gives it none. A row that
+  // matches the search has a border in the accent colour (search.js), which
+  // the rows shown with it do not.
   row(r, key, space, open, starting, wide, t) {
     const word = colors(t)[r.tone] ?? t.dim;
     const end = v_flex().w(wide ? 96 : 60).flex_none().items_end().justify_center().text_size(11.5).text_color(t.dim);
-    const under = [r.outdated ? `out of date: ocnus task restart ${space} ${r.id}` : null, r.waiting ?? null,
+    const under = [r.unread, r.outdated ? `out of date: ocnus task restart ${space} ${r.id}` : null, r.waiting ?? null,
       r.on ? `on ${r.on}` : null, r.parent].filter(Boolean).join(" · ");
     return h_flex().id(key).flex_none().min_h(36).px(10).py(4).gap(10).items_center().rounded(8)
       .when(Boolean(r.hit), (el) => el.border_1().border_color(t.accent))
@@ -1301,6 +1318,7 @@ export default class CardList extends View {
       .child(div().w(58).flex_none().truncate().text_size(11.5).text_color(t.dim).child(r.id))
       .child(v_flex().flex_1().min_w(0)
         .child(div().truncate().text_color(r.opens ? t.foreground : t.muted).child(r.title))
+        .when(Boolean(r.held), (el) => el.child(div().truncate().text_size(11).text_color(t.dim).child(r.held)))
         .when(under !== "", (el) => el.child(div().truncate().text_size(11).text_color(t.dim).child(under)))
         .when(Boolean(r.stack), (el) => el.child(div().truncate().text_size(11)
           .text_color(r.mergeNow ? t.ansi2 : t.dim).child(r.stack))))

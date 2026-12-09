@@ -9,7 +9,7 @@ The build step comes after the human has approved the card, and after the refres
 
 The human is not watching while it runs. They read the commits and the hand-off afterwards, so the commits have to match the Plan, and the hand-off has to say plainly how the build step ended and what it could not show.
 
-The build step ends with commits on the task's branch. Push nothing and open no pull request. The review step, pushing and the pull request come after this step.
+The build step ends with commits on the task's branch. Push nothing and open no pull request. The review step, pushing and the pull request come after this step. But each hand-off you record has ocnus push the task's commits to `refs/ocnus/wip/<branch>` on origin, before the review step, so that another machine can take the card up from them. So a commit the review step catches stays fetchable on origin by its hash, even after you amend it away, and in a public repo anyone can fetch it.
 
 ## Before you change anything
 

@@ -1267,6 +1267,59 @@ summary: Approved as one piece.' || fail "could not record the approval of the f
   [ -f "$BT/api/.git" ] && has_branch "$API" feat/abc-1-x || fail "removed part of the new task"
 }
 
+# On a machine with a name and a Linear key, the hand-back, as every
+# hand-off of the build phase, pushed the task's commit to
+# refs/ocnus/wip/<branch> on origin, past a pre-push hook that fails. That
+# is ocnus's own ref, not a pushed branch, so the task is thrown away all the
+# same, and the wip ref goes from origin with it, past the hook, saying so.
+case_task_close_deletes_the_wip_ref_of_a_card_handed_back() {
+  quick_task_demo api
+  local out
+  commit_in "$BT/api" f.txt 'feat: half of it'
+  failing_pre_push "$API"
+  machine_named mac-a
+  export LINEAR_API_KEY=$KEY
+  stub_linear_holder
+  build_hands_back
+  [ "$(git -C "$API.origin.git" for-each-ref --format='%(refname)' refs/ocnus)" = refs/ocnus/wip/feat/abc-1-x ] ||
+    { fail "the hand-back did not push the task's commit to the wip ref: $(git -C "$API.origin.git" for-each-ref)"; return; }
+  stub_sleep
+  core_terminals ABC-1:t2; herdr_tabs ABC-1:t2; close_term t2 working
+  out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-1 --task 2>&1) || fail "task close --task exited non-zero: $out"
+  [ ! -e "$BT" ] || fail "left the task: $(ls -A "$BT" 2>&1)"
+  [ -z "$(git -C "$API.origin.git" for-each-ref refs/ocnus)" ] ||
+    fail "left the wip ref on origin: $(git -C "$API.origin.git" for-each-ref refs/ocnus): $out"
+  case $out in
+    *'branch    feat/abc-1-x deleted in api'*'wip ref   refs/ocnus/wip/feat/abc-1-x deleted on origin in api'*'folder    tasks/abc-1-x removed'*) ;;
+    *) fail "did not say it deleted the wip ref with the task's branch: $out" ;;
+  esac
+}
+
+# A wip ref at a commit neither the task's branch nor the default branch
+# has, as one a take left, holds work nothing else does: throwing the task
+# away leaves it, saying so, and throws the task away all the same.
+case_task_close_leaves_a_wip_ref_whose_commit_nothing_has() {
+  quick_task_demo api
+  local out lost
+  commit_in "$BT/api" lost.txt 'feat: only on the wip ref'
+  lost=$(git -C "$BT/api" rev-parse HEAD)
+  git -C "$BT/api" push -q origin "HEAD:refs/ocnus/wip/feat/abc-1-x" || fail "could not push the wip ref"
+  git -C "$BT/api" reset -q --hard HEAD~1
+  commit_in "$BT/api" f.txt 'feat: half of it'
+  build_hands_back
+  stub_sleep
+  core_terminals ABC-1:t2; herdr_tabs ABC-1:t2; close_term t2 working
+  out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-1 --task 2>&1) || fail "task close --task exited non-zero: $out"
+  [ ! -e "$BT" ] || fail "left the task: $(ls -A "$BT" 2>&1)"
+  [ "$(git -C "$API.origin.git" for-each-ref --format='%(refname) %(objectname)' refs/ocnus)" = "refs/ocnus/wip/feat/abc-1-x $lost" ] ||
+    fail "did not leave the wip ref at the commit nothing else has: $(git -C "$API.origin.git" for-each-ref refs/ocnus): $out"
+  case $out in
+    *"origin's refs/ocnus/wip/feat/abc-1-x in api is at $lost, which none of these has"*'so it was left'*) ;;
+    *) fail "did not say it left the wip ref, and why: $out" ;;
+  esac
+  case $out in *'wip ref   refs/ocnus/wip/feat/abc-1-x deleted'*) fail "said it deleted the wip ref: $out" ;; esac
+}
+
 # A task whose branch was pushed is kept: its work may be a pull request's.
 # With an upstream in one repo, and the branch on origin without one in
 # another, task new stops before it opens a tab, naming both, records no
@@ -1332,6 +1385,13 @@ case_task_close_throws_away_only_a_task_handed_back() {
   before=$(machine_snapshot)
   out=$(HC_TERMINAL_ID=t1 "$E" task close demo ABC-1 --task 2>&1) && fail "task close --task exited zero in the task's own tab: $out"
   case $out in *"the tab of ABC-1's task"*'wait on its own turn'*) ;; *) fail "did not say why it refuses in the task's tab: $out" ;; esac
+  # A program in the task's tab that reports no status: it says what to do.
+  close_term t1 program
+  out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-1 --task 2>&1) && fail "task close --task exited zero with a program in the tab: $out"
+  case $out in
+    *"t1, in the tab of ABC-1's task, runs a program that reports no status"*'Close the tab abc-1-x yourself once it is done with, then run this again. Nothing was changed.') ;;
+    *) fail "did not say what to do about a program that reports no status: $out" ;;
+  esac
   out=$("$E" task close demo ABC-1 --tsk 2>&1) && fail "took an option it does not know: $out"
   case $out in *'usage: ocnus task close <space> <card> [--write-up] [--detach], or: ocnus task close <space> <card> --task'*) ;; *) fail "did not give the usage: $out" ;; esac
   out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-1 --task --detach 2>&1) && fail "took --task with --detach: $out"

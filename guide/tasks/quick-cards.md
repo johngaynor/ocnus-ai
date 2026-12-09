@@ -53,7 +53,7 @@ When it finds that the change needs more than the Plan's Changes line and Tests 
   There define and plan write the full Specification and Plan in place of the short ones, and the approval at the end of that write-up starts a new task.
   Once the build agent's turn has ended, `task close --task` ends its session, throws the card's task away, with its worktrees, its branch in each repo and its folder, and closes the task's tab (see [Tasks: `task close`](task-close.md)).
 
-Nothing of a task that is thrown away may have been pushed.
+Nothing of a task that is thrown away may have been pushed, but to its wip ref, `refs/ocnus/wip/<branch>`, where each hand-off of the build phase pushes its commits, and which `task close --task` deletes from origin with the task.
 `task new` checks that first, and stops before it opens a tab, saying why, when a worktree of the task is locked, is not on the task's branch, or is on a branch that has an upstream or is on origin.
 
 ## The `quick` label
