@@ -1406,6 +1406,39 @@ summary: Built nothing yet.'
   case $out in *"api: deleted refs/ocnus/wip/$BRANCH on origin"*) ;; *) fail "did not say it deleted the wip ref: $out" ;; esac
 }
 
+# The wip ref a take left, at a commit only A had, holds no hand-off of
+# B's, so B neither pushes over it nor deletes it: B's next build hand-off
+# leaves it, skips the push of B's commit, saying so, and names the repo in
+# the attachment with no wip ref, and B's handover refuses the card, naming
+# it, before it changes anything.
+case_a_hand_off_after_a_take_leaves_a_wip_ref_its_branch_never_had() {
+  build_handover_demo
+  local out later
+  tab_closed
+  git -C "$BA/api" reset -q --hard origin/main
+  a_hands 'step: build
+status: done
+next: review
+summary: Built nothing yet.'
+  commit_in "$BA/api" later.csv 'feat: after the attachment was written'
+  later=$(git -C "$BA/api" rev-parse HEAD)
+  git -C "$BA/api" push -q origin "HEAD:refs/ocnus/wip/$BRANCH" || fail "could not push the wip ref"
+  as_b task pickup demo ABC-122 --take >/dev/null 2>&1 || { fail "task pickup --take exited non-zero"; return; }
+  commit_in "$BB/api" b.csv 'feat: on B'
+  out=$(printf 'step: build\nstatus: done\nnext: review\nsummary: Built it on B.\n' | as_b task handoff demo ABC-122 2>&1) ||
+    fail "B's hand-off exited non-zero: $out"
+  [ "$(origin_refs refs/ocnus)" = "refs/ocnus/wip/$BRANCH $later" ] ||
+    fail "B's hand-off moved or deleted the wip ref holding A's commit: $(origin_refs refs/ocnus): $out"
+  case $out in
+    *"origin's refs/ocnus/wip/$BRANCH is at $later, a commit $BRANCH here never had"*'so it was left'*) ;;
+    *) fail "B's hand-off did not say it left the wip ref, and why: $out" ;;
+  esac
+  [ "$(jq -c '.repos | map(.wip)' <<< "$(kept)")" = '[false]' ] ||
+    fail "the attachment names a wip ref B did not push: $(kept)"
+  refused b "origin's refs/ocnus/wip/$BRANCH is at $later, a commit $BRANCH here never had" handover demo ABC-122
+  [ "$(origin_refs refs/ocnus)" = "refs/ocnus/wip/$BRANCH $later" ] || fail "B's handover moved the wip ref: $(origin_refs refs/ocnus)"
+}
+
 # A card B took from A while A still had it, as once A was thought lost: A's
 # handover finds that mac-b holds it before it puts anything away, records
 # the card as handed over, and stops, so that mac-b's hold stands. No /exit
