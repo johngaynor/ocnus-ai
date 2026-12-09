@@ -1502,16 +1502,31 @@ case_handover_releases_each_sub_issue_of_an_approved_card() {
 }
 
 # A sliced card's handover stops, writing nothing, when a sub-issue cannot
-# go with it: ABC-123 has started here, and mac-b holds ABC-124. And when
-# Linear cannot be asked for the sub-issues.
+# go with it: ABC-123 has started here, and mac-b holds ABC-124. ABC-123
+# has started here still once it was built and handed over alone, its rows
+# ending in that handover and its attachment released by mac-a with its log
+# and its repo, which the release would write over; and it has started when
+# its attachment carries them, though this machine has no row of it. And
+# when Linear cannot be asked for the sub-issues.
 case_handover_refuses_an_approved_card_whose_sub_issue_cannot_go() {
   approved_demo '{"ABC-123":"Todo","ABC-124":"Backlog"}' ABC-123
+  local built
   tab_closed
   a_q "insert into handoffs (at, space, card, step, status, next) values ('2026-12-08T09:00:00Z', 'demo', 'ABC-123', 'start', 'done', 'refresh')" >/dev/null
   b_approval > "$TMP/linear/attachment-ABC-124.json"
   refused a 'ABC-123 has started here' handover demo ABC-122
   refused a 'ABC-124 is held by mac-b in Linear' handover demo ABC-122
   [ "$(machine_label ABC-122)" = mac-a ] || fail "took the card's Machine label off: $(machine_label ABC-122)"
+  rm -f "$TMP/linear/attachment-ABC-124.json"
+  a_q "insert into handoffs (at, space, card, step, status, next) values ('2026-12-08T10:00:00Z', 'demo', 'ABC-123', 'build', 'done', 'review');
+    insert into handoffs (at, space, card, step, status) values ('2026-12-08T11:00:00Z', 'demo', 'ABC-123', 'handover', 'done');" >/dev/null
+  built='{"machine":"mac-a","released":true,"at":"2026-12-08T11:00:00Z","step":"build","status":"done","next":"review","repos":[{"repo":"api","branch":"feat/abc-123-x","head":"abc","wip":true}],"log":"[{\"origin\":\"mac-a\",\"id\":1,\"step\":\"start\"}]"}'
+  printf '%s\n' "$built" > "$TMP/linear/attachment-ABC-123.json"
+  refused a 'ABC-123 has started here' handover demo ABC-122
+  [ "$(held_meta ABC-123)" = "$built" ] || fail "changed the attachment of ABC-123, built and handed over: $(held_meta ABC-123)"
+  a_q "delete from handoffs where card = 'ABC-123'" >/dev/null
+  refused a 'ABC-123 has started, as its attachment in Linear shows, at build done' handover demo ABC-122
+  [ "$(held_meta ABC-123)" = "$built" ] || fail "changed the attachment of ABC-123, built elsewhere: $(held_meta ABC-123)"
   printf '%s\n' '{"errors":[{"message":"Linear is down for maintenance"}]}' > "$TMP/linear/card.json"
   refused a "Linear could not be asked for ABC-122's sub-issues" handover demo ABC-122
 }
@@ -1593,6 +1608,30 @@ case_handover_and_pickup_bring_the_sub_issues_back() {
   out=$("$E" task handover demo ABC-122 2>&1) || fail "A's handover once more exited non-zero: $out"
   [ "$(jq -c '[.machine, .released, .parent]' <<< "$(held_meta ABC-123)")" = '["mac-a",true,"ABC-122"]' ] ||
     fail "A did not release ABC-123 once more: $(held_meta ABC-123)"
+}
+
+# B holds a sub-issue A released with its card, but drops no handover row
+# of it from an earlier run of it on B: B's rows of ABC-124 end start, then
+# handover, from a run that went elsewhere, and the pickup leaves them, and
+# says why task start on B refuses it, where dropping the handover would
+# leave the start its latest row.
+case_pickup_keeps_an_earlier_run_of_a_sub_issue() {
+  approved_demo '{"ABC-123":"Backlog","ABC-124":"Backlog"}' 'ABC-123 ABC-124'
+  local out
+  tab_closed
+  "$E" task handover demo ABC-122 >/dev/null 2>&1 || fail "A's handover exited non-zero"
+  # B's store, made as an agent's hand-off of ABC-9 makes it, with no key.
+  printf 'step: define\nstatus: done\nnext: plan\nsummary: Done.\n' | LINEAR_API_KEY='' OCNUS_HOME=$TMP/b "$E" task handoff demo ABC-9 >/dev/null ||
+    fail "could not make B's hand-off store"
+  b_q "insert into handoffs (at, space, card, step, status, next) values ('2026-12-07T09:00:00Z', 'demo', 'ABC-124', 'start', 'done', 'refresh');
+    insert into handoffs (at, space, card, step, status) values ('2026-12-07T10:00:00Z', 'demo', 'ABC-124', 'handover', 'done');" >/dev/null
+  out=$(as_b task pickup demo ABC-122 2>&1) || fail "B's pickup exited non-zero: $out"
+  [ "$(b_q "select group_concat(step, ',') from (select step from handoffs where card = 'ABC-124' order by id)")" = start,handover ] ||
+    fail "B's pickup changed ABC-124's earlier rows: $(b_q "select step from handoffs where card = 'ABC-124'")"
+  [ "$(jq -c '[.machine, .released]' <<< "$(held_meta ABC-124)")" = '["mac-b",false]' ] ||
+    fail "B's pickup did not hold ABC-124: $(held_meta ABC-124)"
+  case $out in *'ABC-124 is held by mac-b in Linear now, unstarted, but this machine has rows of an earlier run of it'*) ;;
+    *) fail "B's pickup did not say ABC-124's earlier rows stand in task start's way: $out" ;; esac
 }
 
 # A build card is taken from what A's last hand-off left on origin: each

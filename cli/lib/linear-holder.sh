@@ -555,6 +555,32 @@ holder_unheld() {
   HOLDER_UNHELD=${HOLDER_UNHELD:+$HOLDER_UNHELD; }$why
 }
 
+# Whether the card has a row in the space here other than a handover row,
+# as once it started here, though it was handed over since. Handover rows
+# alone, as this machine records for a sub-issue it sees taken
+# (holder_moved), are no start. Without the store, it has none.
+#   holder_started_here <space> <card ID, in upper case>
+holder_started_here() {
+  have_sqlite && [ -f "$STORE" ] || return 1
+  [ "$(store "$STORE" "select count(*) from handoffs where space = $(sql_str "$1") and card = $(sql_str "$2")
+    and step <> 'handover';" 2>/dev/null)" != 0 ]
+}
+
+# Whether the attachment's metadata $1, or none when it is empty, holds a
+# card that has not started anywhere: none at all, or the approval's, at
+# breakdown done with start next, the chain's question or its answer
+# (approved_unstarted, in handover.sh), with no repos and an empty log.
+#   holder_unstarted <the attachment's metadata, or nothing>
+holder_unstarted() {
+  local step='' status='' next=''
+  [ -n "$1" ] || return 0
+  [ "$(jq -r '((.repos // []) == []) and ((.log // "[]") | (fromjson? // [1]) == [])' <<< "$1" 2>/dev/null)" = true ] ||
+    return 1
+  IFS=$'\x1f' read -r step status next <<< "$(jq -r '[.step, .status, .next] | map(. // "" | tostring) | join("\u001f")' \
+    <<< "$1" 2>/dev/null)"
+  approved_unstarted "$step" "$status" "$next"
+}
+
 # The card's open sub-issues, neither completed nor canceled, as a JSON list
 # of their IDs in HOLDER_SUBS, from one question (linear_read), or fail,
 # saying why in HOLDER_WHY.
@@ -585,9 +611,10 @@ holder_open_subs() {
 # repos and an empty log, released by this machine, with the card's ID in
 # parent. Before it writes anything, it reads the sub-issues (linear_read)
 # and their attachments (holder_read_many), and stops, writing nothing, when
-# Linear cannot be asked, when one has hand-offs here whose latest is no
-# handover, as once it started, or when another machine holds it or
-# released it there, in a run that has
+# Linear cannot be asked, when one has started, as its rows here, a
+# handover row aside, or its attachment's log or repos show it
+# (holder_started_here, holder_unstarted), or when another machine holds it
+# or released it there, in a run that has
 # not ended. One with no attachment, as one the approval could not hold, is
 # released all the same, and one this machine released already, as when a
 # handover stopped part way, is written again. Then it writes each, and
@@ -611,14 +638,12 @@ holder_release() {
   fi
   for sub in $(jq -r '.[]' <<< "$ids"); do
     [[ $sub =~ $CARD_RE ]] || continue
-    # A sub-issue whose latest row here is a handover, as one this machine
-    # recorded as taken once another machine picked the card up, has not
-    # started here: its attachment says who has it.
-    if [ "$(store "$STORE" "select count(*) from handoffs where space = $(sql_str "$name") and card = $(sql_str "$sub");" 2>/dev/null)" != 0 ] &&
-        ! handed_over "$name" "$sub"; then
-      why="$why"$'\n'"  $sub has started here (see: ocnus task log $name $sub)"
-      continue
-    fi
+    # A sub-issue with a row here, a handover row aside, has started here,
+    # though it was handed over since; one with handover rows alone, as one
+    # this machine recorded as taken once another machine picked the card
+    # up, has not (holder_started_here). Nor has one whose attachment is
+    # still the approval's, with no repos and an empty log: one that
+    # carries either started somewhere, wherever its rows are.
     meta=$(jq -c --arg c "$sub" '.[$c] // empty' <<< "$metas" 2>/dev/null) || meta=''
     holder=''
     [ -z "$meta" ] || holder=$(jq -r '.machine // ""' <<< "$meta" 2>/dev/null) || holder=''
@@ -629,9 +654,13 @@ holder_release() {
       else
         why="$why"$'\n'"  $sub is held by $holder in Linear"
       fi
-      continue
+    elif holder_started_here "$name" "$sub"; then
+      why="$why"$'\n'"  $sub has started here (see: ocnus task log $name $sub)"
+    elif ! holder_unstarted "$meta"; then
+      why="$why"$'\n'"  $sub has started, as its attachment in Linear shows, at $(jq -r '(.step // "") + " " + (.status // "")' <<< "$meta" 2>/dev/null || true)"
+    else
+      subs+=("$sub")
     fi
-    subs+=("$sub")
   done
   if [ -n "$why" ]; then
     HOLDER_WHY="$card was not handed over, since its sub-issues go with it, and not each of them can:$why"$'\n'"Nothing was written in Linear, and $card stays on this machine."
@@ -710,9 +739,17 @@ holder_hold_released() {
       # It is this machine's again: a handover row this machine recorded
       # for it, as once another machine picked the card up from here and
       # this one saw the sub-issue taken (holder_moved), goes, as a pickup's
-      # log_import drops the card's, so that task start here starts it.
-      log_import "$name" "$sub" '[]' "$me" >/dev/null 2>&1 ||
-        holder_note "$sub is held by $me in Linear now, but a handover row of it here could not be cleared from $STORE, so task start here may refuse it: pick it up here with: ocnus task pickup $name $sub"
+      # log_import drops the card's, so that task start here starts it. But
+      # only when it has no other row here: rows of a run of it here that
+      # came before are no part of the unstarted sub-issue the card brought,
+      # and dropping the handover would make the last of them its latest.
+      if holder_started_here "$name" "$sub"; then
+        handed_over "$name" "$sub" &&
+          holder_note "$sub is held by $me in Linear now, unstarted, but this machine has rows of an earlier run of it, which end in its handover, so task start here refuses it. See: ocnus task log $name $sub"
+      else
+        log_import "$name" "$sub" '[]' "$me" >/dev/null 2>&1 ||
+          holder_note "$sub is held by $me in Linear now, but a handover row of it here could not be cleared from $STORE, so task start here may refuse it: pick it up here with: ocnus task pickup $name $sub"
+      fi
     else
       holder_unheld "$sub was not held for $me in Linear: its attachment could not be written: $(first_sentence "$said"). Pick it up here with: ocnus task pickup $name $sub"
     fi
