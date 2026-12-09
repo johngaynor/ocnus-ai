@@ -12,7 +12,8 @@
 # of its own with a <forge>_<operation> for each: GitHub's, github.sh, on gh,
 # and GitLab's, gitlab.sh, on glab, which works on gitlab.com and on a
 # GitLab of your own, each repo's at the host in its origin. No caller asks
-# which forge it is on but for what GitLab cannot do yet.
+# which forge it is on, and the stack pass asks only whether the forge makes
+# stacks of pull requests (FORGE_STACKS).
 #
 # ocnus uses one forge for the whole install, never both at once: "forge" in
 # the settings file, github or gitlab, and github when the file leaves it out
@@ -45,6 +46,12 @@ FORGE=github
 #                    from a hand-off's text (ask_pulls, in asks.sh, and
 #                    TRACE_PULLS, in trace.sh). A GitLab project's path may
 #                    hold subgroups, and its merge requests are under /-/.
+#   FORGE_STACKS     1 where the forge makes stacks of pull requests that
+#                    ocnus can link (forge_stacks), as GitHub does, and 0
+#                    where it makes none, as on GitLab: there the stack pass
+#                    takes every stacked slice's pull request as one in no
+#                    stack, which goes into the slice below's branch and is
+#                    moved into the default branch by ocnus (stack.sh)
 #   forge_words
 forge_words() {
   case "$FORGE" in
@@ -56,6 +63,7 @@ forge_words() {
       FORGE_CLI=glab
       FORGE_CLI_URL=https://gitlab.com/gitlab-org/cli
       FORGE_PULL_RE='https?://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._~-]+)+/-/merge_requests/[0-9]+'
+      FORGE_STACKS=0
       ;;
     *)
       FORGE_NAME=GitHub
@@ -65,6 +73,7 @@ forge_words() {
       FORGE_CLI=gh
       FORGE_CLI_URL=https://cli.github.com
       FORGE_PULL_RE='https?://[A-Za-z0-9.-]+(/[A-Za-z0-9._~-]+)+/pull/[0-9]+'
+      FORGE_STACKS=1
       ;;
   esac
 }
@@ -171,11 +180,12 @@ forge_head_ref() { "${FORGE}_head_ref" "$@"; }
 
 # The forge's stacks of pull requests, in which each goes into the branch of
 # the one below it, and the forge moves each into the default branch as the
-# one below it merges (stack.sh). The pull request is the URL's, and the
-# forge's answer goes into the file given. Each way first empties the results
-# it sets and FORGE_STACK_WHY, and fails with why in FORGE_STACK_WHY, as when
-# the URL is not a pull request on the forge, or the forge cannot be asked or
-# answers with an error:
+# one below it merges (stack.sh). Only a forge whose FORGE_STACKS is 1 is
+# asked: GitLab makes none, and refuses each way. The pull request is the
+# URL's, and the forge's answer goes into the file given. Each way first
+# empties the results it sets and FORGE_STACK_WHY, and fails with why in
+# FORGE_STACK_WHY, as when the URL is not a pull request on the forge, or
+# the forge cannot be asked or answers with an error:
 #   of       FORGE_STACK is the number of the stack the pull request is in, as
 #            the forge gives it, or empty when it is in none, and FORGE_BASE
 #            the branch it goes into.
@@ -289,9 +299,6 @@ forge_said() {
   fi
 }
 
-# What does not work on GitLab yet, for forge_show and forge_set.
-FORGE_GITLAB_NOT_YET="Stacked slices and task replay do not work on GitLab yet, and say so."
-
 # Say which forge ocnus works on: plain, for a person, or json, for programs,
 # as {"file":…,"forge":"github"}.
 forge_show() {
@@ -301,7 +308,6 @@ forge_show() {
     printf '{"file":"%s","forge":"%s"}\n' "$(json_str "$SETTINGS")" "$SET_FORGE"
   elif [ "$SET_FORGE" = gitlab ]; then
     say "The forge is GitLab: $(forge_said gitlab). Sign glab in with: glab auth login, and for a GitLab of your own: glab auth login --hostname <its host>"
-    say "$FORGE_GITLAB_NOT_YET"
     say "Go back to GitHub with: ocnus forge github"
   else
     say "The forge is GitHub: $(forge_said github)."
@@ -350,8 +356,6 @@ Switch once each has merged or been closed, and no stack is open."
   settings_write "$want" '.forge = $v' --arg v "$want" -- settings_value SET_FORGE
   if [ "$want" = gitlab ]; then
     say "The forge is GitLab now: $(forge_said gitlab). Sign glab in with: glab auth login, and for a GitLab of your own: glab auth login --hostname <its host>"
-    say "$FORGE_GITLAB_NOT_YET"
-    [ "$SET_STACK" != true ] || say "Stacking is on, but slices do not stack on GitLab yet: each waits for the slice below it to merge."
   else
     say "The forge is GitHub now: $(forge_said github)."
   fi
