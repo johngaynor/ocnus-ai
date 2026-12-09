@@ -123,6 +123,50 @@ case_task_new_starts_a_card_labelled_research_at_research() {
   done
 }
 
+# Once a card's write-up has gone past where the research label starts it,
+# a plain task new sets the label aside, as it does the quick label, until
+# the approval's task start: once its research step has handed it on to
+# define, a card still typed research too, or once the quick path has been
+# taken for it, it is written up in full, with no research task, and its new
+# row says why. A research step that has not handed on yet, as one that
+# asked and whose tab was closed, starts again, --research takes the
+# research step whatever its log says, and a start ends the setting aside.
+case_task_new_sets_the_research_label_aside_once_the_write_up_is_past_research() {
+  research_demo api
+  local card want next
+  records_row ABC-1 demo new done research; records_row ABC-1 demo research done define; records_row ABC-1 demo define done plan
+  records_row ABC-2 demo new done research; records_row ABC-2 demo research done define
+  records_row ABC-3 demo new done quick; records_row ABC-3 demo quick needs-human ''
+  records_row ABC-4 demo new done research; records_row ABC-4 demo research needs-human ''
+  records_row ABC-5 demo new done research; records_row ABC-5 demo research done define
+  records_row ABC-6 demo research done define; records_row ABC-6 demo breakdown done start; records_row ABC-6 demo start done refresh
+  for card in ABC-1 ABC-2 ABC-3 ABC-4 ABC-5 ABC-6; do
+    case $card in
+      ABC-2) research_answers "$(card_answer ABC-2 'Why is the export slow' research '' research)" ;;
+      *) research_answers "$(card_answer "$card" "Card $card" feat '' research)" ;;
+    esac
+    if [ "$card" = ABC-5 ]; then
+      "$E" task new demo "$card" --research >"$TMP/out" 2>&1
+    else
+      "$E" task new demo "$card" >"$TMP/out" 2>&1
+    fi || { fail "task new exited non-zero for $card: $(cat "$TMP/out")"; continue; }
+    next=$("$E" task log demo "$card" --json | jq -r '[.steps[] | select(.step == "new")] | last | .next // ""')
+    case $card in
+      ABC-1 | ABC-2) want="define Took the full write-up, since its research step was taken already, and only --research takes it again." ;;
+      ABC-3) want="define Took the full write-up, since the quick path was taken for it already, and only --quick takes it again." ;;
+      ABC-4 | ABC-6) want="research Took the research step first, since the card's Flow label is research." ;;
+      ABC-5) want="research Took the research step first, since task new was given --research and the card's Flow label is research." ;;
+    esac
+    [ "$next $(new_summary "$card")" = "$want" ] || fail "$card's new row is: $next $(new_summary "$card")"
+    case $want in
+      define*)
+        case $(cat "$TMP/out") in *'Making task'*) fail "$card: made a research task: $(cat "$TMP/out")" ;; esac
+        [ "$(grep "^do tab\.new .*\"name\":\"$card\"" "$TMP/herdr-calls.log" | tail -1 | sed 's/^do tab\.new //' | jq -r '.task')" = "$(first_message "$card")" ] ||
+          fail "$card was not given the write-up's first message" ;;
+    esac
+  done
+}
+
 # The answers the stand-in Linear gives from now on, one for each call, as
 # if no call had been made yet: what was sent before is forgotten too.
 research_answers() {

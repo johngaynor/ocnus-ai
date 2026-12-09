@@ -52,7 +52,7 @@ Run anywhere else, as in a terminal of your own, in a card's agent's tab or by S
   Only a definite no stops it: with no key saved, Linear is not asked, and when Linear cannot be asked (the network, a rejected key, no `curl` or `jq`), the card starts as before, with a note saying why.
   The same answer gives the card's type, which picks the first step: a card typed `research` starts at the research step (see [Tasks: research before the write-up](research-cards.md)), and any other card, or one whose type Linear did not give, starts at define.
   It gives the card's label in the `Flow` group too, which, as `quick`, picks the quick path, and which stops a plain `task new` on a card typed `research`, naming the label, before anything is made, but for a card the quick path was taken for already, whose label is set aside.
-  As `research`, the label picks the research step, but for a card its build step handed back for the full write-up.
+  As `research`, the label picks the research step, but for a card its build step handed back for the full write-up, and for one whose write-up has gone past its research step, whose label is set aside (see [Tasks: research before the write-up](research-cards.md)).
   With `--quick` or `--research` and no label there, `task new` puts the `quick` or the `research` label on the card once every check has passed, just before it opens the tab, and a label it cannot write stops nothing.
 
 ## The tab and its terminal

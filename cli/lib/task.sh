@@ -418,6 +418,24 @@ quick_ran() {
     order by id desc limit 1), 0);" 2>/dev/null)" = 1 ]
 }
 
+# Whether a card's research step has handed it on to define since its last
+# start: a research row, done with define next, is later than the card's
+# latest start row, when it has one. Its Research section has the things the
+# human approved then, and define, plan and breakdown write the card up from
+# them, so the research label of the Flow group, which no step takes off,
+# does not start it at the research step again. A research step that has
+# not handed on, as one that asked and whose tab was closed, goes on from
+# the section it wrote. The start of the task the card's approval makes ends
+# it, as quick_ran's. Without the store, it has not.
+#   research_ran <space> <card ID, in upper case>
+research_ran() {
+  have_sqlite && [ -f "$STORE" ] || return 1
+  [ "$(store "$STORE" "select coalesce((select step != 'start'
+    from handoffs where space = $(sql_str "$1") and card = $(sql_str "$2")
+      and (step = 'start' or (step = 'research' and status = 'done' and next = 'define'))
+    order by id desc limit 1), 0);" 2>/dev/null)" = 1 ]
+}
+
 # Start writing a card up: a tab in the space, in the space's folder, running
 # an agent whose first message names the card and the skills. The tab is a
 # terminal in herdr-core, opened by the Herdr app while it is open, and by
@@ -444,6 +462,13 @@ quick_ran() {
 # are taken out, as the quick label picks the quick path, so that the card
 # list's Start, which runs a plain `task new`, takes the path the human gave
 # the card in Linear.
+#
+# Once the card's write-up has gone past where the research label starts
+# it, the label is set aside until the approval at the end of its write-up
+# starts its task, as the quick label is: once its research step has handed
+# it on to define (research_ran), or once the quick path has been taken for
+# it (quick_ran). Then a plain `task new` writes it up in full, a card still
+# typed research too, and only --research takes the research step again.
 #
 # A researched card's research step runs code in a task of its own, which
 # this makes as `task start` makes one, from each repo's latest default
@@ -517,7 +542,7 @@ quick_ran() {
 TASK_NEW_USAGE='ocnus task new <space> <card> [--quick | --research] [--no-focus]'
 task_new() {
   local name=${1:-} card='' quick=0 research=0 dir skill prompt skills=$CARD_SKILLS first=$CARD_PROMPT profile=$CARD_PROFILE kind=''
-  local settings=$CARD_SETTINGS folder repos=() repo task tdir='' back=0 why how='' unread='' unmarked='' out='' rc=0 aside=0 mark='' path
+  local settings=$CARD_SETTINGS folder repos=() repo task tdir='' back=0 why how='' unread='' unmarked='' out='' rc=0 aside=0 mark='' path raside=''
   dir=$(space_dir "$name")
   [ "$#" -eq 0 ] || shift
   while [ "$#" -gt 0 ]; do
@@ -566,6 +591,12 @@ task_new() {
   holder_check "$name" "$card" --new || die "$HOLDER_WHY Nothing was started."
   # The label set aside decides nothing.
   [ "$CARD_FLOW" != quick ] || ! quick_ran "$name" "$card" || aside=1
+  # So is the research label once the write-up has gone past research.
+  if [ "$CARD_FLOW" = research ]; then
+    if quick_ran "$name" "$card"; then raside=quick
+    elif research_ran "$name" "$card"; then raside=research
+    fi
+  fi
   if [ "$research" = 1 ]; then
     skills=$RESEARCH_SKILLS first=$RESEARCH_PROMPT profile=$RESEARCH_PROFILE settings=$RESEARCH_SETTINGS kind=research
     case $CARD_FLOW in
@@ -573,7 +604,7 @@ task_new() {
       quick) how="Took the research step first, since task new was given --research, which wins over the card's $FLOW_GROUP label, quick." ;;
       *) how="Took the research step first, since task new was given --research." ;;
     esac
-  elif [ "$quick" = 0 ] && [ "$CARD_TYPE" = research ]; then
+  elif [ "$quick" = 0 ] && [ "$CARD_TYPE" = research ] && [ -z "$raside" ]; then
     [ "$CARD_FLOW" != quick ] || [ "$aside" = 1 ] ||
       die "$card is typed research, which starts it at the research step, but it has the quick label of the $FLOW_GROUP group, which starts it on the quick path. Start it with --research for the research step or with --quick for the quick path: ocnus task new $name $card --research. Nothing was changed."
     skills=$RESEARCH_SKILLS first=$RESEARCH_PROMPT profile=$RESEARCH_PROFILE settings=$RESEARCH_SETTINGS kind=research
@@ -593,9 +624,13 @@ task_new() {
   elif [ "$CARD_FLOW" = quick ]; then
     skills=$QUICK_SKILLS first=$QUICK_PROMPT kind=quick
     how="Took the quick path, since the card's $FLOW_GROUP label is quick."
-  elif [ "$CARD_FLOW" = research ]; then
+  elif [ "$CARD_FLOW" = research ] && [ -z "$raside" ]; then
     skills=$RESEARCH_SKILLS first=$RESEARCH_PROMPT profile=$RESEARCH_PROFILE settings=$RESEARCH_SETTINGS kind=research
     how="Took the research step first, since the card's $FLOW_GROUP label is research."
+  elif [ "$raside" = quick ]; then
+    how="Took the full write-up, since the quick path was taken for it already, and only --quick takes it again."
+  elif [ "$raside" = research ]; then
+    how="Took the full write-up, since its research step was taken already, and only --research takes it again."
   else
     how="Took the full write-up, since neither the card's $FLOW_GROUP label nor --quick asked for the quick path."
   fi

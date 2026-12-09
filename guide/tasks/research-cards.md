@@ -11,6 +11,9 @@ ocnus task new <space> <card> --research
 
 - **`task new` starts the card's write-up at the research step**, for `--research`, for a card with the `research` label of the `Flow` group, or for a card Linear says is still typed `research` (see [Tasks: `task new`](task-new.md#the-checks)).
   Start in the Cards panel runs a plain `task new`, so it researches a card with the label, or one still typed `research`.
+  Once the card's write-up has gone past its research step, the label is set aside until the approval's `task start`, as the `quick` label is: once its research step has handed it on to define, or once the quick path has been taken for it.
+  Then a plain `task new`, as when the card's tab was closed during define, writes it up in full, with no research task, a card still typed `research` too, and only `--research` takes the research step again.
+  A research step that has not handed on yet, as one that asked and whose tab was closed, starts again, and goes on from the Research section it wrote.
   It is the write-up agent, in the tab named after the card, in the space's folder, as for any write-up.
   `claude` starts with the write-up phase profile, `ocnus-write-up`, [../agents/ocnus-write-up.md](../../agents/ocnus-write-up.md), on the `write-up` profile's model and effort (see [Setting up a machine: the profiles](../setting-up/profiles.md)).
   Its first message is [prompts/task-research.md](../../prompts/task-research.md), which names the `sdlc-research` skill, then `sdlc-define`, `sdlc-plan` and `sdlc-breakdown`, in that order.
