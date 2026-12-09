@@ -60,7 +60,6 @@ HARNESS=${OCNUS_HARNESS:-claude}
 # research step to its approval, so it runs on the write-up's.
 CARD_PROFILE=ocnus-write-up CARD_SETTINGS=write-up
 BUILD_PROFILE=ocnus-build BUILD_SETTINGS=build
-RESEARCH_PROFILE=$CARD_PROFILE RESEARCH_SETTINGS=$CARD_SETTINGS
 # The MCP servers a profile's session has, and no others: Linear's own, under
 # the name the profiles' tools are given with.
 PROFILE_MCP=$REPO/agents/linear-mcp.json
@@ -558,12 +557,12 @@ task_new() {
   # The label set aside decides nothing.
   [ "$CARD_FLOW" != quick ] || ! quick_ran "$name" "$card" || aside=1
   if [ "$research" = 1 ]; then
-    skills=$RESEARCH_SKILLS first=$RESEARCH_PROMPT profile=$RESEARCH_PROFILE settings=$RESEARCH_SETTINGS kind=research
+    skills=$RESEARCH_SKILLS first=$RESEARCH_PROMPT kind=research
     how="Took the research step first, since task new was given --research."
   elif [ "$quick" = 0 ] && [ "$CARD_TYPE" = research ]; then
     [ "$CARD_FLOW" != quick ] || [ "$aside" = 1 ] ||
       die "$card is typed research, which starts it at the research step, but it has the quick label of the $FLOW_GROUP group, which starts it on the quick path. Start it with --research for the research step or with --quick for the quick path: ocnus task new $name $card --research. Nothing was changed."
-    skills=$RESEARCH_SKILLS first=$RESEARCH_PROMPT profile=$RESEARCH_PROFILE settings=$RESEARCH_SETTINGS kind=research
+    skills=$RESEARCH_SKILLS first=$RESEARCH_PROMPT kind=research
     how="Took the research step first, since the card is typed research."
   elif [ "$quick" = 1 ]; then
     skills=$QUICK_SKILLS first=$QUICK_PROMPT kind=quick
