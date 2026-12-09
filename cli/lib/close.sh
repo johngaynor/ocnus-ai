@@ -300,11 +300,22 @@ close_pids() {
 # and what still runs after KILL, and always returns 0, since the agent has
 # exited all the same.
 #   close_stop <terminal> <processes>
-close_stop() {
-  local t=$1 left='' n=0
-  left=$(close_left "$2" under) || left=''
+close_stop() { close_end '  agent     ' "what the session in $1 left running" "$2" || true; }
+
+# Stop the processes $3, each as <pid>=<when it started>, as close_procs
+# prints them, that still run with that start, and every process under one
+# of those now: TERM, then KILL for those that still run CLOSE_STOP_WAIT
+# seconds later. Each line it says starts with $1, and the first names what
+# it stops, $2, before their pids. It returns 1 when one still runs after
+# KILL, and 0 otherwise, as when none of them ran any more. close_stop ends
+# what a session left running once its agent has exited, and `task shells
+# --end` one shell a card's agent left running (shells.sh).
+#   close_end <what each line starts with> <what it stops> <processes>
+close_end() {
+  local tag=$1 left='' n=0
+  left=$(close_left "$3" under) || left=''
   [ -n "$left" ] || return 0
-  say "  agent     stopping what the session in $t left running: $(close_pids "$left")"
+  say "${tag}stopping $2: $(close_pids "$left")"
   # shellcheck disable=SC2046
   kill -TERM $(close_pids "$left") 2>/dev/null || true
   while :; do
@@ -314,13 +325,14 @@ close_stop() {
     sleep 1
     n=$((n + 1))
   done
-  say "  agent     killing what still ran $CLOSE_STOP_WAIT seconds after TERM: $(close_pids "$left")"
+  say "${tag}killing what still ran $CLOSE_STOP_WAIT seconds after TERM: $(close_pids "$left")"
   # shellcheck disable=SC2046
   kill -KILL $(close_pids "$left") 2>/dev/null || true
   sleep 1
   left=$(close_left "$left") || left=''
-  [ -z "$left" ] || say "  agent     still running after KILL, so left as it is: $(close_pids "$left")"
-  return 0
+  [ -n "$left" ] || return 0
+  say "${tag}still running after KILL, so left as it is: $(close_pids "$left")"
+  return 1
 }
 
 # Whether a card still waits on the question the close that parks it was
