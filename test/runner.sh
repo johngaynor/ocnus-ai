@@ -757,10 +757,9 @@ no_run_folders() { ! run_folders '*'; }
 # folder of a run whose process has gone and none of whose cases holds a slot.
 # It leaves the folder of a run killed while one of its cases still holds a
 # slot, which the last of those cases removes as it ends, that of a run going,
-# that of a run killed the same way that shared another pool, whose slots it
-# cannot see, and a folder no test run made.
+# and a folder no test run made.
 case_runner_removes_the_folders_of_a_run_killed_with_kill_9() {
-  local a k h j pid
+  local a k h pid
   fake_suite "$TMP/a"
   kit_cases a hold:one
   start_suite "$TMP/a" a 1
@@ -773,17 +772,11 @@ case_runner_removes_the_folders_of_a_run_killed_with_kill_9() {
   kit_cases h hold:one
   start_suite "$TMP/h" h 1
   h=$started
-  fake_suite "$TMP/j"
-  kit_cases j hold:one
-  export OCNUS_HOME=$TMP/other
-  start_suite "$TMP/j" j 1
-  j=$started
-  unset OCNUS_HOME
-  within 100 at_least 4 "$FAKE/held.*" || fail "the four runs did not each start their case"
+  within 100 at_least 3 "$FAKE/held.*" || fail "the three runs did not each start their case"
   mkdir "$TMPDIR/tmp.someone"
   echo notes > "$TMPDIR/tmp.someone/notes"
-  { kill -KILL -- "-$a"; wait "$a"; kill -KILL -- "$k"; wait "$k"; kill -KILL -- "$j"; wait "$j"; } 2>/dev/null
-  for pid in "$a" "$k" "$h" "$j"; do
+  { kill -KILL -- "-$a"; wait "$a"; kill -KILL -- "$k"; wait "$k"; } 2>/dev/null
+  for pid in "$a" "$k" "$h"; do
     run_folders "$pid" || fail "no folder of run $pid was there before the next run started"
   done
   fake_suite "$TMP/n"
@@ -794,14 +787,49 @@ case_runner_removes_the_folders_of_a_run_killed_with_kill_9() {
   ! run_folders "$a" || fail "the next run left the folder of the run killed with kill -9"
   run_folders "$k" || fail "the next run removed the folder of a run killed while one of its cases held a slot"
   run_folders "$h" || fail "the next run removed the folder of a run going"
-  run_folders "$j" || fail "the next run removed the folder of a run that shared another pool"
   [ "$(cat "$TMPDIR/tmp.someone/notes" 2>/dev/null)" = notes ] || fail "the next run removed a folder no test run made"
   : > "$FAKE/release"
   end_suite "$h" h
   [ "$code" = 0 ] || fail "the run going failed: $out"
   within 100 gone "-$k" || { kill -9 -- "-$k" 2>/dev/null; fail "the case of the run killed did not end"; }
-  within 100 gone "-$j" || { kill -9 -- "-$j" 2>/dev/null; fail "the case of the run with another pool did not end"; }
   within 30 no_run_folders ||
+    fail "three seconds after the last case ended, TMPDIR still held: $(ls -A "$TMPDIR" | tr '\n' ' ')"
+}
+
+# A run that cannot write to the pool holds no slots, so which of its cases
+# are going is read from its folder. Stopped with Ctrl-C, such a run leaves
+# its folder while a case it had going runs on, and so does a run killed on
+# its main process alone, and a run that starts meanwhile removes neither.
+# Each folder goes once the last of its run's cases ends.
+case_runner_keeps_the_folder_of_a_case_going_when_it_cannot_share() {
+  local a k note d
+  mkdir -p "$HOME/.config/ocnus"
+  echo 'not a folder' > "$(pool)"
+  fake_suite "$TMP/a"
+  kit_cases a hold:one note:two
+  start_suite "$TMP/a" a 1
+  a=$started
+  fake_suite "$TMP/k"
+  kit_cases k hold:one
+  start_suite "$TMP/k" k 1
+  k=$started
+  within 100 at_least 2 "$FAKE/held.*" || fail "the two runs did not each start their case"
+  { kill -INT -- "-$a"; wait "$a"; kill -KILL -- "$k"; wait "$k"; } 2>/dev/null
+  fake_suite "$TMP/n"
+  kit_cases n note:one
+  export OCNUS_TEST_JOBS=1
+  run_suite install
+  [ "$code" = 0 ] || fail "the next run failed: $out"
+  for note in "$FAKE"/held.*; do
+    d=
+    [ ! -f "$note" ] || IFS= read -r d < "$note"
+    [ -n "$d" ] && [ -d "$d/bin" ] || fail "the folder of ${note##*.}, a case still going, was removed: '$d'"
+  done
+  : > "$FAKE/release"
+  within 100 gone "-$a" || { kill -9 -- "-$a" 2>/dev/null; fail "the case of the run stopped with Ctrl-C did not end"; }
+  within 100 gone "-$k" || { kill -9 -- "-$k" 2>/dev/null; fail "the case of the run killed did not end"; }
+  [ ! -e "$FAKE/ran.a.case_02_two" ] || fail "the run stopped with Ctrl-C started another case"
+  within 30 tmpdir_is_empty ||
     fail "three seconds after the last case ended, TMPDIR still held: $(ls -A "$TMPDIR" | tr '\n' ' ')"
 }
 
