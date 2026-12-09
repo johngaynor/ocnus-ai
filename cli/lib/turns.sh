@@ -15,7 +15,9 @@
 # file of the card's phase, turns/<space>/<card>.<phase> in ocnus's folder,
 # the phase being write-up or build as profile_args gets it, a research
 # card's session being a write-up one. The file is one line, "<mark>
-# <time>", with the time in whole seconds since 1970:
+# <time> <terminal>", with the time in whole seconds since 1970 and the
+# herdr-core terminal the agent runs in, from the HC_TERMINAL_ID that Claude
+# Code's hooks see as the agent does:
 #   go    SessionStart, UserPromptSubmit and PreToolUse: a session starts, a
 #         prompt starts a turn, or a tool is called in one, as a turn that
 #         starts without a prompt does
@@ -23,15 +25,22 @@
 # Claude Code fires Stop as the turn ends, whatever shell is left running:
 # LAB-448's host marks have it 9 seconds after the agent's question.
 #
-# The turn has ended when the file says stop at or after the time of the
-# card's latest hand-off in the store: the agent ended a turn after it
-# recorded where the card is, and has taken no prompt and called no tool
-# since. `task close` then reads a terminal that hc says is working as idle
-# (close_doing, in close.sh), so the close that parks a card goes on to its
-# /exit as it does once hc says idle. A session started before the hooks
-# were given, or with another harness, has no file, so it is waited for as
-# before, and so is one whose file says go, whose stop is older than that
-# hand-off, or that cannot be read.
+# The turn of the agent in a terminal of the card's tab has ended when the
+# file says stop, written from that terminal, at or after the time of the
+# card's latest hand-off in the store, and no earlier than hc says that
+# terminal's status last changed: that agent ended a turn after it recorded
+# where the card is, and has taken no prompt and called no tool since, and
+# no other program has started in the terminal since. `task close` then
+# reads that terminal, which hc says is working, as idle (close_doing, in
+# close.sh), so the close that parks a card goes on to its /exit as it does
+# once hc says idle. The file speaks for the one terminal it names, so
+# another agent in the same tab, which wrote no stop of its own, is waited
+# for, and so is a session started in that terminal since without the hooks,
+# as with a plain `claude --resume`, which changes the terminal's status
+# after the stop. A session started before the hooks were given, or with
+# another harness, has no file, so it is waited for as before, and so is one
+# whose file says go, whose stop is older than that hand-off, or that cannot
+# be read.
 
 TURNS_DIR=$ENT_HOME/turns
 
@@ -58,22 +67,30 @@ turn_hooks() {
     "$go" "$go" "$go" "$stop" "$stop"
 }
 
-# Whether the agent of the card $2 of the space $1 in the phase $3 has ended
-# its turn since the card's latest hand-off: its turn file says stop, at or
-# after the time of that hand-off in the store. Both times are in whole
-# seconds, and the hand-off's is cut to the second it was recorded in, so a
-# stop in that same second counts. It has not without the store, a hand-off
-# or the file, or with a file that says anything else.
-#   turn_over <space> <card ID, in upper case> <write-up | build>
+# Whether the agent in the terminal $4 of the card $2 of the space $1, in the
+# phase $3, has ended its turn since the card's latest hand-off: its turn
+# file says stop, written from that terminal, at or after the time of that
+# hand-off in the store, and, given $5, when hc says the terminal's status
+# last changed, in milliseconds since 1970, at or after that second too. The
+# times in the file and the store are whole seconds, the hand-off's cut to
+# the second it was recorded in, so a stop in that same second counts. It
+# has not without the store, a hand-off or the file, with a file that names
+# no terminal or another one, or with one that says anything else.
+#   turn_over <space> <card ID, in upper case> <write-up | build> <terminal> [<ms>]
 turn_over() {
-  local file mark='' at='' since
-  valid_name "$1" && [[ $2 =~ $CARD_RE ]] || return 1
+  local file mark='' at='' term='' since ms=${5:-}
+  valid_name "$1" && [[ $2 =~ $CARD_RE ]] && [ -n "$4" ] || return 1
   case $3 in write-up | build) ;; *) return 1 ;; esac
   file=$TURNS_DIR/$1/$2.$3
   [ -f "$file" ] || return 1
-  read -r mark at 2>/dev/null < "$file" || [ -n "$mark" ] || return 1
-  [ "$mark" = stop ] || return 1
+  read -r mark at term 2>/dev/null < "$file" || [ -n "$mark" ] || return 1
+  [ "$mark" = stop ] && [ "$term" = "$4" ] || return 1
   case $at in '' | *[!0123456789]*) return 1 ;; esac
+  case $ms in
+    '') ;;
+    *[!0123456789]*) return 1 ;;
+    *) [ "$at" -ge "$((ms / 1000))" ] || return 1 ;;
+  esac
   have_sqlite && [ -f "$STORE" ] || return 1
   since=$(store "$STORE" "select cast(strftime('%s', at) as integer) from handoffs
     where space = $(sql_str "$1") and card = $(sql_str "$2") order by id desc limit 1;") || return 1

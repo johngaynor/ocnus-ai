@@ -115,10 +115,20 @@ CLOSE_EVERY=5
 # every second sees first, and stops the send then (end_agent).
 CLOSE_SEND_WAIT=10
 
-# Print what a terminal is doing, as one word: working, blocked, error, idle
-# or done, as its program last reported; none for its own shell in the
-# foreground with no status, or a finished terminal; unknown for a program
-# that reports no status, or a terminal hc cannot answer for.
+# jq: what a terminal is doing, as one word, from what `hc get --json` says
+# of it: working, blocked, error, idle or done, as its program last
+# reported; none for its own shell in the foreground with no status, or a
+# finished terminal; unknown for a program that reports no status.
+TERMINAL_DOING_DEF='def doing:
+  (.status | if type == "object" then .state else null end) as $s
+  | if .state == "finished" then "none"
+    elif .status == null then
+      (if (.foreground.pid? // null) != null and .foreground.pid != .pid then "unknown" else "none" end)
+    elif ($s | type) == "string" and ({working: 1, blocked: 1, error: 1, idle: 1, done: 1} | has($s)) then $s
+    else "unknown" end;'
+
+# Print what a terminal is doing, as one word, as TERMINAL_DOING_DEF says,
+# or unknown for a terminal hc cannot answer for.
 #   terminal_doing <terminal>
 terminal_doing() {
   local out
@@ -126,26 +136,30 @@ terminal_doing() {
     printf 'unknown\n'
     return 0
   fi
-  printf '%s' "$out" | jq -r '
-    (.status | if type == "object" then .state else null end) as $s
-    | if .state == "finished" then "none"
-      elif .status == null then
-        (if (.foreground.pid? // null) != null and .foreground.pid != .pid then "unknown" else "none" end)
-      elif ($s | type) == "string" and ({working: 1, blocked: 1, error: 1, idle: 1, done: 1} | has($s)) then $s
-      else "unknown" end' 2>/dev/null || printf 'unknown\n'
+  printf '%s' "$out" | jq -r "$TERMINAL_DOING_DEF"' doing' 2>/dev/null || printf 'unknown\n'
 }
 
 # Print what the agent in the terminal $1 of a card's tab is doing, as
-# terminal_doing does, but idle where hc says working once the turn of the
-# agent of the card $3 of the space $2 in the phase $4 has ended since the
-# card's latest hand-off (turn_over, in turns.sh): Claude Code says working
-# for as long as a background shell its session started still runs, even
-# once the turn that started it has ended.
+# terminal_doing does, but idle where hc says working once that agent's turn
+# has ended since the card's latest hand-off, as the turn file of the card
+# $3 of the space $2 in the phase $4 says for that terminal, no earlier than
+# hc says its status last changed (turn_over, in turns.sh): Claude Code says
+# working for as long as a background shell its session started still runs,
+# even once the turn that started it has ended. Another terminal of the tab,
+# whose agent wrote no stop of its own, is read as hc says.
 #   close_doing <terminal> <space> <card ID, in upper case> <write-up | build>
 close_doing() {
-  local doing
-  doing=$(terminal_doing "$1")
-  if [ "$doing" = working ] && turn_over "$2" "$3" "$4"; then doing=idle; fi
+  local out='' doing='' ms=''
+  if ! out=$(hc_cmd get "$1" --json 2>/dev/null) || [ -z "$out" ]; then
+    printf 'unknown\n'
+    return 0
+  fi
+  out=$(printf '%s' "$out" | jq -r "$TERMINAL_DOING_DEF"'
+    "\(doing) \(.status_ms | if type == "number" and . >= 0 then floor | tostring else "" end)"' 2>/dev/null) ||
+    out=unknown
+  doing=${out%% *} ms=${out#"$doing"} ms=${ms# }
+  [ -n "$doing" ] || doing=unknown
+  if [ "$doing" = working ] && turn_over "$2" "$3" "$4" "$1" "$ms"; then doing=idle; fi
   printf '%s\n' "$doing"
 }
 

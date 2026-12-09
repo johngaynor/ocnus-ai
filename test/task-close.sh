@@ -1325,17 +1325,17 @@ case_a_parking_close_holds_no_name_another_close_needs() {
 # A card whose agent asked, then ended its turn with a background shell its
 # session started still running, is parked all the same, though hc says the
 # agent is working for as long as that shell runs: the turn hooks wrote stop
-# after the question (turns.sh), so the close that parks the card reads the
-# agent as idle, sends /exit, waits for the shell, and closes the tab,
-# without ever waiting on the turn with hc wait. With the app closed, it
-# ends the tab's terminal in herdr-core the same way. Before this change the
-# close waited with hc wait for as long as the shell ran, which could be for
-# ever.
+# from t1 after the question (turns.sh), so the close that parks the card
+# reads the agent as idle, sends /exit, waits for the shell, and closes the
+# tab, without ever waiting on the turn with hc wait. With the app closed,
+# it ends the tab's terminal in herdr-core the same way. Before this change
+# the close waited with hc wait for as long as the shell ran, which could be
+# for ever.
 case_a_parking_close_puts_away_an_ended_turn_while_a_shell_runs() {
   park_demo
   [ -n "$PARK_RUN" ] || return
   local out
-  turn_at ABC-122 write-up stop
+  turn_at ABC-122 write-up stop t1
   # What hc would say once a wait came back: a wait is never asked for.
   close_term t1 done after-wait
   close_term t1 shell after-send
@@ -1376,8 +1376,8 @@ case_a_parking_close_waits_on_a_turn_that_goes_on() {
   local what out
   for what in 'go after the question' 'stop before the question'; do
     case $what in
-      'go after the question') turn_at ABC-122 write-up go ;;
-      *) turn_at ABC-122 write-up stop 120 ;;
+      'go after the question') turn_at ABC-122 write-up go t1 ;;
+      *) turn_at ABC-122 write-up stop t1 120 ;;
     esac
     write_up_tabs working
     close_term t1 done after-wait; close_term t1 shell after-send
@@ -1393,4 +1393,40 @@ app do tab.close {"id":"tb-ABC-122"}
 kill t1' ] || fail "did not wait for the turn, then send /exit once it had ended ($what): $(close_order)"
     close_left_the_rest
   done
+}
+
+# The turn file speaks for the terminal it was written from alone. With a
+# second agent in the card's tab, t5, which hc says is working and which
+# wrote no stop of its own, beside t1, whose agent asked and ended its turn,
+# the close that parks the card sends /exit to t1 without waiting on it, but
+# waits for t5's turn with hc wait, and sends it /exit only once hc says
+# that turn has ended. The card list's Close leaves such a tab to a close in
+# herdr-core, sending nothing. Before this change's fix, one stop of the
+# card's made every terminal of the tab idle, and t5 got /exit in the
+# middle of its turn.
+case_a_parking_close_waits_on_another_agent_in_the_tab() {
+  park_demo
+  [ -n "$PARK_RUN" ] || return
+  local out log sent waited
+  core_terminals ABC-122:t1,t5 ABC-2:t2 abc-122-x:t3
+  herdr_tabs ABC-122:t1,t5 ABC-2:t2 abc-122-x:t3
+  close_term t1 working; close_term t2 done; close_term t3 working; close_term t5 working
+  turn_at ABC-122 write-up stop t1
+  close_term t5 done after-wait
+  : > "$TMP/hc-calls.log"; rm -f "$TMP/hc-runs.jsonl"
+  out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-122 --detach 2>&1) || fail "Close exited non-zero: $out"
+  [ -n "$(close_run ABC-122)" ] || fail "Close did not leave t5's turn to a close in herdr-core: $out"
+  ! grep -Eq '^(send|kill) ' "$TMP/hc-calls.log" || fail "Close sent or ended something while t5 worked: $(hc_calls)"
+  # The close that parks the card.
+  close_term t1 shell after-send; close_term t5 shell after-send
+  : > "$TMP/hc-calls.log"
+  out=$(park_close_runs "$PARK_RUN") || fail "the close exited non-zero: $out"
+  log=$(cat "$TMP/hc-calls.log")
+  ! grep -qx 'wait t1' <<< "$log" || fail "waited on t1, whose turn had ended: $log"
+  grep -qx 'send t1 /exit' <<< "$log" || fail "did not send /exit to t1: $log"
+  waited=$(grep -nx -m 1 'wait t5' <<< "$log" | cut -d: -f1)
+  sent=$(grep -nx -m 1 'send t5 /exit' <<< "$log" | cut -d: -f1)
+  [ -n "$waited" ] && [ -n "$sent" ] && [ "$waited" -lt "$sent" ] ||
+    fail "did not wait for t5's turn before sending it /exit: $log"
+  case $out in *"Put away ABC-122's write-up session") ;; *) fail "did not say it put the session away: $out" ;; esac
 }

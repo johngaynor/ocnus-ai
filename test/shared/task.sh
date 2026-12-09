@@ -44,6 +44,8 @@ usage_settings() {
 # The command of the rules hook every agent is given (rules.sh): the case's
 # copy of cli/agent-rules, told where the case's ocnus env file is.
 rules_line() { printf "'%s' '%s'" "$REPO/cli/agent-rules" "$HOME/.config/ocnus/.env"; }
+# The same, as a string in JSON.
+usage_settings_json() { printf '"%s"' "$(usage_settings "$@" | sed 's/"/\\"/g')"; }
 # The command of a turn hook every agent is given (turns.sh): the case's copy
 # of cli/turn-mark with the mark $1, go or stop, and the turn file of the
 # card $3 of the space $2 in the phase $4.
@@ -54,15 +56,13 @@ turn_line() { printf "'%s' %s '%s'" "$REPO/cli/turn-mark" "$1" "$(turn_file "$2"
 #   turn_file <space> <card> <phase>
 turn_file() { printf '%s' "$HOME/.config/ocnus/turns/$1/$2.$3"; }
 # Write the turn file of the card $1 of demo in the phase $2 as cli/turn-mark
-# writes it, with the mark $3, go or stop, made $4 seconds before now, or
-# now when it is not given.
-#   turn_at <card> <phase> <go | stop> [<seconds ago>]
+# writes it from the terminal $4, with the mark $3, go or stop, made $5
+# seconds before now, or now when it is not given.
+#   turn_at <card> <phase> <go | stop> <terminal> [<seconds ago>]
 turn_at() {
   mkdir -p "$HOME/.config/ocnus/turns/demo"
-  printf '%s %s\n' "$3" "$(($(date +%s) - ${4:-0}))" > "$(turn_file demo "$1" "$2")"
+  printf '%s %s %s\n' "$3" "$(($(date +%s) - ${5:-0}))" "$4" > "$(turn_file demo "$1" "$2")"
 }
-# The same, as a string in JSON.
-usage_settings_json() { printf '"%s"' "$(usage_settings "$@" | sed 's/"/\\"/g')"; }
 
 # --- tasks: writing a card up with the Herdr app closed ---------------------
 
