@@ -1636,8 +1636,9 @@ case_forge_is_github_by_default() {
 
 # gitlab and github set "forge" in the file, and say what ocnus does on it,
 # and every other setting stays as it was. On GitLab, forge names what GitLab
-# needs, glab signed in, what does not work there yet, and how to go back;
-# with stacking on, forge gitlab says slices do not stack there yet.
+# needs, glab signed in, and how to go back, and says nothing does not work
+# there yet, as all of it does: task replay too, and with stacking on,
+# forge gitlab does not say that slices do not stack there, as they do.
 # Choosing the forge that is set is no switch, and is not refused.
 case_forge_gitlab_and_github_keep_the_rest() {
   "$E" install >/dev/null
@@ -1652,14 +1653,15 @@ case_forge_gitlab_and_github_keep_the_rest() {
   out=$("$E" forge gitlab) || fail "forge gitlab exited non-zero: $out"
   case $out in "The forge is GitLab now: ocnus opens and watches merge requests on GitLab, on gitlab.com or a GitLab of your own, with glab"*'Sign glab in with: glab auth login, and for a GitLab of your own: glab auth login --hostname <its host>'*) ;;
     *) fail "forge gitlab did not say the forge is GitLab, and to sign glab in: $out" ;; esac
-  case $out in *'Stacking is on, but slices do not stack on GitLab yet'*) ;; *) fail "forge gitlab, with stacking on, did not say slices do not stack there yet: $out" ;; esac
+  case $out in *[Ss]tack*) fail "forge gitlab, with stacking on, says slices do not stack there: $out" ;; esac
+  case $out in *[Yy]et* | *[Rr]eplay*) fail "forge gitlab says something does not work on GitLab yet: $out" ;; esac
   [ "$(jq -c '.forge' "$(settings)")" = '"gitlab"' ] || fail "the file does not hold \"forge\": \"gitlab\": $(cat "$(settings)")"
   [ "$(jq -c '{profiles, archive, tests, chain, stack, channel}' "$(settings)")" = "$before" ] || fail "forge gitlab changed the rest: $(cat "$(settings)")"
   forge_says gitlab
   out=$("$E" forge)
   case $out in *'Sign glab in with: glab auth login'*) ;; *) fail "forge, on GitLab, does not say to sign glab in: $out" ;; esac
-  case $out in *'Stacked slices and task replay do not work on GitLab yet, and say so.'*) ;;
-    *) fail "forge, on GitLab, does not say what does not work there yet: $out" ;; esac
+  case $out in *[Yy]et* | *[Rr]eplay*) fail "forge, on GitLab, says something does not work there yet: $out" ;; esac
+  case $out in *[Ss]tack*) fail "forge, on GitLab, says stacked slices do not work there: $out" ;; esac
   case $out in *"task answer"*) fail "forge, on GitLab, says task answer's merge does not work there: $out" ;; esac
   case $out in *'Go back to GitHub with: ocnus forge github'*) ;; *) fail "forge, on GitLab, does not say how to go back: $out" ;; esac
   out=$("$E" forge gitlab) || fail "forge gitlab on GitLab exited non-zero: $out"

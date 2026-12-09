@@ -35,11 +35,12 @@ rows_on() {
 # folder $1: the step $2, the status $3, what comes next $4, the summary $5,
 # the question $6 and its options $7, each left empty when it is not given.
 # None of them may hold a '. The first makes the store, with a hand-off of
-# ABC-9 recorded as an agent records one.
+# ABC-9 recorded as an agent records one, with no key, so that it writes
+# nothing in Linear.
 #   handover_row <ocnus folder> <step> <status> [<next>] [<summary>] [<question>] [<options>]
 handover_row() {
   [ -f "$1/ocnus.db" ] ||
-    printf 'step: define\nstatus: done\nnext: plan\nsummary: Done.\n' | OCNUS_HOME=$1 "$E" task handoff demo ABC-9 >/dev/null ||
+    printf 'step: define\nstatus: done\nnext: plan\nsummary: Done.\n' | LINEAR_API_KEY='' OCNUS_HOME=$1 "$E" task handoff demo ABC-9 >/dev/null ||
     fail "could not make the hand-off store in $1"
   sqlite3 -init /dev/null -batch "$1/ocnus.db" "insert into handoffs (at, space, card, step, status, next, summary, question, options)
     values ('$(date -u +%Y-%m-%dT%H:%M:%SZ)', 'demo', 'ABC-122', '$2', '$3', nullif('${4:-}', ''),
@@ -178,7 +179,8 @@ case_handover_and_pickup_need_the_machine_named() {
 # session with /exit and closes its tab, then writes the attachment once, at
 # ocnus's URL for the card, as released by this machine, with the step its
 # latest hand-off is at, how it ended and the step next, and the card's
-# whole log, and reads it back. The card's latest row here is then its
+# whole log, and reads it back, having read it twice before, to see that no
+# other machine took the card. The card's latest row here is then its
 # handover, done with no next, which the log shows as handed over.
 case_handover_puts_the_write_up_away_and_releases_the_card() {
   handover_demo
@@ -201,7 +203,8 @@ app do tab.close {\"id\":\"tb-ABC-122\"}" ] || fail "did not wait for the turn, 
   [ "$(jq -r '.log | fromjson | map(.step + " " + .origin + " " + (.id | tostring)) | join(",")' <<< "$meta")" = \
     "new mac-a $(a_q "select id from handoffs where card = 'ABC-122' and step = 'new'"),define mac-a $(a_q "select id from handoffs where card = 'ABC-122' and step = 'define'"),plan mac-a $(a_q "select id from handoffs where card = 'ABC-122' and step = 'plan'")" ] ||
     fail "the log is not the card's three rows, each with this machine and its id: $(jq -r .log <<< "$meta")"
-  [ "$(grep -c 'attachments(' "$TMP/curl-calls.log")" = 1 ] || fail "did not read the attachment back once: $(curl_calls)"
+  [ "$(grep -c 'attachments(' "$TMP/curl-calls.log")" = 3 ] ||
+    fail "did not read the attachment before it acted, before it wrote, and back once: $(curl_calls)"
   [ "$(a_q "select step || ' ' || status || ' ' || coalesce(next, '-') from handoffs where card = 'ABC-122' order by id desc limit 1")" = 'handover done -' ] ||
     fail "the card's latest row is not its handover: $(a_q "select step, status from handoffs where card = 'ABC-122'")"
   case $(a_q "select summary from handoffs where card = 'ABC-122' and step = 'handover'") in
@@ -212,16 +215,19 @@ app do tab.close {\"id\":\"tb-ABC-122\"}" ] || fail "did not wait for the turn, 
 }
 
 # Linear refuses a question that would cost more than 10,000 by its rule
-# (question_cost), so the two that handover and pickup ask about the
-# attachment, its write and its read, are within that.
+# (question_cost), so the questions that handover and pickup ask about the
+# attachment, its write and its read, are within that: a handover reads it
+# before it acts and again before it writes, to see that no other machine
+# took the card, then writes it and reads it back.
 case_handover_keeps_its_questions_within_linears_cap() {
   handover_demo
   local n cost
   tab_closed
   rm -f "$TMP/curl-calls.log"
   "$E" task handover demo ABC-122 >/dev/null 2>&1 || fail "task handover exited non-zero"
-  [ "$(curl_count)" = 2 ] || fail "did not ask Linear twice, to write the attachment and read it back: $(curl_calls)"
-  for n in 1 2; do
+  [ "$(curl_count)" = 4 ] ||
+    fail "did not ask Linear four times, to read the attachment before it acts and before it writes, to write it and to read it back: $(curl_calls)"
+  for n in 1 2 3 4; do
     if ! cost=$(sent_body "$n" | question_cost 2>&1); then fail "could not count the cost of question $n: $cost"; continue; fi
     [ "$cost" -le 10000 ] || fail "question $n would cost $cost, over Linear's cap of 10,000: $(sent_body "$n" | jq -r .query)"
   done
@@ -454,14 +460,19 @@ breakdown needs-human" ] || fail "A does not have its rows, its handover, then B
 }
 
 # Pickup refuses, changing nothing, a card with no ocnus attachment, which
-# was never handed over, and a card another machine holds and has not
-# released, naming that machine and when it took the card.
+# was never handed over, a card another machine holds and has not released,
+# naming that machine and when it last wrote the attachment, and saying how
+# to take it, and, with --take too, a card that has ended.
 case_pickup_refuses_a_card_it_cannot_take() {
   handover_demo
   refused b 'was never handed over' pickup demo ABC-122
   printf '%s\n' '{"machine":"mac-c","released":false,"at":"2026-12-01T09:30:00Z","step":"plan","status":"done","next":"breakdown","repos":[],"log":"[]"}' \
     > "$TMP/linear/attachment-ABC-122.json"
-  refused b 'is held by mac-c, which took it at 2026-12-01T09:30:00Z and has not released it' pickup demo ABC-122
+  refused b 'is held by mac-c, which has not released it: Linear has it as mac-c wrote it at 2026-12-01T09:30:00Z' pickup demo ABC-122
+  refused b 'take it from there with: ocnus task pickup demo ABC-122 --take. Nothing was changed.' pickup demo ABC-122
+  printf '%s\n' '{"machine":"mac-c","released":false,"at":"2026-12-01T09:30:00Z","step":"pr","status":"done","next":"merged","repos":[],"log":"[]"}' \
+    > "$TMP/linear/attachment-ABC-122.json"
+  refused b 'ABC-122 has ended: its work has merged, or it was closed, so there is nothing to pick up' pickup demo ABC-122 --take
 }
 
 # When the card reads back as held by another machine right after the
@@ -1177,4 +1188,122 @@ case_only_the_machine_that_picked_a_card_up_watches_its_merge() {
 pr answered " ] || fail "B did not record the answer, then the merge: $(rows_of b) $out"
   [ ! -e "$BB" ] || fail "B's task is still there: $out"
   ! has_branch "$TMP/b-dev/api" "$BRANCH" || fail "B still has the task's branch: $out"
+}
+
+# --- tasks: taking a card from a machine that never released it -------------
+
+# A records a hand-off of ABC-122 through ocnus, as an agent records one, the
+# block $1, which holds the card in Linear on mac-a with its whole log.
+a_hands() { printf '%s\n' "$1" | "$E" task handoff demo ABC-122 >/dev/null 2>&1 || fail "A's hand-off exited non-zero: $1"; }
+
+# Each hand-off on A holds the card there in Linear, so B's pickup refuses
+# it, saying how to take it. With --take, B takes it from mac-a, which never
+# released it, saying what stays on mac-a: B holds it in Linear, from mac-a,
+# and has every hand-off of A's, up to A's last, then opens its tab, picked
+# up from mac-a.
+case_pickup_takes_a_card_its_machine_never_released() {
+  handover_demo
+  local out
+  a_hands 'step: plan
+status: done
+next: breakdown
+summary: Revised the Plan.'
+  [ "$(jq -c '[.machine, .released, .step]' <<< "$(kept)")" = '["mac-a",false,"plan"]' ] ||
+    fail "A's hand-off did not hold the card on mac-a in Linear: $(kept)"
+  refused b 'is held by mac-a, which has not released it' pickup demo ABC-122
+  out=$(as_b task pickup demo ABC-122 --take 2>&1) || fail "task pickup --take exited non-zero: $out"
+  case $out in
+    *"Taking ABC-122 from mac-a, which holds it and has not released it: what mac-a recorded of it after its last hand-off, at "*", and any commits of it that mac-a had not pushed by then, stay on mac-a"*'Picked up ABC-122 from mac-a'*) ;;
+    *) fail "did not say what stays on mac-a, then pick the card up: $out" ;;
+  esac
+  [ "$(jq -c '[.machine, .released, .from]' <<< "$(kept)")" = '["mac-b",false,"mac-a"]' ] ||
+    fail "Linear does not have the card held by mac-b, from mac-a: $(kept)"
+  [ "$(rows_of b)" = "$(rows_of a)" ] || fail "B does not have every hand-off of A's: $(rows_of b) / $(rows_of a)"
+  [ "$(rows_of b | tail -n 1 | cut -d'|' -f2,5)" = 'plan|Revised the Plan.' ] || fail "B does not have A's last hand-off: $(rows_of b)"
+  [ "$(jq -r '.argv | join(" ")' <<< "$(tab_opened)")" = "$REPO/cli/ocnus task restart demo ABC-122 --in-tab=write-up --picked-up=mac-a" ] ||
+    fail "did not open the card's tab, picked up from mac-a: $(tab_opened)"
+}
+
+# A build card is taken from what A's last hand-off left on origin: each
+# hand-off on A pushed the task's commits to the wip ref and named them in
+# the attachment, so B's task starts at that commit, and a commit A made
+# after it stays on A. Once B holds it, A's next resume sees mac-b in
+# Linear, records the card as handed over and stops, leaving A's task as it
+# was and naming the commit origin lacks; a second resume finds the card
+# handed over.
+case_take_makes_a_build_card_from_its_last_hand_off_and_a_sees_it() {
+  build_handover_demo
+  local out head dir flags
+  tab_closed
+  a_hands 'step: build
+status: done
+next: review
+summary: Built the export.'
+  head=$(git -C "$BA/api" rev-parse HEAD)
+  [ "$(origin_refs refs/ocnus)" = "refs/ocnus/wip/$BRANCH $head" ] ||
+    fail "A's hand-off did not push the task's commit to the wip ref: $(origin_refs refs/ocnus)"
+  commit_in "$BA/api" late.csv 'feat: after the last hand-off'
+  out=$(as_b task pickup demo ABC-122 --take 2>&1) || fail "task pickup --take exited non-zero: $out"
+  dir=$(cd -P "$BB" 2>/dev/null && pwd) || { fail "B has no task for ABC-122: $out"; return; }
+  [ "$(git -C "$dir/api" rev-parse HEAD)" = "$head" ] ||
+    fail "B's task is not at the commit of A's last hand-off: $(git -C "$dir/api" log --oneline -3)"
+  [ "$(rows_of b)" = "$(rows_of a)" ] || fail "B does not have every hand-off of A's: $(rows_of b) / $(rows_of a)"
+  [ -z "$(origin_refs refs/ocnus)" ] || fail "the wip ref is still on origin: $(origin_refs refs/ocnus)"
+
+  out=$("$E" task resume demo ABC-122 2>&1) && fail "A's resume exited zero once mac-b took the card: $out"
+  case $out in
+    *'ABC-122 was taken by mac-b at '*', and Linear has it held by mac-b now, so this machine leaves it alone: it is recorded here as handed over'*'Nothing was resumed.') ;;
+    *) fail "A's resume did not say mac-b took the card: $out" ;;
+  esac
+  [ "$(a_q "select step || ' ' || status from handoffs where card = 'ABC-122' order by id desc limit 1")" = 'handover done' ] ||
+    fail "A did not record the card as handed over: $(a_q "select step, status from handoffs where card = 'ABC-122'")"
+  flags=$(a_q "select flags from handoffs where card = 'ABC-122' order by id desc limit 1")
+  [ "$flags" = "$(taken_left "$BA")" ] || fail "the moved row's flags do not name the task and the commit origin lacks: $flags"
+  [ -f "$BA/api/late.csv" ] && has_branch "$HOME/Dev/api" "$BRANCH" || fail "A's task was not left as it was"
+  [ "$(jq -c '[.machine, .released]' <<< "$(kept)")" = '["mac-b",false]' ] || fail "A wrote in Linear: $(kept)"
+  out=$("$E" task resume demo ABC-122 2>&1) && fail "A's second resume exited zero: $out"
+  case $out in *'ABC-122 was handed over to another machine'*) ;; *) fail "A's second resume did not find the card handed over: $out" ;; esac
+}
+
+# A card B took from A while A still had it, as once A was thought lost: A's
+# handover finds that mac-b holds it before it puts anything away, records
+# the card as handed over, and stops, so that mac-b's hold stands. No /exit
+# is sent, nothing is written in Linear or pushed to origin, and A's task is
+# left as it is. B goes on with the card as its own.
+case_handover_stops_at_a_card_another_machine_took() {
+  build_handover_demo
+  local out
+  tab_closed
+  a_hands 'step: build
+status: done
+next: review
+summary: Built the export.'
+  out=$(as_b task pickup demo ABC-122 --take 2>&1) || fail "B's take exited non-zero: $out"
+  # A's build tab is open again, with its agent's turn ended.
+  core_terminals abc-122-export-orders:t1
+  herdr_tabs abc-122-export-orders:t1
+  close_term t1 idle; close_term t1 shell after-send
+  : > "$TMP/hc-calls.log"; : > "$TMP/herdr-calls.log"
+  rm -f "$TMP/curl-calls.log"
+  out=$("$E" task handover demo ABC-122 2>&1) && fail "A's handover exited zero once mac-b took the card: $out"
+  case $out in
+    *'ABC-122 was taken by mac-b at '*', and Linear has it held by mac-b now, so this machine leaves it alone: it is recorded here as handed over'*'Nothing was handed over.') ;;
+    *) fail "A's handover did not say mac-b took the card: $out" ;;
+  esac
+  [ -z "$(sends)" ] || fail "A's handover put the build session away: $(sends)"
+  [ -z "$(attachments_sent)" ] || fail "A's handover wrote in Linear: $(attachments_sent)"
+  [ "$(jq -c '[.machine, .released, .from]' <<< "$(kept)")" = '["mac-b",false,"mac-a"]' ] ||
+    fail "Linear no longer has the card held by mac-b, from mac-a: $(kept)"
+  [ -z "$(origin_refs refs/ocnus)" ] || fail "A's handover pushed to origin: $(origin_refs refs/ocnus)"
+  case $(a_q "select step || ' ' || status || ' ' || summary from handoffs where card = 'ABC-122' order by id desc limit 1") in
+    'handover done Taken by mac-b at '*) ;;
+    *) fail "A did not record the card as handed over: $(a_q "select step, status, summary from handoffs where card = 'ABC-122'")" ;;
+  esac
+  [ -f "$BA/api/orders.csv" ] && has_branch "$HOME/Dev/api" "$BRANCH" || fail "A's task was not left as it was"
+  printf 'step: review\nstatus: done\nnext: pr\nsummary: Reviewed it on B.\n' | as_b task handoff demo ABC-122 >/dev/null 2>&1 ||
+    fail "B's hand-off exited non-zero"
+  [ "$(b_q "select step from handoffs where card = 'ABC-122' order by id desc limit 1")" = review ] ||
+    fail "B recorded the card as handed over: $(b_q "select step, summary from handoffs where card = 'ABC-122'")"
+  [ "$(jq -c '[.machine, .released, .step]' <<< "$(kept)")" = '["mac-b",false,"review"]' ] ||
+    fail "B's hand-off did not hold the card on mac-b: $(kept)"
 }

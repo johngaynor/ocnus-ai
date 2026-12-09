@@ -1819,6 +1819,41 @@ case_asks_and_answer_leave_a_handed_over_card_alone() {
   [ ! -e "$ASKS_HOME" ] || fail "a refused answer left a file: $(asks_files)"
 }
 
+# A card another machine has taken since, as with task pickup --take, waits
+# there, not here: task answer asks Linear who holds it, records it as
+# handed over here, naming its task and the commit origin lacks, and stops,
+# with nothing sent to its agent and nothing merged on GitHub, its task left
+# as it was. A second answer finds it handed over, as one handed over from
+# here.
+case_answer_stops_at_a_card_another_machine_took() {
+  asks_demo
+  merge_task api
+  choice_waits
+  merge_waits
+  echo export > "$T/abc-3-x/api/orders.csv"
+  git -C "$T/abc-3-x/api" add orders.csv
+  git -C "$T/abc-3-x/api" -c user.name=t -c user.email=t@t commit -q -m 'add orders.csv'
+  core_terminals abc-2-fix-it:t2
+  hc_term t2 idle
+  taken_by_b ABC-2 ABC-3
+  local merge choice
+  merge=$(row_id ABC-3) choice=$(row_id ABC-2)
+  rm -f "$TMP/gh-calls.log"
+  herdr_forget
+  answer demo ABC-3 "$merge" merge
+  refused_with 'a merge' "ABC-3's question $merge no longer waits here: $(taken_says ABC-3) Nothing was sent or merged."
+  [ "$(gh_count)" = 0 ] || fail "asked GitHub about a card mac-b took: $(gh_calls)"
+  taken_recorded ABC-3 "$(taken_left "$T/abc-3-x")"
+  [ -f "$T/abc-3-x/api/orders.csv" ] && git -C "$HOME/Dev/api" show-ref --verify --quiet refs/heads/feat/abc-3-x ||
+    fail "did not leave the task as it was"
+  answer demo ABC-2 "$choice" 'keep both exports'
+  refused_with 'a choice' "ABC-2's question $choice no longer waits here: $(taken_says ABC-2) Nothing was sent or merged."
+  taken_recorded ABC-2
+  [ -z "$(hc_typed)" ] && [ "$(hc_runs)" = 0 ] || fail "typed into a terminal or started one: $(hc_calls)"
+  answer demo ABC-3 "$merge" merge
+  refused_with 'a second answer' "ABC-3's question $merge no longer waits here: ABC-3 was handed over to another machine"
+}
+
 # A parked card, whose question waits with no agent running and whose
 # session can be continued, is resumed with the answer, as `task resume
 # --no-focus` resumes one. With its tab closed, the app opens the tab again

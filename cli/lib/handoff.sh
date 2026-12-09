@@ -221,7 +221,10 @@ plain_note() { printf '%s' "${1//[[:cntrl:]]/ }"; }
 # phase, next: it starts no run, so the write-up phase and the build phase
 # are one run of the card. Its flags are the notes it printed that still need
 # the human. Either way `task log` shows them under the row; a row with none
-# has no summary or no flags.
+# has no summary or no flags. Then the card's attachment in Linear is
+# brought up to date with it, as at any hand-off (holder_sync, in
+# linear-holder.sh), on stderr, as a row that begins a run of the card, which
+# holds it from a run that has ended on another machine (--new).
 # Neither command is ever failed by it: it only says when it could not record.
 #   record_start <space> <card> [start [<flags>] | define|research|quick [<summary> [<flags>]]]
 record_start() {
@@ -234,8 +237,11 @@ record_start() {
     say "  note      $SQLITE is not installed, so hand-offs are not recorded"
     return 0
   fi
-  { store_ready && store_handoff "$1" "$2" "$step" done "$next" "$(plain_note "$summary")" "$(plain_note "$flags")" '' '' '' '' '' '' '' '' >/dev/null; } ||
+  if { store_ready && store_handoff "$1" "$2" "$step" done "$next" "$(plain_note "$summary")" "$(plain_note "$flags")" '' '' '' '' '' '' '' '' >/dev/null; }; then
+    holder_sync "$1" "$2" --new >&2
+  else
     say "  note      could not record the start in $STORE"
+  fi
 }
 
 # Is $1 one of the words in $2? A value with a space in it never is, so
@@ -545,6 +551,12 @@ task_handoff() {
   elif [ "$step $status $next" = 'review done pr' ] && settings_load 2>/dev/null && [ "$SET_STACK" = true ]; then
     merges_wake
   fi
+  # The card's attachment in Linear, held by this machine with this row in
+  # its log, and in the build phase its commits on origin, so that another
+  # machine can take the card should this one be lost (holder_sync, in
+  # linear-holder.sh). Last, as it asks Linear and origin, and on stderr, so
+  # that stdout is the block as it was recorded. It never fails the hand-off.
+  holder_sync "$name" "$card" >&2
 }
 
 # Park a card once its agent has asked the human, from task_handoff once it
@@ -859,10 +871,11 @@ log_read() {
 }
 
 # The steps a card can stand on, in the order a card goes through them: the
-# eight that the Step counts section in Herdr lists, and the card list draws
-# a box for. merged is not one of them: a card whose pull requests have
-# merged stands on no step.
-COUNT_STEPS='define plan breakdown start refresh build review pr'
+# nine that the Step counts section in Herdr lists, and the card list draws
+# a box for, research first, in front of define, since a card that is
+# researched is researched before it is defined. merged is not one of them:
+# a card whose pull requests have merged stands on no step.
+COUNT_STEPS='research define plan breakdown start refresh build review pr'
 
 # SQL for the step a card stands on, from the columns of its latest hand-off:
 # the step that comes next when that hand-off is done, with setup, start's
@@ -895,8 +908,9 @@ stand_sql() {
 #     whatever the agent of its write-up phase is doing
 #   - needs-human  its agent is blocked on a prompt in its tab
 #   - stuck        its agent has any other state, as the log says it: it hit
-#                  an error, stopped without handing off or is not running,
-#                  or a pull request of the card's is closed, in conflict or
+#                  an error, stopped without handing off, is not running or
+#                  is still working 10 minutes after it asked, or a pull
+#                  request of the card's is closed, in conflict or
 #                  unwatched; or its step failed
 #   - ready        it waits on the human at pr, and ocnus's watch says its
 #                  pull requests are ready to merge (the agents table's ready)
@@ -1048,7 +1062,7 @@ cards_sql() {
 # plain list says after where the card stands, as `, out of date`;
 # the card it is built on, below, the slice below a stacked slice and null
 # for any other card (stack_below_sql, in stack.sh), which the card list
-# draws its row under; and then counts: the eight steps in order, each with
+# draws its row under; and then counts: the nine steps in order, each with
 # how many cards stand on it, a mark for each card and its text (counts_sql).
 # With all 1, as `task log --all` lists the space: each card's line starts
 # with the space's name, and with no card it prints nothing.

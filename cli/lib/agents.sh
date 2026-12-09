@@ -47,6 +47,13 @@
 #   - For the first 15 seconds after `task new` or `task start` records its
 #     start, the agent is still starting, so it is neither stopped nor not
 #     running yet.
+#   - While a card waits on its agent's question (its latest hand-off is
+#     needs-human, but for the watch's), a tab that has read as working for
+#     10 minutes or more since the question was recorded, and since hc says
+#     its status last changed, is busy, whatever keeps it so, such as a
+#     shell its session left running, so that the stall shows. Its time
+#     counts from the question, and it shows before what can see the pull
+#     requests of a card whose pull requests wait on the human.
 #   - While a card's pull requests wait on the human (its latest hand-off is
 #     pr needs-human), what can see them shows (merges_seen in merges.sh),
 #     unless its agent is blocked or hit an error:
@@ -97,6 +104,9 @@
 
 # The seconds after a start row in which the agent is still starting.
 AGENT_START_GRACE=15
+# The seconds after its agent's question from which a card whose tab still
+# reads as working is busy.
+AGENT_ASKED_BUSY=600
 
 # The space's tabs, read once per run by agents_read from herdr-core and from
 # the Herdr app: one line per tab, its name and its terminals, separated by
@@ -274,14 +284,15 @@ card_seen() {
 
 # Work out a card's agent from its latest hand-off, as AGENT_JSON: null when
 # there is nothing to say, or one line of JSON, {state, kind, tab, label,
-# for, seconds, pulls}. state is blocked, error, stopped, not running,
+# for, seconds, pulls}. state is blocked, error, stopped, not running, busy,
 # closed, conflict, unwatched or asked; kind is permission, question, auth or
 # null; tab is the tab's name, or null when it is closed or there is no
 # agent; pulls are the URLs of the pull requests the label names, a list that
 # is empty for any state but closed and conflict. for and seconds count from
 # when hc says the status last changed, or from the hand-off when it gives no
 # time, and always from the hand-off for closed, conflict and unwatched,
-# which are about the pull requests, and for asked, the watch's question.
+# which are about the pull requests, for busy, which is about the question,
+# and for asked, the watch's question.
 # AGENT_LABEL and AGENT_FOR are the label and for as they are, for the card's
 # own log. It runs for every card in the log, so it starts no
 # program for a card with no tab open whose pull requests do not wait on the
@@ -357,6 +368,19 @@ card_agent() {
       case $step in new | start) [ "$since" -ge "$AGENT_START_GRACE" ] || state='' ;; esac
       ;;
   esac
+  # An agent that asked the human and whose tab has read as working for
+  # long since, whatever keeps it so, before what can see the pull requests.
+  # The watch's question has returned above, so the question is the agent's.
+  # The tab has read as working since the question or since hc says the
+  # status last changed, whichever is later, so that a turn started since,
+  # as when `task answer` types the answer in, is not taken for a stall. It
+  # counts from the question, not from when hc says the status last changed.
+  if [ -z "$state" ] && [ "$status" = needs-human ] && [ "$seen" = working ] &&
+    [ "$since" -ge "$AGENT_ASKED_BUSY" ]; then
+    local working=$since
+    case $ms in '' | *[!0123456789]*) ;; *) working=$(($(date +%s) - ms / 1000)) ;; esac
+    [ "$working" -lt "$AGENT_ASKED_BUSY" ] || state=busy ms=''
+  fi
 
   # What can see the pull requests. One closed or in conflict counts only
   # with no agent running to wake: the tab closed, or its own shell in the
@@ -398,6 +422,7 @@ card_agent() {
     error) kind='' label='agent hit an error' ;;
     stopped) kind='' label='agent stopped without handing off' ;;
     'not running') kind='' label='agent not running' ;;
+    busy) kind='' label='agent still working since it asked' ;;
     closed) kind='' label="$names closed without merging, no agent running" ;;
     conflict) kind='' label="$names in conflict, no agent running" ;;
     unwatched) kind='' label="nothing watching its pull requests: $MERGES_WHY" ;;

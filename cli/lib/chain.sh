@@ -438,6 +438,13 @@ chain_start() {
       say "$start was not started: it was handed over from '$space' to another machine, which has it now"
       continue
     fi
+    # Nor one that another machine holds in Linear, as one that started it:
+    # it is recorded as handed over here when it was taken from here, as
+    # task start checks it too (linear-holder.sh).
+    if ! holder_check "$space" "$start" --new 2>/dev/null; then
+      say "$start was not started: $HOLDER_WHY"
+      continue
+    fi
     say "Starting $start in '$space'$of" >&2
     rc=0
     # Nothing it runs may read the list of cards this loop is reading.

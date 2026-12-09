@@ -68,6 +68,6 @@ ocnus task new <space> <card> --research
 - **To throw a research task away yourself**, as one left behind, so that `task new` or `task start` can go on: in each repo run `git worktree remove --force <space folder>/tasks/<task>/<repo>`, then delete the task's folder.
 - **A card still typed `research` has no branch.**
   `task start` refuses it, whether Linear's type or `--type research` says so, and says to set a type of its own, which define does for a researched card.
-  The card list and the Step counts section keep their eight steps, so the research step lights no step box and is on no row of the counts.
+  The card list and the Step counts section have `research` as the first of their nine steps, so a researched card at its research step lights the first step box and is on the `research` row of the counts.
 - **`task new` needs Linear to tell a card typed `research`.**
   With no key saved, or with Linear out of reach, it cannot read the type, and starts the card at define; start it with `--research` to research it anyway.
