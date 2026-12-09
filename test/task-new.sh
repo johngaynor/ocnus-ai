@@ -1046,9 +1046,8 @@ case_task_new_takes_the_quick_path_for_a_card_typed_research() {
 # typed research, since the label and the type ask for different paths:
 # before anything is made, naming the label and saying to run it with
 # --research or --quick, with no tab, no task and no start recorded. Once
-# the quick path has been taken for the card, as when it was retyped
-# research after its quick step, the label is set aside, and a plain task
-# new starts it at research.
+# the quick path has been taken for the card, the label and the type are
+# set aside, and a plain task new writes it up in full.
 case_task_new_refuses_a_research_card_labelled_quick() {
   research_demo api
   linear_answers "$(card_answer ABC-1 'How are orders exported' research '' quick)"
@@ -1064,8 +1063,10 @@ case_task_new_refuses_a_research_card_labelled_quick() {
   ! grep -Eq '  new +done' <<< "$(log_of ABC-1)" || fail "recorded a start: $(log_of ABC-1)"
   records_row ABC-1 demo quick failed ''
   out=$("$E" task new demo ABC-1 2>&1) || fail "refused a research card whose quick path was taken: $out"
-  [ "$(new_row ABC-1 summary)" = "Took the research step first, since the card is typed research." ] ||
-    fail "did not start at research once the label was set aside: $(new_row ABC-1 summary)"
+  [ "$(new_row ABC-1 summary)" = "Took the full write-up, since the quick path was taken for it already, and only --quick takes it again." ] ||
+    fail "did not write it up in full once the label and the type were set aside: $(new_row ABC-1 summary)"
+  start_logged ABC-1 || fail "the full write-up was not started: $(log_of ABC-1)"
+  [ ! -e "$RT" ] || fail "made a research task: $(ls -A "$RT" 2>&1)"
 }
 
 # task new --quick starts only with sdlc-quick linked, and says what to run,
@@ -1264,6 +1265,59 @@ summary: Approved as one piece.' || fail "could not record the approval of the f
   out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-1 --task 2>&1) && fail "threw away the new task: $out"
   case $out in *'has not handed it back for the full write-up'*'Nothing was changed.'*) ;; *) fail "did not refuse to throw the new task away: $out" ;; esac
   [ -f "$BT/api/.git" ] && has_branch "$API" feat/abc-1-x || fail "removed part of the new task"
+}
+
+# On a machine with a name and a Linear key, the hand-back, as every
+# hand-off of the build phase, pushed the task's commit to
+# refs/ocnus/wip/<branch> on origin, past a pre-push hook that fails. That
+# is ocnus's own ref, not a pushed branch, so the task is thrown away all the
+# same, and the wip ref goes from origin with it, past the hook, saying so.
+case_task_close_deletes_the_wip_ref_of_a_card_handed_back() {
+  quick_task_demo api
+  local out
+  commit_in "$BT/api" f.txt 'feat: half of it'
+  failing_pre_push "$API"
+  machine_named mac-a
+  export LINEAR_API_KEY=$KEY
+  stub_linear_holder
+  build_hands_back
+  [ "$(git -C "$API.origin.git" for-each-ref --format='%(refname)' refs/ocnus)" = refs/ocnus/wip/feat/abc-1-x ] ||
+    { fail "the hand-back did not push the task's commit to the wip ref: $(git -C "$API.origin.git" for-each-ref)"; return; }
+  stub_sleep
+  core_terminals ABC-1:t2; herdr_tabs ABC-1:t2; close_term t2 working
+  out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-1 --task 2>&1) || fail "task close --task exited non-zero: $out"
+  [ ! -e "$BT" ] || fail "left the task: $(ls -A "$BT" 2>&1)"
+  [ -z "$(git -C "$API.origin.git" for-each-ref refs/ocnus)" ] ||
+    fail "left the wip ref on origin: $(git -C "$API.origin.git" for-each-ref refs/ocnus): $out"
+  case $out in
+    *'branch    feat/abc-1-x deleted in api'*'wip ref   refs/ocnus/wip/feat/abc-1-x deleted on origin in api'*'folder    tasks/abc-1-x removed'*) ;;
+    *) fail "did not say it deleted the wip ref with the task's branch: $out" ;;
+  esac
+}
+
+# A wip ref at a commit neither the task's branch nor the default branch
+# has, as one a take left, holds work nothing else does: throwing the task
+# away leaves it, saying so, and throws the task away all the same.
+case_task_close_leaves_a_wip_ref_whose_commit_nothing_has() {
+  quick_task_demo api
+  local out lost
+  commit_in "$BT/api" lost.txt 'feat: only on the wip ref'
+  lost=$(git -C "$BT/api" rev-parse HEAD)
+  git -C "$BT/api" push -q origin "HEAD:refs/ocnus/wip/feat/abc-1-x" || fail "could not push the wip ref"
+  git -C "$BT/api" reset -q --hard HEAD~1
+  commit_in "$BT/api" f.txt 'feat: half of it'
+  build_hands_back
+  stub_sleep
+  core_terminals ABC-1:t2; herdr_tabs ABC-1:t2; close_term t2 working
+  out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-1 --task 2>&1) || fail "task close --task exited non-zero: $out"
+  [ ! -e "$BT" ] || fail "left the task: $(ls -A "$BT" 2>&1)"
+  [ "$(git -C "$API.origin.git" for-each-ref --format='%(refname) %(objectname)' refs/ocnus)" = "refs/ocnus/wip/feat/abc-1-x $lost" ] ||
+    fail "did not leave the wip ref at the commit nothing else has: $(git -C "$API.origin.git" for-each-ref refs/ocnus): $out"
+  case $out in
+    *"origin's refs/ocnus/wip/feat/abc-1-x in api is at $lost, which none of these has"*'so it was left'*) ;;
+    *) fail "did not say it left the wip ref, and why: $out" ;;
+  esac
+  case $out in *'wip ref   refs/ocnus/wip/feat/abc-1-x deleted'*) fail "said it deleted the wip ref: $out" ;; esac
 }
 
 # A task whose branch was pushed is kept: its work may be a pull request's.

@@ -31,6 +31,13 @@ On a machine with no name, both refuse the card and say to run `ocnus install`.
 - **In the build phase, each hand-off pushes the task's commits that origin lacks** to `refs/ocnus/wip/<branch>` on origin first, as a handover pushes them, and names each repo of the task in the attachment, with the commit pushed.
   A worktree whose commits are all in origin's branch of its name, or in its default branch for a branch origin does not have, has nothing to push, and a wip ref an earlier hand-off left for it is deleted from origin.
   A wip ref is pushed in place of the one an earlier hand-off pushed, though the branch was rebased since, but not of one that has moved since that machine last saw it.
+  Nor is a wip ref pushed over or deleted when it is at a commit the branch here never had, as one a take left: the hand-off leaves it, says so, pushes none of the worktree's commits, and when the worktree has commits that origin lacks, names none of the task's repos in the attachment, so that a take refuses the card rather than make its task without them, and a handover refuses the card, naming it, until it is deleted by hand.
+  So the build step's commits reach origin at its hand-off, before the review step has looked at them.
+  A commit the review step catches stays fetchable on origin by its hash, even once the build step amends it away and the wip ref moves on, and in a public repo anyone can fetch it.
+  No push or delete of a wip ref runs the repo's pre-push hook, at a hand-off, a handover or a pickup: the wip ref is ocnus's own, so a hook that fails, as one that runs the tests while the build step's work is part-done, never stops it.
+  What Git LFS's pre-push hook does is done all the same: before it pushes a commit whose tree has files in Git LFS, ocnus uploads their objects with `git lfs push`, so that the pickup's checkout can download them.
+  No wip ref outlives its task: [`task finish`](task-finish.md) deletes it from origin once the card's work has merged, and `task close --task` when it throws a quick card's task away.
+  But neither deletes one at a commit that neither the task's branch nor the default branch has, as one a take left, which holds work nothing else does: each leaves it, saying how to look at it and delete it.
 - **It never fails the hand-off**: what goes wrong, such as a Linear that cannot be asked or a push origin refuses, is a note on stderr, and the attachment keeps what an earlier hand-off left there.
 - **A machine with no name, or no Linear key, writes nothing**, and asks Linear nothing.
 
@@ -55,8 +62,9 @@ On a machine with no name, both refuse the card and say to run `ocnus install`.
 - **Then it pushes a build card's commits to origin**, under `refs/ocnus/wip/<branch>`, never under the branch's own name.
   A worktree whose commits are all in its default branch has nothing to push.
   For a card waiting on its merge, the pr step has pushed the card's branch already, so only the commits made since go to the wip ref, and a worktree with none has nothing to push: origin's branch is left as it is.
+  A wip ref an earlier hand-off left for a worktree with nothing to push is deleted from origin, and when it cannot be, the pickup deletes it.
   Before its pull requests open, no branch of the card's name reaches origin, and none gets an upstream, so the pr step on the machine that picks the card up still merges the default branch in before its first push, as it would have here.
-  Nothing in ocnus that looks for a pushed branch takes the wip ref for one: `task start`, `task close --task`, the build step's restack and the stack pass all leave it alone.
+  Nothing in ocnus that looks for a pushed branch takes the wip ref for one: `task start`, the build step's restack and the stack pass all leave it alone, and `task close --task` throws a quick card's task away all the same, deleting its wip ref from origin with it.
 - **Then it writes the ocnus attachment on the card in Linear**, released by this machine, and reads it back.
   The attachment says which machine released the card, when, the step its latest hand-off is at and how that step ended, and it carries the card's whole hand-off log.
   For a build card, it also names each repo of the card's task, with its branch and the commit pushed, or that it had none to push, and whether origin has the branch, with the worktree's commit, which the pickup fetches by its hash should GitHub delete the branch.
@@ -142,6 +150,8 @@ ocnus task handover --all --check --json    # the same, as one line of JSON
   It says what it found either way, and this machine's watch records the merge once GitHub says it has merged.
   It makes the task before it holds the card in Linear, and removes it, with its branch, when the pickup stops before the card's hand-offs are here.
   Once the card is held here and its hand-offs are added, it deletes from origin each wip ref it took its commit from, so that a pickup that stops before then leaves the commits there.
+  It deletes then, too, a wip ref of a repo whose entry in the attachment says it has none, as one the handover could not delete.
+  For a card taken with `--take`, whose attachment may be older than that wip ref, as when the last hand-off on the lost machine pushed but could not write Linear, it deletes such a wip ref only when the task's branch here or the default branch has its commit, and otherwise leaves it, saying so.
 - **It holds the card on this machine in Linear**: it writes the attachment as held by this machine, and reads it back.
   When the card reads back as held by another machine, as when two machines pick it up at once, it stops, with nothing recorded, no tab opened and no task kept.
 - **It adds the card's hand-offs to this machine's**, in order and each once, so that `task log` shows every hand-off the other machine had.
@@ -191,6 +201,9 @@ ocnus task handover --all --check --json    # the same, as one line of JSON
   It records the card as moved, a row of the card's own, its handover, whose summary names the machine that took it and when, and whose flags name what of it is left here: the task's folder, and in each worktree the commits origin lacks and the changes not committed.
   Then the command stops, saying where the card is now, and from then on this machine leaves the card alone, as it leaves a card it handed over, until it is picked up here again.
 - **A machine named in the attachment took the card from here only when the attachment shows it**: it says the card came from this machine, or its log holds a hand-off this machine recorded, which a take carries.
+  When a new run takes over a run that has ended, the attachment keeps the machines the card was taken from, so that each of them still sees that the card was taken from it, though the new run's log holds none of its hand-offs.
+  A handover keeps them too, with the machine the card came from, and a handover over another machine's run that has ended takes the card over from it as a hand-off would.
+  A handover that Linear does not tell who holds the card, before the card's session is put away or after, stops without writing the attachment, so that it loses none of them.
   A card another machine holds that it took nothing from here, as one that machine wrote up while this one never held it in Linear, is left alone with nothing recorded: the command stops, saying how to go on with the card here, by a handover there and a pickup here, or, for a card that machine approved and has not started, that it starts the card once it is ready, and how to take it should that machine be lost.
   Ocnus's watch leaves such a card out of its pass, with a note, and asks again at the next.
 - **A run of the card that has ended on another machine holds it for no machine**: its attachment says its work has merged there, or that it was closed.

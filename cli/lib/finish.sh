@@ -2,11 +2,14 @@
 # for it. Sourced by cli/ocnus.
 
 # `task finish` removes a task's worktrees, its branch in each repo and its
-# folder, then closes its tab, or with the Herdr app closed ends the task's
-# terminals in herdr-core. Like `task start`, it checks everything before
-# it changes anything, and here the checks are what keep work safe. It
-# removes nothing when that would lose work, and names every problem in every
-# repo of the task in one go. What would be lost:
+# folder, and deletes from origin the wip ref a hand-off of its build phase
+# left (wip_clear, in handover.sh), unless neither the task's branch nor the
+# default branch has its commit, as one a take left, then closes its tab, or with the Herdr
+# app closed ends the task's terminals in herdr-core. Like `task start`, it
+# checks everything before it changes anything, and here the checks are
+# what keep work safe. It removes nothing when that would lose work, and
+# names every problem in every repo of the task in one go. What would be
+# lost:
 #   - changes that are not committed: staged, unstaged or untracked;
 #   - commits on the branch that are not in the remote's default branch, even
 #     pushed ones, such as a fix pushed after the pull request merged;
@@ -333,16 +336,21 @@ research_task_left() {
 # the full write-up (`task close --task`, in close.sh): remove each of its
 # worktrees with --force, delete the task's branch in each repo with -D, then
 # remove the folder, with the links to the space's doc and anything else left
-# there. The card's task is found by task_to_throw_away, as throw_task_away
-# finds it: unlike task_folder, it counts only a folder that is not a link,
-# so nothing is removed through a link. A card with none has nothing to
-# throw away.
+# there, and deletes from origin the wip ref each hand-off of the build
+# phase pushed the task's commits to (holder_sync, in linear-holder.sh), as
+# wip_clear finds it, unless neither the task's branch nor the default
+# branch has its commit, as one a take left, which holds work nothing else
+# does and is left, saying so. The card's task is found by task_to_throw_away, as
+# throw_task_away finds it: unlike task_folder, it counts only a folder that
+# is not a link, so nothing is removed through a link. A card with none has
+# nothing to throw away.
 #
 # Like throw_task_away, and unlike `task finish`, it throws away work that is
 # not merged, committed or not, since the human chose to: they had the card
 # written up in full, and its approval starts a new task. But nothing of it
-# may have left this machine, so it checks each worktree before it removes
-# anything, and removes nothing when one is not an unpushed worktree on the
+# may have left this machine other than that wip ref, which is ocnus's own
+# and no branch, so it checks each worktree before it removes anything, and
+# removes nothing when one is not an unpushed worktree on the
 # task's branch: one git cannot read, locked, on no branch or on another
 # one, or whose branch has an upstream or is on origin as this clone last saw
 # it, refs/remotes/origin/<branch>, and so may be a pull request's. Then it
@@ -352,7 +360,7 @@ research_task_left() {
 discard_task() {
   local check=0
   [ "${1:-}" != --check ] || { check=1; shift; }
-  local dir=$1 card=$2 tdir task f repo record branch problems='' i
+  local dir=$1 card=$2 tdir task f repo record branch problems='' i head='' base=''
   task_to_throw_away "$dir" "$card" || return 1
   [ -n "$THROW_DIR" ] || return 0
   tdir=$THROW_DIR task=${THROW_DIR##*/}
@@ -385,6 +393,8 @@ discard_task() {
   say "Throwing away $card's task, ${tdir#"$dir"/}"
   for ((i = 0; i < ${#THROW_WTS[@]}; i++)); do
     f=${THROW_WTS[$i]} repo=${THROW_REPOS[$i]} branch=${THROW_BRANCHES[$i]}
+    head=$(git -C "$repo" rev-parse -q --verify "refs/heads/$branch^{commit}" 2>/dev/null) || head=''
+    base=$(base_ref "$repo" 2>/dev/null) || base=''
     if ! git -C "$repo" worktree remove --force "$f"; then
       say "  worktree  ${f##*/} could not be removed (git says why above), so it and the rest of the task were left."
       return 1
@@ -397,6 +407,10 @@ discard_task() {
       return 1
     fi
     say "  branch    $branch deleted in ${f##*/}"
+    # The commits the build phase's hand-offs pushed go from origin too, but
+    # not one neither the branch, as it was, nor the default branch has.
+    wip_clear "$repo" "$branch" ${head:+"$head"} ${base:+"$base"}
+    [ -z "$WIP_CLEARED" ] || say "  wip ref   refs/ocnus/wip/$branch deleted on origin in ${f##*/}"
   done
   # Every worktree is removed by now, so what is left is the links and what
   # was left beside the worktrees.
@@ -615,7 +629,7 @@ task_finish() {
   # The command may be running in a worktree it is about to remove.
   cd "$dir"
   say "Finishing task '$task' in $tdir"
-  local i=0 repo branch head
+  local i=0 repo branch head base=''
   for wt in ${wts[@]+"${wts[@]}"}; do
     repo=${repos[$i]} branch=${branches[$i]} head=${heads[$i]}
     i=$((i + 1))
@@ -632,6 +646,15 @@ task_finish() {
       say "  branch    $branch deleted in ${wt##*/}"
     else
       say "  branch    $branch kept in ${wt##*/}: it moved after it was checked, or git would not delete it"
+    fi
+    # A wip ref a hand-off of the build phase left on origin outlives the
+    # task no longer: the work it held has merged. But not one neither the
+    # branch, at the commit checked, nor the default branch has, as one a
+    # take left: it holds work nothing else does.
+    if [ -n "$branch" ]; then
+      base=$(base_ref "$repo" 2>/dev/null) || base=''
+      wip_clear "$repo" "$branch" ${head:+"$head"} ${base:+"$base"}
+      [ -z "$WIP_CLEARED" ] || say "  wip ref   refs/ocnus/wip/$branch deleted on origin in ${wt##*/}"
     fi
   done
   for f in CLAUDE.md AGENTS.md; do

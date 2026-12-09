@@ -94,7 +94,7 @@ is_read() {
       ;;
     task)
       case ${2:-} in
-        ls | list | log | report | findings | flags | asks | events | stack) return 0 ;;
+        ls | list | log | report | digest | findings | flags | asks | events | stack) return 0 ;;
         # handover with --check after its space and card, alone or with
         # --json, only says whether the card can go, and after its space
         # alone, or --all, whether each card can: without it, it hands the

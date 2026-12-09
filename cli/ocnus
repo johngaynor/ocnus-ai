@@ -61,9 +61,10 @@ Usage:
                                        (--quick: write a small card up in one short step instead;
                                        --research: first answer the card's question on the card,
                                        then write it up from the things you approve of what it
-                                       found, as a card typed research is too; --no-focus: open
-                                       its tab without Herdr showing it, as a start from a chat
-                                       does without it)
+                                       found, as a card with the research label of the Flow group
+                                       is too, and put that label on a card with no Flow label;
+                                       --no-focus: open its tab without Herdr showing it, as a
+                                       start from a chat does without it)
   ocnus task start <space> <card> [--type <type> --title <title>] [<repo>[:<group>[,<group>...]] ...]
                                        start the work: a worktree per repo, opened as a tab
                                        where the agent builds the card
@@ -162,6 +163,13 @@ Usage:
                                        <n>h back from now (30d when none is given), a day
                                        YYYY-MM-DD, or <day>..<day>
   ocnus task report --all [<period>] [--json]
+                                       the same for every space at once, each card with its space
+  ocnus task digest <space> [<day>] [--json]
+                                       list what shipped on the day: each card whose merge was
+                                       recorded that day, newest first, with its title and the
+                                       links to its pull requests, whoever merged them: a day
+                                       YYYY-MM-DD, today so far when none is given
+  ocnus task digest --all [<day>] [--json]
                                        the same for every space at once, each card with its space
   ocnus task findings <space> <repo>   list the findings the review step recorded on the space's
                                        cards in the repo, newest first, each with its card, its
@@ -272,7 +280,7 @@ Usage:
                                        and its parent, with every slice of the parent, and for a
                                        card with slices of its own, those, each with its status, in
                                        the order they were made (--json for programs)
-  ocnus linear type <card> <feat|fix|chore|research>
+  ocnus linear type <card> <feat|fix|chore>
                                        set a card's type, its label in the Type group
   ocnus linear section <card> <Research|Specification|Plan|Breakdown|Review> [--replace]
                                        add a section to a card, its body on stdin
@@ -291,7 +299,7 @@ Usage:
   ocnus linear unrelate <card> <other>...
                                        remove the "related" link between a card and each other
                                        card, an archived one too; it removes no blocker
-  ocnus linear new <space> [--team <team>] [--related <card>]... [--flow quick] [--json] <title>
+  ocnus linear new <space> [--team <team>] [--related <card>]... [--flow quick|research] [--json] <title>
                                        make a card in the space's Linear team, in its Backlog, with
                                        the title and the description on stdin; in a space with
                                        several teams, --team names the card's, and --related,
@@ -299,7 +307,8 @@ Usage:
                                        to each card named, which Linear has to have before
                                        anything is made; --flow quick puts the quick label of the
                                        Flow group on it, so that task new takes the quick path for
-                                       it (--json for programs)
+                                       it, and --flow research the research label, so that task new
+                                       starts it at the research step (--json for programs)
   ocnus linear edit <card> [--title <title>] [--description]
                                        change a card's title, its description, on stdin, or both,
                                        whatever its status, and leave the rest of the card as it is:
@@ -325,10 +334,13 @@ Usage:
                                        ago it started and the processors it holds (--json for programs)
   ocnus tests run <command> [<arg>...] run a test command as it is, and record the test run while
                                        the host is recorded, as the build phase's skills do
-  ocnus approval [--json | --breakdown on|off]
-                                       say whether breakdown asks you to approve each card, or turn
-                                       that off, so it approves a card it has no doubt about and
-                                       starts it (--json for programs)
+  ocnus approval [--json | --breakdown on|off | --rebuild on|off]
+                                       say whether breakdown asks you to approve each card, and
+                                       whether the review step asks you before it sends work back
+                                       to the build step again, or turn either off, so breakdown
+                                       approves a card it has no doubt about and starts it, or the
+                                       review step sends work back a second and a third time
+                                       without asking (--json for programs)
   ocnus billing [--json | api | subscription]
                                        say whether every agent runs on your Claude subscription
                                        or on an Anthropic API key, or set it (--json for programs)

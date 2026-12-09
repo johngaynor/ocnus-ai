@@ -619,6 +619,39 @@ case_orchestrate_dashboards_prompt_says_what_the_chat_is() {
   case $text in *'{space}'* | *'{repos}'* | *'{teams}'*) fail "prompts/orchestrate-dashboard.md has a mark of a space's prompt" ;; esac
 }
 
+# Each Orchestrate prompt, a space's and the Dashboard's, offers research as
+# the research label of the Flow group, not as a type: its types are `feat`,
+# `fix` and `chore`, it says research is not a type, it adds --flow research
+# to `ocnus linear new` when the human asks for the card to be researched
+# first, and only then, asking before it makes the card without the label
+# when the team has none, and it starts such a card with --research, which
+# puts the label on a card with none.
+case_orchestrate_prompts_offer_research_as_a_flow_label() {
+  local prompt f text rule want space
+  for prompt in orchestrate orchestrate-dashboard; do
+    f=$ROOT/prompts/$prompt.md
+    [ -f "$f" ] || { fail "there is no prompts/$prompt.md"; continue; }
+    text=$(tr '\n' ' ' < "$f")
+    space='{space}'
+    [ "$prompt" = orchestrate ] || space='<space>'
+    rule=${text#*'Make a card only when the human asks for one'}
+    rule=${rule%%'Change a card only when the human asks'*}
+    for want in 'When the human asks for the card to be researched before it is written up' 'add `--flow research`, and only then' \
+        "ocnus linear new $space --flow research " 'the `research` label of the `Flow` group' \
+        'starts at the research step when it is started' \
+        'When `--flow research` makes no card because neither the team nor the workspace has a `research` label in a label group called `Flow`' \
+        'run `ocnus linear new` again without `--flow research`'; do
+      case $rule in *"$want"*) ;; *) fail "prompts/$prompt.md does not say, in how it makes a card, '$want'" ;; esac
+    done
+    for want in 'one of `feat`, `fix` or `chore`' 'Research is not a type' 'when it has the `research` label of the `Flow` group' \
+        'Add `--research` in its place only when the human asks for the card to be researched before it is written up' \
+        'which puts the `research` label of the `Flow` group on a card that has no label of that group'; do
+      case $text in *"$want"*) ;; *) fail "prompts/$prompt.md does not say '$want'" ;; esac
+    done
+    case $text in *'`chore` or `research`'*) fail "prompts/$prompt.md still offers research as a type" ;; esac
+  done
+}
+
 # --- comments, relations and the search -------------------------------------
 
 # Each Orchestrate prompt, a space's and the Dashboard's, says how the chat
