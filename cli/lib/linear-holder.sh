@@ -42,6 +42,12 @@
 #             the log's rows, so that each of them still sees the card was
 #             taken from it (holder_sync, holder_took); each later write
 #             keeps it, a handover's too
+#   parent    for a sub-issue released with the card it was sliced from,
+#             as a handover of that card, approved and not started,
+#             releases each (holder_release), that card's ID: the machine
+#             that released it leaves it alone (holder_check), and a pickup
+#             of that card holds it where it is picked up
+#             (holder_hold_released), whose write drops it
 #
 # The attachment is the only thing ocnus writes on a card for a handover:
 # no comment, no status and nothing else on it changes.
@@ -223,10 +229,14 @@ log_import() {
 # each open sub-issue of the card for this machine too, before they move to
 # Todo (holder_approve), since a sub-issue has no row of its own until it
 # starts: so another machine's watch and its task start leave the card's
-# slices alone, as they leave the card, from its approval on. None of them
-# ever fails what called it, but holder_check, which stops it: what went
-# wrong is a note on stderr, and a machine with no name, or no Linear key,
-# asks Linear nothing.
+# slices alone, as they leave the card, from its approval on. A handover of
+# the card before its build phase starts releases each of them with it
+# (holder_release), and the pickup of the card holds each where it is
+# picked up (holder_hold_released). None of them
+# ever fails what called it, but holder_check, which stops it, and
+# holder_release, which stops the handover: what went wrong is a note on
+# stderr, and a machine with no name, or no Linear key, asks Linear
+# nothing.
 
 # How many cards ocnus's watch asks Linear about in one question
 # (holder_read_many).
@@ -293,23 +303,41 @@ holder_took() {
 # card goes on here only once it is picked up here. A card that machine
 # approved and has not started (approved_unstarted, in handover.sh), as its
 # approval holds it (holder_sync, and holder_approve for a sub-issue), is
-# that machine's to start once it is ready. Task handover refuses such a
-# card, so the only way to go on with it here is to take it, should that
-# machine be lost: the take holds it here and opens no tab, for task start
-# or the chain here to start it (task_pickup).
+# that machine's to start once it is ready, or to hand over, with its
+# sub-issues (holder_release), and should that machine be lost, a take
+# holds it here and opens no tab, for task start or the chain here to start
+# it (task_pickup). A sub-issue released with the card it was sliced from,
+# as its attachment's parent names it (holder_parent), is picked up with
+# that card, whose pickup holds it too (holder_hold_released).
 #   holder_elsewhere <space> <card ID, in upper case> <the attachment's metadata>
 holder_elsewhere() {
-  local name=$1 card=$2 holder step='' status='' next=''
+  local name=$1 card=$2 holder step='' status='' next='' parent=''
   holder=$(jq -r '.machine // ""' <<< "$3" 2>/dev/null) || holder=''
   machine_valid "$holder" || holder='another machine'
   if [ "$(jq -r '.released' <<< "$3" 2>/dev/null)" = true ]; then
-    HOLDER_WHY="$card is released by $holder in Linear, and this machine never held it there, so this machine leaves it alone. To go on with it here, pick it up with: ocnus task pickup $name $card."
+    parent=$(holder_parent "$3")
+    if [ -n "$parent" ]; then
+      HOLDER_WHY="$card is released by $holder in Linear, with $parent, the card it was sliced from, and this machine never held it there, so this machine leaves it alone. To go on with it here, pick it up with $parent: ocnus task pickup $name $parent."
+    else
+      HOLDER_WHY="$card is released by $holder in Linear, and this machine never held it there, so this machine leaves it alone. To go on with it here, pick it up with: ocnus task pickup $name $card."
+    fi
   elif IFS=$'\x1f' read -r step status next <<< "$(jq -r '[.step, .status, .next] | map(. // "" | tostring) | join("\u001f")' \
         <<< "$3" 2>/dev/null)" && approved_unstarted "$step" "$status" "$next"; then
     HOLDER_WHY="$card is held by $holder in Linear, which approved it and starts it once it is ready, and this machine never held it there, so this machine leaves it alone. Should $holder be lost, take it here with: ocnus task pickup $name $card --take."
   else
     HOLDER_WHY="$card is held by $holder in Linear, which has not released it, and this machine never held it there, so this machine leaves it alone. To go on with it here, hand it over on $holder with: ocnus task handover <space> $card, then pick it up here with: ocnus task pickup $name $card."
   fi
+}
+
+# The card a sub-issue was released with, as the attachment's metadata $1
+# names it in parent (holder_release), or nothing when it names none that
+# ocnus can read.
+#   holder_parent <the attachment's metadata>
+holder_parent() {
+  local parent
+  parent=$(jq -r '.parent // "" | if type == "string" then . else "" end' <<< "$1" 2>/dev/null) || parent=''
+  [[ $parent =~ $CARD_RE ]] || parent=''
+  printf '%s' "$parent"
 }
 
 # The jq of a run that takes the card over from one that has ended, on the
@@ -527,6 +555,156 @@ holder_unheld() {
   HOLDER_UNHELD=${HOLDER_UNHELD:+$HOLDER_UNHELD; }$why
 }
 
+# The card's open sub-issues, neither completed nor canceled, as a JSON list
+# of their IDs in HOLDER_SUBS, from one question (linear_read), or fail,
+# saying why in HOLDER_WHY.
+#   holder_open_subs <card ID, in upper case>
+HOLDER_SUBS='[]'
+holder_open_subs() {
+  local card=$1 read='' ids=''
+  HOLDER_WHY='' HOLDER_SUBS='[]'
+  if ! read=$(linear_read "$card" --json 2>&1); then
+    HOLDER_WHY="Linear could not be asked for $card's sub-issues: $(first_sentence "$read")"
+    return 1
+  fi
+  ids=$(jq -c '[.subIssues[] | select(.status.type != "completed" and .status.type != "canceled") | .id]' \
+    <<< "$read" 2>/dev/null) || ids=''
+  if [ -z "$ids" ]; then
+    HOLDER_WHY="Linear's answer about $card's sub-issues was not one ocnus can read"
+    return 1
+  fi
+  HOLDER_SUBS=$ids
+}
+
+# Release each open sub-issue of the card in the space, as `task handover`
+# releases a card approved whose build phase has not started (handover.sh),
+# before the card itself, so that the machine that picks the card up takes
+# its slices too, and this one leaves them alone (holder_check). A sub-issue
+# has no row of its own until it starts, so each is released as the
+# approval held it (holder_approve): breakdown done with start next, no
+# repos and an empty log, released by this machine, with the card's ID in
+# parent. Before it writes anything, it reads the sub-issues (linear_read)
+# and their attachments (holder_read_many), and stops, writing nothing, when
+# Linear cannot be asked, when one has hand-offs here, as once it started,
+# or when another machine holds it or released it there, in a run that has
+# not ended. One with no attachment, as one the approval could not hold, is
+# released all the same, and one this machine released already, as when a
+# handover stopped part way, is written again. Then it writes each, and
+# reads them all back. It leaves the IDs it released in HOLDER_RELEASED,
+# and fails, saying why in HOLDER_WHY, when anything stops it.
+#   holder_release <space> <card ID, in upper case>
+HOLDER_RELEASED=()
+holder_release() {
+  local name=$1 card=$2 me ids metas meta sub holder at said back why='' subs=() n=0
+  HOLDER_RELEASED=() HOLDER_WHY=''
+  me=$(machine_name) || { HOLDER_WHY="this machine has no name"; return 1; }
+  holder_open_subs "$card" || {
+    HOLDER_WHY="$HOLDER_WHY, so $card was not handed over, and nothing was written in Linear. Run this again once Linear answers."
+    return 1
+  }
+  ids=$HOLDER_SUBS
+  [ "$ids" != '[]' ] || return 0
+  if ! metas=$(holder_read_many "$ids" 2>&1); then
+    HOLDER_WHY="Linear could not be asked who holds $card's sub-issues: $(first_sentence "$metas"). So $card was not handed over, and nothing was written in Linear. Run this again once Linear answers."
+    return 1
+  fi
+  for sub in $(jq -r '.[]' <<< "$ids"); do
+    [[ $sub =~ $CARD_RE ]] || continue
+    if [ "$(store "$STORE" "select count(*) from handoffs where space = $(sql_str "$name") and card = $(sql_str "$sub");" 2>/dev/null)" != 0 ]; then
+      why="$why"$'\n'"  $sub has started here (see: ocnus task log $name $sub)"
+      continue
+    fi
+    meta=$(jq -c --arg c "$sub" '.[$c] // empty' <<< "$metas" 2>/dev/null) || meta=''
+    holder=''
+    [ -z "$meta" ] || holder=$(jq -r '.machine // ""' <<< "$meta" 2>/dev/null) || holder=''
+    if [ -n "$meta" ] && [ "$holder" != "$me" ] && ! holder_ended "$meta"; then
+      machine_valid "$holder" || holder='another machine'
+      if [ "$(jq -r '.released' <<< "$meta" 2>/dev/null)" = true ]; then
+        why="$why"$'\n'"  $sub is released by $holder in Linear"
+      else
+        why="$why"$'\n'"  $sub is held by $holder in Linear"
+      fi
+      continue
+    fi
+    subs+=("$sub")
+  done
+  if [ -n "$why" ]; then
+    HOLDER_WHY="$card was not handed over, since its sub-issues go with it, and not each of them can:$why"$'\n'"Nothing was written in Linear, and $card stays on this machine."
+    return 1
+  fi
+  for sub in ${subs[@]+"${subs[@]}"}; do
+    at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+    meta=$(jq -cn --arg machine "$me" --arg at "$at" --arg parent "$card" '{machine: $machine, released: true, at: $at,
+      step: "breakdown", status: "done", next: "start", repos: [], log: "[]", parent: $parent}')
+    if ! said=$(holder_write "$sub" "$meta" 2>&1); then
+      HOLDER_WHY="could not write $sub's attachment in Linear: $(first_sentence "$said"). So $card was not handed over"
+      [ "$n" = 0 ] || HOLDER_WHY="$HOLDER_WHY, though Linear has ${HOLDER_RELEASED[*]} released by $me already"
+      HOLDER_WHY="$HOLDER_WHY. Run this again."
+      return 1
+    fi
+    HOLDER_RELEASED+=("$sub")
+    n=$((n + 1))
+  done
+  [ "$n" != 0 ] || return 0
+  # Read back, all at once.
+  if ! back=$(holder_read_many "$(printf '%s\n' "${HOLDER_RELEASED[@]}" | jq -Rsc 'split("\n") | map(select(length > 0))')" 2>&1); then
+    HOLDER_WHY="Linear could not be asked for $card's sub-issues once they were written: $(first_sentence "$back"). So $card was not handed over. Run this again."
+    return 1
+  fi
+  for sub in "${HOLDER_RELEASED[@]}"; do
+    [ "$(jq -r --arg c "$sub" --arg m "$me" --arg p "$card" \
+        '.[$c] | type == "object" and .machine == $m and .released == true and .parent == $p' <<< "$back" 2>/dev/null)" = true ] || {
+      HOLDER_WHY="$sub's attachment in Linear does not read back as released by $me with $card, so $card was not handed over. Look at $sub in Linear, then run this again."
+      return 1
+    }
+  done
+}
+
+# Hold here each open sub-issue of the card $2 that the machine $3 released
+# with it (holder_release), as its parent says, once `task pickup` holds the
+# card here in the space $1 (handover.sh): written as held by this machine, from $3, with
+# no parent, then with this machine's Machine label on it (holder_label, in
+# linear-machine.sh). A sub-issue another machine holds or released, or
+# that $3 released with no parent or with another, is left as it is. It
+# leaves the IDs it held in HOLDER_HELD. It never fails, since the card is
+# picked up by then: each sub-issue it could not hold is a note on stderr,
+# saying how to pick it up alone, and a part of HOLDER_UNHELD
+# (holder_unheld).
+#   holder_hold_released <space> <card ID, in upper case> <the machine that released it>
+HOLDER_HELD=()
+holder_hold_released() {
+  local name=$1 card=$2 from=$3 me ids metas meta sub at said
+  HOLDER_HELD=() HOLDER_UNHELD=''
+  me=$(machine_name) || return 0
+  if holder_open_subs "$card"; then
+    ids=$HOLDER_SUBS
+  else
+    holder_unheld "$card's sub-issues, if $from released any with it, were not held for $me in Linear: $HOLDER_WHY. Pick each up here with: ocnus task pickup $name <sub-issue>"
+    return 0
+  fi
+  [ "$ids" != '[]' ] || return 0
+  if ! metas=$(holder_read_many "$ids" 2>&1); then
+    holder_unheld "$card's sub-issues, if $from released any with it, were not held for $me in Linear: Linear could not be asked who holds them: $(first_sentence "$metas"). Pick each up here with: ocnus task pickup $name <sub-issue>"
+    return 0
+  fi
+  for sub in $(jq -r '.[]' <<< "$ids"); do
+    [[ $sub =~ $CARD_RE ]] || continue
+    meta=$(jq -c --arg c "$sub" '.[$c] // empty' <<< "$metas" 2>/dev/null) || meta=''
+    [ -n "$meta" ] && [ "$(jq -r --arg m "$from" --arg p "$card" \
+        '.machine == $m and .released == true and .parent == $p' <<< "$meta" 2>/dev/null)" = true ] || continue
+    at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+    meta=$(jq -c --arg m "$me" --arg at "$at" --arg from "$from" \
+      'del(.parent) | .machine = $m | .released = false | .at = $at | .from = $from' <<< "$meta")
+    if said=$(holder_write "$sub" "$meta" 2>&1); then
+      HOLDER_HELD+=("$sub")
+      holder_label "$sub" on
+    else
+      holder_unheld "$sub was not held for $me in Linear: its attachment could not be written: $(first_sentence "$said"). Pick it up here with: ocnus task pickup $name $sub"
+    fi
+  done
+  return 0
+}
+
 # The repos of the card's task here, for its attachment, as task_handover
 # names them: each worktree's repo, its branch, and where origin has its
 # commits. A worktree whose HEAD is in origin's branch of that name, or, for
@@ -649,7 +827,11 @@ holder_repos() {
 # keeps what it does not change without asking Linear again. HOLDER_UNREAD
 # is 1 when it asked Linear and got no answer, and 0 otherwise, so that
 # such a command can tell a card with no attachment from one whose
-# attachment could not be read.
+# attachment could not be read. A card this machine released in Linear
+# that has no handover row here, as a sub-issue released with the card it
+# was sliced from (holder_release), which has no row of its own until it
+# starts, stops it too, with or without --new: this machine leaves it alone
+# until it is picked up here again (holder_released_here).
 #   holder_check <space> <card ID, in upper case> [--new]
 HOLDER_META='' HOLDER_UNREAD=0
 holder_check() {
@@ -672,7 +854,10 @@ holder_check() {
   [ -n "$meta" ] || return 0
   HOLDER_META=$meta
   holder=$(jq -r '.machine' <<< "$meta" 2>/dev/null) || holder=''
-  [ "$holder" != "$me" ] || return 0
+  if [ "$holder" = "$me" ]; then
+    holder_released_here "$name" "$card" "$meta" || return 0
+    return 1
+  fi
   if holder_ended "$meta" && { [ "$new" = 1 ] || ! holder_took "$meta" "$me"; }; then
     return 0
   elif holder_took "$meta" "$me"; then
@@ -681,6 +866,25 @@ holder_check() {
     holder_elsewhere "$name" "$card" "$meta"
   fi
   return 1
+}
+
+# Whether the attachment's metadata $3, which names this machine, has the
+# card released by it, in a run that has not ended (holder_ended), and why
+# a command leaves it alone then, in HOLDER_WHY: for a sub-issue released
+# with the card it was sliced from, the pickup of that card, as its parent
+# names it (holder_parent), and for any other card, its own. Nothing is
+# recorded: a sub-issue has no row here until it starts.
+#   holder_released_here <space> <card ID, in upper case> <the attachment's metadata>
+holder_released_here() {
+  local name=$1 card=$2 meta=$3 me parent
+  [ "$(jq -r '.released' <<< "$meta" 2>/dev/null)" = true ] && ! holder_ended "$meta" || return 1
+  me=$(jq -r '.machine' <<< "$meta" 2>/dev/null) || me='this machine'
+  parent=$(holder_parent "$meta")
+  if [ -n "$parent" ]; then
+    HOLDER_WHY="$card is released by $me in Linear, with $parent, the card it was sliced from, for another machine to pick up, so this machine leaves it alone until $parent is picked up here again, with: ocnus task pickup $name $parent."
+  else
+    HOLDER_WHY="$card is released by $me in Linear, for another machine to pick up, so this machine leaves it alone until it is picked up here again, with: ocnus task pickup $name $card."
+  fi
 }
 
 # The cards of a pass of ocnus's watch, as merges_waiting prints them, but

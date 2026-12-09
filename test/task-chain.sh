@@ -1440,6 +1440,24 @@ case_task_ready_leaves_a_slice_another_machine_approved() {
   [ "$(cat "$TMP/linear/attachment-ABC-32.json")" = "$(b_approval)" ] || fail "changed mac-b's attachment"
 }
 
+# A slice mac-a released with the card it was sliced from, ABC-30, as a
+# handover of ABC-30 releases each (holder_release), is left alone on
+# mac-a: `task ready` there leaves it, saying it was released and how to
+# pick ABC-30 up, with no task, no tab and no change in Linear, after asking
+# only for the cards that wait and who holds it.
+case_task_ready_leaves_a_slice_this_machine_released() {
+  STARTS=()
+  held_ready
+  b_approval | jq -c '.machine = "mac-a" | .released = true | .parent = "ABC-30"' > "$TMP/linear/attachment-ABC-32.json"
+  ready demo
+  [ "$READY_CODE" = 0 ] || fail "exited $READY_CODE: $READY_ALL"
+  [ "$READY_OUT" = 'ABC-32 was not started: ABC-32 is released by mac-a in Linear, with ABC-30, the card it was sliced from, for another machine to pick up, so this machine leaves it alone until ABC-30 is picked up here again, with: ocnus task pickup demo ABC-30.' ] ||
+    fail "did not say mac-a released ABC-32: $READY_OUT"
+  chain_left ABC-32 'a slice mac-a released'
+  [ "$(curl_count)" = 2 ] || fail "asked Linear more than for the cards and who holds ABC-32: $(curl_calls)"
+  [ -z "$(attachments_sent)" ] || fail "wrote in Linear: $(attachments_sent)"
+}
+
 # A slice that mac-a holds from its approval, with an empty log, as its
 # approval here holds it (holder_approve), is mac-a's to start: `task ready`
 # on mac-a starts it, and its start row holds it in Linear with mac-a's log.

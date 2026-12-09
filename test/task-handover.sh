@@ -333,20 +333,17 @@ case_handover_leaves_an_agent_that_does_not_exit() {
     fail "recorded the handover"
 }
 
-# Handover refuses a card that has ended, one approved and not started,
-# one held on the watch's question, a card in its build phase with no task
-# here, a card handed over already and a card with no hand-offs here, each
-# before it asks Linear or an agent anything.
+# Handover refuses a card that has ended, a card in its build phase with no
+# task here, a card handed over already and a card with no hand-offs here,
+# each before it asks Linear or an agent anything. A card approved and not
+# started, or held on the watch's question, it hands over (see
+# case_handover_releases_an_approved_card_and_puts_its_write_up_away).
 case_handover_refuses_a_card_it_cannot_hand_over() {
   handover_demo
   local a=$HOME/.config/ocnus
   handover_row "$a" plan done merged
   refused a 'has ended' handover demo ABC-122
   handover_row "$a" new done define
-  handover_row "$a" breakdown done start
-  refused a 'is approved and its build phase has not started' handover demo ABC-122
-  handover_row "$a" start needs-human '' '' 'Start it anyway?' 'start | wait'
-  refused a 'is approved and its build phase has not started' handover demo ABC-122
   handover_row "$a" start done refresh
   refused a 'is in its build phase, but has no task on this machine' handover demo ABC-122
   handover_row "$a" handover done
@@ -1409,6 +1406,145 @@ case_take_holds_an_approved_card_and_opens_no_tab() {
   [ "$(tab_calls)" = 0 ] && [ "$(hc_runs)" = 0 ] || fail "opened a tab for the slice: $(hc_calls) $(tab_opened)"
 }
 
+# --- an approved card, handed over with its sub-issues ----------------------
+
+# ABC-122 approved on A, mac-a, as handover_demo sets it up, with its
+# approval as its latest row in A's store, breakdown done with start next,
+# and Linear's answer for the card, sliced into the sub-issues $1, as
+# sliced_card_answer takes them, or into none when it is left out. Each
+# open one that $2 names, a space between, mac-a holds from its approval,
+# as holder_approve wrote it, with mac-a's Machine label on it, as on the
+# card. Its write-up tab is open, its agent's turn ended.
+#   approved_demo [<the sub-issues>] [<those mac-a holds>]
+approved_demo() {
+  local a=$HOME/.config/ocnus sub subs=${1:-} mine='[{"id":"machine-mac-a","name":"mac-a","parent":{"name":"Machine"}}]'
+  [ -n "$subs" ] || subs='{}'
+  handover_demo
+  handover_row "$a" breakdown done start 'Approved.'
+  sliced_card_answer ABC-122 "$subs" > "$TMP/linear/card.json"
+  card_labels ABC-122 "$mine"
+  for sub in ${2:-}; do
+    b_approval | jq -c '.machine = "mac-a"' > "$TMP/linear/attachment-$sub.json"
+    card_labels "$sub" "$mine"
+  done
+}
+
+# The metadata the stand-in Linear keeps for the card $1's attachment.
+held_meta() { cat "$TMP/linear/attachment-$1.json" 2>/dev/null; }
+
+# A card approved and not started has no task and no agent at work, so
+# --check says it can go, though its write-up agent is mid-turn, and its
+# handover releases it, putting nothing away first: Linear has it released
+# by mac-a at its approval, with its whole log, its latest row here is its
+# handover, no task is made and nothing is sent to its agent. Its write-up
+# session is put away once that turn ends, by a task close started
+# detached in herdr-core, in the space's folder, as task start starts one.
+# Before this card, task handover refused such a card.
+case_handover_releases_an_approved_card_and_puts_its_write_up_away() {
+  approved_demo
+  local out run want
+  close_term t1 working
+  checked ready
+  [ "$(checked_card)" = '["breakdown","done","start","write-up","working"]' ] ||
+    fail "--check does not give the approval, in the write-up phase, with its agent working: $CHECKED"
+  : > "$TMP/hc-calls.log"; : > "$TMP/herdr-calls.log"
+  out=$("$E" task handover demo ABC-122 2>&1) || fail "task handover of the approved card exited non-zero: $out"
+  [ "$(attachments_sent | jq -r .issueId)" = ABC-122 ] || fail "did not write ABC-122's attachment alone: $(attachments_sent)"
+  [ "$(jq -c '[.machine, .released, .step, .status, .next, .repos, has("parent")]' <<< "$(kept)")" = \
+    '["mac-a",true,"breakdown","done","start",[],false]' ] ||
+    fail "Linear does not have the card released by mac-a at its approval: $(kept)"
+  [ "$(jq -r '.log | fromjson | map(.step) | join(",")' <<< "$(kept)")" = new,define,plan,breakdown ] ||
+    fail "the attachment does not carry the card's whole log: $(kept)"
+  [ "$(a_q "select step || ' ' || status from handoffs where card = 'ABC-122' order by id desc limit 1")" = 'handover done' ] ||
+    fail "the card's latest row is not its handover: $(rows_of)"
+  [ -z "$(ls -A "$P/demo/tasks" 2>/dev/null)" ] || fail "made a task: $(ls -A "$P/demo/tasks")"
+  [ -z "$(sends)" ] || fail "sent something to the agent: $(sends)"
+  ! grep -q '^wait ' "$TMP/hc-calls.log" || fail "waited on the agent's turn: $(hc_calls)"
+  [ "$(machine_label ABC-122)" = '' ] || fail "the card kept a Machine label: $(machine_label ABC-122)"
+  run=$(grep -F '"ocnus-close-abc-122"' "$TMP/hc-runs.jsonl" 2>/dev/null)
+  [ -n "$run" ] || { fail "did not start task close for the write-up session: $(cat "$TMP/hc-runs.jsonl" 2>&1) $out"; return; }
+  want=$(jq -cn --arg e "$REPO/cli/ocnus" '[$e, "task", "close", "demo", "ABC-122", "--write-up"]')
+  [ "$(jq -c '.[(index("--") + 1):]' <<< "$run")" = "$want" ] || fail "did not start task close demo ABC-122 --write-up: $run"
+  jq -e --arg dir "$P/demo" '.[:index("--")] as $o | ($o | index("--bg")) and ($o | index("--no-parent"))
+    and ($o | index("--rm")) and $o[($o | index("--cwd")) + 1] == $dir' <<< "$run" >/dev/null ||
+    fail "task close was not started detached, in the space's folder: $run"
+  case $out in
+    *"Handed over ABC-122: Linear has it released by mac-a"*"write-up  ABC-122's write-up session is put away once its agent's turn ends"*'Pick it up on the other machine with: ocnus task pickup <space> ABC-122') ;;
+    *) fail "did not say it handed the card over, its session is put away, and how to pick it up: $out" ;;
+  esac
+}
+
+# A sliced card's handover, at the chain's question as at its approval,
+# releases each open sub-issue with it: ABC-123 and ABC-124, which mac-a
+# holds from its approval, and ABC-125, which its approval could not hold.
+# Each reads back released by mac-a at the approval, with ABC-122 as its
+# parent, and none of them, nor the card, keeps a Machine label. ABC-126,
+# canceled, is left as it is. Its tab is closed, so nothing is put away.
+case_handover_releases_each_sub_issue_of_an_approved_card() {
+  approved_demo '{"ABC-123":"Backlog","ABC-124":"Todo","ABC-125":"Backlog","ABC-126":"Canceled"}' 'ABC-123 ABC-124'
+  local out sub
+  handover_row "$HOME/.config/ocnus" start needs-human '' '' 'Start it anyway?' 'start | wait'
+  tab_closed
+  out=$("$E" task handover demo ABC-122 2>&1) || fail "task handover of the sliced card exited non-zero: $out"
+  for sub in ABC-123 ABC-124 ABC-125; do
+    [ "$(jq -c '[.machine, .released, .parent, .step, .status, .next, .repos, .log]' <<< "$(held_meta "$sub")")" = \
+      '["mac-a",true,"ABC-122","breakdown","done","start",[],"[]"]' ] ||
+      fail "Linear does not have $sub released by mac-a with ABC-122: $(held_meta "$sub")"
+    [ "$(machine_label "$sub")" = '' ] || fail "$sub kept a Machine label: $(machine_label "$sub")"
+  done
+  [ -z "$(held_meta ABC-126)" ] || fail "wrote the canceled ABC-126: $(held_meta ABC-126)"
+  [ "$(jq -c '[.machine, .released, .step, .status]' <<< "$(kept)")" = '["mac-a",true,"start","needs-human"]' ] ||
+    fail "Linear does not have the card released by mac-a at the chain's question: $(kept)"
+  [ "$(machine_label ABC-122)" = '' ] || fail "the card kept a Machine label: $(machine_label ABC-122)"
+  [ "$(hc_runs)" = 0 ] || fail "started something for a closed tab: $(hc_calls)"
+  case $out in *'released  ABC-123 ABC-124 ABC-125, its sub-issues, with it'*) ;;
+    *) fail "did not say which sub-issues it released: $out" ;; esac
+}
+
+# A sliced card's handover stops, writing nothing, when a sub-issue cannot
+# go with it: ABC-123 has started here, and mac-b holds ABC-124. And when
+# Linear cannot be asked for the sub-issues.
+case_handover_refuses_an_approved_card_whose_sub_issue_cannot_go() {
+  approved_demo '{"ABC-123":"Todo","ABC-124":"Backlog"}' ABC-123
+  tab_closed
+  a_q "insert into handoffs (at, space, card, step, status, next) values ('2026-12-08T09:00:00Z', 'demo', 'ABC-123', 'start', 'done', 'refresh')" >/dev/null
+  b_approval > "$TMP/linear/attachment-ABC-124.json"
+  refused a 'ABC-123 has started here' handover demo ABC-122
+  refused a 'ABC-124 is held by mac-b in Linear' handover demo ABC-122
+  [ "$(machine_label ABC-122)" = mac-a ] || fail "took the card's Machine label off: $(machine_label ABC-122)"
+  printf '%s\n' '{"errors":[{"message":"Linear is down for maintenance"}]}' > "$TMP/linear/card.json"
+  refused a "Linear could not be asked for ABC-122's sub-issues" handover demo ABC-122
+}
+
+# B's pickup of a sliced card A released at its approval holds the card and
+# each sub-issue A released with it for mac-b, from mac-a, with mac-b's
+# Machine label on each, opens no tab, and names each sub-issue to start.
+# The pickup of an approved card that was taken, not released, holds it
+# alone (case_take_holds_an_approved_card_and_opens_no_tab).
+case_pickup_holds_a_released_card_and_its_sub_issues() {
+  approved_demo '{"ABC-123":"Backlog","ABC-124":"Backlog"}' 'ABC-123 ABC-124'
+  local out sub
+  tab_closed
+  "$E" task handover demo ABC-122 >/dev/null 2>&1 || fail "A's handover exited non-zero"
+  : > "$TMP/hc-calls.log"; : > "$TMP/herdr-calls.log"
+  out=$(as_b task pickup demo ABC-122 2>&1) || fail "B's pickup exited non-zero: $out"
+  [ "$(jq -c '[.machine, .released, .from, .step, .next]' <<< "$(kept)")" = '["mac-b",false,"mac-a","breakdown","start"]' ] ||
+    fail "Linear does not have the card held by mac-b, from mac-a: $(kept)"
+  for sub in ABC-122 ABC-123 ABC-124; do
+    [ "$(machine_label "$sub")" = mac-b ] || fail "$sub has not mac-b's Machine label alone: $(machine_label "$sub")"
+  done
+  for sub in ABC-123 ABC-124; do
+    [ "$(jq -c '[.machine, .released, .from, .step, .next, has("parent")]' <<< "$(held_meta "$sub")")" = \
+      '["mac-b",false,"mac-a","breakdown","start",false]' ] ||
+      fail "Linear does not have $sub held by mac-b, from mac-a: $(held_meta "$sub")"
+  done
+  case $out in
+    *'held      ABC-123 ABC-124, its sub-issues, which mac-a released with it'*'Start each of its sub-issues here once it is ready: ocnus task start demo ABC-123, then ocnus task start demo ABC-124.'*) ;;
+    *) fail "did not say it held the sub-issues and how to start each: $out" ;;
+  esac
+  [ "$(tab_calls)" = 0 ] && [ "$(hc_runs)" = 0 ] || fail "opened a tab for the approved card: $(hc_calls) $(tab_opened)"
+}
+
 # A build card is taken from what A's last hand-off left on origin: each
 # hand-off on A pushed the task's commits to the wip ref and named them in
 # the attachment, so B's task starts at that commit, and a commit A made
@@ -1992,10 +2128,10 @@ case_handover_check_says_a_card_can_go() {
 # changes nothing: in a build card's task with no agent running, it names
 # each file that is changed, staged or untracked, in its answer's
 # uncommitted and in its why, and once they are gone, it says the card can
-# go, in its build phase; and it refuses a card stacked on the slice
-# below, one approved whose build phase has not started, one with no
-# hand-offs here, one that has ended and one handed over already, as the
-# handover does.
+# go, in its build phase; it refuses a card stacked on the slice below,
+# one with no hand-offs here, one that has ended and one handed over
+# already, as the handover does; and a card approved whose build phase has
+# not started can go, in its write-up phase, as its handover takes it.
 case_handover_check_names_why_a_card_cannot_go() {
   build_handover_demo
   local a=$HOME/.config/ocnus
@@ -2026,9 +2162,9 @@ case_handover_check_names_why_a_card_cannot_go() {
   checked refused 'stacked on ABC-121'
   a_q "delete from stacks" >/dev/null
   handover_row "$a" breakdown done start
-  checked refused 'is approved and its build phase has not started'
-  [ "$(checked_card)" = '["breakdown","done","start",null,null]' ] ||
-    fail "the answer does not give the approval as the latest hand-off, with no phase or agent: $CHECKED"
+  checked ready
+  [ "$(checked_card)" = '["breakdown","done","start","write-up","not running"]' ] ||
+    fail "the answer does not give the approval as the latest hand-off, in the write-up phase, with no agent running: $CHECKED"
   handover_row "$a" pr done merged
   checked refused 'has ended'
   handover_row "$a" handover done
@@ -2128,7 +2264,8 @@ card_row() {
 # each with its result and why, as --check gives it for that card alone,
 # and its words list them by their result, each with its latest hand-off,
 # its phase and its agent, its reasons under it, and for a card that can go
-# the command that hands it over. A card that has ended, one handed over
+# the command that hands it over. A card approved and not started can go.
+# A card that has ended, one handed over
 # already and a card of another space are left out. It changes nothing,
 # asks Linear nothing and hands nothing over. With no card to check, it
 # says so.
@@ -2147,21 +2284,21 @@ case_handover_check_lists_every_card() {
   out=$("$E" task handover demo --check --json 2>&1) || { fail "task handover demo --check --json exited non-zero: $out"; return; }
   [ "$(printf '%s\n' "$out" | grep -c '')" = 1 ] || fail "the JSON is not one line: $out"
   [ "$(jq -c '[.space, [.cards[] | [.card, .space, .result]]]' <<< "$out" 2>&1)" = \
-    '["demo",[["ABC-7","demo","refused"],["ABC-9","demo","ready"],["ABC-122","demo","agent"]]]' ] ||
+    '["demo",[["ABC-7","demo","ready"],["ABC-9","demo","ready"],["ABC-122","demo","agent"]]]' ] ||
     fail "the cards are not each listed with its space and result, in the order of their IDs: $out"
   for card in ABC-7 ABC-9 ABC-122; do
     one=$("$E" task handover demo "$card" --check --json 2>&1) || fail "task handover demo $card --check --json exited non-zero: $one"
     [ "$(jq -c --arg c "$card" '.cards[] | select(.card == $c)' <<< "$out")" = "$one" ] ||
       fail "$card's part is not what --check gives for it alone: $out"
   done
-  case $(jq -r '.cards[] | select(.card == "ABC-7") | .why' <<< "$out") in
-    *'is approved and its build phase has not started'*) ;; *) fail "ABC-7's why does not say it has not started: $out" ;; esac
+  [ "$(jq -r '.cards[] | select(.card == "ABC-7") | .why' <<< "$out")" = null ] ||
+    fail "ABC-7, approved and not started, has a why: $out"
   case $(jq -r '.cards[] | select(.card == "ABC-122") | .why' <<< "$out") in
     *'is working in its tab ABC-122'*) ;; *) fail "ABC-122's why does not say its agent is working: $out" ;; esac
 
   out=$("$E" task handover demo --check 2>&1) || fail "task handover demo --check exited non-zero: $out"
   case $out in
-    "Cards in 'demo' and whether each can be handed over now"$'\n'"Ready to hand over now:"$'\n'"  ABC-9  define done, then plan, write-up phase, agent not running"$'\n'"      hand it over with: ocnus task handover demo ABC-9"$'\n'"Ready once its agent has done what is said, and not handed over until then:"$'\n'"  ABC-122  plan done, then breakdown, write-up phase, agent working"$'\n'"      ABC-122's agent in t1 is working in its tab ABC-122"*$'\n'"Refused:"$'\n'"  ABC-7  breakdown done, then start"$'\n'"      ABC-7 is approved and its build phase has not started"*) ;;
+    "Cards in 'demo' and whether each can be handed over now"$'\n'"Ready to hand over now:"$'\n'"  ABC-7  breakdown done, then start, write-up phase, agent not running"$'\n'"      hand it over with: ocnus task handover demo ABC-7"$'\n'"  ABC-9  define done, then plan, write-up phase, agent not running"$'\n'"      hand it over with: ocnus task handover demo ABC-9"$'\n'"Ready once its agent has done what is said, and not handed over until then:"$'\n'"  ABC-122  plan done, then breakdown, write-up phase, agent working"$'\n'"      ABC-122's agent in t1 is working in its tab ABC-122"*) ;;
     *) fail "the words do not list the cards by their result, each with its reasons: $out" ;;
   esac
   case $out in *ABC-5* | *ABC-6* | *XYZ-1*) fail "listed a card that has ended, was handed over or is of another space: $out" ;; esac

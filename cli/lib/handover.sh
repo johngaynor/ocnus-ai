@@ -11,7 +11,8 @@
 # machine has a name for this (machine.sh), which `ocnus install` sets.
 #
 # A card is handed over in its write-up phase or in its build phase, until
-# it ends, while its pull requests wait on their merge too. A write-up card
+# it ends, while its pull requests wait on their merge too, and between the
+# two, approved and not started yet, with its open sub-issues. A write-up card
 # has no branch and no task. A researched card's research task, until the
 # card is approved, is a worktree of each repo on no branch, which its
 # research step runs code in, so that nothing in it has to travel. A card in its
@@ -28,8 +29,8 @@
 # commits from origin. No wip ref outlives its task: a handover with nothing
 # to push deletes one an earlier hand-off left, a pickup deletes each, and
 # task finish and task close --task delete it once they remove the task
-# (wip_clear). A card that has ended, one approved but not started yet, and
-# a card in a stack of slices are refused.
+# (wip_clear). A card that has ended and a card in a stack of slices are
+# refused.
 #
 # `task handover <space> <card>` checks everything before it changes
 # anything: this machine's name, the Linear key, and the card's latest
@@ -68,6 +69,22 @@
 # away, such as one with a worktree put on another branch, is left as it is,
 # and the card is handed over all the same, with a note naming what was
 # left.
+#
+# A card approved whose build phase has not started (approved_unstarted) has
+# no task and no agent at work on it, so its handover puts nothing away
+# first, and checks Linear once, before it writes. It releases each open
+# sub-issue of the card first, as the approval held it, with the card's ID
+# in parent (holder_release, in linear-holder.sh), or stops, writing
+# nothing, when one has started here or another machine has it. Then it
+# releases the card, with its whole log, reads it back and records its
+# handover row, as for any card, and takes the Machine label off the card
+# and each sub-issue. Last, it puts the write-up session away once its
+# agent's turn ends, detached, as task start does once it holds a card
+# (start_close, in close.sh). This machine then leaves the card alone, by
+# its handover row, and each sub-issue, by its attachment (holder_check),
+# until the card is picked up here again; the pickup on any machine holds
+# the card and each sub-issue released with it there (holder_hold_released),
+# and opens no tab.
 #
 # `task handover <space> <card> --check [--json]` says whether the card can
 # be handed over now, and why not, and changes nothing (handover_check): it
@@ -198,8 +215,9 @@ handover_machine() {
 
 # Read the card's latest hand-off here, and say whether the card can be
 # handed over as it stands: it has hand-offs on this machine, was not handed
-# over already, has not ended, and is not approved and waiting for its build
-# phase. Its step, status and next are left in HANDOVER_STEP,
+# over already, and has not ended. A card approved and waiting for its
+# build phase (approved_unstarted) can be, and its phase is write-up. Its
+# step, status and next are left in HANDOVER_STEP,
 # HANDOVER_STATUS and HANDOVER_NEXT, and its phase in HANDOVER_KIND,
 # write-up, research or build (close_kind, in close.sh); when it cannot be,
 # it fails, saying why in HANDOVER_WHY. A card in its build phase is checked
@@ -231,9 +249,12 @@ handover_state() {
     HANDOVER_WHY="$card has ended: its work has merged, or it was closed, so there is nothing to hand over (see: ocnus task log $name $card)."
     return 1
   fi
+  # A card approved whose build phase has not started has no task, and its
+  # session is its write-up's, though the chain's question at start names
+  # no write-up step.
   if approved_unstarted "$HANDOVER_STEP" "$HANDOVER_STATUS" "$HANDOVER_NEXT"; then
-    HANDOVER_WHY="$card is approved and its build phase has not started, so it is not handed over: task handover hands over a card in its write-up phase, or in its build phase once its task is started. Start it here with: ocnus task start $name $card."
-    return 1
+    HANDOVER_KIND=write-up
+    return 0
   fi
   HANDOVER_KIND=$(close_kind "$name" "$card")
 }
@@ -242,9 +263,11 @@ handover_state() {
 # and the next step $3, is approved and its build phase has not started: its
 # approval, at breakdown or at the quick step, or the question the chain
 # asks of a card it did not start (chain_ask, in chain.sh) and its answer.
-# Such a card has no task to carry, so task handover refuses it, and a
-# machine that takes it from one that is lost holds it with its hand-offs
-# and opens no tab, for task start or the chain to start (task_pickup).
+# Such a card has no task to carry, so task handover releases it with its
+# open sub-issues and puts no session away first (task_handover), and a
+# machine that picks it up, or takes it from one that is lost, holds it with
+# its hand-offs and opens no tab, for task start or the chain to start
+# (task_pickup).
 #   approved_unstarted <step> <status> <next, or empty>
 approved_unstarted() {
   case "$1 $2 ${3:-}" in
@@ -583,7 +606,10 @@ handover_uncommitted() {
 # (handover_build_check, with handover_stacked), Herdr's tabs, and a close
 # that still waits to put the session away (session_closing). It asks
 # Linear nothing, so whether another machine has taken the card
-# (holder_check) is for the handover alone to find. It reads too what each
+# (holder_check), or one of its sub-issues, is for the handover alone to
+# find. A card approved whose build phase has not started
+# (approved_unstarted) is judged as its handover takes it: no agent, close
+# or tab stands in its way, since that handover waits on no turn. It reads too what each
 # terminal of the card's tab is doing, as the handover's task close judges
 # each before it ends any agent (close_terms and close_doing, in close.sh):
 # idle where hc says working once that terminal's agent has ended its turn
@@ -611,7 +637,7 @@ handover_uncommitted() {
 #   handover_check <space> <the space's folder> <card ID, in upper case> <1 for --json, else 0>
 handover_check() {
   local name=$1 dir=$2 card=$3 json=$4 low kind='' step='' status='' next='' agent='' seen='' tab='' tool phase='' i=0 t='' at='' r=0 rank=7
-  local reasons='' waits='' dirty='' running=0 result=ready why='' f files uncommitted='[]'
+  local reasons='' waits='' dirty='' running=0 result=ready why='' f files uncommitted='[]' approved=0 kept=''
   low=$(printf '%s' "$card" | tr '[:upper:]' '[:lower:]')
   [ "$json" = 0 ] || command -v jq >/dev/null 2>&1 ||
     die "jq is not installed, and task handover --check --json needs it to write its answer. Install it, then run this again."
@@ -634,6 +660,7 @@ handover_check() {
     step=$HANDOVER_STEP status=$HANDOVER_STATUS next=$HANDOVER_NEXT
   else
     kind=$HANDOVER_KIND step=$HANDOVER_STEP status=$HANDOVER_STATUS next=$HANDOVER_NEXT
+    ! approved_unstarted "$step" "$status" "$next" || approved=1
     # A build card's task, where changes not committed and nothing else are
     # the agent's to settle while it runs.
     if [ "$kind" = build ] && ! handover_build_check "$name" "$dir" "$card"; then
@@ -647,7 +674,11 @@ handover_check() {
       done
     fi
     # The agent, which a handover puts away first, as task close finds it,
-    # which takes jq too, said to be missing above.
+    # which takes jq too, said to be missing above. An approved card's
+    # handover waits on no agent and needs no tab: it puts the write-up
+    # session away once its turn ends, detached, so what the agent is doing
+    # is read, and stands in nothing's way.
+    kept=$reasons
     if ! command -v jq >/dev/null 2>&1; then
       :
     elif ! have_hc; then
@@ -694,6 +725,7 @@ handover_check() {
         done
       fi
     fi
+    [ "$approved" = 0 ] || reasons=$kept waits=''
     if [ -n "$dirty" ] && [ "$running" = 1 ]; then
       waits=$waits$dirty$'\n'"$card's agent runs in its tab $tab, so it can commit them or remove them first."$'\n'
     elif [ -n "$dirty" ]; then
@@ -851,11 +883,14 @@ handover_check_all() {
 # machine's run that has ended, the handover takes the card over from it,
 # as a hand-off would (HOLDER_TAKE_OVER). When neither check could read
 # the attachment, it writes nothing over it, since it would lose them.
+# A card approved whose build phase has not started is checked in Linear
+# once, its open sub-issues are released before it (holder_release), and
+# its write-up session is put away once its turn ends, after the release.
 # With --check, it only says whether the card can be handed over now, and
 # changes nothing (handover_check).
 task_handover() {
   local name='' card='' check=0 json=0 all=0 a dir me low step='' status='' next='' kind='' at log meta back
-  local repos='[]' i=0 f='' branch='' wip='' on='' old='' over=false unread=0 n=0
+  local repos='[]' i=0 f='' branch='' wip='' on='' old='' over=false unread=0 n=0 approved=0 sub='' so_far=''
   for a in "$@"; do
     case $a in
       --check) check=1 ;;
@@ -898,6 +933,11 @@ task_handover() {
   have_sqlite || die "$SQLITE is not installed, so $card has no hand-offs on this machine to hand over. Nothing was changed."
   handover_state "$name" "$card" || die "$HANDOVER_WHY Nothing was changed."
   kind=$HANDOVER_KIND
+  # A card approved whose build phase has not started has no task and no
+  # agent at work on it: it is released with its sub-issues, and its
+  # write-up session is put away once its turn ends, after the release
+  # (holder_release, in linear-holder.sh, and start_close, in close.sh).
+  ! approved_unstarted "$HANDOVER_STEP" "$HANDOVER_STATUS" "$HANDOVER_NEXT" || approved=1
   # A build card's work is in its task, which has to be one that can travel
   # whole, before its agent is touched.
   [ "$kind" != build ] || handover_build_check "$name" "$dir" "$card" ||
@@ -907,7 +947,9 @@ task_handover() {
   store_ready ||
     die "could not open the hand-off store, $STORE, to read $card's hand-offs. Nothing was changed."
   # A close that still waits to put the session away would send /exit too.
-  if command -v jq >/dev/null 2>&1 && have_hc; then
+  # An approved card's session is put away by such a close, which finds one
+  # waiting already.
+  if [ "$approved" = 0 ] && command -v jq >/dev/null 2>&1 && have_hc; then
     agents_read "$name" "$dir"
     [ "$AGENTS_ON" != 1 ] || ! session_closing "$name" "$card" "$low" fresh ||
       die "$(resume_closing_why "$card" "$kind") Nothing was changed."
@@ -920,43 +962,60 @@ task_handover() {
   old=$HOLDER_META unread=$HOLDER_UNREAD
 
   say "Handing $card over from $me"
-  # The session goes as task close puts it away, in the foreground: it waits
-  # for the agent's turn to end and never kills an agent. In a subshell,
-  # since task close stops with die when it leaves the tab open. With
-  # --write-up, it is the one in the tab named after the card, a researched
-  # card's too (close_kind); without it, a build card's is the one in the
-  # task's tab.
-  if [ "$kind" = build ]; then
-    ( task_close "$name" "$card" ) ||
-      die "$card was not handed over, since its build session was not put away, as said above. Nothing was pushed or written in Linear, and $card stays on this machine. Once its agent has exited, run this again."
+  if [ "$approved" = 1 ]; then
+    # Nothing is put away first, so one check of Linear is all there is,
+    # and one with no answer could lose what the attachment names.
+    [ "$unread" = 0 ] ||
+      die "Linear did not say who holds $card, so $card was not handed over: what is on it in Linear could be lost. Nothing was changed: run this again."
+    step=$HANDOVER_STEP status=$HANDOVER_STATUS next=$HANDOVER_NEXT
+    # Its open sub-issues first, each released with it, or none: the
+    # machine that picks it up takes its slices too.
+    holder_release "$name" "$card" || die "$HOLDER_WHY"
+    so_far="Nothing of it here was put away"
+    if [ "${#HOLDER_RELEASED[@]}" != 0 ]; then
+      say "  released  ${HOLDER_RELEASED[*]}, its sub-issues, with it"
+      so_far="$so_far, and Linear has its sub-issues ${HOLDER_RELEASED[*]} released by $me"
+    fi
   else
-    ( task_close "$name" "$card" --write-up ) ||
-      die "$card was not handed over, since its $kind session was not put away, as said above. Nothing was written in Linear, and $card stays on this machine. Once its agent has exited, run this again."
+    # The session goes as task close puts it away, in the foreground: it waits
+    # for the agent's turn to end and never kills an agent. In a subshell,
+    # since task close stops with die when it leaves the tab open. With
+    # --write-up, it is the one in the tab named after the card, a researched
+    # card's too (close_kind); without it, a build card's is the one in the
+    # task's tab.
+    if [ "$kind" = build ]; then
+      ( task_close "$name" "$card" ) ||
+        die "$card was not handed over, since its build session was not put away, as said above. Nothing was pushed or written in Linear, and $card stays on this machine. Once its agent has exited, run this again."
+    else
+      ( task_close "$name" "$card" --write-up ) ||
+        die "$card was not handed over, since its $kind session was not put away, as said above. Nothing was written in Linear, and $card stays on this machine. Once its agent has exited, run this again."
+    fi
+    # The turn waited on may have moved the card on: its agent may have
+    # recorded a hand-off, started its task, or ended it. So the card is read
+    # again, now that no agent can move it, and handed over as it is now, or
+    # not at all. A card now in another phase than the session put away, as
+    # one whose build phase started during the turn, has an agent of that
+    # phase that was not put away.
+    handover_state "$name" "$card" ||
+      die "$HANDOVER_WHY It changed while its agent's turn ended: its $kind session was put away, as said above, but nothing was written in Linear, and $card stays on this machine."
+    [ "$HANDOVER_KIND" = "$kind" ] ||
+      die "$card is in its $(handover_phase "$HANDOVER_KIND") now, not its $(handover_phase "$kind"), so its agent of that phase was not put away. It changed while its agent's turn ended: its $kind session was put away, as said above, but nothing was written in Linear, and $card stays on this machine."
+    step=$HANDOVER_STEP status=$HANDOVER_STATUS next=$HANDOVER_NEXT
+    # The agent may have left a change in the task as its turn ended, or
+    # pushed its branch.
+    [ "$kind" != build ] || handover_build_check "$name" "$dir" "$card" ||
+      die "$HANDOVER_WHY"$'\n'"It changed while its agent's turn ended: its build session was put away, as said above, but nothing was pushed or written in Linear, and $card stays on this machine."
+    # Another machine may have taken it while the turn ended.
+    holder_check "$name" "$card" ||
+      die "$HOLDER_WHY It was taken while its agent's turn ended: its $kind session was put away, as said above, but nothing was pushed or written in Linear."
+    # The first check's attachment, should Linear not answer this one. When
+    # it answered neither, the attachment may name the machines the card was
+    # taken from, which a write would lose.
+    [ "$HOLDER_UNREAD" = 1 ] && [ "$unread" = 1 ] &&
+      die "Linear did not say who holds $card, before its $kind session was put away or after, so $card was not handed over: what is on it in Linear could be lost. Its session was put away, as said above, but nothing was pushed or written in Linear, and $card stays on this machine: run this again."
+    [ -z "$HOLDER_META" ] || old=$HOLDER_META
+    so_far="Its $kind session was put away, as said above"
   fi
-  # The turn waited on may have moved the card on: its agent may have
-  # recorded a hand-off, started its task, or ended it. So the card is read
-  # again, now that no agent can move it, and handed over as it is now, or
-  # not at all. A card now in another phase than the session put away, as
-  # one whose build phase started during the turn, has an agent of that
-  # phase that was not put away.
-  handover_state "$name" "$card" ||
-    die "$HANDOVER_WHY It changed while its agent's turn ended: its $kind session was put away, as said above, but nothing was written in Linear, and $card stays on this machine."
-  [ "$HANDOVER_KIND" = "$kind" ] ||
-    die "$card is in its $(handover_phase "$HANDOVER_KIND") now, not its $(handover_phase "$kind"), so its agent of that phase was not put away. It changed while its agent's turn ended: its $kind session was put away, as said above, but nothing was written in Linear, and $card stays on this machine."
-  step=$HANDOVER_STEP status=$HANDOVER_STATUS next=$HANDOVER_NEXT
-  # The agent may have left a change in the task as its turn ended, or
-  # pushed its branch.
-  [ "$kind" != build ] || handover_build_check "$name" "$dir" "$card" ||
-    die "$HANDOVER_WHY"$'\n'"It changed while its agent's turn ended: its build session was put away, as said above, but nothing was pushed or written in Linear, and $card stays on this machine."
-  # Another machine may have taken it while the turn ended.
-  holder_check "$name" "$card" ||
-    die "$HOLDER_WHY It was taken while its agent's turn ended: its $kind session was put away, as said above, but nothing was pushed or written in Linear."
-  # The first check's attachment, should Linear not answer this one. When
-  # it answered neither, the attachment may name the machines the card was
-  # taken from, which a write would lose.
-  [ "$HOLDER_UNREAD" = 1 ] && [ "$unread" = 1 ] &&
-    die "Linear did not say who holds $card, before its $kind session was put away or after, so $card was not handed over: what is on it in Linear could be lost. Its session was put away, as said above, but nothing was pushed or written in Linear, and $card stays on this machine: run this again."
-  [ -z "$HOLDER_META" ] || old=$HOLDER_META
   if [ -n "$old" ] && [ "$(jq -r '.machine // ""' <<< "$old" 2>/dev/null)" != "$me" ] && holder_ended "$old"; then
     over=true
   fi
@@ -1007,14 +1066,14 @@ task_handover() {
 
   at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
   log=$(log_export "$name" "$card" "$me") && [ -n "$log" ] ||
-    die "could not read $card's hand-offs in $STORE, so $card was not handed over. Its $kind session was put away, as said above, and nothing was written in Linear: run this again."
+    die "could not read $card's hand-offs in $STORE, so $card was not handed over. $so_far, and nothing of $card was written in Linear: run this again."
   meta=$(jq -cn --arg machine "$me" --arg at "$at" --arg step "$step" --arg status "$status" --arg next "$next" \
     --arg log "$log" --argjson repos "$repos" --argjson old "${old:-null}" --argjson over "$over" "$HOLDER_TAKE_OVER"'
     ($old | if type != "object" then {} elif $over then take_over($machine) else . end
       | {from, taken} | with_entries(select(.value != null)))
       + {machine: $machine, released: true, at: $at, step: $step, status: $status,
       next: (if $next == "" then null else $next end), repos: $repos, log: $log}') ||
-    die "could not put $card's attachment together, so $card was not handed over. Its $kind session was put away, as said above: run this again."
+    die "could not put $card's attachment together, so $card was not handed over. $so_far: run this again."
   holder_write "$card" "$meta"
   back=$(holder_read "$card")
   [ "$(printf '%s' "$back" | jq -r --arg m "$me" --arg at "$at" --arg log "$log" \
@@ -1027,6 +1086,21 @@ task_handover() {
       '' '' '' '' '' '' '' '' '' >/dev/null; } ||
     die "$card is released in Linear, but its handover could not be recorded in $STORE, so this machine still has it as its own. Don't go on with it here: pick it up on the other machine, or here, with: ocnus task pickup $name $card"
   say "Handed over $card: Linear has it released by $me, with its $(printf '%s' "$log" | jq length 2>/dev/null || echo '') hand-offs, at $step $status${next:+, then $next}"
+  # An approved card's sub-issues are released too, so no machine's Machine
+  # label is on them, and its write-up session, which nothing waited on, is
+  # put away once its agent's turn ends, as task start puts it away once it
+  # holds a card (start_close, in close.sh): detached in herdr-core, so that
+  # a handover run in that tab ends too.
+  if [ "$approved" = 1 ]; then
+    for sub in ${HOLDER_RELEASED[@]+"${HOLDER_RELEASED[@]}"}; do holder_label "$sub" off; done
+    if command -v jq >/dev/null 2>&1 && have_hc; then
+      agents_read "$name" "$dir"
+      if [ "$AGENTS_ON" = 1 ]; then
+        close_terms "$card" "$low" write-up
+        [ "${#CLOSE_TABS[@]}" = 0 ] || start_close "$name" "$card" "$dir"
+      fi
+    fi
+  fi
   # A researched card's research task holds nothing that travels: the
   # machine that picks the card up makes it again. It is thrown away as task
   # close throws it away once such a card is closed, or left as it is,
@@ -1049,13 +1123,15 @@ task_handover() {
 # by this machine and read it back, add the rows of the log this machine
 # does not have, delete a build card's wip refs from origin, and open the
 # card's tab with a fresh agent. A card approved whose build phase has not
-# started, which only --take reaches, since task handover refuses it, gets no
-# task and no tab: task start, or the chain here, starts it.
+# started gets no task and no tab: task start, or the chain here, starts it.
+# Once its handover released it, each of its open sub-issues released with
+# it is held here too (holder_hold_released, in linear-holder.sh), for task
+# start, or the chain here, to start.
 task_pickup() {
   local name='' card='' take=0 a dir me meta from released took at log back n=0 held
   local kind='' task='' tdir='' folder='' tab='' repo='' repos=() sep=$'\x1f' wips='[]' branch='' i=0 got=''
   local rname='' rbranch='' rwip='' rhead='' ron='' path='' found='' names=() wipped=() heads=() ons=() gone=() keep=() onany=0 out='' rc=0 base=''
-  local stack='' astep='' astatus='' anext=''
+  local stack='' astep='' astatus='' anext='' sub='' starts=''
   for a in "$@"; do
     case $a in
       --take) take=1 ;;
@@ -1397,9 +1473,19 @@ task_pickup() {
   fi
 
   # An approved card waits for its start here, as it waited on the machine
-  # it came from: no tab, and the watch woken for its catch-up.
+  # it came from: no tab, and the watch woken for its catch-up. A sliced
+  # card's open sub-issues that the machine it came from released with it
+  # are held here too (holder_hold_released), and it is they that start.
   if [ "$kind" = approved ]; then
-    say "  note      $card is approved and its build phase has not started, so no tab was opened. Start it here with: ocnus task start $name $card. With the chain on, ocnus's watch here starts it once it is ready."
+    HOLDER_HELD=()
+    [ "$released" != true ] || holder_hold_released "$name" "$card" "$from"
+    if [ "${#HOLDER_HELD[@]}" = 0 ]; then
+      say "  note      $card is approved and its build phase has not started, so no tab was opened. Start it here with: ocnus task start $name $card. With the chain on, ocnus's watch here starts it once it is ready."
+    else
+      for sub in "${HOLDER_HELD[@]}"; do starts="${starts:+$starts, then }ocnus task start $name $sub"; done
+      say "  held      ${HOLDER_HELD[*]}, its sub-issues, which $from released with it"
+      say "  note      $card is approved and its build phase has not started, so no tab was opened. Start each of its sub-issues here once it is ready: $starts. With the chain on, ocnus's watch here starts each once it is ready."
+    fi
     merges_wake
     return 0
   fi

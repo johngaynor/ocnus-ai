@@ -1,7 +1,7 @@
 # Tasks: `task handover` and `task pickup`
 
 A card's state lives on the machine it was started on: its hand-offs are in that machine's store, and its agent runs in a tab there.
-Two commands move a card to another machine, with its whole hand-off log, so that you can go on with it there: a card in its write-up phase, a researched card among them, or a card in its build phase, with its commits, while its pull requests wait on their merge too.
+Two commands move a card to another machine, with its whole hand-off log, so that you can go on with it there: a card in its write-up phase, a researched card among them, a card approved whose build phase has not started, with its open sub-issues, or a card in its build phase, with its commits, while its pull requests wait on their merge too.
 
 ```sh
 ocnus task handover <space> <card>       # on the machine that has the card
@@ -26,7 +26,8 @@ On a machine with no name, both refuse the card and say to run `ocnus install`.
   A quick card has no sub-issues, so its approval holds the card alone, as any hand-off does.
 - **A card another machine approved is that machine's to start**: ocnus's watch here, at a merge and at its catch-up, and `task start` here leave the card and each of its sub-issues alone, and say that the machine named in Linear approved it and starts it once it is ready.
   That machine starts them as it starts any card it holds: at once when nothing blocks them, or from its watch once their blockers are done.
-  Should that machine be lost, the message says to take the card here with `task pickup <space> <card> --take`, as [taking a card from a machine that is lost](#taking-a-card-from-a-machine-that-is-lost) says, since `task handover` refuses a card approved whose build phase has not started.
+  To build the card here instead, hand it over there, with its sub-issues, as [handing over an approved card](#handing-over-an-approved-card) says, then pick it up here.
+  Should that machine be lost, the message says to take the card here with `task pickup <space> <card> --take`, as [taking a card from a machine that is lost](#taking-a-card-from-a-machine-that-is-lost) says.
   A card or sub-issue with no attachment, such as one approved by hand in Linear or one the approval could not hold, starts on any machine.
 - **In the build phase, each hand-off pushes the task's commits that origin lacks** to `refs/ocnus/wip/<branch>` on origin first, as a handover pushes them, and names each repo of the task in the attachment, with the commit pushed.
   A worktree whose commits are all in origin's branch of its name, or in its default branch for a branch origin does not have, has nothing to push, and a wip ref an earlier hand-off left for it is deleted from origin.
@@ -45,7 +46,8 @@ On a machine with no name, both refuse the card and say to run `ocnus install`.
 ## Handing a card over
 
 - **It hands over a card in its write-up phase or in its build phase**: one whose latest hand-off is at define, plan, breakdown or quick, or is the row `task new` records as it starts the card, a [researched card](research-cards.md) at research or after it, or a card whose task [`task start`](task-start.md) has made.
-  It refuses, changing nothing and saying why, a card that has ended, a card approved whose build phase has not started, a card it has handed over already, and a card with no hand-offs on this machine.
+  It hands over a card approved whose build phase has not started too, with its open sub-issues, as [handing over an approved card](#handing-over-an-approved-card) says.
+  It refuses, changing nothing and saying why, a card that has ended, a card it has handed over already, and a card with no hand-offs on this machine.
   It refuses a card another machine holds in Linear too, before its agent is touched and again before anything is pushed or written, as [the machine a card was taken from](#the-machine-a-card-was-taken-from) says, so that its release never writes over another machine's hold.
 - **A card in its build phase is checked in its task first**, before its agent is touched.
   Each worktree has to be on the task's branch and not locked, with no change that is not committed and no untracked file: commit them or remove them first, since only commits travel.
@@ -83,6 +85,26 @@ On a machine with no name, both refuse the card and say to run `ocnus install`.
   Anything in the folder beside the worktrees and the links to the space's doc is kept, with the folder.
   Then the task is left as it is, and a note names what was left, but the card is handed over all the same: its commits are on origin.
 
+## Handing over an approved card
+
+- **A card approved whose build phase has not started is handed over with its open sub-issues**, so that the machine that picks it up builds the whole card.
+  It is a card whose latest hand-off is its approval, at breakdown or at the quick step, the question the chain asks of a card it did not start, or the answer to that question.
+  It has no task and no agent at work on it, so nothing is put away first, nothing is pushed and no task is made.
+- **It releases each open sub-issue first**, each one neither done nor canceled, as the approval held it: released by this machine, with no repos and an empty log, and with the card's ID as the card it was released with.
+  Before it writes anything, it refuses, writing nothing and naming each sub-issue that stands in the way, when Linear cannot be asked for the sub-issues or who holds them, when a sub-issue has hand-offs on this machine, as once it started, or when another machine holds it or released it.
+  A sub-issue with no attachment, as one the approval could not hold, is released all the same.
+  It reads them all back, released by this machine with the card.
+- **Then it releases the card**, as any handover does: with its whole hand-off log, read back, and its handover row recorded here.
+  It asks Linear who holds the card once, before it writes, and refuses when Linear does not say, since the write could lose what the attachment names.
+- **The `Machine` label comes off the card and each sub-issue it released**, as [the Machine label](machine-label.md) says.
+- **Last, the card's write-up session is put away once its agent's turn ends**, by a `task close` started in herdr-core, as [`task start`](task-start.md) puts it away once it holds a card.
+  So the handover waits on no turn, and can run in the card's own tab.
+  A card whose tab is closed has nothing to put away.
+- **This machine then leaves the card and each sub-issue alone until the card is picked up here again**: the card by its handover row, and each sub-issue, which has no hand-off here, by its attachment.
+  `task start` here, and the chain at a merge and at its catch-up, refuse such a sub-issue, saying it was released and how to pick its card up.
+  A machine that never held a sub-issue says the same, naming the card to pick up.
+- **The pickup of the card holds the card and each sub-issue released with it**, on whichever machine runs it, the one that released them too, with that machine's `Machine` label on each, as [picking a card up](#picking-a-card-up) says.
+
 ## Checking a card before a handover
 
 ```sh
@@ -92,7 +114,8 @@ ocnus task handover <space> <card> --check --json  # the same, as one line of JS
 
 - **`--check` says whether the card can be handed over now, and why not, and changes nothing.**
   It runs the checks a handover runs before it puts the card's agent away: this machine's name, the Linear key, the card's latest hand-off here, a build card's task, and a close that still waits to put the card's session away.
-  It asks Linear nothing, so a card another machine has taken is for the handover itself to find.
+  It asks Linear nothing, so a card another machine has taken, or a sub-issue that cannot go with its card, is for the handover itself to find.
+  A card approved whose build phase has not started is checked as its handover takes it: nothing about its agent, its tab or a close stands in its way, since that handover waits on no turn.
   It reads what each terminal of the card's tab is doing too, as the handover judges each before it ends any agent, as [`task close`](task-close.md) does, and takes an agent whose turn has ended for idle, though hc says it is working.
 - **Its result is `ready`, `agent` or `refused`.**
   `ready` says nothing stands in the way, and each agent in the card's tab is idle, done or not running.
@@ -117,7 +140,7 @@ ocnus task handover --all --check --json    # the same, as one line of JSON
 ```
 
 - **Given no card, `--check` checks each card of the space** that has hand-offs on this machine and has neither ended nor been handed over, as [`--check`](#checking-a-card-before-a-handover) checks one card, and changes nothing.
-  A card that has merged or was closed, and one handed over already, are left out, and a card approved whose build phase has not started is there, refused.
+  A card that has merged or was closed, and one handed over already, are left out, and a card approved whose build phase has not started is there, as `--check` judges it.
 - **Its words list the cards by their result**: those ready to hand over now, those ready once their agent has done what is said, those refused, and any whose check stopped, each card in the order of its ID.
   Each card's line gives its latest hand-off, its phase and what its agent is doing, its reasons follow under it, and a card ready now has the command that hands it over.
   With no card to check, it says so.
@@ -159,6 +182,9 @@ ocnus task handover --all --check --json    # the same, as one line of JSON
   Once it reads back as held here, the card gets this machine's label from the `Machine` label group, and the label of the machine it came from comes off, as [the Machine label](machine-label.md) says, after a take too.
 - **It adds the card's hand-offs to this machine's**, in order and each once, so that `task log` shows every hand-off the other machine had.
   A card that comes back to a machine it was on gets only the hand-offs that machine has not seen, after its own handover, which stays in its log.
+- **A card approved whose build phase has not started gets no task and no tab**: the pickup holds it here and adds its hand-offs, then says to start it with `task start`, as ocnus's watch here does once it is ready while the chain is on.
+  Each open sub-issue that the machine it came from released with it is held here too, from that machine, with this machine's `Machine` label, and the pickup names each, to start with `task start`.
+  A sub-issue it could not hold is a note that says how to pick it up alone.
 - **Then it opens the card's tab**, named after the card, as [`task new`](task-new.md) opens it: in the space's folder, a researched card's too, whose research step works in its task by the task's path.
   A build card's tab is named after its task's folder, as `task start` names it, and opens in its task, in the worktree when the space has one repo and in the task's folder otherwise.
   The tab runs a fresh Claude Code session on the write-up profile, a researched card's too, or on the build profile for a build card, as [`task restart`](task-restart.md) starts one, recorded as the card's newest write-up session on this machine, or build session for a build card.
