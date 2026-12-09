@@ -1149,6 +1149,229 @@ case_task_merges_says_open_until_every_pull_request_is_ready() {
   merge_recorded_once "ready, then merged, api's checks not readable"
 }
 
+# --- tasks: bringing a pull request behind its default branch up to date ----
+
+# ABC-1's task on api, waiting on its merge, with git's own name for the
+# rebases ocnus makes: its branch has a commit of its own, pushed to origin,
+# and another card's commit has landed on main on origin since.
+behind_demo() {
+  git config --global user.name t
+  git config --global user.email t@t
+  merges_demo api
+  herdr_as stopped
+  commit_in "$T/abc-1-x/api" orders.csv
+  git -C "$T/abc-1-x/api" push -q -u origin feat/abc-1-x 2>/dev/null || fail "could not push ABC-1's branch"
+  main_moves api one
+}
+# Another card's commit lands on main on the origin of the repo $1, adding
+# the file $2.txt.
+main_moves() {
+  local d=$TMP/elsewhere
+  rm -rf "$d"
+  git clone -q "$HOME/Dev/$1.origin.git" "$d"
+  commit_in "$d" "$2.txt"
+  git -C "$d" push -q origin main 2>/dev/null || fail "could not land $2.txt on main"
+}
+# The commit origin has on the branch $2 of the repo $1, or nothing.
+origin_at() { git --git-dir="$HOME/Dev/$1.origin.git" rev-parse -q --verify "refs/heads/$2" 2>/dev/null || true; }
+# Whether the branch $2 on the origin of the repo $1 holds main's newest
+# commit there.
+holds_main() { git --git-dir="$HOME/Dev/$1.origin.git" merge-base --is-ancestor main "$2" 2>/dev/null; }
+# GitHub's answer for the pull request $2 of the branch $1: open, its checks
+# passed, and with what GitHub says of merging it, $3: BEHIND, CLEAN, BLOCKED
+# or DIRTY, which is in conflict too.
+behind_answer() {
+  local mergeable=MERGEABLE
+  [ "$3" != DIRTY ] || mergeable=CONFLICTING
+  pr_merge_state "$(pr_on "$1" "$(pr_answer OPEN "$2" 600 "$mergeable" SUCCESS)")" "$3"
+}
+# Stand-ins for npm and for ocnus that only log, so that a case can tell that
+# the watch ran no test.
+no_tests_run() {
+  stub npm 1
+  stub ocnus 1
+}
+tests_ran() { cat "$TMP/npm-calls.log" "$TMP/ocnus-calls.log" 2>/dev/null; }
+
+# Where main takes a pull request only once it is up to date with it, a pass
+# brings every open pull request of a waiting card that GitHub calls BEHIND
+# up to date: here ABC-1's and ABC-2's, on api. It asks GitHub for its Update
+# branch at the head each had, so each branch on origin then holds a merge of
+# main, and wakes no agent and runs no test. Before this change, each stayed
+# blocked as behind until the human clicked Update branch on GitHub.
+case_task_merges_brings_a_behind_pull_request_up_to_date() {
+  behind_demo
+  card_waits_in demo ABC-2 abc-2-y api
+  commit_in "$T/abc-2-y/api" items.csv
+  git -C "$T/abc-2-y/api" push -q -u origin feat/abc-2-y 2>/dev/null || fail "could not push ABC-2's branch"
+  local head1 head2 updates
+  head1=$(origin_at api feat/abc-1-x) head2=$(origin_at api feat/abc-2-y)
+  gh_answers api "$(pr_all "$(behind_answer feat/abc-1-x "$API_PR" BEHIND)" "$(behind_answer feat/abc-2-y "$API9" BEHIND)")"
+  no_tests_run
+  merges --once
+  [ "$MERGES_CODE" = 0 ] || fail "exited $MERGES_CODE: $MERGES_OUT"
+  holds_main api feat/abc-1-x || fail "ABC-1's branch on origin does not hold main: $MERGES_OUT"
+  holds_main api feat/abc-2-y || fail "ABC-2's branch on origin does not hold main: $MERGES_OUT"
+  updates=$(gh_updates)
+  [ "$updates" = "repos/acme/api/pulls/7/update-branch {\"expected_head_sha\":\"$head1\"}
+repos/acme/api/pulls/9/update-branch {\"expected_head_sha\":\"$head2\"}" ] ||
+    fail "did not ask GitHub to update each pull request once, at its head: $updates"
+  [ "$(git --git-dir="$HOME/Dev/api.origin.git" log -1 --format=%s feat/abc-1-x)" = "Merge branch 'main' into feat/abc-1-x" ] ||
+    fail "ABC-1's branch was not brought up to date by GitHub's merge"
+  [ -z "$(sends)" ] || fail "woke an agent: $(sends)"
+  [ -z "$(tests_ran)" ] || fail "ran tests: $(tests_ran)"
+  case $MERGES_OUT in
+    *"ABC-1 in 'demo': acme/api#7 is behind its default branch, so GitHub was asked to bring it up to date by a merge"*) ;;
+    *) fail "did not say it brought ABC-1's pull request up to date: $MERGES_OUT" ;;
+  esac
+  # GitHub calls them BLOCKED now, while their checks run again: nothing more.
+  rm -f "$TMP/gh-calls.log"
+  merges --once
+  [ -z "$(gh_updates)" ] || fail "asked GitHub again: $(gh_updates)"
+}
+
+# The task's worktree takes GitHub's merge in the same pass, so a plain git
+# push from it goes through without a force. A merge GitHub made that the
+# worktree has not taken yet, after the agent has committed on top of the
+# head it had, is taken at the next pass with the agent's commit on top.
+case_task_merges_takes_the_update_into_the_worktree() {
+  behind_demo
+  local wt=$T/abc-1-x/api head merged out
+  gh_answers api "$(behind_answer feat/abc-1-x "$API_PR" BEHIND)"
+  merges --once
+  [ "$MERGES_CODE" = 0 ] || fail "exited $MERGES_CODE: $MERGES_OUT"
+  [ "$(git -C "$wt" rev-parse HEAD)" = "$(origin_at api feat/abc-1-x)" ] ||
+    fail "the worktree is not at GitHub's merge: $MERGES_OUT"
+  git -C "$wt" merge-base --is-ancestor "$(origin_at api main)" HEAD || fail "the worktree does not hold main"
+  [ ! -e "$HOME/.config/ocnus/merges/demo/ABC-1.update" ] ||
+    fail "kept a note of the update once the worktree took it: $(cat "$HOME/.config/ocnus/merges/demo/ABC-1.update")"
+  commit_in "$wt" after.txt
+  out=$(git -C "$wt" push -q 2>&1) || fail "a plain git push from the worktree failed: $out"
+  # GitHub's merge, made on origin, that the worktree has not taken yet, and
+  # a commit the agent made since on the head it had.
+  merges_reset
+  main_moves api two
+  head=$(git -C "$wt" rev-parse HEAD)
+  elsewhere_merge api feat/abc-1-x
+  merged=$(origin_at api feat/abc-1-x)
+  mkdir -p "$HOME/.config/ocnus/merges/demo"
+  printf 'made %s api %s\n' "$API_PR" "$head" > "$HOME/.config/ocnus/merges/demo/ABC-1.update"
+  commit_in "$wt" mine.txt
+  gh_answers api "$(behind_answer feat/abc-1-x "$API_PR" BLOCKED)"
+  merges --once
+  [ "$MERGES_CODE" = 0 ] || fail "the next pass exited $MERGES_CODE: $MERGES_OUT"
+  [ "$(git -C "$wt" rev-parse HEAD^)" = "$merged" ] || fail "the agent's commit is not on top of GitHub's merge: $MERGES_OUT"
+  [ "$(git -C "$wt" log -1 --format=%s)" = 'add mine.txt' ] || fail "the agent's commit is not the newest"
+  [ -z "$(gh_updates)" ] || fail "asked GitHub to update it again: $(gh_updates)"
+  out=$(git -C "$wt" push -q 2>&1) || fail "a plain git push after the take failed: $out"
+}
+# GitHub's merge of main into the branch $2, on the origin of the repo $1, as
+# its Update branch makes it.
+elsewhere_merge() {
+  local d=$TMP/elsewhere
+  rm -rf "$d"
+  git clone -q "$HOME/Dev/$1.origin.git" "$d"
+  git -C "$d" checkout -q "$2"
+  git -C "$d" merge -q --no-ff -m "Merge branch 'main' into $2" origin/main >/dev/null
+  git -C "$d" push -q origin "$2" 2>/dev/null || fail "could not push GitHub's merge into $2"
+}
+
+# While the agent works in the task's tab, or the worktree has a change not
+# committed, a pass asks GitHub nothing and leaves the worktree and the
+# branch on origin as they were, saying why. Once the turn has ended, with
+# nothing left uncommitted, the next pass brings it up to date.
+case_task_merges_leaves_a_behind_pull_request_to_a_working_agent() {
+  behind_demo
+  local wt=$T/abc-1-x/api head files
+  core_terminals abc-1-x:t1
+  head=$(git -C "$wt" rev-parse HEAD)
+  hc_term t1 working
+  gh_answers api "$(behind_answer feat/abc-1-x "$API_PR" BEHIND)"
+  merges --once
+  [ -z "$(gh_updates)" ] || fail "asked GitHub to update it while the agent works: $(gh_updates)"
+  [ "$(git -C "$wt" rev-parse HEAD)" = "$head" ] && [ "$(origin_at api feat/abc-1-x)" = "$head" ] ||
+    fail "changed the branch while the agent works"
+  case $MERGES_OUT in *"acme/api#7 is behind its default branch, but its agent is at work"*) ;; *) fail "did not say it waits for the agent: $MERGES_OUT" ;; esac
+  merges_reset
+  hc_term t1 idle
+  printf 'not yet\n' > "$wt/orders.csv"
+  files=$(ls -a "$wt")
+  gh_answers api "$(behind_answer feat/abc-1-x "$API_PR" BEHIND)"
+  merges --once
+  [ -z "$(gh_updates)" ] || fail "asked GitHub to update it with a change not committed: $(gh_updates)"
+  [ "$(cat "$wt/orders.csv")" = 'not yet' ] && [ "$(ls -a "$wt")" = "$files" ] || fail "changed the worktree's files"
+  [ "$(origin_at api feat/abc-1-x)" = "$head" ] || fail "changed the branch on origin with a change not committed"
+  git -C "$wt" checkout -q -- orders.csv
+  merges_reset
+  gh_answers api "$(behind_answer feat/abc-1-x "$API_PR" BEHIND)"
+  merges --once
+  [ "$(gh_updates | grep -c '')" = 1 ] || fail "did not bring it up to date once the turn had ended: $(gh_updates) $MERGES_OUT"
+  [ "$(git -C "$wt" rev-parse HEAD)" = "$(origin_at api feat/abc-1-x)" ] && holds_main api feat/abc-1-x ||
+    fail "the worktree did not take GitHub's merge once the turn had ended: $MERGES_OUT"
+}
+
+# GitHub refuses the update, as for a branch it may not push to: the branch
+# on origin and the worktree stay as they were, `task log` shows the pull
+# request behind its default branch with GitHub's words, and the next pass
+# asks GitHub nothing more while nothing has moved. Once main moves again,
+# it asks again. The note goes once the card no longer waits.
+case_task_merges_says_why_it_could_not_update() {
+  behind_demo
+  local wt=$T/abc-1-x/api head out
+  head=$(git -C "$wt" rev-parse HEAD)
+  gh_answers api "$(behind_answer feat/abc-1-x "$API_PR" BEHIND)"
+  gh_update_refused api 'Resource not accessible by integration'
+  merges --once
+  [ "$MERGES_CODE" = 0 ] || fail "exited $MERGES_CODE: $MERGES_OUT"
+  [ "$(gh_updates | grep -c '')" = 1 ] || fail "did not ask GitHub once: $(gh_updates)"
+  [ "$(origin_at api feat/abc-1-x)" = "$head" ] && [ "$(git -C "$wt" rev-parse HEAD)" = "$head" ] ||
+    fail "changed the branch though GitHub refused"
+  abc1_saw "behind $API_PR Resource not accessible by integration" 'refused'
+  out=$("$E" task log demo 2>&1)
+  grep -Eq '^ABC-1 +acme/api#7 behind its default branch, not brought up to date: Resource not accessible by integration +for ' <<<"$out" ||
+    fail "task log does not say why it was not brought up to date: $out"
+  [ "$(pr_marks)" = stuck ] || fail "task log does not mark the card stuck: $(pr_marks)"
+  rm -f "$TMP/gh-calls.log"
+  merges --once
+  [ -z "$(gh_updates)" ] || fail "asked GitHub again while nothing had moved: $(gh_updates)"
+  abc1_saw "behind $API_PR Resource not accessible by integration" 'refused, the next pass'
+  main_moves api two
+  rm -f "$TMP/gh-calls.log" "$TMP/gh/api/update.err"
+  merges --once
+  [ "$(gh_updates | grep -c '')" = 1 ] || fail "did not ask again once main moved: $(gh_updates) $MERGES_OUT"
+  abc1_saw open 'brought up to date once main moved'
+  # The card no longer waits.
+  gh_answers api "$(behind_answer feat/abc-1-x "$API_PR" BEHIND)"
+  gh_update_refused api 'Resource not accessible by integration'
+  main_moves api three
+  merges --once
+  [ -e "$HOME/.config/ocnus/merges/demo/ABC-1.update" ] || fail "kept no note of the refusal: $MERGES_OUT"
+  abc1_block 'step: pr' 'status: answered' 'answer: stop here'
+  merges --once
+  [ ! -e "$HOME/.config/ocnus/merges" ] || fail "left the folder once no card waits: $(ls -AR "$HOME/.config/ocnus/merges")"
+}
+
+# Only what GitHub calls BEHIND is brought up to date: a branch behind main
+# on origin whose pull request GitHub calls CLEAN or BLOCKED, as in a repo
+# that does not require branches to be up to date, gets no call, and one in
+# conflict, DIRTY, goes to the agent as before, with no update either.
+case_task_merges_updates_only_what_the_forge_blocks() {
+  behind_demo
+  local state head
+  head=$(origin_at api feat/abc-1-x)
+  core_terminals abc-1-x:t1
+  hc_term t1 idle
+  for state in CLEAN BLOCKED DIRTY; do
+    merges_reset
+    gh_answers api "$(behind_answer feat/abc-1-x "$API_PR" "$state")"
+    merges --once
+    [ "$MERGES_CODE" = 0 ] || fail "$state: exited $MERGES_CODE: $MERGES_OUT"
+    [ -z "$(gh_updates)" ] || fail "$state: asked GitHub to update it: $(gh_updates)"
+    [ "$(origin_at api feat/abc-1-x)" = "$head" ] || fail "$state: changed the branch on origin"
+  done
+  case $(sends) in *"send t1 ocnus-merges: $API_PR is in conflict with its default branch."*) ;; *) fail "DIRTY: did not wake the agent for the conflict: $(sends)" ;; esac
+}
+
 # --- tasks: ocnus's watch on GitLab -----------------------------------------
 
 GL_API=https://gitlab.com/acme/sub/api/-/merge_requests/7
