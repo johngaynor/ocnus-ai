@@ -8,7 +8,7 @@
   | Command | What it does |
   |---|---|
   | `ocnus linear read <card> [--json]` | Prints the card whole, an archived one too: its ID and title, then its status, labels and parent, a line for each card that blocks it, `Blocked by: <ID>  <status>  <title>`, for each card it blocks, `Blocks: <ID>  <status>  <title>`, and for each card it is related to, `Related: <ID>  <status>  <title>`, done or not, then its Linear project (each when it has one) and URL, the description with its sections as written, each comment with who wrote it and when, oldest first, and each sub-issue with its ID, status and title, oldest first, in the order they were made, which is the order `linear slices` makes a card's slices in. |
-  | `ocnus linear type <card> <feat\|fix\|chore\|research>` | Sets the card's type: its one label in the `Type` label group, the team's or else the workspace's. |
+  | `ocnus linear type <card> <feat\|fix\|chore>` | Sets the card's type: its one label in the `Type` label group, the team's or else the workspace's. |
   | `ocnus linear section <card> <Research\|Specification\|Plan\|Breakdown\|Review> [--replace]` | Adds the section, its body on stdin, below the description. |
   | `ocnus linear slices <card>` | Makes the card's slices, given on stdin, as its sub-issues, in order: for each slice a line `<n>. <name>`, and below it, indented, a line `needs: none` or `needs:` with the numbers of the slices before it that it needs, then its description. |
   | `ocnus linear block <card> <blocker>...` | Records in Linear that each blocker given blocks the card: a relation of the kind blocks, from the blocker to the card, as `linear slices` makes between slices. |
@@ -26,9 +26,11 @@
     A card with more than 100 comments, 50 sub-issues, 100 labels, or 50 relations to other cards or from them, is not printed, since what was read would pass for the whole: the command says so and exits non-zero.
     When it fails it prints nothing on stdout.
     It needs only Read permission.
-  - `ocnus linear type <card> <feat|fix|chore|research>`: Any other type comes off; the card's other labels are never touched.
+  - `ocnus linear type <card> <feat|fix|chore>`: Any other type comes off; the card's other labels are never touched.
     A missing label is refused, never made.
-    Each type but `research` starts the card's branch name: a card typed `research` asks a question, which its research step answers on the card before define puts a type of its own in its place, so it has no branch until then (see [Tasks: research before the write-up](research-cards.md)).
+    Each type starts the card's branch name, so the `Type` group needs the labels `feat`, `fix` and `chore`.
+    `research` is no type: it is a label of the `Flow` group, beside `quick`, and `linear type` refuses it, saying how to put that label on instead (see [Tasks: research before the write-up](research-cards.md)).
+    A card still typed `research` from before has no branch until define puts a type of its own in its place.
   - `ocnus linear section <card> <Research|Specification|Plan|Breakdown|Review> [--replace]`: Specification, Plan and Review are folded away, in the form Linear keeps them in, `+++ ## <name>` … `+++` (one written as `>>>` is read the same); the Breakdown is left open, because you read it to approve the card.
     The Review, which the review step writes, comes after the Breakdown, and each later round puts its own in the last one's place with `--replace`.
     A researched card has the Research section first, which the research step writes before define writes the Specification, and which is left open, because you read it to choose which of the things it found to do, so a `#` or `##` heading is refused in it as in the Breakdown, and its parts go under `###` headings.

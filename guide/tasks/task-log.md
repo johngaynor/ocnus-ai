@@ -127,12 +127,18 @@ Its `summary:` says which path it took and what decided it:
 | `Took the quick path, since task new was given --quick.` | `task new` was run with `--quick`. |
 | `Took the quick path, since task new was given --quick. Put the quick label of the Flow group on the card.` | `task new` was run with `--quick` on a card with no label in the `Flow` group, and put the `quick` label on it in Linear (see [Tasks: quick cards](quick-cards.md#the-quick-label)). |
 | `Took the quick path, since task new was given --quick and the card's Flow label is quick.` | `task new` was run with `--quick` on a card with the `quick` label of the `Flow` group. |
+| `Took the quick path, since task new was given --quick, which wins over the card's Flow label, research.` | `task new` was run with `--quick` on a card with the `research` label of the `Flow` group. |
 | `Took the quick path, since the card's Flow label is quick.` | The card has the `quick` label of the `Flow` group, and `task new` was run without `--quick`, as Start runs it (see [Tasks: quick cards](quick-cards.md#the-quick-label)). |
 | `Took the full write-up, since its build step handed it back for one.` | The card's build step handed it back for the full write-up, whatever its label says. |
-| `Took the full write-up, since the quick path was taken for it already, and only --quick takes it again.` | The card has the `quick` label of the `Flow` group, and the quick path was taken for it since its last start, which sets the label aside (see [Tasks: quick cards](quick-cards.md#the-quick-label)). |
+| `Took the full write-up, since the quick path was taken for it already, and only --quick takes it again.` | The card has a label of the `Flow` group, or is typed `research`, and the quick path was taken for it since its last start, which sets the label and the type aside (see [Tasks: quick cards](quick-cards.md#the-quick-label)). |
+| `Took the full write-up, since its research step was taken already, and only --research takes it again.` | The card has a label of the `Flow` group, or is typed `research`, its research step handed it on to define since its last start, which sets the label and the type aside, and its research task is gone (see [Tasks: research before the write-up](research-cards.md)). |
 | `Took the full write-up, since neither the card's Flow label nor --quick asked for the quick path.` | Neither did. |
 | `Took the research step first, since task new was given --research.` | `task new` was run with `--research` (see [Tasks: research before the write-up](research-cards.md)). |
-| `Took the research step first, since the card is typed research.` | The card is typed `research` in Linear, and `task new` was run without `--quick` or `--research`. |
+| `Took the research step first, since task new was given --research. Put the research label of the Flow group on the card.` | `task new` was run with `--research` on a card with no label in the `Flow` group, and put the `research` label on it in Linear. |
+| `Took the research step first, since task new was given --research and the card's Flow label is research.` | `task new` was run with `--research` on a card with the `research` label of the `Flow` group. |
+| `Took the research step first, since task new was given --research, which wins over the card's Flow label, quick.` | `task new` was run with `--research` on a card with the `quick` label of the `Flow` group. |
+| `Took the research step first, since the card's Flow label is research.` | The card has the `research` label of the `Flow` group, and `task new` was run without `--quick` or `--research`, as Start runs it. |
+| `Took the research step first, since the card is typed research.` | The card is typed `research` in Linear, with no `research` label, and `task new` was run without `--quick` or `--research`. |
 
 When `task new` could not read the card's labels, the row's `flags:` say why, and its label decided nothing:
 

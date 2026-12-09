@@ -1046,9 +1046,8 @@ case_task_new_takes_the_quick_path_for_a_card_typed_research() {
 # typed research, since the label and the type ask for different paths:
 # before anything is made, naming the label and saying to run it with
 # --research or --quick, with no tab, no task and no start recorded. Once
-# the quick path has been taken for the card, as when it was retyped
-# research after its quick step, the label is set aside, and a plain task
-# new starts it at research.
+# the quick path has been taken for the card, the label and the type are
+# set aside, and a plain task new writes it up in full.
 case_task_new_refuses_a_research_card_labelled_quick() {
   research_demo api
   linear_answers "$(card_answer ABC-1 'How are orders exported' research '' quick)"
@@ -1064,8 +1063,10 @@ case_task_new_refuses_a_research_card_labelled_quick() {
   ! grep -Eq '  new +done' <<< "$(log_of ABC-1)" || fail "recorded a start: $(log_of ABC-1)"
   records_row ABC-1 demo quick failed ''
   out=$("$E" task new demo ABC-1 2>&1) || fail "refused a research card whose quick path was taken: $out"
-  [ "$(new_row ABC-1 summary)" = "Took the research step first, since the card is typed research." ] ||
-    fail "did not start at research once the label was set aside: $(new_row ABC-1 summary)"
+  [ "$(new_row ABC-1 summary)" = "Took the full write-up, since the quick path was taken for it already, and only --quick takes it again." ] ||
+    fail "did not write it up in full once the label and the type were set aside: $(new_row ABC-1 summary)"
+  start_logged ABC-1 || fail "the full write-up was not started: $(log_of ABC-1)"
+  [ ! -e "$RT" ] || fail "made a research task: $(ls -A "$RT" 2>&1)"
 }
 
 # task new --quick starts only with sdlc-quick linked, and says what to run,

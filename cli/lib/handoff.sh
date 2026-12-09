@@ -46,8 +46,8 @@ HANDOFF_KEYS='step status next summary flags approved closed risk findings quest
 # ends: pr hands on to it once every pull request has merged. It too is only
 # ever what comes next, since nothing runs after it.
 # research is the first step of a researched card's write-up, which `task
-# new` starts there for a card given --research or still typed research
-# (record_start): it answers the card's question on the card and asks the
+# new` starts there for a card given --research, with the research label of
+# the Flow group, or still typed research (record_start): it answers the card's question on the card and asks the
 # human which of the things it found to do. Once they have answered, it
 # hands on to define, which writes the card up from the approved list, or,
 # when they approve none of them, to merged, where the card ends, with

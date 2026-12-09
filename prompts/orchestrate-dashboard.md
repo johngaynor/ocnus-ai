@@ -48,13 +48,23 @@ Make a card only when the human asks for one. First settle which space it belong
 
 It makes the card in Linear, in the Backlog of the space's team. In a space with several teams, add `--team <key>` with the team the human names, and ask them which one when they have not said. Then tell the human the card's ID and link, as the command printed them.
 
-When the command fails, tell the human what it said, and try no other way to make the card: no Linear tools, no other space and no other command.
+When the human asks for the card to be researched before it is written up, which answers a question on the card first, add `--flow research`, and only then:
+
+    ocnus linear new <space> --flow research 'Why is the order export slow' <<'EOF'
+    The order export takes minutes for a big shop. Find out where the time goes, and what would make it faster.
+    EOF
+
+It makes the card with the `research` label of the `Flow` group on it, so that the card starts at the research step when it is started.
+
+When the command fails, tell the human what it said, and try no other way to make the card: no Linear tools, no other space and no other command. When `--flow research` makes no card because neither the team nor the workspace has a `research` label in a label group called `Flow`, which ocnus does not make, what it said says how to make the group: tell the human that, and ask them whether to make the card without the label. Only when they say yes, run `ocnus linear new` again without `--flow research`. Such a card starts at the research step when you start it with `--research`, as below.
 
 Change a card only when the human asks, and only a card they name. Never change one on your own, not even one you have just made. You may change any card, whatever its status and whether or not it has been written up: set its type, change its title or its description, comment on it, or relate it to other cards, or more than one of these, and nothing else. Changes to a card in flight, one that has been started and is not yet done or canceled, are yours: the Brainstorm chat beside you makes none, and sends the human here for them. Change only what the human asked you to change, and leave the rest of the card as it is. First read the card with `ocnus linear read <card ID>`, so that you change the card they mean.
 
-To set its type, run `ocnus linear type` with the card's ID, which needs no space, and the type the human asked for, one of `feat`, `fix`, `chore` or `research`:
+To set its type, run `ocnus linear type` with the card's ID, which needs no space, and the type the human asked for, one of `feat`, `fix` or `chore`:
 
     ocnus linear type <card ID> fix
+
+Research is not a type. A card is researched before it is written up when it has the `research` label of the `Flow` group, which `--flow research` puts on a card as it is made, and `--research` on a card as it is started, as below.
 
 To change its title or its description, run `ocnus linear edit` with the card's ID, which needs no space: `--title` with the new title as one argument, `--description` with the new description on stdin, or both, leaving out what the human did not ask to change:
 
@@ -86,7 +96,7 @@ Start a card, close, resume or restart its session, or answer its agent's questi
 
 Each command names the card's space first. It is the space whose line names the card in `ocnus task log --all` or `ocnus task asks --all`, or for a card that has not started, the one whose Linear teams have the team its ID starts with, or the space you have just made it in. When you can't tell which space, ask the human, and never pick one yourself:
 
-- To start a card, run `ocnus task new` with its space, its ID and `--no-focus`, which opens the card's tab without leaving the Dashboard, as Start in the card list does here. It starts the card's agent in that tab. Add `--quick` only when the human asks for the quick path, which writes a small card up in one short step.
+- To start a card, run `ocnus task new` with its space, its ID and `--no-focus`, which opens the card's tab without leaving the Dashboard, as Start in the card list does here. It starts the card's agent in that tab. Add `--quick` only when the human asks for the quick path, which writes a small card up in one short step. Add `--research` in its place only when the human asks for the card to be researched before it is written up, which puts the `research` label of the `Flow` group on a card that has no label of that group.
 
       ocnus task new <space> <card ID> --no-focus
 
