@@ -115,4 +115,5 @@ The words these docs use, such as step, phase and harness, are in [GLOSSARY.md](
 
 ## Releasing
 
+- [Pull request checks](guide/pull-request-checks.md)
 - [Releasing](guide/releasing.md)

@@ -1,0 +1,62 @@
+# Runs the whole test suite on each push to a pull request into main, so that
+# a change is tested before it merges, and the pull request shows the check
+# passing or failing (guide/pull-request-checks.md).
+#
+# The suite is split into shards that run side by side, one job each, so
+# that the check takes 10 minutes at most. Each shard runs every n-th case of
+# the whole run, through OCNUS_TEST_SHARD=<i>/<n> in test/run.sh, so a new
+# area or case needs no change here. To change how many shards there are,
+# change the list of shards alone: the n each shard is given is the number
+# of jobs the matrix makes.
+#
+# The check to wait for is the job named tests, which passes only when every
+# shard passed, so that its name stays the same however many shards there
+# are.
+name: Tests
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A group of its own for each pull request, never one of the publish
+# workflow's (publish-*), so a pull request's check never waits behind a
+# merge build, and a newer push to the same pull request cancels the run of
+# the older push.
+concurrency:
+  group: tests-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  shard:
+    name: shard ${{ matrix.shard }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: npm test
+        env:
+          OCNUS_TEST_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+
+  tests:
+    needs: shard
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check every shard passed
+        env:
+          SHARDS: ${{ needs.shard.result }}
+        run: |
+          if [ "$SHARDS" != success ]; then
+            echo "The shards did not all pass: $SHARDS" >&2
+            exit 1
+          fi

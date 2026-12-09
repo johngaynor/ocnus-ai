@@ -1,0 +1,39 @@
+# Pull request checks
+
+Each push to a pull request into `main` runs the whole test suite on GitHub, so that a change is tested before it merges, not only in the publish workflow after it (see [Releasing](releasing.md)).
+The workflow is `.github/workflows/tests.yml`, named Tests, and the pull request shows its result as the check `tests`.
+
+## What runs
+
+The suite is split into shards, 4 today, which run side by side on GitHub's runners, one job each, named `shard 1` to `shard 4`.
+Each runs `npm test` with `OCNUS_TEST_SHARD=<i>/<n>`, which has `test/run.sh` run only the i-th of n shards: of the cases a whole run would run, numbered in its order, those whose number is i, i+n, i+2n and so on.
+So the shards together run each case once, the large areas, such as the `task-*` areas and `web`, are spread across every shard, and a new area or case needs no change to the workflow.
+A shard that fails does not stop the others, so one run shows every case that fails.
+
+The job `tests` waits for every shard, and passes only when each of them passed.
+It is the check to wait for, and its name stays `tests` however many shards there are, so that a ruleset can require it by that name.
+
+The check is meant to take 10 minutes at most, from its first job's start to the end of `tests`.
+A shard that has not ended after 20 minutes is stopped, and fails.
+
+## What it waits behind
+
+Each pull request's runs are in a concurrency group of their own, `tests-<the pull request's number>`.
+So a check never waits behind a merge build of the publish workflow, whose groups are `publish-*`, nor behind another pull request's check.
+A newer push to the same pull request cancels the run of the older push, which then shows as cancelled, and only the newest push's run counts.
+
+## Changing the number of shards
+
+Change the list of shards in the `shard` job's matrix, as `shard: [1, 2, 3, 4, 5, 6]` for 6, and nothing else.
+Each shard is given the number of jobs the matrix makes as its n, so the shards always cover the whole suite.
+`test/pr-checks.sh` checks that the list runs from 1 to n with nothing else in the matrix.
+
+To see how the cases would fall into shards, and how long each shard would take, run the whole suite once with each case's times, as `OCNUS_TEST_TIMES=<file> npm test`.
+The file's lines are the cases in the order of their numbers, so shard i of n is lines i, i+n, i+2n and so on.
+On a machine, one shard runs on its own with `OCNUS_TEST_SHARD=<i>/<n> npm test`.
+
+## Running a check again
+
+To run a pull request's check again without a new push, open its run from the pull request's Checks tab and choose Re-run all jobs, or Re-run failed jobs to run only the shards that failed, then `tests` after them.
+From the command line, `gh run list --workflow tests.yml --branch <the pull request's branch>` lists its runs, and `gh run rerun <run id>`, or `gh run rerun <run id> --failed`, runs one again.
+`gh run view <run id> --json jobs` gives each job's start and end, which show how long the check took.

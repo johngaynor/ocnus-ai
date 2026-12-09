@@ -16,6 +16,7 @@ Cases run side by side, each in a process of its own, so a case must not depend 
 Test runs going at the same time on one machine share its processors, through `test-runs` in ocnus's folder: together they run one case per processor, and a run alone runs one per processor.
 `OCNUS_TEST_JOBS` still sets how many cases a run runs at a time, however many others are going.
 To run one case at a time, set `OCNUS_TEST_JOBS=1`.
+`OCNUS_TEST_SHARD=<i>/<n>` has a run run only the i-th of n shards of the cases, those whose number in the whole run's order is i, i+n, i+2n and so on, as each job of the [pull request check](guide/pull-request-checks.md) does.
 `ocnus tests queue` has the runs go one at a time instead, which `ocnus tests share` undoes: a run that starts while another is going waits its turn, saying so, then has every processor, and a run with `OCNUS_TEST_JOBS` set waits too.
 The setting is `"tests"` in `settings.json`, which `test/run.sh` reads with `jq` as it starts.
 

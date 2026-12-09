@@ -1,0 +1,97 @@
+# Tests for the check each pull request into main runs: the workflow's own
+# text, which cannot be run before it is merged, so its lines that decide
+# when it runs, what it waits behind, what it runs and what the pull request
+# is shown are pinned. A case here that fails after an edit to tests.yml is
+# asking whether the edit was meant. How a run is cut into shards is in
+# test/runner.sh. Sourced by test/run.sh.
+
+WORKFLOW=$ROOT/.github/workflows/tests.yml
+
+# Each push to a pull request into main, and only that: pull_request's
+# default types are a pull request opened, pushed to and reopened.
+case_pr_check_runs_on_each_pull_request_into_main() {
+  local want='on:
+  pull_request:
+    branches: [main]'
+  [ "$(workflow_block on:)" = "$want" ] ||
+    fail "the workflow's triggers are not exactly: $want"
+}
+
+# The check only reads the repo: nothing it runs can push or publish.
+case_pr_check_can_only_read_the_repo() {
+  local want='permissions:
+  contents: read'
+  [ "$(workflow_block permissions:)" = "$want" ] ||
+    fail "the workflow's permissions are not exactly: $want"
+  ! grep -qE '^[[:space:]]+(permissions|id-token|contents):' <<<"$(workflow_block jobs:)" ||
+    fail "a job sets permissions of its own"
+}
+
+# A group of its own for each pull request, which a newer push cancels, and
+# never one of the publish workflow's groups, so it never waits behind a
+# merge build.
+case_pr_check_waits_behind_nothing_but_its_own_newer_push() {
+  local want='concurrency:
+  group: tests-${{ github.event.pull_request.number }}
+  cancel-in-progress: true' group
+  [ "$(workflow_block concurrency:)" = "$want" ] ||
+    fail "the workflow's concurrency block is not exactly: $want"
+  group=$(workflow_block concurrency: | sed -n 's/^  group: //p')
+  case $group in publish-*) fail "its group is one of the publish workflow's: $group" ;; esac
+  ! grep -qE '^[[:space:]]+concurrency:' <<<"$(workflow_block jobs:)" ||
+    fail "a job sets a concurrency group of its own"
+}
+
+# Each shard job runs npm test, with no area named, as the i-th of n shards,
+# where the list of shards is 1 to n and n is the number of jobs the matrix
+# makes, so that the shards together run every case once (test/runner.sh).
+# One failing shard does not cancel the others.
+case_pr_check_runs_the_whole_suite_across_its_shards() {
+  local job matrix list n=0 k
+  job=$(workflow_job shard)
+  [ -n "$job" ] || { fail "the workflow has no job named shard"; return; }
+  grep -qx '      - run: npm test' <<<"$job" ||
+    fail "the shard job does not run npm test, with no area named"
+  [ "$(grep -c 'npm test' <<<"$job")" = 1 ] || fail "the shard job runs npm test more than once"
+  grep -qx '          OCNUS_TEST_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}' <<<"$job" ||
+    fail "the shard job does not give npm test OCNUS_TEST_SHARD as its shard of the matrix's jobs"
+  grep -qx '      fail-fast: false' <<<"$job" || fail "one shard that fails cancels the others"
+  # The matrix is the list of shards alone, so the matrix makes one job for
+  # each, and strategy.job-total is how many shards there are.
+  matrix=$(awk '/^      matrix:$/ { on = 1; next } on && /^      [^ ]/ { exit } on && /^    [^ ]/ { exit } on' <<<"$job")
+  [ "$(wc -l <<<"$matrix" | tr -d ' ')" = 1 ] || fail "the matrix has more than the list of shards: $matrix"
+  list=$(sed -n 's/^        shard: \[\(.*\)\]$/\1/p' <<<"$matrix")
+  [ -n "$list" ] || { fail "the matrix has no list of shards: $matrix"; return; }
+  for k in $(tr ',' ' ' <<<"$list"); do
+    n=$((n + 1))
+    [ "$k" = "$n" ] || fail "the shards are not numbered 1 to n: $list"
+  done
+  [ "$n" -ge 2 ] || fail "the suite runs in $n shard, not split: $list"
+  # Every job but the shards' and the check's runs nothing.
+  [ "$(workflow_block jobs: | grep -cE '^  [^[:space:]]')" = 2 ] ||
+    fail "the workflow has other jobs than shard and tests"
+}
+
+# The check the pull request shows is the job named tests, which waits for
+# every shard, runs unless the run was cancelled, and passes only when every
+# shard passed: its step is run here as the runner runs it, with each result
+# the shards can have.
+case_pr_check_passes_only_when_every_shard_passed() {
+  local job script result
+  job=$(workflow_job tests)
+  [ -n "$job" ] || { fail "the workflow has no job named tests"; return; }
+  grep -qx '    needs: shard' <<<"$job" || fail "the tests job does not wait for the shards"
+  grep -qx '    if: ${{ !cancelled() }}' <<<"$job" ||
+    fail "the tests job does not run whenever the run was not cancelled"
+  ! grep -qE '^    name:' <<<"$job" || fail "the tests job has a name of its own, which the check would show instead of tests"
+  step_has 'Check every shard passed' 'SHARDS: ${{ needs.shard.result }}'
+  script=$(workflow_step 'Check every shard passed' | sed -n '/^run: |$/,$p' | sed 1d)
+  [ -n "$script" ] || { fail "the step 'Check every shard passed' runs no script"; return; }
+  for result in success failure cancelled skipped ''; do
+    if SHARDS=$result bash -e -c "$script" >/dev/null 2>&1; then
+      [ "$result" = success ] || fail "the tests job passed when the shards' result was '$result'"
+    else
+      [ "$result" != success ] || fail "the tests job failed when every shard passed"
+    fi
+  done
+}
