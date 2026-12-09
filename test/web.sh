@@ -859,6 +859,39 @@ case_web_server_says_what_ocnus_said_when_an_answer_fails() {
   web_cleanup
 }
 
+# When ocnus on this machine refuses an answer, a start, a resume or a close
+# because another machine holds the card in Linear, as task answer, task
+# new, task resume and task close --detach do once Linear says so, each
+# route answers 502 with what ocnus said, which names that machine, so that
+# the page shows it, and runs nothing more.
+case_web_server_says_which_machine_holds_a_card_it_was_refused() {
+  local out item path key card body said
+  web_repo || return
+  stub_ocnus_for_web
+  answer_spaces
+  act_log
+  start_server || { web_cleanup; return; }
+
+  for item in '/api/answer:task-answer:ABC-3:Nothing was sent or merged.' '/api/start:task-new:ABC-3:Nothing was started.' \
+    '/api/resume:task-resume:WEB-7:Nothing was resumed.' '/api/close:task-close:ABC-5:Nothing was closed.'; do
+    IFS=: read -r path key card said <<< "$item"
+    said="$(held_says "$card") $said"
+    [ "$path" != /api/answer ] || said="$card's question 43 no longer waits here: $said"
+    printf 'ocnus: %s\n' "$said" > "$TMP/ocnus-fails.$key"
+    body="{\"space\":\"shop\",\"card\":\"$card\"}"
+    [ "$path" != /api/answer ] || body="{\"space\":\"shop\",\"card\":\"$card\",\"question\":\"43\",\"answer\":\"approve\"}"
+    : > "$TMP/ocnus-args.log"
+    if [ "$path" = /api/answer ]; then out=$(post_answer "$body"); else out=$(post_act "$path" "$body"); fi
+    [ "$(answer_status "$out")" = 502 ] && [ "$(answer_body "$out" | jq -r .error)" = "$said" ] ||
+      fail "$path does not say what ocnus said of a card mac-b holds: $out"
+    case $(answer_body "$out" | jq -r .error) in *'held by mac-b'*) ;; *) fail "$path does not name the machine that holds $card: $out" ;; esac
+    [ "$(ocnus_args | grep -c "^\[task\]\[${key#task-}\]")" = 1 ] || fail "$path ran $key other than once: $(ocnus_args)"
+    rm -f "$TMP/ocnus-fails.$key"
+  done
+  [ ! -s "$TMP/server.err" ] || fail "the server printed on stderr: $(cat "$TMP/server.err")"
+  web_cleanup
+}
+
 # GET /api/log runs `ocnus task log --all --json`, and gives what it printed
 # as it is. GET /api/card, for a space `space ls --json` lists and a card's
 # ID, runs `task log <space> <card> --json`, `task events <space> <card>
@@ -1812,10 +1845,12 @@ case_web_page_posts_an_answer_and_reads_again() {
     'headers: { "Content-Type": "application/json" }' 'headers: { ...HEADERS, ...init.headers }' \
     'space: article.dataset.space, card: article.dataset.card, question: article.dataset.question, answer: value' \
     'if (was === "sending" || was === "sent") return;' 'given.set(key, { state: "sending", label });' \
-    'given.set(key, { state: "sent", label });' 'given.set(key, { state: "failed", label, said: e?.message ?? String(e) });' \
-    'list(asks, titles, given, confirming)' 'button[data-answer]' 'addEventListener("submit"' 'e.preventDefault();' \
+    'given.set(key, { state: "sent", label });' \
+    'given.set(key, { state: "failed", label, said: e?.message ?? String(e), cardsAfter: cardsBegun });' \
+    'list(asks, titles, given, confirming, away())' 'button[data-answer]' 'addEventListener("submit"' 'e.preventDefault();' \
     'drafts.set(keyOfArticle(article), e.target.value)' 'timer = setTimeout(readAsks, 0);' \
-    'for (const key of gone(asks, given.keys())) if (given.get(key).state !== "sending") given.delete(key);' \
+    'for (const key of gone(asks, given.keys())) {' \
+    'if (st.state !== "sending" && !(st.state === "failed" && (isAway(key, far) || cardsRead <= st.cardsAfter))) given.delete(key);' \
     'for (const key of gone(asks, drafts.keys())) drafts.delete(key);'; do
     case $app in *"$want"*) ;; *) fail "app.js does not have: $want" ;; esac
   done
@@ -1988,7 +2023,7 @@ case_web_page_reads_the_cards_every_5_seconds() {
   [ "$out" = true ] || fail "the log is not read every 5 seconds or less: $out"
   app=$(cat "$WEB/page/app.js")
   for want in 'import * as order from "./order.js";' 'read("/api/log")' \
-    'logTimer = setTimeout(readLog, Math.max(0, LOG_MS - (Date.now() - start)));' 'cardsBySpace(log, cards, order)'; do
+    'logTimer = setTimeout(readLog, Math.max(0, LOG_MS - (Date.now() - start)));' 'cardsBySpace(log, cards, order, far)'; do
     case $app in *"$want"*) ;; *) fail "app.js does not have: $want" ;; esac
   done
 }
@@ -2177,6 +2212,117 @@ case_web_page_shows_what_ocnus_said_of_a_start_resume_or_close() {
     fail "what was said of a start, resume or close the row no longer offers is not let go alone, or a card's key is not its space and ID: $(sed -n 3p <<< "$out")"
 }
 
+# --- another machine's cards ---------------------------------------------------
+
+# What `task asks --all --json`, `task log --all --json` and `task ls --all
+# --json` give on mac-a for shop, whose cards say which machine holds each
+# in Linear, as task ls gives their holder: H-1, held by mac-b, running and
+# asking here, as before mac-b took it; H-2, released by mac-b, parked and
+# asking here; H-3, held by mac-a, this machine, running and asking; H-4 in
+# Backlog and H-5 in Todo, with no holder; and H-6 in Backlog, held by
+# mac-b, never run here.
+HOLDER_SAMPLE='
+const asks = { spaces: [{ space: "shop", questions: [
+  { id: "1", space: "shop", card: "H-1", kind: "choice", step: "build", seconds: 50, text: "Which one?", options: ["a", "b"] },
+  { id: "2", space: "shop", card: "h-2", kind: "approval", step: "breakdown", seconds: 40, text: "Approve H-2?", options: ["approve"] },
+  { id: "3", space: "shop", card: "H-3", kind: "approval", step: "breakdown", seconds: 30, text: "Approve H-3?", options: ["approve"] } ] }] };
+const log = { spaces: [{ space: "shop", cards: [
+  { card: "H-1", stand: "build", running: true, parked: false, word: "Asking", mark: "needs-human", need: 1, for: "1m", close: true, closing: false },
+  { card: "H-2", stand: "breakdown", running: false, parked: true, word: "Approve?", mark: "needs-human", need: 1, for: "2m", close: false, closing: false },
+  { card: "H-3", stand: "breakdown", running: true, parked: false, word: "Approve?", mark: "needs-human", need: 1, for: "3m", close: true, closing: false } ] }] };
+const holder = (machine, released) => ({ machine, released, at: "2026-12-08T10:00:00.000Z", step: "build" });
+const cards = { spaces: [{ space: "shop", teams: ["H"], machine: "mac-a", statuses: [
+  { name: "Backlog", type: "backlog", cards: [
+    { space: "shop", id: "H-4", title: "Four", holder: null }, { space: "shop", id: "H-6", title: "Six", holder: holder("mac-b", false) }] },
+  { name: "Todo", type: "unstarted", cards: [{ space: "shop", id: "H-5", title: "Five", holder: null }] },
+  { name: "In Progress", type: "started", cards: [
+    { space: "shop", id: "H-1", title: "One", holder: holder("mac-b", false) }, { space: "shop", id: "H-2", title: "Two", holder: holder("mac-b", true) },
+    { space: "shop", id: "H-3", title: "Three", holder: holder("mac-a", false) }] }] }] };
+'
+
+# The page shows this machine's work alone. A card another machine holds in
+# Linear, or has released there, as task ls gives its holder, is away
+# (awayOf): its questions are not in the list, nor counted in the heading,
+# and it has no row, whether this machine's log has it running or parked or
+# not, so nothing offers to start, resume or close it. A card this machine
+# holds, and an open card no machine holds, as one in Backlog, show, and
+# the one in Backlog keeps Start. The page's machine is the one /api/machine
+# gives, or until it is read, the one task ls names for the space; on a
+# machine with no name, no card is away. A card's view of an away card says
+# which machine holds it, or released it, and nothing more.
+case_web_page_leaves_out_the_cards_another_machine_holds() {
+  local out
+  out=$(view_order_js "$HOLDER_SAMPLE"'
+    const away = awayOf(cards, "mac-a");
+    console.log(JSON.stringify([...away]));
+    console.log([...awayOf(cards, null).keys()].join(" "), "|", [...awayOf(cards, "mac-b").keys()].join(" "), "|",
+      awayOf({ spaces: [{ ...cards.spaces[0], machine: null }] }, null).size, awayOf(null, "mac-a").size);
+    console.log(heading(asks, away), "|", heading(asks));
+    const html = list(asks, titlesOf(cards), new Map(), new Map(), away);
+    console.log(["H-1", "h-2", "H-3"].map((c) => html.includes(`data-card="${c}"`)).join(" "));
+    const spaces = cardsBySpace(log, cards, order, away);
+    console.log(spaces[0].rows.map((r) => `${r.id}:${actsOf(r).join("+") || "-"}`).join(" "));
+    const rows = cardList(spaces, new Map(), away);
+    console.log(["H-1", "H-2", "H-6"].some((c) => rows.includes(`data-card="${c}"`)));
+    console.log(cardsBySpace(log, cards, order).map((s) => s.rows.map((r) => r.id).join(" ")).join(""));
+    const view = (card) => cardView({ space: "shop", card }, null, { state: "read", data: { linear: { title: "Secret" } } },
+      { state: "read", data: { task: "Secret brief" } }, Date.now(), away);
+    console.log(view("H-1"));
+    console.log(view("h-2"));
+    console.log(view("H-3").includes("Secret"), view("H-6").includes("Secret"));') ||
+    { fail "$out"; return; }
+  [ "$(sed -n 1p <<< "$out")" = '[["shop/H-6",{"machine":"mac-b","released":false}],["shop/H-1",{"machine":"mac-b","released":false}],["shop/H-2",{"machine":"mac-b","released":true}]]' ] ||
+    fail "the cards away are not those another machine holds or released: $(sed -n 1p <<< "$out")"
+  [ "$(sed -n 2p <<< "$out")" = 'shop/H-6 shop/H-1 shop/H-2 | shop/H-3 | 0 0' ] ||
+    fail "the page's machine is not /api/machine's, or task ls's until it is read, or a machine with no name leaves a card out: $(sed -n 2p <<< "$out")"
+  [ "$(sed -n 3p <<< "$out")" = '1 question waits on you | 3 questions wait on you' ] ||
+    fail "the heading counts the questions of a card another machine holds: $(sed -n 3p <<< "$out")"
+  [ "$(sed -n 4p <<< "$out")" = 'false false true' ] || fail "the list has a question of a card another machine holds, or not this machine's: $(sed -n 4p <<< "$out")"
+  [ "$(sed -n 5p <<< "$out")" = 'H-3:close H-5:- H-4:start' ] ||
+    fail "the rows are not this machine's cards and those no machine holds, with Start for the one in Backlog: $(sed -n 5p <<< "$out")"
+  [ "$(sed -n 6p <<< "$out")" = false ] || fail "the card list has a row of a card another machine holds: $out"
+  [ "$(sed -n 7p <<< "$out")" = 'H-1 H-2 H-3 H-6 H-5 H-4' ] || fail "with no card away, a card is left out: $(sed -n 7p <<< "$out")"
+  [ "$(sed -n 8p <<< "$out")" = '<div class="opened"><button type="button" class="answer back" data-back="">← Cards</button><header class="card-head"><p class="where"><span class="space">shop</span> <span class="id">H-1</span></p></header><p class="note away">mac-b holds H-1 in Linear, so this machine leaves it alone.</p></div>' ] ||
+    fail "the view of a card mac-b holds does not say so alone: $(sed -n 8p <<< "$out")"
+  [ "$(sed -n 9p <<< "$out")" = '<div class="opened"><button type="button" class="answer back" data-back="">← Cards</button><header class="card-head"><p class="where"><span class="space">shop</span> <span class="id">h-2</span></p></header><p class="note away">mac-b has released H-2 in Linear, and it has not been picked up here, so this machine leaves it alone.</p></div>' ] ||
+    fail "the view of a card mac-b released does not say so alone: $(sed -n 9p <<< "$out")"
+  [ "$(sed -n 10p <<< "$out")" = 'true false' ] || fail "the view of this machine's card does not show it, or one held elsewhere does: $(sed -n 10p <<< "$out")"
+}
+
+# When ocnus refused an answer, a start, a resume or a close because another
+# machine took the card after the page last read it, the card is away once
+# the cards are read again, and has no question or row; but what ocnus said,
+# which names that machine, shows in the card's place, as text: with the
+# space and the card above the questions, and with the card under its
+# space's name above the cards. It is not let go while the card is away
+# (goneActs), and what was said of a card that is not away shows only beside
+# its own row or question, as before.
+case_web_page_says_which_machine_holds_a_card_it_was_refused() {
+  local out
+  out=$(view_order_js "$HOLDER_SAMPLE"'
+    const away = awayOf(cards, "mac-a");
+    const told = "H-1 is held by mac-b in Linear <b>. Nothing was resumed.";
+    const given = new Map([["shop/H-1/1", { state: "failed", label: "a", said: told }], ["shop/H-3/3", { state: "failed", label: "Approve", said: "busy" }]]);
+    const html = list(asks, titlesOf(cards), given, new Map(), away);
+    console.log(html.split("\n")[0]);
+    console.log(html.includes("<p class=\"said\">busy</p>"), html.split("\n").length);
+    console.log(list({ spaces: [{ space: "shop", questions: [] }] }, new Map(), given, new Map(), away));
+    const acting = new Map([["shop/H-2", { act: "resume", state: "failed", said: told }], ["shop/H-4", { act: "close", state: "failed", said: "old" }]]);
+    const spaces = cardsBySpace(log, cards, order, away);
+    console.log(cardList(spaces, acting, away).split("<ul")[0]);
+    console.log(goneActs(spaces, acting, away).join(" "), "|", goneActs(spaces, acting).join(" "));') ||
+    { fail "$out"; return; }
+  [ "$(sed -n 1p <<< "$out")" = '<p class="said away"><span class="space">shop</span> <span class="card">H-1</span> H-1 is held by mac-b in Linear &#60;b&#62;. Nothing was resumed.</p>' ] ||
+    fail "what ocnus said of an answer to a card mac-b holds does not show in its place: $(sed -n 1p <<< "$out")"
+  [ "$(sed -n 2p <<< "$out")" = 'true 2' ] || fail "what was said of a card not away does not show at its question alone: $out"
+  [ "$(sed -n 3p <<< "$out")" = '<p class="said away"><span class="space">shop</span> <span class="card">H-1</span> H-1 is held by mac-b in Linear &#60;b&#62;. Nothing was resumed.</p>' ] ||
+    fail "what was said of a card mac-b holds does not show once ocnus no longer lists its question: $(sed -n 3p <<< "$out")"
+  [ "$(sed -n 4p <<< "$out")" = '<section class="space-cards"><h3 class="space-name">shop</h3><p class="said away"><span class="id">H-2</span> H-1 is held by mac-b in Linear &#60;b&#62;. Nothing was resumed.</p>' ] ||
+    fail "what ocnus said of a resume of a card mac-b holds does not show under the space's name: $(sed -n 4p <<< "$out")"
+  [ "$(sed -n 5p <<< "$out")" = 'shop/H-4 | shop/H-2 shop/H-4' ] ||
+    fail "what was said of a card mac-b holds is let go, or what the row no longer offers is kept: $(sed -n 5p <<< "$out")"
+}
+
 # The page's app.js, run in node on a stand-in page and server: a tap on
 # Start posts the card's space and ID to /api/start, as JSON with the page's
 # header, and from the tap its button reads Starting… and no button takes a
@@ -2266,6 +2412,88 @@ case_web_page_starts_a_card_one_at_a_time_and_reads_again() {
   [ "$(sed -n 6p <<< "$out")" = '<div class="acts"><p class="said">herdr-core is not &#60;running&#62;</p><div class="buttons"><button type="button" class="answer" data-act="close" data-space="shop" data-card="A-1">Close</button></div></div>' ] ||
     fail "a close ocnus refused does not show what it said, with Close back: $out"
   [ "$(sed -n 7p <<< "$out")" = '/api/cards /api/close /api/log 2' ] || fail "a close that failed did not post once and read the log and the cards again: $out"
+}
+
+# The page's app.js, run in node on a stand-in page and server, on mac-a: a
+# close and an answer of H-1, which the page last read as this machine's,
+# that ocnus refuses since mac-b has taken it: what ocnus said, which names
+# mac-b, is kept while the log and the questions, read again first, no
+# longer have H-1, and once the cards, read again at once, say mac-b holds
+# it, it shows in H-1's place, with no row or question of H-1's left.
+case_web_page_keeps_what_ocnus_said_of_a_card_another_machine_took() {
+  local out
+  [ -n "$NODE" ] || { fail "there is no node on the PATH the tests started with, and it takes one to run app.js"; return; }
+  mkdir -p "$TMP/page"
+  cp "$WEB/page/app.js" "$WEB/page/view.js" "$ROOT/herdr/mods/card-list/order.js" "$TMP/page/"
+  printf '{"type": "module"}\n' > "$TMP/page/package.json"
+  out=$("$NODE" --input-type=module -e "$HOLDER_SAMPLE"'
+    import { pathToFileURL } from "node:url";
+    const took = "H-1 was taken by mac-b at 2026-12-08T10:00:00Z, and Linear has it held by mac-b now.";
+    const before = { spaces: [{ ...cards.spaces[0], statuses: cards.spaces[0].statuses.map((st) => ({ ...st,
+      cards: st.cards.map((c) => (c.id === "H-1" ? { ...c, holder: null } : c)) })) }] };
+    let shownCards = before;
+    let shownLog = log;
+    let shownAsks = asks;
+    const held = new Map();
+    globalThis.fetch = (path, init = {}) => {
+      const answer = () => {
+        if (path === "/api/close" || path === "/api/answer") return { ok: false, status: 502, json: async () => ({ error: took }) };
+        const body = path === "/api/machine" ? { machine: "mac-a" } : path === "/api/asks" ? shownAsks : path === "/api/cards" ? shownCards
+          : path === "/api/log" ? shownLog : {};
+        return { ok: true, status: 200, json: async () => body };
+      };
+      if (held.has(path)) return new Promise((resolve) => held.get(path).push(() => resolve(answer())));
+      return Promise.resolve(answer());
+    };
+    const hold = (path) => held.set(path, []);
+    const release = (path) => {
+      const waiting = held.get(path) ?? [];
+      held.delete(path);
+      waiting.forEach((f) => f());
+    };
+    globalThis.setTimeout = () => 0;
+    globalThis.clearTimeout = () => {};
+    globalThis.HTMLTextAreaElement = class {};
+    const on = {};
+    const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, contains: () => false, querySelectorAll: () => [],
+      addEventListener: (type, f) => { on[`${id} ${type}`] = f; } });
+    const els = Object.fromEntries(["machine", "heading", "status", "list", "cards", "cards-status", "card-list", "card"].map((id) => [id, el(id)]));
+    globalThis.document = { getElementById: (id) => els[id], activeElement: null, visibilityState: "visible", addEventListener: () => {} };
+    globalThis.window = { addEventListener: () => {}, scrollTo: () => {} };
+    globalThis.location = { hash: "", pathname: "/", search: "" };
+    globalThis.history = { state: null, pushState: () => {}, replaceState: () => {}, back: () => {} };
+    const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); };
+    const said = (id) => els[id].innerHTML.includes("mac-b at 2026-12-08T10:00:00Z");
+    await import(pathToFileURL(process.argv[1]).href);
+    await settle();
+    console.log(els["card-list"].innerHTML.includes("data-card=\"H-1\""), els.list.innerHTML.includes("data-card=\"H-1\""), els.heading.textContent);
+    hold("/api/cards");
+    shownLog = { spaces: [{ space: "shop", cards: log.spaces[0].cards.filter((c) => c.card !== "H-1") }] };
+    shownAsks = { spaces: [{ space: "shop", questions: asks.spaces[0].questions.filter((q) => q.card !== "H-1") }] };
+    const b = { dataset: { act: "close", space: "shop", card: "H-1" } };
+    b.closest = () => b;
+    on["card-list click"]({ target: b });
+    await settle();
+    const article = { dataset: { space: "shop", card: "H-1", question: "1" } };
+    const a = { dataset: { answer: "a", label: "A" }, closest: (sel) => (sel === "article" ? article : a) };
+    on["list click"]({ target: a });
+    await settle();
+    console.log(said("card-list"), said("list"));
+    shownCards = cards;
+    release("/api/cards");
+    await settle();
+    console.log(said("card-list"), said("list"), els["card-list"].innerHTML.includes("data-card=\"H-1\""), els.list.innerHTML.includes("data-question=\"1\""));
+    console.log(els["card-list"].innerHTML.split("<ul")[0]);
+    console.log(els.list.innerHTML.split("\n")[0]);' "$TMP/page/app.js" 2>&1) || { fail "app.js did not run: $out"; return; }
+  [ "$(sed -n 1p <<< "$out")" = 'true true 2 questions wait on you' ] ||
+    fail "the page does not show a card no machine holds, with its question: $out"
+  [ "$(sed -n 2p <<< "$out")" = 'false false' ] &&
+    [ "$(sed -n 3p <<< "$out")" = 'true true false false' ] ||
+    fail "what ocnus said of a card mac-b took does not show in its place once the cards say mac-b holds it: $out"
+  [ "$(sed -n 4p <<< "$out")" = '<section class="space-cards"><h3 class="space-name">shop</h3><p class="said away"><span class="id">H-1</span> H-1 was taken by mac-b at 2026-12-08T10:00:00Z, and Linear has it held by mac-b now.</p>' ] ||
+    fail "what ocnus said of a close of a card mac-b took does not show under its space: $(sed -n 4p <<< "$out")"
+  [ "$(sed -n 5p <<< "$out")" = '<p class="said away"><span class="space">shop</span> <span class="card">H-1</span> H-1 was taken by mac-b at 2026-12-08T10:00:00Z, and Linear has it held by mac-b now.</p>' ] ||
+    fail "what ocnus said of an answer to a card mac-b took does not show above the questions: $(sed -n 5p <<< "$out")"
 }
 
 # The npm package has web/, which ocnus web serves from on an install from
