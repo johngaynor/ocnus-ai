@@ -24,12 +24,20 @@
 # or whose process started at another time, as when the run was killed with
 # -9 and its process number given to another, is off, and is removed.
 #
-# A worktree's copy refuses `ocnus web` and `ocnus web stop`, as it does any
-# command that changes the machine (guard.sh): the one starts a server and
-# changes what the tailnet serves, the other ends them. `ocnus web status`
-# only reads, and there it leaves a record that is off as it is.
+# `ocnus web start` runs the same checks, then starts plain `ocnus web` in a
+# session of its own, with no terminal and none of the pipes of whatever
+# started it, its output in web.log in ocnus's folder, and returns once that
+# run has recorded itself and its serve has held for a moment. So the page
+# serves with no terminal held, until `ocnus web stop` or a restart. It is no
+# launchd agent: the page does not start with the Mac.
+#
+# A worktree's copy refuses `ocnus web`, `ocnus web start` and `ocnus web
+# stop`, as it does any command that changes the machine (guard.sh): the
+# first two start a server and change what the tailnet serves, the last ends
+# them. `ocnus web status` only reads, and there it leaves a record that is
+# off as it is.
 
-WEB_USAGE='usage: ocnus web [--port <port>] | ocnus web status [--json] | ocnus web stop'
+WEB_USAGE='usage: ocnus web [--port <port>] | ocnus web start [--port <port>] | ocnus web status [--json] | ocnus web stop'
 # The port the server listens on, on 127.0.0.1, when --port gives none.
 WEB_PORT=4317
 # Where the macOS app keeps Tailscale's command, which it does not put on the
@@ -40,6 +48,24 @@ WEB_TAILSCALE_APP=/Applications/Tailscale.app/Contents/MacOS/Tailscale
 WEB_START_S=10
 # How long `ocnus web stop` waits for the page to stop, in tenths of a second.
 WEB_STOP_TENTHS=100
+# How long `ocnus web start` waits for the run it starts to record itself, in
+# tenths of a second: the server's WEB_START_S, and Tailscale's answer, with
+# time to spare.
+WEB_UP_TENTHS=200
+# How long the serve has to hold once the run has recorded itself, in tenths
+# of a second, before `ocnus web start` says the page serves: a serve already
+# on port 443 ends Tailscale's at once, and the run within a second of it.
+WEB_HOLD_TENTHS=20
+
+# What web_args read: the port, as given or WEB_PORT.
+WEB_ARG_PORT=''
+
+# What web_ready found: this machine's name, Tailscale's command, this
+# machine's name on the tailnet, and node.
+WEB_MACHINE=''
+WEB_TS=''
+WEB_NAME=''
+WEB_NODE=''
 
 # What cmd_web has started, for web_stop: the server's process, the serve's,
 # the scratch folder that holds the pipe the server answers on, and the
@@ -246,15 +272,10 @@ web_stop() {
   [ -z "$WEB_URL" ] || say "Stopped: $WEB_URL no longer serves the page."
 }
 
-# ocnus web [--port <port>]: serve the page on 127.0.0.1:<port>, 4317 when
-# none is given, or any free port for 0, and at this machine's address on the
-# tailnet, which it prints, until Ctrl-C.
-cmd_web() {
-  local port=$WEB_PORT machine='' ts='' name='' node='' line='' url=''
-  case ${1:-} in
-    status) shift; web_status "$@"; return ;;
-    stop) shift; web_stop_page "$@"; return ;;
-  esac
+# web_args [--port <port>]: read the port, into WEB_ARG_PORT, or stop on
+# anything else, or on a port that is not a number from 0 to 65535.
+web_args() {
+  local port=$WEB_PORT
   while [ "$#" -gt 0 ]; do
     case $1 in
       --port)
@@ -270,22 +291,117 @@ cmd_web() {
   esac
   [ "${#port}" -le 5 ] && [ "$port" -le 65535 ] ||
     die "the port has to be a number from 0 to 65535, not '$port'. $WEB_USAGE"
+  WEB_ARG_PORT=$port
+}
+
+# web_ready: find what the page needs before anything is served, into
+# WEB_MACHINE, WEB_TS, WEB_NAME and WEB_NODE, or stop, saying what is
+# missing: the machine's name, jq, Tailscale, running and with a name for
+# this machine, node, and web/server.mjs. `ocnus web` and `ocnus web start`
+# both run it.
+web_ready() {
+  # Before Tailscale is asked anything: with no name, nothing is served.
+  WEB_MACHINE=$(machine_name) ||
+    die "this machine has no name yet, and the page names the machine that serves it, so ocnus web served nothing. Run ocnus install in a terminal to give it one, then run ocnus web again."
+  command -v jq >/dev/null 2>&1 || die "jq is not installed, and ocnus web needs it to read what Tailscale says. Install it, then run ocnus web again."
+  WEB_TS=$(web_tailscale) ||
+    die "Tailscale is not installed: there is no tailscale command on the PATH, and none at ${OCNUS_TAILSCALE_APP:-$WEB_TAILSCALE_APP}, so ocnus web served nothing. Install it from https://tailscale.com/download, sign in, then run ocnus web again."
+  WEB_NAME=$(web_name "$WEB_TS") || exit 1
+  WEB_NODE=$(command -v node) ||
+    die "node is not installed, and ocnus web needs it to serve the page, so it served nothing. Install Node, then run ocnus web again."
+  [ -f "$REPO/web/server.mjs" ] ||
+    die "this copy of ocnus has no web/server.mjs, so ocnus web served nothing. Run: ocnus update"
+}
+
+# web_log: the path of the file that `ocnus web start` gives its run's
+# output.
+web_log() { printf '%s\n' "$ENT_HOME/web.log"; }
+
+# web_start_failed <process> <why>: stop `ocnus web start`, with what its run
+# said, from web.log, then why it serves nothing.
+web_start_failed() {
+  local log
+  log=$(web_log)
+  [ ! -s "$log" ] || cat "$log" >&2
+  die "ocnus web start started ocnus web, process $1, but $2, so nothing is served. What it said, in $log, is above."
+}
+
+# ocnus web start [--port <port>]: serve the page as `ocnus web` does, in
+# the background, with no terminal held, and return once it serves. With a
+# page serving already, however it was started, say so and start none.
+web_start() {
+  local log pid n now started
+  web_args "$@"
+  if web_serving; then
+    say "ocnus web is serving the page already, at $WEB_ON_URL, from 127.0.0.1:$WEB_ON_PORT, so it started no second page. To stop it, run: ocnus web stop"
+    return 0
+  fi
+  web_ready
+  log=$(web_log)
+  mkdir -p "$ENT_HOME"
+  # A session of its own, so that no terminal and no process group of
+  # whatever started it, such as a Herdr mod's exec, reaches it, and no
+  # pipe of it either: input from /dev/null and output to the log. INT and
+  # TERM as they are by default, so that the run's traps take them though
+  # what started it ignored them, as nohup does HUP.
+  pid=$(perl -MPOSIX=setsid -e '
+    my $log = shift;
+    defined(my $pid = fork) or die "could not start ocnus web: $!\n";
+    if ($pid) { print "$pid\n"; exit 0 }
+    setsid() or die "could not start ocnus web in a session of its own: $!\n";
+    open(STDIN, "<", "/dev/null") or die "/dev/null: $!\n";
+    open(STDOUT, ">", $log) or die "$log: $!\n";
+    open(STDERR, ">&", \*STDOUT) or die "$log: $!\n";
+    $SIG{$_} = "DEFAULT" for qw(HUP INT TERM);
+    exec(@ARGV) or die "could not run ocnus web: $!\n";' \
+    "$log" "$REPO/cli/ocnus" web --port "$WEB_ARG_PORT") ||
+    die "could not start ocnus web in the background, so nothing is served."
+  case $pid in '' | *[!0123456789]*) die "could not start ocnus web in the background, so nothing is served." ;; esac
+
+  # Until the run records itself: it has started the server, and asked
+  # Tailscale to serve it, and printed the address in the log.
+  n=$WEB_UP_TENTHS
+  until web_serving && [ "$WEB_ON_PID" = "$pid" ]; do
+    web_started "$pid" >/dev/null || web_start_failed "$pid" 'it ended before it served the page'
+    if [ "$n" -le 0 ]; then
+      kill -TERM "$pid" 2>/dev/null || true
+      web_start_failed "$pid" "it had not served the page $((WEB_UP_TENTHS / 10))s later, and was told to stop"
+    fi
+    n=$((n - 1))
+    sleep 0.1
+  done
+  # Then until the serve has held: one that Tailscale refuses ends the run.
+  started=$(web_started "$pid") || started=''
+  n=$WEB_HOLD_TENTHS
+  while [ "$n" -gt 0 ]; do
+    now=$(web_started "$pid") && [ "$now" = "$started" ] ||
+      web_start_failed "$pid" 'it ended as Tailscale began to serve the page'
+    n=$((n - 1))
+    sleep 0.1
+  done
+  web_serving && [ "$WEB_ON_PID" = "$pid" ] ||
+    web_start_failed "$pid" 'it ended as Tailscale began to serve the page'
+  say "Serving the questions that wait on you at $WEB_ON_URL, for the devices on your tailnet, from 127.0.0.1:$WEB_ON_PORT, in the background, with its output in $log. ocnus web stop stops it."
+}
+
+# ocnus web [--port <port>]: serve the page on 127.0.0.1:<port>, 4317 when
+# none is given, or any free port for 0, and at this machine's address on the
+# tailnet, which it prints, until Ctrl-C.
+cmd_web() {
+  local port='' line='' url=''
+  case ${1:-} in
+    start) shift; web_start "$@"; return ;;
+    status) shift; web_status "$@"; return ;;
+    stop) shift; web_stop_page "$@"; return ;;
+  esac
+  web_args "$@"
+  port=$WEB_ARG_PORT
   # One page at a time: a second run would only fight the first for the
   # tailnet's address.
   ! web_serving ||
     die "ocnus web is serving the page already, at $WEB_ON_URL, from 127.0.0.1:$WEB_ON_PORT, so it started no second page. To stop it, run: ocnus web stop"
-  # Before Tailscale is asked anything: with no name, nothing is served.
-  machine=$(machine_name) ||
-    die "this machine has no name yet, and the page names the machine that serves it, so ocnus web served nothing. Run ocnus install in a terminal to give it one, then run ocnus web again."
-  command -v jq >/dev/null 2>&1 || die "jq is not installed, and ocnus web needs it to read what Tailscale says. Install it, then run ocnus web again."
-  ts=$(web_tailscale) ||
-    die "Tailscale is not installed: there is no tailscale command on the PATH, and none at ${OCNUS_TAILSCALE_APP:-$WEB_TAILSCALE_APP}, so ocnus web served nothing. Install it from https://tailscale.com/download, sign in, then run ocnus web again."
-  name=$(web_name "$ts") || exit 1
-  node=$(command -v node) ||
-    die "node is not installed, and ocnus web needs it to serve the page, so it served nothing. Install Node, then run ocnus web again."
-  [ -f "$REPO/web/server.mjs" ] ||
-    die "this copy of ocnus has no web/server.mjs, so ocnus web served nothing. Run: ocnus update"
-  url="https://$name/"
+  web_ready
+  url="https://$WEB_NAME/"
 
   trap web_stop EXIT
   trap 'exit 130' INT
@@ -295,7 +411,7 @@ cmd_web() {
   # The server says on its first line that it listens, and on which port, or
   # why it could not. It writes nothing more there, and the pipe is kept
   # open until the end, so that it never writes to a closed one.
-  "$node" "$REPO/web/server.mjs" --port "$port" --ocnus "$REPO/cli/ocnus" --host "$name" --machine "$machine" > "$WEB_SCRATCH/said" &
+  "$WEB_NODE" "$REPO/web/server.mjs" --port "$port" --ocnus "$REPO/cli/ocnus" --host "$WEB_NAME" --machine "$WEB_MACHINE" > "$WEB_SCRATCH/said" &
   WEB_SERVER=$!
   exec 3< "$WEB_SCRATCH/said"
   IFS= read -r -t "$WEB_START_S" line <&3 || true
@@ -315,7 +431,7 @@ cmd_web() {
   # In the foreground, Tailscale keeps what it serves for as long as this
   # runs. Started with &, it has no terminal input, and Ctrl-C reaches this
   # shell's trap, which ends it.
-  "$ts" serve --https=443 "http://127.0.0.1:$port" &
+  "$WEB_TS" serve --https=443 "http://127.0.0.1:$port" &
   WEB_SERVE=$!
   WEB_URL=$url
   WEB_PORT_ON=$port
