@@ -35,6 +35,7 @@ A new path goes at its sorted place in the list, one a line.
 - A change to `"version"` in `package.json`, which only a release makes.
 - A doc that `CLAUDE.md` says is written one sentence per line, with two sentences on one line or one sentence over two.
 - A test that reaches the real Herdr or Linear, rather than the stand-ins each case has.
+- A new test case that repeats another case, new or already there, either by taking the same path and differing only in an input, such as a step name, a command or a bad value, rather than being a row of one table-driven case, or because it checks only what another case already checks.
 
 The defect pass grades a finding of one of these kinds at least Important, even where it harms nothing yet, since each breaks a rule of this repo's docs.
 
