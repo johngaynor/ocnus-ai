@@ -14,7 +14,7 @@ ocnus task finish <space> <card>
   It never kills an agent, and never waits on one that has started a turn since it looked.
   Once no agent runs in the tab, it runs `task finish` as below, with the Herdr app open or closed.
   With the tab closed, or the agent already exited, it sends nothing.
-  When the agent does not exit, has started a turn, or a program in the tab reports no status, or when `task finish` refuses, the task is left as it is, and the merged row's flags say what is in the way, as `task not finished: its agent did not exit` or `task not finished:` followed by what `task finish` named, its lines joined by `; `.
+  When the agent does not exit, has started a turn, or a program in the tab reports no status and is not the card's own agent at rest there (see [Tasks: the turn hooks](turn-ends.md#an-agent-that-reports-no-status)), or when `task finish` refuses, the task is left as it is, and the merged row's flags say what is in the way, as `task not finished: its agent did not exit` or `task not finished:` followed by what `task finish` named, its lines joined by `; `.
   So `task log <space> <card>` shows it under the row.
   The watch does not try again: run `task finish` yourself once you have dealt with it.
 

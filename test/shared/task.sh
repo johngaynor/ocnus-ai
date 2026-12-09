@@ -36,10 +36,10 @@ usage_line() {
 # cli/turn-mark, told where the case's ocnus folder is.
 #   usage_settings <space> <card> <phase> <account>
 usage_settings() {
-  local go stop
-  go=$(turn_line go "$1" "$2" "$3") stop=$(turn_line stop "$1" "$2" "$3")
-  printf -- '--settings={"hooks":{"PermissionRequest":[{"matcher":"*","hooks":[{"type":"command","command":"OCNUS_HOME=%s %s task hold %s %s","timeout":604800}]}],"PreToolUse":[{"matcher":"*","hooks":[{"type":"command","command":"%s"}]},{"matcher":"*","hooks":[{"type":"command","command":"%s"}]}],"SessionStart":[{"hooks":[{"type":"command","command":"%s"}]}],"UserPromptSubmit":[{"hooks":[{"type":"command","command":"%s"}]}],"Stop":[{"hooks":[{"type":"command","command":"%s"}]}],"StopFailure":[{"hooks":[{"type":"command","command":"%s"}]}]},"statusLine":{"type":"command","command":"%s"}}' \
-    "'$HOME/.config/ocnus'" "'$REPO/cli/ocnus'" "$1" "$2" "$(rules_line)" "$go" "$go" "$go" "$stop" "$stop" "$(usage_line "$@")"
+  local start go stop
+  start=$(turn_line start "$1" "$2" "$3") go=$(turn_line go "$1" "$2" "$3") stop=$(turn_line stop "$1" "$2" "$3")
+  printf -- '--settings={"hooks":{"PermissionRequest":[{"matcher":"*","hooks":[{"type":"command","command":"OCNUS_HOME=%s %s task hold %s %s","timeout":604800}]}],"PreToolUse":[{"matcher":"*","hooks":[{"type":"command","command":"%s"}]},{"matcher":"*","hooks":[{"type":"command","command":"%s"}]}],"SessionStart":[{"matcher":"startup|resume|clear","hooks":[{"type":"command","command":"%s"}]},{"matcher":"compact","hooks":[{"type":"command","command":"%s"}]}],"UserPromptSubmit":[{"hooks":[{"type":"command","command":"%s"}]}],"Stop":[{"hooks":[{"type":"command","command":"%s"}]}],"StopFailure":[{"hooks":[{"type":"command","command":"%s"}]}]},"statusLine":{"type":"command","command":"%s"}}' \
+    "'$HOME/.config/ocnus'" "'$REPO/cli/ocnus'" "$1" "$2" "$(rules_line)" "$go" "$start" "$go" "$go" "$stop" "$stop" "$(usage_line "$@")"
 }
 # The command of the rules hook every agent is given (rules.sh): the case's
 # copy of cli/agent-rules, told where the case's ocnus env file is.
@@ -47,22 +47,10 @@ rules_line() { printf "'%s' '%s'" "$REPO/cli/agent-rules" "$HOME/.config/ocnus/.
 # The same, as a string in JSON.
 usage_settings_json() { printf '"%s"' "$(usage_settings "$@" | sed 's/"/\\"/g')"; }
 # The command of a turn hook every agent is given (turns.sh): the case's copy
-# of cli/turn-mark with the mark $1, go or stop, and the turn file of the
-# card $3 of the space $2 in the phase $4.
-#   turn_line <go | stop> <space> <card> <phase>
+# of cli/turn-mark with the mark $1, start, go or stop, and the turn file of
+# the card $3 of the space $2 in the phase $4.
+#   turn_line <start | go | stop> <space> <card> <phase>
 turn_line() { printf "'%s' %s '%s'" "$REPO/cli/turn-mark" "$1" "$(turn_file "$2" "$3" "$4")"; }
-# The turn file of the card $2 of the space $1 in the phase $3, which the
-# turn hooks write and `task close` reads (turns.sh).
-#   turn_file <space> <card> <phase>
-turn_file() { printf '%s' "$HOME/.config/ocnus/turns/$1/$2.$3"; }
-# Write the turn file of the card $1 of demo in the phase $2 as cli/turn-mark
-# writes it from the terminal $4, with the mark $3, go or stop, made $5
-# seconds before now, or now when it is not given.
-#   turn_at <card> <phase> <go | stop> <terminal> [<seconds ago>]
-turn_at() {
-  mkdir -p "$HOME/.config/ocnus/turns/demo"
-  printf '%s %s %s\n' "$3" "$(($(date +%s) - ${5:-0}))" "$4" > "$(turn_file demo "$1" "$2")"
-}
 
 # --- tasks: writing a card up with the Herdr app closed ---------------------
 
@@ -196,10 +184,11 @@ hooks_in() {
 # the same event, for the card and the phase the marks file is named after
 # (turns.sh).
 want_hooks() {
-  local m="'$REPO/cli/host-mark'" f="'$1'" card=${1##*/} phase=${1##*.} go stop
+  local m="'$REPO/cli/host-mark'" f="'$1'" card=${1##*/} phase=${1##*.} start go stop
   card=${card%.*}
-  go=$(turn_line go demo "$card" "$phase") stop=$(turn_line stop demo "$card" "$phase")
-  printf '%s\n' "SessionStart startup|resume command $m start $f" "SessionStart - command $go" \
+  start=$(turn_line start demo "$card" "$phase") go=$(turn_line go demo "$card" "$phase") stop=$(turn_line stop demo "$card" "$phase")
+  printf '%s\n' "SessionStart startup|resume command $m start $f" "SessionStart startup|resume|clear command $start" \
+    "SessionStart compact command $go" \
     "UserPromptSubmit - command $m prompt $f" "UserPromptSubmit - command $go" \
     "PreToolUse * command $m pre $f" "PreToolUse * command $(rules_line)" "PreToolUse * command $go" \
     "PostToolUse * command $m post $f" "PostToolUseFailure * command $m post $f" \
@@ -391,22 +380,26 @@ finish_demo() {
 # What hc says about the terminal $1, labelled as core_terminals labelled it:
 # its agent's status $2 (working, done, idle, blocked or error), shell for
 # its own shell back in the foreground with no status, as once the agent has
-# exited, or program for another program that reports none. With $3,
+# exited, program for another program that reports none, or
+# claude:<card>:<phase> for a claude that reports none, which `task new` or
+# `task build` started for that card of demo in that phase, its arguments
+# carrying the card's turn hooks (turn_argv, in turns.sh). With $3,
 # after-wait or after-send, it is what hc says once `hc wait` or `hc send`
 # has been run for the terminal (stub_core). Its pids are ones no machine
 # gives, as hc_term's are, so that `task close` finds no process under the
 # agent (close_procs), and stops nothing on the machine running the tests.
 close_term() {
-  local t=$1 state=$2 file=$TMP/hc-get-$1.json status=null fgpid=9904201 labels
+  local t=$1 state=$2 file=$TMP/hc-get-$1.json status=null fgpid=9904201 labels argv=''
   [ -z "${3:-}" ] || file=$TMP/hc-get-$1.$3.json
   case $state in
     shell) fgpid=9904200 ;;
     program) ;;
+    claude:*:*) argv=",\"argv\":$(turn_argv "$(printf '%s' "$state" | cut -d: -f2)" "${state##*:}")" ;;
     *) status="{\"app\":\"claude-code\",\"state\":\"$state\"}" ;;
   esac
   labels=$(jq -c --arg t "$t" 'first(.terminals[]? | select(.address == $t) | .labels) // {}' "$TMP/hc-ls.json")
-  printf '{"address":"%s","pid":9904200,"state":"live","argv":["/bin/zsh","-lic","\\"$@\\"; exec \\"$0\\" -li"],"labels":%s,"foreground":{"pid":%s,"name":"2.1.332"},"status":%s,"status_ms":null}\n' \
-    "$t" "$labels" "$fgpid" "$status" > "$file"
+  printf '{"address":"%s","pid":9904200,"state":"live","argv":["/bin/zsh","-lic","\\"$@\\"; exec \\"$0\\" -li"],"labels":%s,"foreground":{"pid":%s,"name":"2.1.332"%s},"status":%s,"status_ms":null}\n' \
+    "$t" "$labels" "$fgpid" "$argv" "$status" > "$file"
 }
 
 # A real process tree for a terminal of a card's tab, made in the case's

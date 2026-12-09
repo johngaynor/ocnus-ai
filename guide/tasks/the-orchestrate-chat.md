@@ -1,6 +1,6 @@
 # Tasks: the Orchestrate chat
 
-Each space has one or more Orchestrate chats beside its Brainstorm chats: Claude chats of its own, each its own conversation, outside the card flow, which tell you what is stuck in the space and why, make and change cards when you ask, and start a card, close, resume or restart its session and answer its agent when you tell them to or say yes to what they offer.
+Each space has one or more Orchestrate chats beside its Brainstorm chats: Claude chats of its own, each its own conversation, outside the card flow, which tell you what is stuck in the space and why, make and change cards when you ask, start a card, close, resume or restart its session and answer its agent when you tell them to or say yes to what they offer, and hand a card over to your other machine, or list what it could take, when you ask.
 On the `vibe` layout they are in the chat place, under the card list, under the `Orchestrate` pill, beside the `Brainstorm` pill of the space's Brainstorm chats (see [Tasks: the Brainstorm chat](the-brainstorm-chat.md)).
 A click on a pill shows that kind's row of tabs, at the chat of that kind that showed last, and you type to the chat that shows and read its answers there.
 The Dashboard has Orchestrate chats of its own, which are no space's: each tells you what is stuck in every space, makes a card in the space you say, and does the rest for a card of any space (see [The Dashboard's Orchestrate chats](#the-dashboards-orchestrate-chats)).
@@ -31,6 +31,7 @@ ocnus orchestrate --dashboard [--new | --close <chat> | --show <chat>] [--json]
   It starts with no first message, and with `prompts/orchestrate.md` added to its system prompt (`--append-system-prompt=`), with the space's name, its repos and their paths, and its teams filled in.
   It may read each of the space's repos that is on this machine (`--add-dir=`), and has none of Claude Code's tools that change files (`--disallowedTools=Edit,Write,NotebookEdit`).
   Unlike a Brainstorm chat, it may run `ocnus task close`, `ocnus task resume`, `ocnus task restart`, `ocnus task answer` and `ocnus task shells`.
+  It may run `ocnus task handover` too, when you ask it to hand a card over, as below.
   It starts with none of `CLAUDE_CODE_AGENT`, `OCNUS_CARD` and `OCNUS_SPACE` in its environment, however it was started, since `task answer` answers nothing from an agent ocnus started, which those name.
   It runs on your own model and effort, and follows the billing setting, as a Brainstorm chat does.
 - **It says what is stuck when you ask, and offers what would unblock it.**
@@ -67,8 +68,21 @@ ocnus orchestrate --dashboard [--new | --close <chat> | --show <chat>] [--json]
   It runs the command only once you say yes, and nothing when you say anything else.
   When it offers either, as for a card whose agent asks whether to merge, it asks in a message that asks nothing else, naming the card and the pull requests it merges or the task it throws away, and a yes to another question, or to a message of several offers, is not a yes to it.
   The rule is its prompt's, as the rest of what it may do is, since a rule of Claude Code's on `ocnus task answer` would ask before every answer, not only a merge.
+- **It hands a card over to your other machine when you ask.**
+  It does so only when you ask, and only a card you name, never by itself, and offers no handover you have not asked for.
+  A hand-off is the record a card's agent makes as each step ends, and a handover moves the card to another machine, so when you say "hand off" or "hand over" a card and it is not plain which you mean, it asks you once, and does nothing until you answer.
+  It checks the card first with `ocnus task handover <space> <card> --check --json`, read there and then, which changes nothing, and tells you whether the card can go and why not, naming each file that is not committed, staged or untracked (see [Checking a card before a handover](task-handover.md#checking-a-card-before-a-handover)).
+  When the card cannot go, or only its agent stands in the way, it runs nothing more, and says what the agent would have to do first, such as end its turn or commit its changes, which is yours to tell the agent.
+  When the card can go, it says what the agent on the other machine will still owe, such as the step in `next`, the same question again, the rest of a step or a test run that `ocnus tests ls --json` shows for the card.
+  Then it runs `ocnus task handover <space> <card>` in the background, since it waits for the agent's turn to end, reads the card's log back with `ocnus task log <space> <card>`, tells you the card is released, and gives you `ocnus task pickup <space> <card>` to run on the other machine, which it never runs itself (see [Tasks: `task handover` and `task pickup`](task-handover.md)).
+  When the handover refuses the card or stops part way, it tells you what it printed, and tries no other way: no `hc send`, nothing typed into the card's tab, and no git.
+- **It lists what else your other machine could take when you ask.**
+  It checks every card of the space at once with `ocnus task handover <space> --check --json`, which changes nothing, and reads the space's open cards with `ocnus task ls <space> --json`, both read there and then (see [Listing what can be handed over](task-handover.md#listing-what-can-be-handed-over)).
+  It gives you four lists, each card with its reason: the cards it can hand over now, those it could hand over once their agent commits or ends its turn, those that are refused, and the Backlog cards that can be started there, which no machine holds and nothing blocks.
+  It hands nothing over until you name a card, and then hands it over as above, checking it again first.
 - **It changes nothing in the space's repos.**
   It reads their code as much as helps, and never edits, commits, branches or pushes: they are the copies every task's worktree is made from.
+  A handover you ask for is the one exception: it pushes the card's commits to `refs/ocnus/wip/<branch>` on origin, and removes the card's task, as `ocnus task handover` does.
 - **It is no task and no agent**, as a Brainstorm chat is: it has no card, records no hand-off and runs no `sdlc-` skill, and its terminal has neither `ocnus.space` nor `ocnus.card`.
 - **A worktree's copy of ocnus refuses `orchestrate`**, with each of its options and with `--dashboard`, as it refuses `brainstorm`, since it starts a chat and records the chats it finds.
 
@@ -103,3 +117,6 @@ They work as a space's do: one starts by itself when none is running, a click on
   It starts a card with `ocnus task new <space> <card> --no-focus`, and resumes one with `ocnus task resume <space> <card> --no-focus`, so that the Dashboard keeps showing, as it does when the card list's Start starts a card there.
   It restarts one with `ocnus task restart <space> <card>`, which needs no `--no-focus`, since it starts the fresh session in the card's open tab and opens none.
   The Dashboard's Brainstorm chat starts, closes, resumes, restarts and answers nothing (see [The Dashboard's chats](the-brainstorm-chat.md#the-dashboards-chats)).
+- **It hands a card of any space over to your other machine when you ask**, as a space's Orchestrate chat does, with the card's space in each command: `ocnus task handover <space> <card> --check --json` first, then `ocnus task handover <space> <card>` once the card can go, and `ocnus task pickup <space> <card>` for you to run on the other machine.
+  It asks you which space when it can't tell.
+- **It lists what else your other machine could take in every space when you ask**, as a space's Orchestrate chat does for its space, with `ocnus task handover --all --check --json` and `ocnus task ls --all --json`, naming each card's space, and a space it could not read, with why.

@@ -1996,7 +1996,9 @@ case_answer_stops_at_a_card_another_machine_took() {
 # without showing it, running `task resume --in-tab` with the answer as its
 # message, which continues the card's session by its ID with the answer, as
 # if typed in the tab. The command waits for claude to start, and exits zero
-# once the new terminal says the agent is working. With only its own shell
+# once the new terminal says the agent is working, or, for an agent that
+# reports no status, once the card's turn file says go, written from that
+# terminal since the resume began. With only its own shell
 # in its tab, that shell is given the command, and no tab is opened. Nothing
 # is recorded: the agent records the answer. One that does not start within
 # a minute is said, and the command exits non-zero. Before this change the
@@ -2062,6 +2064,19 @@ EOF
     *) fail "the shell did not continue ABC-2's build session with the answer: $(cat "$TMP/claude-calls.log" 2>&1)" ;;
   esac
   [ "$(store_q 'select count(*) from handoffs')" = 2 ] || fail "task answer recorded a row: $(store_q 'select step, status from handoffs')"
+  [ ! -e "$ASKS_HOME" ] || fail "an answer left a file behind: $(asks_files)"
+  # The resumed agent reports no status, but takes the answer, as its turn
+  # hooks say: that is the answer taken, without the minute's wait.
+  hc_term t2 none '' shell
+  hc_after t2 send none '' claude:ABC-2:build
+  mkdir -p "$HOME/.config/ocnus/turns/demo"
+  printf '%s' "$(turn_file demo ABC-2 build)" > "$TMP/hc-send-turn-t2"
+  rm -f "$TMP/sleep-calls.log"
+  herdr_forget
+  answer demo ABC-2 "$c" "keep main's"
+  [ "$CODE" = 0 ] || fail "answering a parked card whose resumed agent reports no status exited $CODE: $OUT"
+  case $OUT in *"and the agent took it: keep main's"*) ;; *) fail "did not say the resumed agent took it: $OUT" ;; esac
+  rm -f "$TMP/hc-send-turn-t2"
   [ ! -e "$ASKS_HOME" ] || fail "an answer left a file behind: $(asks_files)"
 
   # An answer that starts with -, as one written as a list does, is still
@@ -2182,6 +2197,89 @@ EOF
     fail "opened, started or typed something while the close waited: $(hc_calls) $(cat "$TMP/herdr-calls.log")"
 }
 
+# A card whose Claude Code agent is idle in its tab but reports no status to
+# Herdr, as LAB-467's did once its session was resumed there with no prompt,
+# is answered as one whose agent reports idle: its claude carries the card's
+# turn hooks for its phase, and its turn file says start, or stop, written
+# from that terminal since the card's latest hand-off. `task asks --json`
+# lists the question with its agent running and its options, as Needs you
+# reads it to offer them, and `task answer` with one of them, as Needs you
+# sends it, types it into that terminal, in the task's tab for a build
+# agent and in the write-up tab for a write-up agent. It counts as taken once
+# hc says the agent is working, or, while hc still reports nothing, once the
+# turn file says go, written from that terminal since the answer was sent.
+# Before this change each answer was refused: what the agent was doing was
+# not known.
+case_answer_reaches_an_idle_agent_that_reports_no_status() {
+  asks_demo
+  approval_waits
+  choice_waits
+  core_terminals ABC-1:t1 abc-2-fix-it:t2
+  hc_term t1 none '' claude:ABC-1:write-up
+  hc_term t2 none '' claude:ABC-2:build
+  turn_at ABC-1 write-up stop t1
+  turn_at ABC-2 build start t2
+  local a c approve
+  a=$(row_id ABC-1) c=$(row_id ABC-2)
+  asks_json
+  [ "$(ask_of ABC-2 '[.running, .parked, .options]')" = "[true,false,[\"keep both exports\",\"keep main's\",\"stop here\"]]" ] ||
+    fail "the list does not offer the options of a question whose agent runs: $ASKS"
+  approve=$(ask_of ABC-1 '.options[0]')
+  [ "$(ask_of ABC-1 '[.running, .parked]')" = '[true,false]' ] && [ -n "$approve" ] ||
+    fail "the list does not offer the approval of a card whose agent runs: $ASKS"
+  hc_after t2 send working
+  answer demo ABC-2 "$c" 'keep both exports'
+  [ "$CODE" = 0 ] || fail "answering a build agent that reports no status exited $CODE: $OUT"
+  [ "$(hc_sends)" = 't2 keep both exports' ] || fail "the option was not sent once to t2: $(hc_calls)"
+  case $OUT in *"ABC-2's agent, in t2, took the answer: keep both exports"*) ;; *) fail "did not say the agent took it: $OUT" ;; esac
+  # hc still reports nothing once the agent has taken it: its turn hooks say so.
+  printf '%s' "$(turn_file demo ABC-1 write-up)" > "$TMP/hc-send-turn-t1"
+  answer demo ABC-1 "$a" "$approve"
+  [ "$CODE" = 0 ] || fail "answering a write-up agent that reports no status exited $CODE: $OUT"
+  [ "$(hc_sends | tail -n 1)" = "t1 $approve" ] || fail "the approval was not sent to t1: $(hc_calls)"
+  [ "$(hc_sends | grep -c .)" = 2 ] || fail "expected two sends in all: $(hc_sends)"
+  case $OUT in *"ABC-1's agent, in t1, took the answer: $approve"*) ;; *) fail "did not say the agent took it: $OUT" ;; esac
+  [ "$(store_q 'select count(*) from handoffs')" = 2 ] || fail "task answer recorded a row: $(store_q 'select step, status from handoffs')"
+}
+
+# A program in the card's tab that reports no status and is not the card's
+# own agent at rest gets no answer: `task answer` refuses it, saying what it
+# is doing is not known, and types nothing. That is a program whose
+# arguments lack the card's turn hooks, as an editor or a command the human
+# runs in the tab, whatever the turn file says; a claude given another
+# card's turn hooks, or those of the card's other phase; and the card's own
+# claude whose turn file says go, as in a turn, says start or stop from
+# another terminal, or from before the card's latest hand-off, or is not
+# there.
+case_answer_leaves_alone_what_is_not_the_cards_resting_agent() {
+  asks_demo
+  choice_waits
+  store_q "update handoffs set at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-300 seconds') where card = 'ABC-2';" >/dev/null
+  core_terminals abc-2-fix-it:t2
+  local c what
+  c=$(row_id ABC-2)
+  for what in 'a program without the hooks' "another card's hooks" "the other phase's hooks" 'a turn going on' \
+      "another terminal's start" 'a start before the hand-off' 'a stop before the hand-off' 'no turn file'; do
+    rm -rf "$HOME/.config/ocnus/turns"
+    hc_term t2 none '' claude:ABC-2:build
+    case $what in
+      'a program without the hooks') hc_term t2 none '' agent && turn_at ABC-2 build stop t2 ;;
+      "another card's hooks") hc_term t2 none '' claude:ABC-9:build && turn_at ABC-2 build start t2 && turn_at ABC-9 build start t2 ;;
+      "the other phase's hooks")
+        hc_term t2 none '' claude:ABC-2:write-up && turn_at ABC-2 build start t2 && turn_at ABC-2 write-up start t2
+        ;;
+      'a turn going on') turn_at ABC-2 build go t2 ;;
+      "another terminal's start") turn_at ABC-2 build start t3 ;;
+      'a start before the hand-off') turn_at ABC-2 build start t2 400 ;;
+      'a stop before the hand-off') turn_at ABC-2 build stop t2 400 ;;
+    esac
+    : > "$TMP/hc-calls.log"
+    answer demo ABC-2 "$c" 'stop here'
+    refused_with "$what" "what ABC-2's agent is doing is not known"
+    [ -z "$(hc_typed)" ] || fail "typed into a terminal ($what): $(hc_typed)"
+  done
+}
+
 # An answer goes to a running agent, or resumes a parked card. With the tab
 # closed, or its own shell in the foreground, a card that cannot be resumed,
 # as with no session recorded, is refused, saying why, with nothing opened,
@@ -2227,6 +2325,8 @@ case_answer_needs_a_running_agent_or_a_parked_card() {
   hc_term t2 none '' agent
   answer demo ABC-2 "$c" 'stop here'
   refused_with 'an agent whose state is not known' "what ABC-2's agent is doing is not known"
+  refused_with 'an agent whose state is not known' \
+    "its tab abc-2-fix-it runs a program that reports no status, or hc cannot answer for it. Nothing was sent. Type the answer in that tab yourself, or end what runs there and run this again, which then resumes the card with the answer."
   [ -z "$(hc_typed)" ] || fail "typed into a terminal that could not take the answer: $(hc_typed)"
   # hc refuses the send.
   hc_term t2 idle

@@ -58,8 +58,12 @@ EOF
 #                    its turn has ended. A send ends first, with TERM, the
 #                    process whose pid $TMP/hc-send-ends-<t> holds, when it
 #                    is there, as the agent exits on /exit and leaves what it
-#                    started running. A send fails, as hc refusing it,
-#                    with hc's reason, while $TMP/hc-send-fails exists.
+#                    started running. When $TMP/hc-send-turn-<t> is there,
+#                    holding the path of a turn file, a send writes go into
+#                    that file, as from <t>, as an agent that took the text
+#                    as its prompt does through its turn hooks. A send
+#                    fails, as hc refusing it, with hc's reason, while
+#                    $TMP/hc-send-fails exists.
 #                    Otherwise it prints hc's result, whose started, whether
 #                    the agent began a turn on the text, is true while
 #                    $TMP/hc-send-starts exists, as when it took /exit as a
@@ -144,6 +148,9 @@ case $1 in
     fi
     [ "$1" != send ] || [ ! -f "$T/hc-send-ends-${2:-}" ] || kill "$(cat "$T/hc-send-ends-$2")" 2>/dev/null
     [ ! -f "$T/hc-get-${2:-}.after-$1.json" ] || mv "$T/hc-get-$2.after-$1.json" "$T/hc-get-$2.json"
+    if [ "$1" = send ] && [ -f "$T/hc-send-turn-${2:-}" ]; then
+      printf 'go %s %s\n' "$(date +%s)" "$2" > "$(cat "$T/hc-send-turn-$2")"
+    fi
     if [ "$1" = send ]; then
       started=false
       [ ! -e "$T/hc-send-starts" ] || started=true
@@ -248,7 +255,10 @@ core_terminals() {
 # done or idle, or none for one that has reported none), the kind $3 a
 # blocked one gives (permission, question or auth, or nothing), and $4 what
 # is in its foreground: agent, a program other than its shell (the default),
-# or shell, its own shell, as when the agent has exited or never started. A
+# shell, its own shell, as when the agent has exited or never started, or
+# claude:<card>:<phase>, a claude that `task new` or `task build` started for
+# that card of demo in that phase, whose arguments carry its turn hooks
+# (turn_argv, in turns.sh). A
 # status changed $5 seconds ago, or 125 when it is not given. Its labels are
 # the ones core_terminals gave it, or none. Its pids are ones no machine
 # gives, above the highest of macOS, 99999, and of Linux, 4194304, since
@@ -256,8 +266,12 @@ core_terminals() {
 # (close_procs, in close.sh), and stops what it left running.
 #   hc_term <terminal> <status> [<kind>] [<foreground>] [<seconds ago>]
 hc_term() {
-  local t=$1 state=$2 kind=${3:-} fg=${4:-agent} ago=${5:-125} status=null ms=null fgpid=9904201 labels='{}'
-  [ "$fg" = agent ] || fgpid=9904200
+  local t=$1 state=$2 kind=${3:-} fg=${4:-agent} ago=${5:-125} status=null ms=null fgpid=9904201 labels='{}' argv=''
+  case $fg in
+    agent) ;;
+    claude:*:*) argv=",\"argv\":$(turn_argv "$(printf '%s' "$fg" | cut -d: -f2)" "${fg##*:}")" ;;
+    *) fgpid=9904200 ;;
+  esac
   if [ "$state" != none ]; then
     status=$(jq -cn --arg s "$state" --arg k "$kind" \
       '{app: "claude-code", state: $s} + (if $k == "" then {} else {kind: $k} end)')
@@ -265,8 +279,8 @@ hc_term() {
   fi
   [ ! -f "$TMP/hc-ls.json" ] ||
     labels=$(jq -c --arg t "$t" 'first(.terminals[]? | select(.address == $t) | .labels) // {}' "$TMP/hc-ls.json")
-  printf '{"address":"%s","pid":9904200,"state":"live","argv":["/bin/zsh","-l"],"labels":%s,"foreground":{"pid":%s,"name":"2.1.332"},"status":%s,"status_ms":%s,"reported":%s}\n' \
-    "$t" "$labels" "$fgpid" "$status" "$ms" "$([ "$state" = none ] && echo false || echo true)" > "$TMP/hc-get-$t.json"
+  printf '{"address":"%s","pid":9904200,"state":"live","argv":["/bin/zsh","-l"],"labels":%s,"foreground":{"pid":%s,"name":"2.1.332"%s},"status":%s,"status_ms":%s,"reported":%s}\n' \
+    "$t" "$labels" "$fgpid" "$argv" "$status" "$ms" "$([ "$state" = none ] && echo false || echo true)" > "$TMP/hc-get-$t.json"
 }
 
 # The name start_close gives the terminal that runs `task close` for the card

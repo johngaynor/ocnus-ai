@@ -27,15 +27,14 @@ setup() {
   [ -n "$TMP" ] && TMP=$(cd -P "$TMP" && pwd) && [ -n "$TMP" ] ||
     { fail "could not make the case's folder"; exit 1; }
   REPO=$TMP/repo
+  # Kept before the run's folder is unset below: where the run's one copy of
+  # the read-only trees is, for setup to link them to.
+  SHARED=
+  [ -z "${OCNUS_TEST_RUN_DIR:-}" ] || ! shared_copy "$OCNUS_TEST_RUN_DIR" || SHARED=${TMP%/*}/shared
   export HOME=$TMP/home
   unset HERDR_APP_HOME
   APP=$HOME/.config/herdr-app
   mkdir -p "$REPO/.git" "$REPO/cli" "$REPO/herdr/mods/cpu" "$REPO/herdr/mods/layout-switch" "$REPO/herdr/layouts"
-  cp "$ROOT/cli/ocnus" "$REPO/cli/ocnus"
-  cp "$ROOT/cli/host-mark" "$REPO/cli/host-mark"
-  cp "$ROOT/cli/agent-rules" "$REPO/cli/agent-rules"
-  cp "$ROOT/cli/turn-mark" "$REPO/cli/turn-mark"
-  cp -R "$ROOT/cli/lib" "$REPO/cli/lib"
   # Every real mod has a mod.json, and a folder without one is not linked.
   echo x > "$REPO/herdr/mods/cpu/main.js"
   echo '{}' > "$REPO/herdr/mods/cpu/mod.json"
@@ -43,15 +42,25 @@ setup() {
   echo '{}' > "$REPO/herdr/mods/layout-switch/mod.json"
   echo '{}' > "$REPO/herdr/layouts/default.json"
   echo '{}' > "$REPO/herdr/layouts/test.json"
-  mkdir -p "$REPO/herdr/spaces/template"
-  cp "$ROOT/herdr/spaces/template/SPACE.md" "$REPO/herdr/spaces/template/SPACE.md"
-  cp -R "$ROOT/skills" "$REPO/skills"
-  cp -R "$ROOT/prompts" "$REPO/prompts"
-  cp -R "$ROOT/agents" "$REPO/agents"
-  # The reviewer and verifier for work on ocnus, which a clone writes
-  # into Claude Code's agents folder.
-  mkdir -p "$REPO/.claude"
-  cp -R "$ROOT/.claude/profiles" "$REPO/.claude/profiles"
+  # The CLI, the template of a space's SPACE.md, the skills, prompts and
+  # agents, and the reviewer and verifier for work on ocnus, which a clone
+  # writes into Claude Code's agents folder. No case changes them but the few
+  # that call own_copy first, so in a run they are linked to the run's one
+  # copy rather than copied into each case's folder: the copies were most of
+  # what a case wrote, and every file written is work for macOS's file-event
+  # daemon (LAB-478). The single files are hard links, since cli/ocnus finds
+  # its repo from its own real path, which a symlink would put in the run's
+  # copy. The trees are symlinks, since a hard link is still a new path for
+  # each file. A case with no run's folder, as run.sh --case alone, copies
+  # them, as does one whose run could not make its copy.
+  mkdir -p "$REPO/herdr/spaces/template" "$REPO/.claude"
+  local p=''
+  for p in $SHARED_FILES; do
+    if [ -z "$SHARED" ] || ! ln "$SHARED/$p" "$REPO/$p" 2>/dev/null; then cp "$ROOT/$p" "$REPO/$p"; fi
+  done
+  for p in $SHARED_TREES; do
+    if [ -n "$SHARED" ]; then ln -s "$SHARED/$p" "$REPO/$p"; else cp -R "$ROOT/$p" "$REPO/$p"; fi
+  done
   # A key exported in the shell that runs the tests must not reach a case.
   unset CLAUDE_CONFIG_DIR OCNUS_HARNESS OCNUS_SETUP OCNUS_SQLITE LINEAR_API_KEY
   # Nor may a run asking a worktree's copy to act on the real machine, nor
@@ -101,6 +110,84 @@ EOF
   stub_launchctl
   export PATH=$TMP/bin:/usr/bin:/bin
   E=$REPO/cli/ocnus
+}
+
+# What setup links, in a run, from the run's one copy, paths under the repo:
+# the single files, hard-linked, and the trees, symlinked.
+SHARED_FILES='cli/ocnus cli/host-mark cli/agent-rules cli/turn-mark herdr/spaces/template/SPACE.md'
+SHARED_TREES='cli/lib skills prompts agents .claude/profiles'
+
+# shared_copy <run's folder>: make sure the run has its one copy of what
+# setup links, <folder>/shared, copied from $ROOT, and beside it the checksum
+# of all in it, <folder>/shared.sum, which the run checks the copy against
+# as it ends (test/run.sh). The first case of the run to get here makes them,
+# under the lock folder shared.lock, which mkdir makes for one case alone,
+# and the others wait until the copy is there. The copy is built as
+# shared.tmp and moved into place whole, so that no case sees part of it.
+# Fails, and the case copies what it needs itself, when the copy cannot be
+# made, or the case making it has gone without making it.
+shared_copy() {
+  local d=$1/shared pid=''
+  [ -d "$d" ] && return 0
+  if mkdir "$d.lock" 2>/dev/null; then
+    echo "$$" > "$d.lock/pid"
+    rm -rf "$d.tmp"
+    if shared_build "$d.tmp" && shared_sum "$d.tmp" > "$1/shared.sum" && mv "$d.tmp" "$d"; then
+      return 0
+    fi
+    rm -rf "$d.tmp" "$1/shared.sum"
+    : > "$1/shared.failed"
+    return 1
+  fi
+  until [ -d "$d" ]; do
+    [ ! -e "$1/shared.failed" ] || return 1
+    [ ! -f "$d.lock/pid" ] || IFS= read -r pid < "$d.lock/pid" || pid=''
+    if [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null && [ ! -d "$d" ]; then return 1; fi
+    sleep 0.05
+  done
+}
+
+# shared_build <folder>: copy what setup links from $ROOT into <folder>.
+shared_build() {
+  local p
+  mkdir -p "$1/cli" "$1/herdr/spaces/template" "$1/.claude" 2>/dev/null || return 1
+  for p in $SHARED_FILES $SHARED_TREES; do
+    cp -R "$ROOT/$p" "$1/$p" 2>/dev/null || return 1
+  done
+}
+
+# shared_sum <folder>: a line for each path in <folder>, sorted by path: the
+# checksum of a file's contents, x for an executable file, o for anything
+# else, then the path, as ./skills/sdlc-plan/SKILL.md, one space between
+# them. shasum puts two, which the sed makes one, so that the run can take
+# the path from each line that changed with one pattern (test/run.sh).
+shared_sum() {
+  (
+    cd "$1" || exit 1
+    {
+      find . -type f -exec shasum {} + | sed 's/^\([^ ]*\)  /\1 /'
+      find . -type f -perm -u+x -exec printf 'x %s\n' {} +
+      find . ! -type f -exec printf 'o %s\n' {} +
+    } | LC_ALL=C sort -k2 -k1,1
+  )
+}
+
+# own_copy <path>: give the case a copy of its own, from $ROOT, of a file or
+# tree setup links, such as skills or cli/ocnus, in place of its link to the
+# run's one copy, which the other cases of the run read. A case that changes
+# one calls it first, or the run fails as it ends, naming what changed. A
+# path the case has a copy of already is copied again.
+own_copy() {
+  local p=$REPO/$1
+  if [ -L "$p" ]; then
+    rm "$p" && cp -R "$ROOT/$1" "$p"
+  elif [ -f "$p" ]; then
+    cp "$ROOT/$1" "$p.own" && mv -f "$p.own" "$p"
+  elif [ -d "$p" ]; then
+    rm -rf "$p" && cp -R "$ROOT/$1" "$p"
+  else
+    false
+  fi || fail "could not give the case a copy of its own of $1"
 }
 
 # A stand-in for macOS's launchctl, which every case has, so that no case

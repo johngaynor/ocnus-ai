@@ -31,7 +31,14 @@
 #   - only its shell, as once its agent has exited there: the shell is given
 #     the same command, with nothing to end;
 #   - a program that reports no status, or a terminal hc cannot answer for:
-#     it is refused, since what runs there is not known.
+#     it is refused, since what runs there is not known, saying to end what
+#     runs there and run it again. But the card's own
+#     Claude Code that reports no status is an agent whose turn has ended
+#     once its turn hooks say it is at rest, as card_seen and end_agent read
+#     it (turn_rest, in turns.sh): its command line carries the card's turn
+#     hooks for the phase, and its turn file says stop or start, written
+#     from that terminal since the card's latest hand-off, whatever the
+#     step (AGENT_REST_ANY_STEP).
 # Run in the card's own tab, in its shell once its agent has exited there,
 # it starts the fresh session in that terminal, in its own place, as `task
 # resume` does (resume_leave_here). Run by the card's agent, in the agent's
@@ -360,6 +367,10 @@ task_restart() {
         ;;
     esac
   fi
+  # The card's own agent at rest though it reports no status counts as one
+  # whose turn has ended whatever the step, as `task close` reads it
+  # (close_doing), since a restart ends its session anyway (card_seen).
+  AGENT_REST_ANY_STEP=1
   card_seen "$card" "$low" "$step"
   seen=$AGENT_SEEN
   # A close that still waits to put the session away, as the one that parks
@@ -383,7 +394,7 @@ task_restart() {
       die "$card's tab is closed, so there is no session in it to restart. To open it again and continue its session, run: ocnus task resume $name $card. Nothing was changed."
       ;;
     unknown)
-      die "$card's tab $AGENT_TAB runs a program that reports no status, or hc cannot answer for it, so its session was not restarted. Nothing was changed."
+      die "$card's tab $AGENT_TAB runs a program that reports no status, or hc cannot answer for it, so its session was not restarted. End what runs there, so that the tab holds its own shell, then run this again. Nothing was changed."
       ;;
   esac
   t=$AGENT_TERMINAL

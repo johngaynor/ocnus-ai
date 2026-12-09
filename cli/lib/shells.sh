@@ -23,7 +23,9 @@
 #
 # Whether the agent's turn has ended is read from the turn hooks (turns.sh):
 #   ended      turn_over says so: the turn file says stop, written from that
-#              terminal since the card's latest hand-off
+#              terminal since the card's latest hand-off; or the file says
+#              start, written from that terminal, as a session that has
+#              started and taken no prompt yet, with no turn going on
 #   going on   the turn file says go, written from that terminal: the agent
 #              took a prompt or called a tool since its last stop
 #   not known  anything else, as a session started without the turn hooks
@@ -131,7 +133,9 @@ shells_under() {
 # Print where the turn of the agent in the terminal $4 stands, for the card
 # $2 of the space $1 in the phase $3, as one of ended, going on or not known,
 # as the head of this file says, $5 being when hc says the terminal's status
-# last changed, in milliseconds, or empty.
+# last changed, in milliseconds, or empty. A start written from that
+# terminal is ended, since no turn goes on before the session's first
+# prompt.
 #   shells_turn <space> <card ID, in upper case> <write-up | build> <terminal> [<ms>]
 shells_turn() {
   local mark='' at='' term='' file=$TURNS_DIR/$1/$2.$3
@@ -143,6 +147,10 @@ shells_turn() {
     read -r mark at term 2>/dev/null < "$file" || true
     if [ "$mark" = go ] && [ "$term" = "$4" ]; then
       printf 'going on\n'
+      return 0
+    fi
+    if [ "$mark" = start ] && [ "$term" = "$4" ]; then
+      printf 'ended\n'
       return 0
     fi
   fi

@@ -1,8 +1,9 @@
 # Tests for the agent profiles: the reviewer and the verifier, each named
 # with only its tools and carrying the review rules, the write-up and build
 # profiles with only their tools, the defect pass's subagent with only its
-# tools and carrying its rules, every profile on Opus, and no step skill or
-# profile naming a person; and the repo's own gotchas skill, which comes up
+# tools and carrying its rules, every profile on Opus, no step skill or
+# profile naming a person, and each profile whose agent runs tests saying
+# how to wait for a test run; and the repo's own gotchas skill, which comes up
 # for its shell code alone and names each trap with the commit that paid for
 # it.
 # No agent runs here: these only read the text. Sourced by test/run.sh.
@@ -166,6 +167,41 @@ case_defects_subagent_follows_the_repos_review_md() {
     fail "ocnus-defects.md's description does not say the review step gives it the repo's REVIEW.md rules"
 }
 
+# Each profile whose agent runs tests says how to wait for a test run: the
+# defect pass, the build, and the write-up, whose research step runs code
+# such as tests. It runs the run in the foreground, as one Bash call with the
+# longest timeout Claude Code allows, and never makes a pause of its own. A
+# defect pass on LAB-448 made one, read -t on tail -f /dev/null, which never
+# returns under zsh, so the pass hung on its first loop and its shell held
+# the card as working for hours. Claude Code moves a foreground call to the
+# background at its timeout, or sooner, as it does after 3 minutes in a
+# subagent, and its notice that the run has ended still comes, so each
+# profile says to wait for that notice, which wakes an agent that has ended
+# its turn. The build also starts a run that may take longer in the
+# background, and the defect pass hands back only once every run it started
+# has ended, no longer giving up on a run the move left going. The text is
+# read with its lines joined, since the profiles wrap.
+case_profiles_that_run_tests_say_how_to_wait_for_a_test_run() {
+  local f text want
+  for f in "$REPO/agents/ocnus-defects.md" "$REPO/agents/ocnus-build.md" "$REPO/agents/ocnus-write-up.md"; do
+    [ -f "$f" ] || { fail "there is no ${f#"$REPO"/}"; continue; }
+    text=$(tr -s '\n ' '  ' < "$f")
+    for want in 'in the foreground, as one Bash call' 'its timeout at the longest, 600000 ms' \
+        'its output in a file' 'When Claude Code moves a run to the background, at its timeout or sooner' \
+        'wait for its notice that the run has ended, without polling it' 'end your turn: the notice wakes you' \
+        'Never make a pause of your own' '`sleep`' '`read -t`' '`tail -f`' 'in the foreground or the background'; do
+      case $text in *"$want"*) ;; *) fail "${f##*/} does not say: $want" ;; esac
+    done
+  done
+  text=$(tr -s '\n ' '  ' < "$REPO/agents/ocnus-build.md")
+  case $text in *'`run_in_background`'*) ;; *) fail 'ocnus-build.md does not say: `run_in_background`' ;; esac
+  text=$(tr -s '\n ' '  ' < "$REPO/agents/ocnus-defects.md")
+  for want in 'after 3 minutes in a subagent' 'Hand back your report only once every run you started has ended'; do
+    case $text in *"$want"*) ;; *) fail "ocnus-defects.md does not say: $want" ;; esac
+  done
+  case $text in *"don't wait on it again"*) fail "ocnus-defects.md still gives up on a run moved to the background" ;; esac
+}
+
 # --- the repo's own skills --------------------------------------------------
 
 # The gotchas skill is for work on ocnus itself, as the reviewer and the
@@ -231,6 +267,8 @@ holds a send back while the human has a draft|hc|background|aa9fbff|f911e74|f380
 marks text sent from an agent's terminal|HC_TERMINAL_ID|hc_send_command|task answer|ef9df1b|8b40605
 says a Claude Code agent is working for as long as a background shell|hc wait|close_doing|turn_over|cli/lib/turns.sh|card_seen|eabaad5|0635178
 takes a terminal's name of 32 characters at most|hc run --name|brainstorm_name|start_close|ed79baf
+logs in two writes|stub_ocnus_for_web|printf -v args|8900195
+starts with `&` may not have run yet|tailscale_serving|serve.pid|8900195
 Removing a stand-in from `$TMP/bin`|/usr/bin|ubuntu-latest|hide_cmd|test/helpers/tools.sh|21a5a3c
 .claude/profiles/ocnus-reviewer.md|bash 3.2|declare -A|mapfile|${x,,}|${arr[@]+"${arr[@]}"}
 EOF

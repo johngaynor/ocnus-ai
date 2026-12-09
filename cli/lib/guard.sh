@@ -95,6 +95,28 @@ is_read() {
     task)
       case ${2:-} in
         ls | list | log | report | digest | findings | flags | asks | events | stack) return 0 ;;
+        # handover with --check after its space and card, alone or with
+        # --json, only says whether the card can go, and after its space
+        # alone, or --all, whether each card can: without it, it hands the
+        # card over.
+        handover)
+          case ${3:-} in '') return 1 ;; --all) ;; -*) return 1 ;; esac
+          if [ "${4:-}" = --check ]; then
+            case $# in
+              4) return 0 ;;
+              5) [ "$5" = --json ] ;;
+              *) return 1 ;;
+            esac
+          else
+            [ "$3" != --all ] || return 1
+            case ${4:-} in '' | -*) return 1 ;; esac
+            case $# in
+              5) [ "$5" = --check ] ;;
+              6) [ "$5" = --check ] && [ "$6" = --json ] ;;
+              *) return 1 ;;
+            esac
+          fi
+          ;;
         # A space and a card, alone or with --json: --end ends a process.
         shells)
           [ -n "${3:-}" ] && [ -n "${4:-}" ] && [ "${3#-}" = "$3" ] && [ "${4#-}" = "$4" ] || return 1

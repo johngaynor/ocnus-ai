@@ -122,6 +122,18 @@ Each says what goes wrong, what to do instead, and the commit that paid for it, 
 
 ## Tests
 
+- **A line a stand-in logs in two writes lets another call's line in between them.**
+  `{ printf '[%s]' "$@"; printf '\n'; } >> log` writes the arguments, then the newline, so when the code under test runs the stand-in from several processes at once, one call's arguments can land between another's and its newline.
+  It fails only now and then: `/api/card` in `web/server.mjs` runs three commands side by side, and `case_web_server_reads_the_cards_and_a_card` failed on CI with `[task][events][shop][ABC-3][--json][linear][read][ABC-3][--json]` on one line.
+  Build the line first and write it in one write, as `stub_ocnus_for_web` in `test/web.sh` does with `printf -v args '[%s]' "$@"`, then `printf '%s\n' "$args" >> log`.
+  (8900195)
+
+- **A stand-in a command starts with `&` may not have run yet when the command prints its next line.**
+  A case that waits for what the command prints, then reads what the stand-in logged, reads it before the stand-in has written anything, on a machine slower than the one the case was written on.
+  `ocnus web` starts `tailscale serve` with `&` just before it prints its address, so `case_web_says_tailscale_is_not_installed` found no serve line in `tailscale-calls.log` on CI in some runs, and the line was there by the time the failure was printed.
+  Wait, with a time limit, for what the stand-in writes itself, as `tailscale_serving` in `test/web.sh` waits for the serve line and `serve.pid`.
+  (8900195)
+
 - **Removing a stand-in from `$TMP/bin` leaves a real command of that name in `/usr/bin` or `/bin` on the case's PATH.**
   A case's PATH is `$TMP/bin:/usr/bin:/bin`, so `rm -f "$TMP/bin/gh"` means that gh is not installed only on a machine with no `gh` there.
   On a Mac, `gh` is in `/opt/homebrew/bin`, off that PATH, so `case_pr_check_says_what_to_run_when_github_cannot_be_asked` passed there.

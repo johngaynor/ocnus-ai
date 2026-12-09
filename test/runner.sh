@@ -3,7 +3,7 @@
 # A copy of the runner and its helpers with tiny areas of its own, so that the
 # runner can be run on cases that fail, die or wait on purpose. The copy sits
 # beside links to the real cli/, herdr/, skills/, prompts/, agents/ and
-# .claude/, which its cases' setup copies from. Every area starts with no cases, which the
+# .claude/, which its cases' setup links to or copies from. Every area starts with no cases, which the
 # runner refuses, so a case here writes the areas it wants and names them when
 # it runs the copy. A case in the copy can leave notes in $FAKE. The copy is
 # in $TMP/suite, or in the folder named; $R is the last one made. Copies made
@@ -1222,4 +1222,105 @@ case_runner_rules_are_in_the_instructions_for_agents() {
   for name in $(tr -cs 'A-Za-z0-9_' '\n' < "$doc" | grep -E '^case_[A-Za-z0-9_]+$' | sort -u); do
     grep -qE "^$name\(\)" "${areas[@]}" || fail "CLAUDE.md names $name, which is no case the run finds in test/"
   done
+}
+
+# --- what setup links -------------------------------------------------------
+
+# The checks on a case's folder fresh from setup: it holds 40 files and
+# folders or fewer, and its repo has each file and tree setup gave every case
+# when it copied them into the case's folder, at the same path and the same
+# as in $ROOT, cli/ocnus a program still.
+fresh_case_checks() {
+  local n p
+  n=$(find "$TMP" | wc -l | tr -d ' ')
+  [ "$n" -le 40 ] || fail "a case's folder fresh from setup holds $n files and folders, not 40 or fewer"
+  for p in cli/ocnus cli/host-mark cli/agent-rules cli/turn-mark herdr/spaces/template/SPACE.md; do
+    [ -f "$REPO/$p" ] && cmp -s "$REPO/$p" "$ROOT/$p" || fail "the case's $p is not the repo's"
+  done
+  [ -x "$REPO/cli/ocnus" ] || fail "the case's cli/ocnus is no program"
+  for p in cli/lib skills prompts agents .claude/profiles; do
+    [ -d "$REPO/$p" ] && diff -r "$REPO/$p" "$ROOT/$p" > /dev/null 2>&1 || fail "the case's $p is not the repo's"
+  done
+}
+
+# A case's folder, fresh from setup in this run, holds no copy of the CLI,
+# the skills, prompts, agents and the other trees it reads and never
+# changes, but links to the run's one copy, and finds them where it did.
+case_setup_links_the_read_only_trees() {
+  fresh_case_checks
+}
+
+# In a run of their own, whose cases all reach setup at once, each finds the
+# run's one copy, which one of them makes.
+case_setup_links_the_read_only_trees_in_a_run_of_its_own() {
+  fake_suite
+  {
+    declare -f fresh_case_checks
+    echo 'case_1() { fresh_case_checks; }'
+    echo 'case_2() { fresh_case_checks; }'
+    echo 'case_3() { fresh_case_checks; }'
+  } > "$R/test/install.sh"
+  run_suite install
+  [ "$code" = 0 ] || fail "exited $code: $out"
+  [ "$out" = "3 passed" ] || fail "the cases did not find what setup gave them: $out"
+}
+
+# A copy of the runner, as fake_suite makes, whose trees are copies of the
+# repo's rather than links to them, so that a case in it that writes into a
+# tree setup gives it, through its link to the run's copy or not, never
+# reaches the repo.
+copied_suite() {
+  local d
+  fake_suite
+  for d in cli herdr skills prompts agents .claude; do rm "$R/$d"; done
+  cp -R "$ROOT/cli" "$ROOT/skills" "$ROOT/prompts" "$ROOT/agents" "$R/"
+  mkdir -p "$R/herdr/spaces/template" "$R/.claude"
+  cp "$ROOT/herdr/spaces/template/SPACE.md" "$R/herdr/spaces/template/"
+  cp -R "$ROOT/.claude/profiles" "$R/.claude/"
+}
+
+# A case that calls own_copy before it changes a tree or a file setup links
+# changes a copy of its own: the case after it does not see the change, nor
+# does the repo, and the run passes.
+case_runner_keeps_a_case_s_changes_to_itself() {
+  copied_suite
+  cat > "$R/test/install.sh" <<'CASES'
+case_1_writes() {
+  own_copy skills
+  echo mine > "$REPO/skills/mine.md"
+  own_copy cli/ocnus
+  echo '# mine' >> "$REPO/cli/ocnus"
+}
+case_2_reads() {
+  [ ! -e "$REPO/skills/mine.md" ] || fail "saw the skill the case before wrote"
+  ! grep -qx '# mine' "$REPO/cli/ocnus" || fail "saw the line the case before added to cli/ocnus"
+}
+CASES
+  export OCNUS_TEST_JOBS=1
+  run_suite install
+  [ "$code" = 0 ] || fail "exited $code: $out"
+  [ "$out" = "2 passed" ] || fail "wrong output: $out"
+  [ ! -e "$R/skills/mine.md" ] || fail "the skill the case wrote reached the repo"
+  ! grep -qx '# mine' "$R/cli/ocnus" || fail "the line the case added reached the repo's cli/ocnus"
+}
+
+# A case that changes a tree or a file setup links, with no own_copy first,
+# changes what the other cases of the run read, so the run fails, though
+# every case passed, naming each path that changed and own_copy.
+case_runner_fails_when_a_case_changes_what_setup_links() {
+  copied_suite
+  cat > "$R/test/install.sh" <<'CASES'
+case_writes() {
+  echo mine > "$REPO/prompts/mine.md"
+  echo more >> "$REPO/herdr/spaces/template/SPACE.md"
+}
+CASES
+  run_suite install
+  [ "$code" = 1 ] || fail "exited $code, not 1: $out"
+  [ "$out" = "FAIL: a case changed what setup links into every case's folder from the run's one copy, which the other cases read:
+  herdr/spaces/template/SPACE.md
+  prompts/mine.md
+A case that changes one of these calls own_copy <path> first, for a copy of its own (test/helpers/case.sh).
+1 passed, 0 failed" ] || fail "did not fail, naming what changed and own_copy: $out"
+  [ ! -e "$R/prompts/mine.md" ] || fail "the file the case wrote reached the repo"
 }
