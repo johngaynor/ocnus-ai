@@ -59,6 +59,10 @@
 # straight after the update: it makes it a moment later.
 BEHIND_WAIT=30
 
+# Set by `task take` (task_take), so that behind_take keeps the line of a
+# take that failed, for the take that follows once it is settled.
+BEHIND_KEEP=''
+
 # The card's .update file.
 #   behind_file <space> <card ID, in upper case>
 behind_file() { printf '%s/merges/%s/%s.update' "$ENT_HOME" "$1" "$2"; }
@@ -225,7 +229,10 @@ behind_update() {
 # goes then too, saying so. It fails when it leaves a worktree without the
 # forge's merge, for any reason but one the worktree does not need it for,
 # as a merge the forge never made, so that `task take` can stop (task_take);
-# the watch's own calls go on all the same.
+# the watch's own calls go on all the same. With BEHIND_KEEP set, as `task
+# take` sets it, a line whose take failed stays, so that the take is made
+# again once what stopped it is settled; the watch drops it, as the forge is
+# asked again once the pull request is behind again.
 #   behind_take <space> <card ID, in upper case> <the task's folder> <the card's .update file> [<URL>]
 behind_take() {
   local space=$1 card=$2 tdir=$3 file=$4 only=${5:-} kind url repo noted rest line list=()
@@ -263,7 +270,6 @@ behind_take() {
     if [ "$remote" = "$noted" ]; then
       if [ -n "$only" ]; then
         say "$card in '$space': $FORGE_NAME has not made its merge into $PULL_NAME yet, so the worktree takes it at a later pass"
-        left=1
       else
         behind_note "$file" "$url" || true
       fi
@@ -275,7 +281,7 @@ behind_take() {
     elif [ "$old" = "$noted" ]; then
       if ! git -C "$wt" merge -q --ff-only "$remote" </dev/null >/dev/null 2>&1; then
         say "$card in '$space': could not take $FORGE_NAME's merge into $PULL_NAME into the worktree $wt, so it is left as it was"
-        behind_note "$file" "$url" || true
+        [ -n "$BEHIND_KEEP" ] || behind_note "$file" "$url" || true
         left=1
         continue
       fi
@@ -290,7 +296,7 @@ behind_take() {
         else
           say "$card in '$space': could not take $FORGE_NAME's merge into $PULL_NAME into the worktree $wt, so it was left as it was: $(printf '%s' "$err" | sed -n '/[^[:space:]]/{p;q;}')"
         fi
-        behind_note "$file" "$url" || true
+        [ -n "$BEHIND_KEEP" ] || behind_note "$file" "$url" || true
         left=1
         continue
       fi
@@ -298,6 +304,8 @@ behind_take() {
     else
       say "$card in '$space': the worktree $wt no longer holds ${noted:0:12}, the head of $PULL_NAME when $FORGE_NAME was asked to bring it up to date, so it is left as it is"
       left=1
+      [ -n "$BEHIND_KEEP" ] || behind_note "$file" "$url" || true
+      continue
     fi
     behind_note "$file" "$url" || true
   done
@@ -313,10 +321,13 @@ behind_take() {
 # has not taken yet. It is the agent's own call, from the tab where it is at
 # work, so the agent counts as not at work here (BEHIND_AGENT). Each take
 # waits BEHIND_WAIT seconds at most for a merge the forge has not made yet,
-# as the watch's does straight after the update (behind_take). It says when
-# there is nothing to take, and stops, saying why, when a worktree is left
-# without the forge's merge, as one with changes not committed, or with the
-# agent's own commits that conflict with the merge.
+# as the watch's does straight after the update (behind_take), and leaves one
+# the forge has still not made for a later take, keeping its line, since a
+# push from a worktree without it goes through. It says when there is nothing
+# to take, and stops, saying why, when a worktree is left without the forge's
+# merge, as one with changes not committed, or with the agent's own commits
+# that conflict with the merge, keeping the line (BEHIND_KEEP), so that the
+# take is made again once that is settled.
 #   task_take <space> <card>
 task_take() {
   local name=${1:-} card=${2:-} dir tdir file kind url repo rest wt before line list=() took=0 left=0
@@ -335,6 +346,7 @@ task_take() {
     wt=$tdir/$repo
     before=$(git -C "$wt" rev-parse -q --verify HEAD 2>/dev/null) || before=''
     BEHIND_AGENT=idle
+    BEHIND_KEEP=1
     behind_take "$name" "$card" "$tdir" "$file" "$url" || left=$((left + 1))
     [ "$(git -C "$wt" rev-parse -q --verify HEAD 2>/dev/null)" = "$before" ] || took=$((took + 1))
   done

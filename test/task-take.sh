@@ -101,6 +101,21 @@ case_task_take_says_there_is_nothing_to_take() {
   esac
   [ "$(git -C "$wt" rev-parse HEAD)" = "$head" ] || fail "moved a worktree that held the merge"
   [ ! -e "$(take_note)" ] || fail "kept the note of a merge the worktree holds: $(cat "$(take_note)")"
+  # A merge GitHub never made, though the watch asked: the take waits for it,
+  # then exits zero, as a push from the worktree goes through without it, and
+  # keeps the note for a later take, in case GitHub makes it after all.
+  stub_sleep
+  printf 'made %s api %s\n' "$API_PR" "$head" > "$(take_note)"
+  take
+  [ "$TAKE_CODE" = 0 ] || fail "with a merge GitHub never made, exited $TAKE_CODE: $TAKE_OUT"
+  case $TAKE_OUT in
+    *"GitHub has not made its merge into acme/api#7 yet"*'Nothing to take'*) ;;
+    *) fail "with a merge GitHub never made, did not say there was nothing to take: $TAKE_OUT" ;;
+  esac
+  [ -n "$(sleeps)" ] || fail "did not wait for the merge GitHub had not made"
+  grep -q "^made $API_PR api $head\$" "$(take_note)" 2>/dev/null ||
+    fail "dropped the note of a merge GitHub may still make: $(cat "$(take_note)" 2>/dev/null)"
+  [ "$(git -C "$wt" rev-parse HEAD)" = "$head" ] || fail "moved the worktree with no merge made"
 }
 
 # A worktree with changes that are not committed is left as it was, and the
@@ -126,6 +141,44 @@ case_task_take_stops_for_a_worktree_with_changes() {
   [ "$TAKE_CODE" = 0 ] || fail "with the change committed, exited $TAKE_CODE: $TAKE_OUT"
   [ "$(git -C "$wt" rev-parse HEAD^)" = "$(origin_at api feat/abc-1-x)" ] ||
     fail "the committed change is not on top of GitHub's merge: $TAKE_OUT"
+}
+
+# A commit of the agent's that conflicts with GitHub's merge stops the take,
+# which keeps the note, so that running it again stops the same way rather
+# than saying there is nothing to take; once the agent has settled it, by
+# taking GitHub's merge in itself, the take goes through and drops the note,
+# and a plain push goes through. Before this change, the first take dropped
+# the note, and the second said there was nothing to take while the push
+# was still refused.
+case_task_take_takes_up_again_after_a_conflict() {
+  take_demo
+  local wt=$T/abc-1-x/api d=$TMP/elsewhere out
+  rm -rf "$d"
+  git clone -q "$HOME/Dev/api.origin.git" "$d"
+  printf 'main\n' > "$d/clash.txt"
+  git -C "$d" add clash.txt
+  git -C "$d" commit -q -m 'clash on main'
+  git -C "$d" push -q origin main 2>/dev/null || fail "could not land clash.txt on main"
+  elsewhere_merge api feat/abc-1-x
+  printf 'mine\n' > "$wt/clash.txt"
+  git -C "$wt" add clash.txt
+  git -C "$wt" commit -q -m 'clash of mine'
+  local n
+  for n in 1 2; do
+    take
+    [ "$TAKE_CODE" != 0 ] || fail "take $n exited zero with a commit that conflicts: $TAKE_OUT"
+    case $TAKE_OUT in
+      *'conflicts in clash.txt'*'a push from them may be refused'*) ;;
+      *) fail "take $n did not say why it stopped: $TAKE_OUT" ;;
+    esac
+    [ "$(git -C "$wt" log -1 --format=%s)" = 'clash of mine' ] || fail "take $n moved the worktree"
+    [ -s "$(take_note)" ] || fail "take $n dropped the note of the merge it did not take"
+  done
+  git -C "$wt" merge -q -X ours -m 'settled' origin/feat/abc-1-x >/dev/null 2>&1 || fail "could not settle the conflict"
+  take
+  [ "$TAKE_CODE" = 0 ] || fail "once settled, exited $TAKE_CODE: $TAKE_OUT"
+  [ ! -e "$(take_note)" ] || fail "kept the note once settled: $(cat "$(take_note)")"
+  out=$(git -C "$wt" push -q 2>&1) || fail "a plain git push once settled failed: $out"
 }
 
 # After an update the worktree had not taken, a commit on top of the old
