@@ -1486,6 +1486,50 @@ case_stack_settles_with_the_lease_it_began_with() {
   ! rebasing "$W2" || fail "left a rebase under way"
 }
 
+# A rebase that `task restack` left to settle is pushed by itself, as task
+# handover pushes it (stack_push_settled), only once it is settled: while
+# it is under way, nothing is pushed and it is still held. Settled, it is
+# pushed with the lease noted when it began, not rebased again onto a newer
+# commit of the slice below, and the repo is recorded at the commit it was
+# rebased onto, held no more. When the branch has moved on GitHub since the
+# rebase began, GitHub refuses the push, and the commit pushed from
+# elsewhere stays, with the rebase still held.
+case_stack_pushes_a_settled_rebase_by_itself() {
+  stacked_demo
+  local out before onto settled
+  commit_in "$W2" two.txt
+  git -C "$W2" push -q -u origin "$B2"
+  commit_in "$W1" two.txt 'not what the slice above wrote'
+  git -C "$W1" push -q origin "$B1"
+  before=$(on_origin "$API" "$B2") onto=$(head_of "$W1")
+  out=$("$E" task restack demo ABC-102 2>&1) && fail "task restack exited zero at a conflict: $out"
+  rebasing "$W2" || fail "task restack did not leave the rebase under way: $out"
+  lib_call stack_push_settled demo ABC-102 api "$W2" && fail "stack_push_settled pushed a rebase still under way"
+  [ "$(on_origin "$API" "$B2")" = "$before" ] || fail "pushed a rebase still under way"
+  printf 'both\n' > "$W2/two.txt"
+  git -C "$W2" add two.txt
+  GIT_EDITOR=true git -C "$W2" rebase --continue >/dev/null 2>&1 || fail "could not settle the rebase"
+  settled=$(head_of "$W2")
+  # The slice below moves on meanwhile, which the push leaves for task restack.
+  commit_in "$W1" more.txt 'more of the slice below'
+  git -C "$W1" push -q origin "$B1"
+  lib_call stack_push_settled demo ABC-102 api "$W2" || fail "stack_push_settled exited non-zero once the rebase was settled"
+  [ "$(on_origin "$API" "$B2")" = "$settled" ] || fail "did not push the settled branch"
+  [ "$(head_of "$W2")" = "$settled" ] || fail "did not leave the settled branch as it was"
+  [ "$(store_q "select base || '|' || sha || '|' || coalesce(onto, '') || '|' || coalesce(lease, '') from stacks where card = 'ABC-102' and repo = 'api'")" = "$B1|$onto||" ] ||
+    fail "did not record the repo at the commit it was rebased onto, held no more: $(store_q "select * from stacks where card = 'ABC-102'")"
+  lib_call stack_push_settled demo ABC-102 api "$W2" && fail "stack_push_settled pushed a repo it holds no rebase of"
+
+  # Held again, at a lease GitHub's branch has moved past.
+  store_q "update stacks set onto = '$onto', lease = '$settled' where card = 'ABC-102' and repo = 'api'" >/dev/null
+  commit_on_origin "$API" "$B2" elsewhere.txt 'pushed from elsewhere'
+  before=$(on_origin "$API" "$B2")
+  lib_call stack_push_settled demo ABC-102 api "$W2" && fail "stack_push_settled pushed over a branch that moved on GitHub"
+  [ "$(on_origin "$API" "$B2")" = "$before" ] || fail "pushed over the commit pushed from elsewhere"
+  [ "$(store_q "select coalesce(onto, '') || '|' || coalesce(lease, '') from stacks where card = 'ABC-102' and repo = 'api'")" = "$onto|$settled" ] ||
+    fail "no longer holds the rebase it could not push: $(store_q "select * from stacks where card = 'ABC-102'")"
+}
+
 # A branch that has moved on GitHub since this machine last saw it is never
 # pushed over by the watch: the commit pushed from elsewhere stays on GitHub,
 # the worktree is left as it was, and the agent is woken. Here the watch has

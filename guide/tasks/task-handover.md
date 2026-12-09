@@ -53,7 +53,9 @@ On a machine with no name, both refuse the card and say to run `ocnus install`.
   Each worktree has to be on the task's branch and not locked, with no change that is not committed and no untracked file: commit them or remove them first, since only commits travel.
   Where origin has the card's branch, as once the pr step has pushed it and its pull requests are open, each worktree has to be at origin's commit, behind it or ahead of it: it refuses one whose branch on origin has commits it does not have, as once another machine pushed to it, which `git pull` brings in.
   A card in a [stack of slices](stacking-slices.md) goes with every slice of its stack, all or none, as [handing a stack over](#handing-a-stack-over) says.
-  It refuses a card whose rebase onto the slice below, which `task restack` began, is not pushed yet: settle it, and push it with `task restack`, first.
+  A rebase onto the slice below that `task restack` stopped at a conflict, and that has been settled but not pushed, travels: the handover pushes it to the card's branch on origin, with lease, as `task restack` would push it, and `--check` says so.
+  It refuses such a rebase when origin's branch has moved since the rebase began, naming the slice, since the push would lose what was pushed there: settle it with `task restack` on this machine first.
+  It refuses a rebase that `task restack` began and that is still under way, one onto the default branch, and one of a branch origin did not have when it began: settle it, and push it with `task restack`, first.
   It refuses a card with no task on this machine, or with more than one.
   It names each problem it finds, in each worktree, and changes nothing.
 - **It puts the card's agent away first**, as [`task close`](task-close.md) does: it waits for the agent's turn to end, however long that takes, ends its Claude Code session with `/exit`, and closes its tab, the one named after the card, or the task's for a card in its build phase.
@@ -64,6 +66,7 @@ On a machine with no name, both refuse the card and say to run `ocnus install`.
   A card that is parked, or whose tab is closed, has no agent to put away, and is handed over as it is.
   Run it in another terminal than the card's tab, where it would wait on its own turn.
 - **Then it pushes a build card's commits to origin**, under `refs/ocnus/wip/<branch>`, never under the branch's own name.
+  A settled rebase, as above, goes to the branch's own name first, with lease, and the task is checked again once it has.
   A worktree whose commits are all in its default branch has nothing to push.
   For a card waiting on its merge, the pr step has pushed the card's branch already, so only the commits made since go to the wip ref, and a worktree with none has nothing to push: origin's branch is left as it is.
   A wip ref an earlier hand-off left for a worktree with nothing to push is deleted from origin, and when it cannot be, the pickup deletes it.
@@ -253,7 +256,7 @@ ocnus task handover <space> <card> --tell-agent  # tell the card's agent to stop
   It holds each slice in Linear, records each slice's rows of the stacks tables and adds every slice's hand-offs in one go, with the merge of each slice below that has merged, before any tab opens, deletes each wip ref, opens each slice's tab and wakes ocnus's watch once.
   So no slice there waits on a slice below that has merged, as none did on the machine it came from.
 - **There, `task stack` shows each slice on the same slice below, with the same base in each repo**, as on the machine it came from, and ocnus's watch there keeps the stack lined up: a commit pushed to a slice's branch reaches each slice above it at its next pass.
-- **Some of a stack stays as it is, for now**: a rebase that `task restack` has not pushed yet is refused, the slices of the card that have not started stay held by the machine that approved them, and `task pickup --take` refuses a slice of a stack, as [taking a card from a machine that is lost](#taking-a-card-from-a-machine-that-is-lost) says.
+- **Some of a stack stays as it is, for now**: a rebase that `task restack` has not pushed yet is refused, but for one that is settled, which is pushed as [handing a card over](#handing-a-card-over) says, the slices of the card that have not started stay held by the machine that approved them, and `task pickup --take` refuses a slice of a stack, as [taking a card from a machine that is lost](#taking-a-card-from-a-machine-that-is-lost) says.
 
 ## Taking a card from a machine that is lost
 

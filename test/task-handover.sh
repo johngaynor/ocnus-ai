@@ -2276,6 +2276,96 @@ case_pickup_of_a_slice_picks_up_the_whole_stack() {
     fail "B's pass did not bring ABC-122's change into ABC-123: $out"
 }
 
+# The stack of stack_handover_demo, with ABC-122's rebase onto a commit
+# pushed to ABC-121's branch since, which conflicts, left to settle by task
+# restack and then settled, but not pushed: SA2 sits beside origin's S2, at
+# SETTLED, rebased onto ONTO, ABC-121's new commit, and the stacks table
+# holds the rebase, with LEASE, the commit origin's S2 was at when it began.
+settled_stack_demo() {
+  local out
+  stack_handover_demo
+  printf 'not what the second slice wrote\n' > "$SA1/two.txt"
+  git -C "$SA1" add two.txt
+  git -C "$SA1" commit -q -m 'feat: two.txt in the first slice' || fail "could not commit in $SA1"
+  git -C "$SA1" push -q origin "$S1" || fail "could not push $S1"
+  ONTO=$(head_of "$SA1") LEASE=$(head_of "$ORIGIN" "refs/heads/$S2")
+  out=$("$E" task restack demo ABC-122 2>&1) && fail "task restack exited zero at a conflict: $out"
+  [ "$(a_q "select onto || ' ' || lease from stacks where card = 'ABC-122'")" = "$ONTO $LEASE" ] ||
+    fail "task restack did not hold the rebase left to settle: $out"
+  printf 'both\n' > "$SA2/two.txt"
+  git -C "$SA2" add two.txt
+  GIT_EDITOR=true git -C "$SA2" rebase --continue >/dev/null 2>&1 || fail "could not settle the rebase"
+  SETTLED=$(head_of "$SA2")
+  : > "$TMP/hc-calls.log"; : > "$TMP/herdr-calls.log"
+}
+
+# A slice whose rebase task restack left to settle, settled but not pushed,
+# travels at its rebased commits: --check says the stack can go, and that
+# the rebase is pushed as it is handed over; the handover pushes it to
+# origin's branch, with lease, before it writes anything in Linear, so that
+# the slice's pull request shows it, and its attachment names that commit,
+# on origin, with the stack's row at the commit it was rebased onto and no
+# rebase held. B's pickup makes its worktree at that commit, with no rebase
+# held.
+case_handover_pushes_a_settled_rebase_with_its_stack() {
+  settled_stack_demo
+  local out
+  out=$("$E" task handover demo ABC-121 --check 2>&1) || fail "--check exited non-zero: $out"
+  case $out in
+    'ABC-121 can be handed over now, with the rest of its stack'*"  rebase    ABC-122's rebase onto the slice below in api, which task restack left to settle and which is settled, is pushed to its branch on origin, with lease, as the stack is handed over") ;;
+    *) fail "--check does not say the stack can go, with the settled rebase pushed: $out" ;;
+  esac
+  out=$("$E" task handover demo ABC-121 2>&1) || fail "task handover exited non-zero: $out"
+  case $out in
+    *"api: pushed ABC-122's rebase onto the slice below, which task restack left to settle and which is settled, to its branch on origin, with lease"*'Handed over ABC-121'*'Handed over ABC-122'*'Handed over ABC-123'*) ;;
+    *) fail "did not say it pushed the settled rebase, then handed the stack over: $out" ;;
+  esac
+  [ "$(head_of "$ORIGIN" "refs/heads/$S2")" = "$SETTLED" ] || fail "origin's $S2 is not at the settled rebase: $out"
+  [ "$(jq -c '[.repos[0].head, .repos[0].onOrigin, .repos[0].wip, (.stack.rows[0] | [.sha, .onto, .lease])]' <<< "$(kept_of ABC-122)")" = \
+    "[\"$SETTLED\",true,false,[\"$ONTO\",null,null]]" ] ||
+    fail "ABC-122's attachment does not name the settled commit on origin, with the row at the commit it was rebased onto and nothing held: $(kept_of ABC-122)"
+  agent_stub claude
+  out=$(as_b task pickup demo ABC-122 2>&1) || fail "task pickup exited non-zero: $out"
+  [ "$(head_of "$SB2" 2>&1)" = "$SETTLED" ] || fail "B's worktree of ABC-122 is not at the settled rebase: $(git -C "$SB2" log --oneline -3 2>&1)"
+  [ "$(b_q "select sha || '|' || coalesce(onto, '') || '|' || coalesce(lease, '') from stacks where card = 'ABC-122'")" = "$ONTO||" ] ||
+    fail "B holds a rebase of ABC-122, or has it at another commit: $(b_q "select * from stacks where card = 'ABC-122'")"
+}
+
+# When origin's branch has moved since task restack began the rebase that
+# was settled, no slice of the stack is handed over: the handover is
+# refused before any session is put away, naming the slice, the repo and
+# why, with nothing pushed or written in Linear, and --check refuses the
+# stack the same way, without saying the rebase is pushed.
+case_handover_refuses_a_settled_rebase_origin_has_moved_past() {
+  settled_stack_demo
+  local out moved
+  git clone -q "$ORIGIN" "$TMP/elsewhere"
+  git -C "$TMP/elsewhere" checkout -q "$S2"
+  commit_in "$TMP/elsewhere" elsewhere.txt 'pushed from elsewhere'
+  git -C "$TMP/elsewhere" push -q origin "$S2" || fail "could not push to $S2"
+  moved=$(head_of "$TMP/elsewhere")
+  rm -f "$TMP/curl-calls.log"
+  out=$("$E" task handover demo ABC-123 2>&1) && fail "task handover exited zero with origin's branch moved: $out"
+  case $out in
+    *"ABC-122's task, tasks/abc-122-second-slice, cannot be handed over as it is:"*"api: its rebase onto the slice below, which task restack began and which is settled, cannot be pushed, as origin's branch $S2 has moved since the rebase began"*"ocnus task restack demo ABC-122"*'ABC-123 is in a stack of slices with ABC-121 and ABC-122, which is handed over whole, so no slice of it was handed over. Nothing was changed.') ;;
+    *) fail "did not refuse the stack, naming ABC-122 and why: $out" ;;
+  esac
+  [ "$(head_of "$ORIGIN" "refs/heads/$S2")" = "$moved" ] || fail "pushed over the commit pushed from elsewhere"
+  [ "$(head_of "$SA2")" = "$SETTLED" ] || fail "did not leave the settled rebase as it was"
+  [ -z "$(attachments_sent)" ] || fail "wrote in Linear: $(attachments_sent)"
+  [ -z "$(origin_refs refs/ocnus)" ] || fail "pushed a wip ref: $(origin_refs refs/ocnus)"
+  [ -z "$(sends)" ] || fail "put a session away: $(sends)"
+  [ "$(a_q "select onto || ' ' || lease from stacks where card = 'ABC-122'")" = "$ONTO $LEASE" ] ||
+    fail "no longer holds the rebase: $(a_q "select * from stacks where card = 'ABC-122'")"
+  out=$("$E" task handover demo ABC-123 --check 2>&1) || fail "--check exited non-zero: $out"
+  case $out in
+    'ABC-123 cannot be handed over now, nor can the rest of its stack'*"has moved since the rebase began"*) ;;
+    *) fail "--check does not refuse the stack: $out" ;;
+  esac
+  case $out in *'rebase    '*) fail "--check says the rebase is pushed: $out" ;; esac
+  true
+}
+
 # --- tasks: a run that takes a card over from one that ended ---------------
 
 # Run the case's copy of ocnus as machine C, or as machine D.
