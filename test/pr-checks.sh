@@ -137,10 +137,10 @@ case_main_requires_the_tests_check_on_an_up_to_date_branch() {
   [ "$got" = true ] || fail "the ruleset does not require the branch to be up to date with main: $got"
 }
 
-# The admin, and only the admin, may get past the rule, and does so on
-# purpose: by choosing to merge without waiting for it on a pull request, or
-# by pushing straight to main, as a release's version commit is pushed
-# (guide/releasing.md), which git shows as a bypass.
+# The admin, and only the admin, may get past the rule: on a pull request by
+# choosing to merge without waiting for it, and with a push straight to main,
+# as a release's version commit is pushed (guide/releasing.md), which goes
+# through unasked, git only printing that it bypassed the rule.
 case_main_lets_the_admin_alone_bypass_the_check() {
   local got
   # 5 is the repository role admin.

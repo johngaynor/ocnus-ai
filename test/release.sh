@@ -251,11 +251,12 @@ case_publish_workflow_fetches_history_and_tags() {
     fail "the publish job's checkout does not set fetch-depth: 0"
 }
 
-# The workflow tests nothing itself: what reaches main has passed the tests
-# check of its pull request on a branch up to date with main, which the
-# ruleset in .github/rulesets/main.json requires (test/pr-checks.sh), and the
-# admin runs the tests before a release's version commit, as
-# guide/releasing.md says. So the publish job is its only job, and it waits
+# The workflow tests nothing itself: what a pull request lands on main has
+# passed its tests check on a branch up to date with main, which the ruleset
+# in .github/rulesets/main.json requires (test/pr-checks.sh). A commit the
+# admin pushes straight to main goes past the ruleset untested, so the admin
+# runs the tests before a release's version commit, as guide/releasing.md
+# says. So the publish job is its only job, and it waits
 # for nothing.
 case_publish_workflow_runs_no_tests_of_its_own() {
   [ "$(workflow_block jobs: | grep -E '^  [^[:space:]]')" = '  publish:' ] ||

@@ -27,10 +27,12 @@ concurrency:
   queue: max
 
 jobs:
-  # No tests run here. What reaches main has passed the tests check of its
-  # pull request on a branch up to date with main, which the ruleset in
-  # .github/rulesets/main.json requires, and the admin runs the tests before
-  # pushing a release's version commit past it (guide/releasing.md).
+  # No tests run here. What a pull request lands on main has passed its tests
+  # check on a branch up to date with main, which the ruleset in
+  # .github/rulesets/main.json requires. A commit the admin pushes straight
+  # to main goes past the ruleset and is published untested, so the admin
+  # runs the tests before pushing a release's version commit
+  # (guide/releasing.md).
   publish:
     runs-on: ubuntu-latest
     permissions:

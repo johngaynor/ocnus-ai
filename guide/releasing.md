@@ -66,7 +66,8 @@ To try one once, without changing the channel, run `ocnus update --next`.
 In `publish.yml`, the merge build's `npm publish` must keep `--tag next`.
 Without a tag npm refuses it, since a prerelease needs one; under `latest` it would reach every machine installed through npm on the `release` channel.
 `test/release.sh` pins the workflow's lines that decide what is published, when and under which tag, so an edit to them fails the tests until the tests change too.
-The workflow runs no tests of its own: what reaches `main` has passed the `tests` check of its pull request on a branch up to date with `main`, as [Pull request checks](pull-request-checks.md) says.
+The workflow runs no tests of its own: what a pull request lands on `main` has passed its `tests` check on a branch up to date with `main`, as [Pull request checks](pull-request-checks.md) says.
+A commit the admin pushes straight to `main`, past the ruleset, such as a release's version commit, is published untested, so the `npm test` before `npm version` is the only test it gets.
 
 Runs wait their turn, so every push gets a merge build of its own.
 A merge build is never published over a newer one: when `next` is already on a merge build that contains the run's commit, the run fails without publishing (`.github/scripts/next-moves-forward.sh`).
