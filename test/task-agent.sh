@@ -64,33 +64,34 @@ case_task_new_needs_jq_only_for_a_settings_file() {
 
 # --- tasks: the rules hook --------------------------------------------------
 
-# The agent's settings hold the rules hook (rules.sh), one PreToolUse hook
-# on every tool, and its command, run by a shell as Claude Code runs it with
-# the tool call on stdin, denies a merge.
+# The agent's settings hold the rules hook (rules.sh), the first of its two
+# PreToolUse hooks on every tool, before the turn hook's (turns.sh), and its
+# command, run by a shell as Claude Code runs it with the tool call on stdin,
+# denies a merge.
 case_task_new_gives_the_agent_the_rules_hook() {
   card_demo
   local settings cmd out
   "$E" task new demo ABC-122 >/dev/null 2>"$TMP/err" || fail "task new exited non-zero: $(cat "$TMP/err")"
   settings=$(tab_argv | jq -r '.[] | select(startswith("--settings=")) | ltrimstr("--settings=")')
   jq -e 'type == "object"' <<< "$settings" >/dev/null 2>&1 || fail "the agent's settings are not one JSON object: $settings"
-  cmd=$(jq -r '.hooks.PreToolUse | if length == 1 and .[0].matcher == "*" and (.[0].hooks | length) == 1
+  cmd=$(jq -r '.hooks.PreToolUse | if length == 2 and all(.[]; .matcher == "*" and (.hooks | length) == 1)
     then .[0].hooks[0].command else empty end' <<< "$settings" 2>/dev/null)
-  [ -n "$cmd" ] || { fail "the agent has no one PreToolUse hook on every tool: $settings"; return; }
+  [ -n "$cmd" ] || { fail "the agent has not two PreToolUse hooks on every tool: $settings"; return; }
   out=$(printf '%s' '{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"gh pr merge 1"}}' |
     sh -c "$cmd" 2>&1) || fail "the hook's command exited non-zero: $out"
   [ "$(jq -r '.hookSpecificOutput.permissionDecision' <<< "$out" 2>/dev/null)" = deny ] ||
     fail "the hook's command did not deny gh pr merge 1: $out"
 }
 
-# On a machine without perl, the agent starts without the rules hook, and
-# with the rest of its settings as they are.
+# On a machine without perl, the agent starts without the rules hook and the
+# turn hooks, which perl runs, and with the rest of its settings as they are.
 case_task_new_starts_without_the_rules_hook_with_no_perl() {
   card_demo
   hide_cmd perl
   "$E" task new demo ABC-122 >/dev/null 2>"$TMP/err" || fail "task new exited non-zero with no perl: $(cat "$TMP/err")"
   [ "$(tab_argv | jq -r '.[] | select(startswith("--settings=")) | ltrimstr("--settings=")' | jq -c .)" = \
-    "$(usage_settings demo ABC-122 write-up subscription | sed 's/^--settings=//' | jq -c 'del(.hooks.PreToolUse)')" ] ||
-    fail "the agent did not start with its settings but the rules hook: $(tab_argv)"
+    "$(usage_settings demo ABC-122 write-up subscription | sed 's/^--settings=//' | jq -c 'del(.hooks.PreToolUse, .hooks.SessionStart, .hooks.UserPromptSubmit, .hooks.Stop, .hooks.StopFailure)')" ] ||
+    fail "the agent did not start with its settings but the rules hook and the turn hooks: $(tab_argv)"
 }
 
 # --- tasks: the agent in the task's tab -------------------------------------

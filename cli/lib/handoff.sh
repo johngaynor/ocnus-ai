@@ -464,7 +464,12 @@ task_handoff() {
   #     that said so has gone (handoff_move). sdlc-quick's approval of a
   #     quick card, quick done with start next, moves it the same way: it has
   #     no sub-issues. Each card goes by its own team's map for approved,
-  #     when it has one, and to the status above when it has none.
+  #     when it has one, and to the status above when it has none. Before
+  #     breakdown's moves, each open sub-issue is held for this machine in
+  #     Linear (holder_approve, in linear-holder.sh), so that none is in Todo
+  #     with no machine holding it; the card itself is held at the end, as at
+  #     any hand-off. Each sub-issue left without that hold is added to the
+  #     row's flags as a card not moved is, before them.
   #   - The build step has handed off done, or the review step has handed on
   #     to pr: built and reviewed. Only a team's map moves a card then
   #     (moves.sh), so the card moves only when its team maps the move, and
@@ -496,6 +501,10 @@ task_handoff() {
   # does the pr step's wait for the pull request below, which ocnus's watch
   # brings back once that one opens.
   if [ "$status" = done ] && [ "$next" = start ] && { [ "$step" = breakdown ] || [ "$step" = quick ]; }; then
+    if [ "$step" = breakdown ]; then
+      holder_approve "$card" >&2
+      handoff_keep "$id" "$HOLDER_UNHELD" 'which sub-issues were not held for this machine'
+    fi
     handoff_move "$card" approved "$id"
   elif [ "$status" = done ] && [ "$next" = merged ] && in_list "$step" "$CLOSED_STEPS"; then
     local session=write-up to=completed
@@ -589,11 +598,21 @@ handoff_move() {
     [[ $line =~ $NOT_MOVED_RE ]] || continue
     kept=${kept:+$kept; }$(plain_note "$line")
   done <<< "$moves"
+  handoff_keep "$id" "$kept" 'which cards were not moved'
+}
+
+# Add the text $2 to the flags of the row whose id is $1, after any there,
+# `; ` between them, so that `task log` shows it under the row once the tab
+# that said it has gone, or say on stderr that it could not, naming what the
+# text says as $3. Nothing, when the text is empty.
+#   handoff_keep <the row's id> <the text> <what it says>
+handoff_keep() {
+  local id=$1 kept=$2
   # The id is this row's, from sqlite3 itself; anything else is not used.
-  case $id in '' | *[!0-9]*) kept='' ;; esac
+  case $id in '' | *[!0-9]*) return 0 ;; esac
   [ -z "$kept" ] ||
     store "$STORE" "update handoffs set flags = coalesce(flags || '; ', '') || $(sql_str "$kept") where id = $id;" ||
-    printf 'could not add to the hand-off which cards were not moved, so task log does not show them\n' >&2
+    printf 'could not add to the hand-off %s, so task log does not show them\n' "$3" >&2
 }
 
 # Once every pull request for a card has merged and that is recorded, by
@@ -850,10 +869,11 @@ log_read() {
 }
 
 # The steps a card can stand on, in the order a card goes through them: the
-# eight that the Step counts section in Herdr lists, and the card list draws
-# a box for. merged is not one of them: a card whose pull requests have
-# merged stands on no step.
-COUNT_STEPS='define plan breakdown start refresh build review pr'
+# nine that the Step counts section in Herdr lists, and the card list draws
+# a box for, research first, in front of define, since a card that is
+# researched is researched before it is defined. merged is not one of them:
+# a card whose pull requests have merged stands on no step.
+COUNT_STEPS='research define plan breakdown start refresh build review pr'
 
 # SQL for the step a card stands on, from the columns of its latest hand-off:
 # the step that comes next when that hand-off is done, with setup, start's
@@ -886,8 +906,9 @@ stand_sql() {
 #     whatever the agent of its write-up phase is doing
 #   - needs-human  its agent is blocked on a prompt in its tab
 #   - stuck        its agent has any other state, as the log says it: it hit
-#                  an error, stopped without handing off or is not running,
-#                  or a pull request of the card's is closed, in conflict or
+#                  an error, stopped without handing off, is not running or
+#                  is still working 10 minutes after it asked, or a pull
+#                  request of the card's is closed, in conflict or
 #                  unwatched; or its step failed
 #   - ready        it waits on the human at pr, and ocnus's watch says its
 #                  pull requests are ready to merge (the agents table's ready)
@@ -1039,7 +1060,7 @@ cards_sql() {
 # plain list says after where the card stands, as `, out of date`;
 # the card it is built on, below, the slice below a stacked slice and null
 # for any other card (stack_below_sql, in stack.sh), which the card list
-# draws its row under; and then counts: the eight steps in order, each with
+# draws its row under; and then counts: the nine steps in order, each with
 # how many cards stand on it, a mark for each card and its text (counts_sql).
 # With all 1, as `task log --all` lists the space: each card's line starts
 # with the space's name, and with no card it prints nothing.

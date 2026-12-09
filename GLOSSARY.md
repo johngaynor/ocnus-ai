@@ -175,6 +175,7 @@ With **stacking** on, the `"stack"` setting, the slice below stops holding a sli
 A slice the slice below needs, which the slice needs too, holds it no more either once it has passed its review step, since the slice below's branch holds its work.
 A **stacked slice** is one that started so: its task's branch was cut from the slice below's branch, and its pull request goes into that branch, which moves into the default branch once the one below has merged.
 Where the repo lets GitHub stack pull requests, ocnus's watch puts that pull request in a **stack on GitHub** with the slice below's, and GitHub moves it into the default branch; elsewhere ocnus's watch moves it.
+On GitLab, which makes no stacks of merge requests that ocnus can link, ocnus's watch moves each stacked slice's merge request.
 A stack on GitHub is one line of pull requests, so of two slices on one slice below, only one is in its stack, and ocnus's watch moves the other.
 The **bottom slice** of a stack on GitHub is the slice whose pull request there goes into the default branch: it is not stacked, but its branch is brought up to date with the default branch by a rebase, as a stack on GitHub merges only while each branch in it sits on the newest commit of the one below.
 Its **base**, in each repo, is the branch its branch sits on, which `ocnus task stack` names: the slice below's branch, or the default branch once the slice has moved there.
@@ -253,12 +254,12 @@ brief of the card's agent, Conversation, which is the agent's own terminal,
 live, and the card's Trace. It is a view of the `needs-you` mod, not a mod of
 its own, and an agent, not a card, is what is opened: the card names which
 one.
+While a question of the card waits and its agent is not running, Conversation is the question alone, in place of the terminal.
 
 ## Trace
 
-A card's latest run on one timeline, step by step, as `task log <space>
-<card> --json` gives it in `trace`, and as the opened agent draws it, a row
-for each of the eight steps. Its time is laid out in stretches, and each step
+A card's latest run on one timeline, step by step, as `task log <space> <card> --json` gives it in `trace`, and as the opened agent draws it, a row for each of the nine steps, from research to pr.
+Its time is laid out in stretches, and each step
 has its passes:
 
 - **A pass** is one time the card was in a step: its hand-offs of that step

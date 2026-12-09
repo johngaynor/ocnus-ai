@@ -136,7 +136,7 @@ HANDOVER_USAGE='usage: ocnus task handover <space> <card>'
 # A commit's full name, as git gives it, SHA-1 or SHA-256: each digit
 # spelled out, since a range lets other characters through in some locales.
 HANDOVER_COMMIT_RE='^[0123456789abcdef]{40}([0123456789abcdef]{24})?$'
-PICKUP_USAGE='usage: ocnus task pickup <space> <card> [--take]'
+PICKUP_USAGE='usage: ocnus task pickup <space> <card> [--take] [--no-focus]'
 
 # Whether the card's latest row here is the one a handover recorded: the
 # card was handed over, and this machine leaves it alone until it is picked
@@ -196,13 +196,26 @@ handover_state() {
     HANDOVER_WHY="$card has ended: its work has merged, or it was closed, so there is nothing to hand over (see: ocnus task log $name $card)."
     return 1
   fi
-  case "$HANDOVER_STEP $HANDOVER_STATUS $HANDOVER_NEXT" in
-    'breakdown done start' | 'quick done start' | 'start needs-human '* | 'start answered '*)
-      HANDOVER_WHY="$card is approved and its build phase has not started, so it is not handed over: task handover hands over a card in its write-up phase, or in its build phase once its task is started. Start it here with: ocnus task start $name $card."
-      return 1
-      ;;
-  esac
+  if approved_unstarted "$HANDOVER_STEP" "$HANDOVER_STATUS" "$HANDOVER_NEXT"; then
+    HANDOVER_WHY="$card is approved and its build phase has not started, so it is not handed over: task handover hands over a card in its write-up phase, or in its build phase once its task is started. Start it here with: ocnus task start $name $card."
+    return 1
+  fi
   HANDOVER_KIND=$(close_kind "$name" "$card")
+}
+
+# Whether a card whose latest hand-off is at the step $1, with the status $2
+# and the next step $3, is approved and its build phase has not started: its
+# approval, at breakdown or at the quick step, or the question the chain
+# asks of a card it did not start (chain_ask, in chain.sh) and its answer.
+# Such a card has no task to carry, so task handover refuses it, and a
+# machine that takes it from one that is lost holds it with its hand-offs
+# and opens no tab, for task start or the chain to start (task_pickup).
+#   approved_unstarted <step> <status> <next, or empty>
+approved_unstarted() {
+  case "$1 $2 ${3:-}" in
+    'breakdown done start' | 'quick done start' | 'start needs-human '* | 'start answered '*) return 0 ;;
+  esac
+  return 1
 }
 
 # The phase a kind of session is of, as a handover names it.
@@ -537,14 +550,21 @@ task_handover() {
 # make a research or build card's task again, write the attachment as held
 # by this machine and read it back, add the rows of the log this machine
 # does not have, delete a build card's wip refs from origin, and open the
-# card's tab with a fresh agent.
+# card's tab with a fresh agent. A card approved whose build phase has not
+# started, which only --take reaches, since task handover refuses it, gets no
+# task and no tab: task start, or the chain here, starts it.
 task_pickup() {
   local name='' card='' take=0 a dir me meta from released took at log back n=0 held
   local kind='' task='' tdir='' folder='' tab='' repo='' repos=() sep=$'\x1f' wips='[]' branch='' i=0 got=''
   local rname='' rbranch='' rwip='' rhead='' ron='' path='' found='' names=() wipped=() heads=() ons=() gone=() keep=() onany=0 out='' rc=0
+  local astep='' astatus='' anext=''
   for a in "$@"; do
     case $a in
       --take) take=1 ;;
+      # The card's tab opens without Herdr showing it, as task new
+      # --no-focus opens one (open_agent_tab), as the card list runs it
+      # while the Dashboard shows.
+      --no-focus) AGENT_FOCUS=0 ;;
       -*) die "unknown option for task pickup: $a. $PICKUP_USAGE" ;;
       *)
         if [ -z "$name" ]; then name=$a
@@ -602,14 +622,24 @@ task_pickup() {
     machine_valid "$from" || from=$me
   fi
 
-  # A card in its build phase, whose attachment names the repos of its task,
-  # as its handover wrote them: a write-up or research card's names none.
-  # Else a research card, whose latest start, the new row task new recorded,
-  # names research next, as close_kind reads it once the log is here, since
-  # a build card's latest start names define or quick.
+  # A card approved whose build phase has not started (approved_unstarted),
+  # as one taken from a machine that is lost once it approved it, has no
+  # task to make and no agent to start: it is held here with its hand-offs,
+  # and no tab opens, so that task start, or the chain here, starts it as it
+  # starts any card this machine holds. Its log may be empty, as the
+  # approval leaves a sub-issue's (holder_approve, in linear-holder.sh).
+  # Else a card in its build phase, whose attachment names the repos of its
+  # task, as its handover wrote them: a write-up or research card's names
+  # none. Else a research card, whose latest start, the new row task new
+  # recorded, names research next, as close_kind reads it once the log is
+  # here, since a build card's latest start names define or quick.
   wips=$(printf '%s' "$meta" | jq -c '.repos // [] | if type == "array" then . else error("not a list") end' 2>/dev/null) ||
     die "$card's attachment in Linear holds repos ocnus cannot read. Look at $card in Linear. Nothing was changed."
-  if [ "$wips" != '[]' ]; then
+  IFS=$sep read -r astep astatus anext <<< "$(printf '%s' "$meta" |
+    jq -r '[.step, .status, .next] | map(. // "" | tostring) | join("\u001f")' 2>/dev/null)"
+  if approved_unstarted "$astep" "$astatus" "$anext"; then
+    kind=approved
+  elif [ "$wips" != '[]' ]; then
     kind=build
   else
     kind=$(printf '%s' "$log" | jq -r '[.[] | select(.step == "new")] | last | .next // ""' 2>/dev/null) || kind=''
@@ -813,6 +843,14 @@ task_pickup() {
         say "  note      could not delete refs/ocnus/wip/$branch on origin in ${names[$i]} (git says why above). Its commits are on $branch here, so delete it yourself with: git -C ${repos[$i]} push origin :refs/ocnus/wip/$branch"
       fi
     done
+  fi
+
+  # An approved card waits for its start here, as it waited on the machine
+  # it came from: no tab, and the watch woken for its catch-up.
+  if [ "$kind" = approved ]; then
+    say "  note      $card is approved and its build phase has not started, so no tab was opened. Start it here with: ocnus task start $name $card. With the chain on, ocnus's watch here starts it once it is ready."
+    merges_wake
+    return 0
   fi
 
   # The tab, as task new opens it, with a fresh agent that carries the card

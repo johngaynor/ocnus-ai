@@ -1099,3 +1099,155 @@ options: merged | stop here' 2>&1) || fail "the pr hand-off exited non-zero: $ou
   [ "$(jq -c '.repos' <<< "$(held)")" = "[{\"repo\":\"api\",\"branch\":\"feat/abc-122-x\",\"head\":\"$head\",\"wip\":false,\"onOrigin\":true}]" ] ||
     fail "the attachment does not name api on origin's branch: $(held)"
 }
+
+# --- the approval holds the card's sub-issues --------------------------------
+
+# The sub-issues of ABC-122 that the stand-in Linear of holder_demo has:
+# ABC-123 and ABC-124, open with no attachment, ABC-125, canceled, and
+# ABC-126, which mac-b holds as b_approval has it.
+four_slices() {
+  sliced_card_answer ABC-122 '{"ABC-123":"Backlog","ABC-124":"Backlog","ABC-125":"Canceled","ABC-126":"Backlog"}' \
+    > "$TMP/linear/card.json"
+  b_approval > "$TMP/linear/attachment-ABC-126.json"
+}
+# Have the stand-in Linear answer the approval's move from its $1th call on:
+# its question, for ABC-122 in Backlog with the sub-issues $2, a JSON list
+# of move_card's, then a change to Todo for each of the $3 cards that move.
+#   approval_moves <its first call> <the sub-issues> <how many move>
+approval_moves() {
+  local n=$1 i=0
+  move_answer ABC-122 Backlog '' "$2" > "$TMP/linear/$n.json"
+  while [ "$i" -lt "$3" ]; do
+    i=$((i + 1))
+    moved_answer Todo > "$TMP/linear/$((n + i)).json"
+  done
+}
+# The metadata of the attachment the stand-in Linear keeps for the card $1,
+# as JSON, or nothing.
+held_of() { cat "$TMP/linear/attachment-$1.json" 2>/dev/null; }
+# The flags of ABC-122's approval, as task log shows them under it.
+approval_flags() { q "select coalesce(flags, '') from handoffs where card = 'ABC-122' and step = 'breakdown'"; }
+
+# Breakdown's approval on mac-a holds each open sub-issue of ABC-122 for
+# mac-a in Linear, at the approval, with no repos and an empty log, before
+# any of them moves to Todo, so that none is in Todo with no machine holding
+# it. The canceled one is not written, nor is one that another machine holds
+# already, which a note names, as the approval's flags do. ABC-122 itself is
+# held by mac-a at the approval, as at any hand-off. Before this card, a
+# sub-issue had no attachment until it started.
+case_handoff_holds_each_open_sub_issue_at_the_approval() {
+  holder_demo
+  local out card last_write first_change
+  four_slices
+  # Calls 1 to 4 read the sub-issues and their attachments and write two.
+  approval_moves 5 "[$(move_card ABC-123 Backlog),$(move_card ABC-124 Backlog),$(move_card ABC-125 Canceled),$(move_card ABC-126 Backlog)]" 4
+  out=$(hand "$APPROVE_BLOCK" 2>"$TMP/err") || fail "the approval exited non-zero: $(cat "$TMP/err")"
+  [ "$out" = "$APPROVE_BLOCK" ] || fail "did not print the block alone: $out"
+  for card in ABC-123 ABC-124; do
+    [ "$(jq -c '[.machine, .released, .step, .status, .next, .repos, .log]' <<< "$(held_of "$card")")" = \
+      '["mac-a",false,"breakdown","done","start",[],"[]"]' ] ||
+      fail "Linear does not have $card held by mac-a at the approval: $(held_of "$card")"
+  done
+  [ "$(attachments_sent | jq -r '.issueId + " " + .title + " " + .subtitle' | sed -n 1,2p)" = \
+    'ABC-123 ocnus: held by mac-a breakdown done, then start
+ABC-124 ocnus: held by mac-a breakdown done, then start' ] ||
+    fail "did not write each open sub-issue's attachment as held by mac-a at the approval: $(attachments_sent)"
+  [ -z "$(held_of ABC-125)" ] || fail "wrote the canceled sub-issue's attachment: $(held_of ABC-125)"
+  [ "$(held_of ABC-126)" = "$(b_approval)" ] || fail "changed the attachment mac-b wrote: $(held_of ABC-126)"
+  [ "$(attachments_sent | jq -r .issueId | paste -sd ' ' -)" = 'ABC-123 ABC-124 ABC-122' ] ||
+    fail "did not write the open sub-issues', then the card's, alone: $(attachments_sent)"
+  last_write=$(grep -n attachmentCreate "$TMP/curl-calls.log" | sed -n 2p | cut -d: -f1)
+  first_change=$(grep -n issueUpdate "$TMP/curl-calls.log" | head -n 1 | cut -d: -f1)
+  [ -n "$first_change" ] && [ "${last_write:-999}" -lt "$first_change" ] ||
+    fail "did not hold the sub-issues before the move: $(curl_calls)"
+  [ "$(changes_sent | grep -c '')" = 4 ] || fail "did not move the card and its three open sub-issues: $(changes_sent)"
+  [ "$(jq -c '[.machine, .released, .step, .status, .next]' <<< "$(held)")" = '["mac-a",false,"breakdown","done","start"]' ] ||
+    fail "Linear does not have ABC-122 held by mac-a at the approval: $(held)"
+  case $(cat "$TMP/err") in
+    *'note      ABC-126 was not held for mac-a in Linear: mac-b holds it there, so its attachment was left as it is'*) ;;
+    *) fail "did not note that mac-b holds ABC-126: $(cat "$TMP/err")" ;;
+  esac
+  [ "$(approval_flags)" = 'ABC-126 was not held for mac-a in Linear: mac-b holds it there, so its attachment was left as it is' ] ||
+    fail "the approval's flags do not name the sub-issue mac-b holds: $(approval_flags)"
+}
+
+# A quick card's approval, quick done with start next, holds the card for
+# mac-a in Linear, as any hand-off does, and asks Linear nothing of
+# sub-issues: a quick card has none.
+case_handoff_holds_a_quick_card_at_its_approval() {
+  holder_demo
+  local out
+  put 2026-01-01T10:00:00Z quick needs-human
+  put 2026-01-01T10:05:00Z quick answered '' 'approve'
+  out=$(hand 'step: quick
+status: done
+next: start
+summary: Approved on the quick path.' 2>"$TMP/err") || fail "the approval exited non-zero: $(cat "$TMP/err")"
+  [ "$(jq -c '[.machine, .released, .step, .status, .next]' <<< "$(held)")" = '["mac-a",false,"quick","done","start"]' ] ||
+    fail "Linear does not have ABC-122 held by mac-a at its approval: $(held)"
+  [ "$(attachments_sent | jq -r .issueId | paste -sd ' ' -)" = ABC-122 ] ||
+    fail "wrote an attachment but the card's: $(attachments_sent)"
+  ! grep -qF 'comments(' "$TMP/curl-calls.log" || fail "asked Linear for the card's sub-issues: $(curl_calls)"
+}
+
+# On a machine with no name, or no key, the approval asks Linear only what
+# its move asks, and writes no attachment, so the approval's own cases, in
+# test/handoff-approval.sh, which count every question, hold as they were.
+case_handoff_approval_holds_nothing_without_a_name_or_a_key() {
+  holder_demo
+  four_slices
+  rm -f "$HOME/.config/ocnus/machine"
+  approval_moves 1 "[$(move_card ABC-123 Backlog)]" 2
+  hand "$APPROVE_BLOCK" >/dev/null 2>"$TMP/err" || fail "the approval with no name exited non-zero: $(cat "$TMP/err")"
+  [ "$(curl_count)" = 3 ] || fail "asked Linear more than the move's questions with no name: $(curl_calls)"
+  [ -z "$(attachments_sent)" ] || fail "wrote an attachment with no name: $(attachments_sent)"
+  ! grep -qF 'comments(' "$TMP/curl-calls.log" || fail "asked Linear for the card's sub-issues with no name: $(curl_calls)"
+  machine_named mac-a
+  rm -f "$TMP/curl-calls.log"; linear_afresh
+  ( unset LINEAR_API_KEY; hand "$APPROVE_BLOCK" >/dev/null 2>&1 ) || fail "the approval with no key exited non-zero"
+  [ "$(curl_count)" = 0 ] || fail "asked Linear with no key: $(curl_calls)"
+  [ "$(q "select count(*) from handoffs where card = 'ABC-122' and step = 'breakdown'")" = 2 ] ||
+    fail "did not record each approval: $(q 'select step, status from handoffs')"
+}
+
+# When Linear cannot be asked for the card's sub-issues, the approval is
+# recorded and the cards are moved all the same, and a note says that
+# ABC-122's sub-issues were not held, as the approval's flags do. When
+# Linear refuses one sub-issue's write, the others are written, and the note
+# names that one alone. A sub-issue left so starts on any machine, as one
+# with no attachment does (test/task-chain.sh).
+case_handoff_approval_notes_each_sub_issue_it_could_not_hold() {
+  holder_demo
+  local subs
+  subs="[$(move_card ABC-123 Backlog),$(move_card ABC-124 Backlog)]"
+  sliced_card_answer ABC-122 '{"ABC-123":"Backlog","ABC-124":"Backlog"}' > "$TMP/linear/card.json"
+  echo '{"errors":[{"message":"Linear is down for maintenance"}]}' > "$TMP/linear/1.json"
+  approval_moves 2 "$subs" 3
+  hand "$APPROVE_BLOCK" >/dev/null 2>"$TMP/err" || fail "the approval exited non-zero when Linear could not be read: $(cat "$TMP/err")"
+  case $(cat "$TMP/err") in
+    *"note      ABC-122's sub-issues, if it has any, were not held for mac-a in Linear: Linear could not be asked for them: Linear answered with an error: Linear is down for maintenance"*) ;;
+    *) fail "did not note that ABC-122's sub-issues were not held: $(cat "$TMP/err")" ;;
+  esac
+  [ "$(approval_flags)" = "ABC-122's sub-issues, if it has any, were not held for mac-a in Linear: Linear could not be asked for them: Linear answered with an error: Linear is down for maintenance" ] ||
+    fail "the approval's flags do not say the sub-issues were not held: $(approval_flags)"
+  [ "$(changes_sent | grep -c '')" = 3 ] || fail "did not move the card and its sub-issues: $(changes_sent)"
+  [ -z "$(held_of ABC-123)$(held_of ABC-124)" ] || fail "held a sub-issue it could not read: $(attachments_sent)"
+  # Again, with the write of ABC-123 refused.
+  q "delete from handoffs where card = 'ABC-122'"
+  rm -f "$TMP/linear/"[0-9]*.json "$TMP/curl-calls.log"; linear_afresh
+  echo '{"errors":[{"message":"Linear refused the write"}]}' > "$TMP/linear/3.json"
+  approval_moves 5 "$subs" 3
+  hand "$APPROVE_BLOCK" >/dev/null 2>"$TMP/err" || fail "the approval exited non-zero when a write was refused: $(cat "$TMP/err")"
+  case $(cat "$TMP/err") in
+    *'note      ABC-123 was not held for mac-a in Linear: its attachment could not be written: Linear answered with an error: Linear refused the write'*) ;;
+    *) fail "did not note that ABC-123 was not held: $(cat "$TMP/err")" ;;
+  esac
+  [ "$(approval_flags)" = 'ABC-123 was not held for mac-a in Linear: its attachment could not be written: Linear answered with an error: Linear refused the write' ] ||
+    fail "the approval's flags do not name ABC-123 alone: $(approval_flags)"
+  [ -z "$(held_of ABC-123)" ] || fail "the stand-in kept a write it refused: $(held_of ABC-123)"
+  [ "$(jq -c '[.machine, .step, .next]' <<< "$(held_of ABC-124)")" = '["mac-a","breakdown","start"]' ] ||
+    fail "did not hold ABC-124 once ABC-123's write was refused: $(held_of ABC-124)"
+  [ "$(changes_sent | grep -c '')" = 3 ] || fail "did not move the card and its sub-issues: $(changes_sent)"
+  "$E" task log demo ABC-122 > "$TMP/log" 2>&1 || fail "task log exited non-zero: $(cat "$TMP/log")"
+  grep -qF 'ABC-123 was not held for mac-a in Linear' "$TMP/log" || fail "task log does not show ABC-123 was not held: $(cat "$TMP/log")"
+}

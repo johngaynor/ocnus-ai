@@ -12,6 +12,7 @@ With `--json`, for programs, the list also says which cards are held and which c
 It says with `waits` which cards wait to start too: a card in a not-started status, or, in a team that maps a move, a card whose approval ocnus has recorded and whose start it has not, whatever status the team's map has put it in, and such a team's card is held only while it has not started, until ocnus has recorded its start (see [Setting up a machine: team moves](../setting-up/team-moves.md)).
 Each card names its parent there too, with its place among the parent's sub-issues and how many of them are done.
 A slice in a stack says there too which slice it is built on, whether its pull request is in a stack on GitHub, whether a change below is on its way up, and whether it can be merged now, from what this machine has recorded (see [Tasks: stacking slices](stacking-slices.md)).
+Each card says there too which machine holds it in Linear, or has released it there, with `holder`, and the list names this machine with `machine`, so that a card another machine has can be told from this machine's (see [Tasks: `task handover` and `task pickup`](task-handover.md)).
 
 With `--all` in the space's place, `ocnus task ls --all` lists every space's open cards at once, each card with its space, and names a space it cannot list, such as one with no team, with what `task ls` says for it alone (see [Tasks: every space at once](every-space-at-once.md)).
 

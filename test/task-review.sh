@@ -665,6 +665,44 @@ demo ABC-2 web src/a.ts 2 - 1a2b3c4 -
 demo ABC-1 shop app.py 3 ABC-9 - -" ] || fail "the misses without a pull request are not in the store as they should be: $(miss_rows)"
 }
 
+# With the forge on GitLab, a miss is recorded with the merge request of its
+# repo that the card's merge names, Merged on GitLab, from an SSH origin as
+# from an https one, and with the project's path in any case, as GitLab
+# takes it. A merge that names only other projects' merge requests, as one
+# whose path only starts the same or the group's project above, records the
+# miss without one, saying why. GitLab is asked nothing.
+case_miss_records_a_gitlab_merge_request() {
+  miss_spaces
+  on_gitlab "$HOME/Dev/api" git@gitlab.com:team/sub/api.git
+  on_gitlab "$HOME/Dev/web"
+  stub_glab
+  glab_forge
+  local api=https://gitlab.com/team/sub/api/-/merge_requests/12 web=https://gitlab.com/acme/sub/web/-/merge_requests/14
+  local upper=https://gitlab.com/Team/Sub/API/-/merge_requests/13
+  merge_row demo ABC-1 2026-11-20T16:00:00Z "Merged on GitLab: $api. Recorded by ocnus's watch."
+  miss_run demo ABC-1 --at api/app/orders.py:31 --fix ABC-9
+  [ "$out" = "Recorded a miss on ABC-1 in 'demo': api/app/orders.py:31, fixed by ABC-9, in $api." ] ||
+    fail "the miss was not recorded with the merge request of api: $out"
+  merge_row demo ABC-2 2026-11-21T10:00:00Z "Merged on GitLab: $upper, $web. Recorded by ocnus's watch."
+  miss_run demo ABC-2 --at api/x.sh:1 --fix ABC-11
+  [ "$out" = "Recorded a miss on ABC-2 in 'demo': api/x.sh:1, fixed by ABC-11, in $upper." ] ||
+    fail "the merge request of api, its path in another case, was not taken: $out"
+  miss_run demo ABC-2 --at web/src/a.ts:2 --revert 1a2b3c4
+  [ "$out" = "Recorded a miss on ABC-2 in 'demo': web/src/a.ts:2, reverted by 1a2b3c4, in $web." ] ||
+    fail "the miss was not recorded with the merge request of web: $out"
+  merge_row demo ABC-3 2026-11-22T10:00:00Z \
+    "Merged on GitLab: https://gitlab.com/team/sub/api-docs/-/merge_requests/5, https://gitlab.com/team/api/-/merge_requests/6. Recorded by ocnus's watch."
+  miss_run demo ABC-3 --at api/app/orders.py:31 --fix ABC-9
+  [ "$out" = "Recorded a miss on ABC-3 in 'demo': api/app/orders.py:31, fixed by ABC-9.
+  note      recorded without the merge request the bug came in by, since none was found in api: its merge names no merge request of team/sub/api." ] ||
+    fail "a merge that names only other projects' merge requests did not say so: $out"
+  [ "$(miss_rows)" = "demo ABC-1 api app/orders.py 31 ABC-9 - $api
+demo ABC-2 api x.sh 1 ABC-11 - $upper
+demo ABC-2 web src/a.ts 2 - 1a2b3c4 $web
+demo ABC-3 api app/orders.py 31 ABC-9 - -" ] || fail "the store does not hold the misses as recorded: $(miss_rows)"
+  [ "$(glab_count)" = 0 ] || fail "task miss asked GitLab: $(glab_calls)"
+}
+
 # The report gives each card's misses under its line, oldest first, whenever
 # they were recorded, and their total; a card merged outside the period,
 # with misses of its own, is in neither, nor is a card of another space.
@@ -921,26 +959,78 @@ Found 0 of 0 misses. 4 were not replayed." ] || fail "the misses not replayed do
     and (.misses[0].why | startswith("no pull request was recorded"))' 'the JSON does not say why a miss was not replayed'
 }
 
-# With the forge on GitLab, a miss is recorded with the card's merge
-# request, from the summary of its merge, Merged on GitLab, but task replay
-# does not work there yet: it says so for the miss, asks GitLab nothing,
-# and runs no defect pass.
-case_replay_says_it_does_not_work_on_gitlab_yet() {
+# Squash a change into main at the origin of the repo $1, as GitLab does in
+# a project that merges by fast-forward: one commit on main, with no merge
+# commit, that writes the file $2. It prints the commit.
+#   replay_squash <repo> <file>
+replay_squash() {
+  local clone=$TMP/squash-$1
+  rm -rf "$clone"
+  git clone -q "$HOME/Dev/$1.origin.git" "$clone" &&
+    mkdir -p "$(dirname "$clone/$2")" &&
+    awk 'BEGIN { for (i = 1; i <= 100; i++) print i }' > "$clone/$2" &&
+    git -C "$clone" add -A &&
+    git -C "$clone" -c user.name=t -c user.email=t@t commit -q -m 'change (squashed)' &&
+    git -C "$clone" push -q origin main || { fail "could not squash a change into $1"; return; }
+  git -C "$clone" rev-parse HEAD
+}
+
+# With the forge on GitLab, task replay asks the GitLab at the host of each
+# miss's merge request, by REST, for the commit that merged it, and replays
+# that commit as on GitHub: its merge_commit_sha, even when it was squashed
+# too, or else its squash_commit_sha, as for a squash in a project that
+# merges by fast-forward. One GitLab gives neither for, as a fast-forward
+# merge without a squash, and one still opened, are not replayed, saying
+# why, and so is one on a host that refuses glab's sign-in, saying how to
+# sign glab in to it.
+case_replay_reads_a_gitlab_merge_commit() {
   replay_demo
-  gitlab_repos api web
-  local gl=https://gitlab.com/acme/sub/api/-/merge_requests/7
-  merge_row demo ABC-1 2026-11-20T16:00:00Z "Merged on GitLab: $gl, https://gitlab.com/acme/sub/web/-/merge_requests/8. Recorded by ocnus's watch."
+  gitlab_repos api
+  on_gitlab "$HOME/Dev/web" https://gitlab.example.com/acme/sub/web.git
+  local merge side squash
+  local api=https://gitlab.com/acme/sub/api/-/merge_requests/7 ff=https://gitlab.com/acme/sub/api/-/merge_requests/9
+  local web=https://gitlab.example.com/acme/sub/web/-/merge_requests/8 open=https://gitlab.example.com/acme/sub/web/-/merge_requests/10
+  merge=$(replay_merge api app/orders.py) squash=$(replay_squash web src/Orders.tsx)
+  side=$(git -C "$HOME/Dev/api.origin.git" rev-parse "$merge^2") || fail "the merge in api has no second parent"
+  merge_row demo ABC-1 2026-11-20T16:00:00Z "Merged on GitLab: $api, $web. Recorded by ocnus's watch."
+  merge_row demo ABC-2 2026-11-21T16:00:00Z "Merged on GitLab: $ff, $open. Recorded by ocnus's watch."
   miss_run demo ABC-1 --at api/app/orders.py:31 --fix ABC-9
+  miss_run demo ABC-1 --at web/src/Orders.tsx:88 --revert 1a2b3c4
+  miss_run demo ABC-2 --at api/app/a.py:2 --fix ABC-9
+  miss_run demo ABC-2 --at web/src/b.ts:3 --fix ABC-9
+  glab_answers acme_sub_api "$(jq -cn --argjson a "$(mr_squash_commit "$(mr_merge_commit "$(mr_answer merged "$api" 600)" "$merge")" "$side")" \
+    --argjson b "$(mr_answer merged "$ff" 600)" '$a + $b')"
+  glab_answers gitlab.example.com_acme_sub_web "$(jq -cn --argjson a "$(mr_squash_commit "$(mr_answer merged "$web" 600)" "$squash")" \
+    --argjson b "$(mr_answer opened "$open" 600)" '$a + $b')"
+  printf '%s\n' "$REPLAY_REPORT" > "$TMP/defects-answer"
   replay_run demo
-  case $out in
-    *"ABC-1  api/app/orders.py:31  not replayed: GitLab did not give $gl: task replay does not work on GitLab yet"*) ;;
-    *) fail "the replay does not say it does not work on GitLab yet: $out" ;;
-  esac
+  [ "$out" = "Replaying the review step's defect pass on each miss recorded in 'demo', oldest first:
+  ABC-1  api/app/orders.py:31   found: Important at api/app/orders.py:36
+  ABC-1  web/src/Orders.tsx:88  missed
+  ABC-2  api/app/a.py:2         not replayed: GitLab gives no merge commit for $ff
+  ABC-2  web/src/b.ts:3         not replayed: GitLab says $open has not merged, so it gives no merge commit
+Found 1 of 2 misses. 2 were not replayed." ] || fail "the replay on GitLab is not as it should be: $out"
+  [ "$(glab_calls)" = "api projects/acme%2Fsub%2Fapi/merge_requests/7
+--hostname gitlab.example.com api projects/acme%2Fsub%2Fweb/merge_requests/8
+api projects/acme%2Fsub%2Fapi/merge_requests/9
+--hostname gitlab.example.com api projects/acme%2Fsub%2Fweb/merge_requests/10" ] ||
+    fail "GitLab was not asked for each merge request at its host: $(glab_calls)"
+  [ "$(defects_runs)" = 2 ] || { fail "the defect pass ran $(defects_runs) times, not twice: $out"; return; }
+  [ "$(cat "$TMP/defects/1/head")" = "$merge" ] || fail "the defect pass did not run at the merge commit: $(cat "$TMP/defects/1/head")"
+  [ "$(cat "$TMP/defects/2/head")" = "$squash" ] || fail "the defect pass did not run at the squash commit: $(cat "$TMP/defects/2/head")"
+  case $(cat "$TMP/defects/1/prompt") in *"$merge^1..$merge"*) ;; *) fail "the prompt does not name the range $merge^1..$merge" ;; esac
+  case $(cat "$TMP/defects/2/prompt") in *"$squash^1..$squash"*) ;; *) fail "the prompt does not name the range $squash^1..$squash" ;; esac
+  [ -z "$(ls -A "$TMP/scratch")" ] || fail "the replay left folders behind: $(ls -A "$TMP/scratch")"
   replay_run demo ABC-1 --json
-  jq -e --arg gl "$gl" '.not_replayed == 1 and .misses[0].pull == $gl' <<< "$out" >/dev/null ||
-    fail "the miss was not recorded with the merge request of its repo: $out"
-  [ "$(defects_runs)" = 0 ] || fail "the defect pass ran on GitLab"
-  [ "$(glab_count)" = 0 ] || fail "asked GitLab: $(glab_calls)"
+  report_holds '.found == 1 and .replayed == 2 and .not_replayed == 0
+    and [.misses[] | {pull, merge, outcome}] == [{pull: "'"$api"'", merge: "'"$merge"'", outcome: "found"},
+      {pull: "'"$web"'", merge: "'"$squash"'", outcome: "missed"}]' 'the JSON does not give each miss the commit it replayed'
+  glab_signed_out gitlab.example.com
+  replay_run demo ABC-1
+  [ "$out" = "Replaying the review step's defect pass on each miss recorded on ABC-1 in 'demo', oldest first:
+  ABC-1  api/app/orders.py:31   found: Important at api/app/orders.py:36
+  ABC-1  web/src/Orders.tsx:88  not replayed: GitLab did not give $web: 401 Unauthorized (HTTP 401): GitLab at gitlab.example.com refused glab's sign-in. Sign glab in with: glab auth login --hostname gitlab.example.com
+Found 1 of 1 miss. 1 was not replayed." ] || fail "a host that refuses glab's sign-in does not say how to sign glab in to it: $out"
 }
 
 # With no miss recorded, in the space or on the card, it says there is

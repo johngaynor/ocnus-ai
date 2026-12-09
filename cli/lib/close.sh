@@ -89,7 +89,11 @@
 # the card in lower case, alone or before a dash. Each of its terminals
 # counts by what hc says it is doing (agents.sh reads it the same way):
 #   - working, blocked or error: its turn goes on, or waits on a person, so
-#     task close waits for it to end, however long that takes;
+#     task close waits for it to end, however long that takes, but working
+#     counts as idle once the agent's turn has ended since the card's latest
+#     hand-off, as the turn hooks tell it (close_doing, and turns.sh), since
+#     Claude Code says working while a background shell its session started
+#     still runs;
 #   - idle or done: its turn has ended, so it gets /exit;
 #   - its own shell in the foreground with no status, or finished: no agent
 #     runs there, so there is nothing to end;
@@ -111,10 +115,20 @@ CLOSE_EVERY=5
 # every second sees first, and stops the send then (end_agent).
 CLOSE_SEND_WAIT=10
 
-# Print what a terminal is doing, as one word: working, blocked, error, idle
-# or done, as its program last reported; none for its own shell in the
-# foreground with no status, or a finished terminal; unknown for a program
-# that reports no status, or a terminal hc cannot answer for.
+# jq: what a terminal is doing, as one word, from what `hc get --json` says
+# of it: working, blocked, error, idle or done, as its program last
+# reported; none for its own shell in the foreground with no status, or a
+# finished terminal; unknown for a program that reports no status.
+TERMINAL_DOING_DEF='def doing:
+  (.status | if type == "object" then .state else null end) as $s
+  | if .state == "finished" then "none"
+    elif .status == null then
+      (if (.foreground.pid? // null) != null and .foreground.pid != .pid then "unknown" else "none" end)
+    elif ($s | type) == "string" and ({working: 1, blocked: 1, error: 1, idle: 1, done: 1} | has($s)) then $s
+    else "unknown" end;'
+
+# Print what a terminal is doing, as one word, as TERMINAL_DOING_DEF says,
+# or unknown for a terminal hc cannot answer for.
 #   terminal_doing <terminal>
 terminal_doing() {
   local out
@@ -122,14 +136,39 @@ terminal_doing() {
     printf 'unknown\n'
     return 0
   fi
-  printf '%s' "$out" | jq -r '
-    (.status | if type == "object" then .state else null end) as $s
-    | if .state == "finished" then "none"
-      elif .status == null then
-        (if (.foreground.pid? // null) != null and .foreground.pid != .pid then "unknown" else "none" end)
-      elif ($s | type) == "string" and ({working: 1, blocked: 1, error: 1, idle: 1, done: 1} | has($s)) then $s
-      else "unknown" end' 2>/dev/null || printf 'unknown\n'
+  printf '%s' "$out" | jq -r "$TERMINAL_DOING_DEF"' doing' 2>/dev/null || printf 'unknown\n'
 }
+
+# Print what the agent in the terminal $1 of a card's tab is doing, as
+# terminal_doing does, but idle where hc says working once that agent's turn
+# has ended since the card's latest hand-off, as the turn file of the card
+# $3 of the space $2 in the phase $4 says for that terminal, no earlier than
+# hc says its status last changed (turn_over, in turns.sh): Claude Code says
+# working for as long as a background shell its session started still runs,
+# even once the turn that started it has ended. Another terminal of the tab,
+# whose agent wrote no stop of its own, is read as hc says.
+#   close_doing <terminal> <space> <card ID, in upper case> <write-up | build>
+close_doing() {
+  local out='' doing='' ms=''
+  if ! out=$(hc_cmd get "$1" --json 2>/dev/null) || [ -z "$out" ]; then
+    printf 'unknown\n'
+    return 0
+  fi
+  out=$(printf '%s' "$out" | jq -r "$TERMINAL_DOING_DEF"'
+    "\(doing) \(.status_ms | if type == "number" and . >= 0 then floor | tostring else "" end)"' 2>/dev/null) ||
+    out=unknown
+  doing=${out%% *} ms=${out#"$doing"} ms=${ms# }
+  [ -n "$doing" ] || doing=unknown
+  if [ "$doing" = working ] && turn_over "$2" "$3" "$4" "$1" "$ms"; then doing=idle; fi
+  printf '%s\n' "$doing"
+}
+
+# The phase whose turn file tells whether the agent of a session of the
+# kind $1, as close_kind gives it, has ended its turn: build for a build
+# session, and write-up for any other, as a research card's agent is started
+# in the write-up phase (profile_args, in task.sh).
+#   close_phase <research | write-up | build>
+close_phase() { if [ "$1" = build ]; then printf 'build\n'; else printf 'write-up\n'; fi; }
 
 # Send /exit to the terminal $1 as hc itself, in place of this shell, so
 # that $! names the hc that waits, and stopping that stops the send, as
@@ -216,11 +255,17 @@ close_wanted() {
 # is stopped, so that it is never typed after their answer, and so is a
 # send still held back after CLOSE_SEND_WAIT seconds. Either way it returns
 # 3, with the agent left running.
-#   end_agent <terminal> [nowait] [<space> <card ID, in upper case> <the question's id> <the other close's name>]
+#
+# What the agent is doing is what hc says (terminal_doing), but, given the
+# card $4 of the space $3 in the phase $5, idle where hc says working once
+# its turn has ended since the card's latest hand-off, as the turn hooks tell
+# it (close_doing). Without them, working is working, as for ocnus's watch
+# on the merges (merges.sh).
+#   end_agent <terminal> [nowait] [<space> <card ID, in upper case> <write-up | build> [<the question's id> <the other close's name>]]
 end_agent() {
-  local t=$1 nowait=${2:-} space=${3:-} card=${4:-} asked=${5:-} other=${6:-} doing='' said=0 n=0 sender='' sent=0 gone=0 out='' kept=''
+  local t=$1 nowait=${2:-} space=${3:-} card=${4:-} phase=${5:-} asked=${6:-} other=${7:-} doing='' said=0 n=0 sender='' sent=0 gone=0 out='' kept=''
   while :; do
-    doing=$(terminal_doing "$t")
+    doing=$(close_doing "$t" "$space" "$card" "$phase")
     case $doing in
       working | blocked | error)
         if [ "$nowait" = nowait ]; then
@@ -262,7 +307,7 @@ end_agent() {
       n=$((n + 1))
       # Once hc's send has ended, /exit is typed.
       kill -0 "$sender" 2>/dev/null || break
-      doing=$(terminal_doing "$t")
+      doing=$(close_doing "$t" "$space" "$card" "$phase")
       case $doing in
         none)
           # The agent has exited, so nothing more is to be typed.
@@ -440,7 +485,7 @@ close_task() {
   say "Putting away $card's build session in the space for '$name'"
   for t in $terms; do
     rc=0
-    end_agent "$t" || rc=$?
+    end_agent "$t" '' "$name" "$card" build || rc=$?
     [ "$rc" = 0 ] || left=1
   done
   [ "$left" = 0 ] ||
@@ -503,9 +548,10 @@ start_close_task() {
 # and branch.
 # With --detach, as the card list's Close runs it, it waits for nothing:
 # after the same checks, it starts itself detached (start_close) when an
-# agent in the tab is working, blocked or has hit an error, and returns,
-# failing only when herdr-core cannot start it; otherwise it ends each agent
-# at once (end_agent with nowait), failing when one has begun a turn since.
+# agent in the tab is working, as close_doing reads it, blocked or has hit an
+# error, and returns, failing only when herdr-core cannot start it;
+# otherwise it ends each agent at once (end_agent with nowait), failing when
+# one has begun a turn since.
 # With --task, it puts away the build session of a quick card that its build
 # step handed back for the full write-up, and throws the card's task away
 # (close_task). That one waits for the build agent's turn, so the two are
@@ -537,7 +583,7 @@ task_close() {
     shift
   done
   set -- ${args[@]+"${args[@]}"}
-  local name=${1:-} card=${2:-} dir low sep=$'\x1f' tab list t i n rc kind ended=0 thrown=0 busy=0 left=0 kept=0 nowait='' named other=''
+  local name=${1:-} card=${2:-} dir low sep=$'\x1f' tab list t i n rc kind phase='' ended=0 thrown=0 busy=0 left=0 kept=0 nowait='' named other=''
   local tabs=() terms=() intab=()
   [ "$task" = 0 ] || { [ "$detach" = 0 ] && [ -z "$pin" ]; } || die "$CLOSE_USAGE"
   # The question's id goes into SQL (close_asks): its digits are spelt out,
@@ -556,6 +602,7 @@ task_close() {
   fi
   low=$(printf '%s' "$card" | tr '[:upper:]' '[:lower:]')
   kind=$(close_kind "$name" "$card" "$pin")
+  phase=$(close_phase "$kind")
   # Without --task, only a research card's task is thrown away, and a card
   # in its build phase is none.
   if [ "$kind" != build ] && research_ended "$name" "$card"; then ended=1; fi
@@ -602,7 +649,7 @@ task_close() {
   # Before any agent is ended: a tab that cannot be closed is left whole.
   i=0
   while [ "$i" -lt "$n" ]; do
-    case $(terminal_doing "${terms[$i]}") in
+    case $(close_doing "${terms[$i]}" "$name" "$card" "$phase") in
       unknown)
         die "${terms[$i]}, in $card's $kind tab, runs a program that reports no status, or hc cannot answer for it, so the tab is left open. Close the tab ${intab[$i]} yourself once it is done with. Nothing was changed."
         ;;
@@ -628,7 +675,7 @@ task_close() {
   i=0
   while [ "$i" -lt "$n" ]; do
     rc=0
-    end_agent "${terms[$i]}" "$nowait" ${asked:+"$name" "$card" "$asked" "$other"} || rc=$?
+    end_agent "${terms[$i]}" "$nowait" "$name" "$card" "$phase" ${asked:+"$asked" "$other"} || rc=$?
     case $rc in
       0) ;;
       3) kept=1 ;;

@@ -54,14 +54,14 @@ shown_as_listed() {
 # shows it: the card's own JSON gives the stand, word and mark that the list's
 # gives it, from the same store and the same Herdr, with its step under way,
 # a question, a failed step and an agent that stopped. Its Trace names the
-# eight steps in order, which the header draws. Before this change the card's
+# nine steps in order, research first, which the header draws. Before this change the card's
 # JSON had none of them.
 case_log_gives_a_card_as_the_list_shows_it() {
   planning
   stub_hc_status
   herdr_tabs ABC-122:t1
   hc_term t1 working;  shown_as_listed 'its step under way' '["plan","Working","working"]'
-  j_is '[.trace.steps[].step] | join(" ")' 'define plan breakdown start refresh build review pr'
+  j_is '[.trace.steps[].step] | join(" ")' 'research define plan breakdown start refresh build review pr'
   asks_at 2026-01-01T10:02:00Z plan 'show them | hide them'
   hc_term t1 idle;     shown_as_listed 'a question' '["plan","Asking","needs-human"]'
   put 2026-01-01T10:03:00Z plan failed
@@ -70,7 +70,7 @@ case_log_gives_a_card_as_the_list_shows_it() {
   shown_as_listed 'its agent stopped' '["breakdown","Stuck","stuck"]'
   hc_term t1 blocked permission
   shown_as_listed 'its agent on a permission prompt' '["breakdown","Permission","needs-human"]'
-  j_is '[.trace.steps[].step] | join(" ")' 'define plan breakdown start refresh build review pr'
+  j_is '[.trace.steps[].step] | join(" ")' 'research define plan breakdown start refresh build review pr'
 }
 
 # Fail unless ABC-122's pull requests, as its own JSON gives them, are $2, as
@@ -112,7 +112,7 @@ case_log_gives_a_cards_pull_requests() {
   out=$("$E" task log demo ABC-122 --json)
   export PATH=$TMP/bin:/usr/bin:/bin
   [ "$(j '.pulls | tojson')" = '[]' ] || fail "with no jq, the card's pulls are $(j '.pulls | tojson')"
-  [ "$(j '.trace.steps | length')" = 8 ] || fail "with no jq, the card has no Trace: $out"
+  [ "$(j '.trace.steps | length')" = 9 ] || fail "with no jq, the card has no Trace: $out"
 }
 
 # Fail unless ABC-122's terminal, as its own JSON gives it, is $2, null for
@@ -160,6 +160,8 @@ case_log_gives_the_terminal_of_a_cards_agent() {
 }
 
 # The Trace of the card's latest run, as `task log` times it. In this run:
+#   no research row, as the card was not
+#     researched                              no time, not logged
 #   new, then define done                     work 60s
 #   plan asks a question, and is done with no
 #     answer recorded                         work 120s, then both 420s
@@ -189,7 +191,8 @@ case_log_traces_a_cards_latest_run() {
   put "$(ago 5880)" refresh done build
   put "$(ago 4800)" build done review
   out=$("$E" task log demo ABC-122 --json) || fail "task log --json exited non-zero: $out"
-  [ "$(trace_lines)" = 'define done 60 0 [work:60@0]
+  [ "$(trace_lines)" = 'research not logged 0 0 -
+define done 60 0 [work:60@0]
 plan done 540 0 [work:120@60,both:420@180]
 breakdown not logged 0 0 -
 start done 0 0 []
@@ -203,7 +206,8 @@ pr not reached 0 0 -' ] || fail "the trace with review under way is wrong: $(tra
   put "$(ago 3240)" review answered '' approve
   put "$(ago 3180)" review done pr
   out=$("$E" task log demo ABC-122 --json) || fail "task log --json exited non-zero: $out"
-  [ "$(trace_lines)" = 'define done 60 0 [work:60@0]
+  [ "$(trace_lines)" = 'research not logged 0 0 -
+define done 60 0 [work:60@0]
 plan done 540 0 [work:120@60,both:420@180]
 breakdown not logged 0 0 -
 start done 0 0 []
@@ -212,39 +216,39 @@ build done 1680 0 [work:1080@720] [work:600@2100]
 review done 1020 600 [work:300@1800] [work:60@2700,wait:600@2760,work:60@3360]
 pr now now 0 [work:now@3420]' ] || fail "the trace with pr under way is wrong: $(trace_lines)"
   j_is .trace.run 2; j_is .trace.waited 600; j_is .trace.waited_for '10m 00s'; j_is .trace.open true
-  j_is '.trace.steps[5].took' '28m 00s'; j_is '.trace.steps[6].waited_for' '10m 00s'
+  j_is '.trace.steps[6].took' '28m 00s'; j_is '.trace.steps[7].waited_for' '10m 00s'
   # The step under way runs to now, and the run's time is the stretches'.
-  open=$(j '.trace.steps[7].passes[0].stretches[0].seconds')
+  open=$(j '.trace.steps[8].passes[0].stretches[0].seconds')
   [ "$open" -ge 3180 ] && [ "$open" -le 3240 ] || fail "pr has been under way for $open seconds, not about 3180"
-  j_is '.trace.seconds' $((3420 + open)); j_is '.trace.steps[7].seconds' "$open"
+  j_is '.trace.seconds' $((3420 + open)); j_is '.trace.steps[8].seconds' "$open"
   j_is '[.trace.steps[].passes[].stretches[]] | sort_by(.offset) | . as $s
     | .[0].offset == 0 and ([range(1; length) | $s[.].offset == $s[. - 1].offset + $s[. - 1].seconds] | all)' true
   j_is '[.trace.steps[].passes[] | select(.open) | .open] | length' 1
   # A pass runs from the hand-off before its first to its last, and start's
   # from its row to its row, at the offset where it falls.
-  j_is '.trace.steps[1].passes[0].start' "$(ago 9940)"; j_is '.trace.steps[1].passes[0].end' "$(ago 9400)"
-  j_is '.trace.steps[1].passes[0].took' '9m 00s'
-  grep -Eq '^[0-9]{2}:[0-9]{2}$' <<<"$(j '.trace.steps[1].passes[0].clock')" ||
-    fail "plan's pass has the clock '$(j '.trace.steps[1].passes[0].clock')'"
-  j_is '.trace.steps[3].passes[0] | [.start, .end, .seconds, .offset, .open] | tojson' \
+  j_is '.trace.steps[2].passes[0].start' "$(ago 9940)"; j_is '.trace.steps[2].passes[0].end' "$(ago 9400)"
+  j_is '.trace.steps[2].passes[0].took' '9m 00s'
+  grep -Eq '^[0-9]{2}:[0-9]{2}$' <<<"$(j '.trace.steps[2].passes[0].clock')" ||
+    fail "plan's pass has the clock '$(j '.trace.steps[2].passes[0].clock')'"
+  j_is '.trace.steps[4].passes[0] | [.start, .end, .seconds, .offset, .open] | tojson' \
     "[\"$(ago 6000)\",\"$(ago 6000)\",0,600,false]"
   # A question still waiting is a wait to now, open, in its step's pass.
   put "$(ago 125)" pr needs-human
   out=$("$E" task log demo ABC-122 --json) || fail "task log --json exited non-zero: $out"
   [ "$(trace_lines | tail -n 1)" = 'pr now now now [work:3055@3420,wait:now@6475]' ] ||
     fail "the trace with a question waiting is wrong: $(trace_lines | tail -n 1)"
-  open=$(j '.trace.steps[7].passes[0].stretches[1].seconds')
+  open=$(j '.trace.steps[8].passes[0].stretches[1].seconds')
   [ "$open" -ge 125 ] && [ "$open" -le 185 ] || fail "pr's question has waited $open seconds, not about 125"
-  j_is .trace.waited $((600 + open)); j_is .trace.open true; j_is '.trace.steps[7].passes[0].open' true
+  j_is .trace.waited $((600 + open)); j_is .trace.open true; j_is '.trace.steps[8].passes[0].open' true
   # Merged: nothing is going on, and the card has gone past every step.
   put "$(ago 60)" pr answered '' 'merged on GitHub, seen by the watch'
   put "$(ago 60)" pr done merged
   out=$("$E" task log demo ABC-122 --json) || fail "task log --json exited non-zero: $out"
-  j_is '[.trace.steps[].state] | join(",")' 'done,done,not logged,done,done,done,done,done'
+  j_is '[.trace.steps[].state] | join(",")' 'not logged,done,done,not logged,done,done,done,done,done'
   j_is .trace.open false; j_is '[.trace.steps[].passes[].stretches[] | select(.open)] | length' 0
   j_is .trace.seconds $((3420 + 3055 + 65)); j_is .trace.waited 665; j_is .trace.waited_for '11m 05s'
 }
-# The Trace in $out, a line for each of the eight steps: its name, its state,
+# The Trace in $out, a line for each of the nine steps: its name, its state,
 # its seconds and waits, now for a step with an open pass, and each of its
 # passes in brackets, with its stretches as kind:seconds@offset, now for the
 # seconds of the open one, or - for a step with none.
@@ -274,18 +278,18 @@ case_log_traces_what_each_step_recorded() {
   put_row "$(ago 540)" breakdown answered '' answer='change plan'
   put_row "$(ago 480)" plan done breakdown summary='Planned it again.'
   out=$("$E" task log demo ABC-122 --json) || fail "task log --json exited non-zero: $out"
-  j_is '.trace.steps[1].passes | length' 2
-  j_is '.trace.steps[1].passes[0].handoffs | map(.status) | join(" ")' 'needs-human answered done'
-  j_is '.trace.steps[1].passes[0].handoffs[0] | [.question, .options, .summary] | join(" / ")' \
+  j_is '.trace.steps[2].passes | length' 2
+  j_is '.trace.steps[2].passes[0].handoffs | map(.status) | join(" ")' 'needs-human answered done'
+  j_is '.trace.steps[2].passes[0].handoffs[0] | [.question, .options, .summary] | join(" / ")' \
     'Store them in USD? / yes | no / Two ways to store the prices.'
-  j_is '.trace.steps[1].passes[0].handoffs[1].answer' yes
-  j_is '.trace.steps[1].passes[0].handoffs[2] | [.summary, .flags] | join(" / ")' \
+  j_is '.trace.steps[2].passes[0].handoffs[1].answer' yes
+  j_is '.trace.steps[2].passes[0].handoffs[2] | [.summary, .flags] | join(" / ")' \
     'Planned it. / The importer has no tests yet.'
-  j_is '.trace.steps[1].passes[1].handoffs | map(.summary) | join(" ")' 'Planned it again.'
-  j_is '.trace.steps[2].passes[0].handoffs | map(.answer // .question) | join(" / ")' 'Approve ABC-122? / change plan'
-  j_is '.trace.steps[2].passes[0].handoffs[0].options' "$APPROVE"
-  j_is '.trace.steps[0].passes[0].handoffs[0] | [.at, (.clock | length)] | tojson' "[\"$(ago 840)\",5]"
-  j_is '[.trace.steps[] | .flags] | tojson' '[false,true,false,false,false,false,false,false]'
+  j_is '.trace.steps[2].passes[1].handoffs | map(.summary) | join(" ")' 'Planned it again.'
+  j_is '.trace.steps[3].passes[0].handoffs | map(.answer // .question) | join(" / ")' 'Approve ABC-122? / change plan'
+  j_is '.trace.steps[3].passes[0].handoffs[0].options' "$APPROVE"
+  j_is '.trace.steps[1].passes[0].handoffs[0] | [.at, (.clock | length)] | tojson' "[\"$(ago 840)\",5]"
+  j_is '[.trace.steps[] | .flags] | tojson' '[false,false,true,false,false,false,false,false,false]'
   # The hand-offs are the card's steps, as its JSON gives them, but for new.
   j_is '([.trace.steps[].passes[].handoffs[]] | sort_by(.at)) == ([.steps[] | select(.step != "new")] | sort_by(.at))' true
 }
@@ -307,19 +311,19 @@ case_log_traces_the_watchs_question_at_start() {
   put_row "$(ago 600)" start needs-human '' question='What should happen to ABC-122?' \
     options='remove the relation in Linear, then start ABC-122 | cancel ABC-122 in Linear'
   out=$("$E" task log demo ABC-122 --json) || fail "task log --json exited non-zero: $out"
-  [ "$(trace_lines | sed -n 4p)" = 'start now now now [wait:now@240]' ] ||
+  [ "$(trace_lines | sed -n 5p)" = 'start now now now [wait:now@240]' ] ||
     fail "the watch's question waiting is not a wait on start that runs to now: $(trace_lines)"
   j_is .trace.open true
   put_row "$(ago 540)" start answered '' answer='cancel ABC-122 in Linear'
   out=$("$E" task log demo ABC-122 --json) || fail "task log --json exited non-zero: $out"
-  [ "$(trace_lines | sed -n '4,5p')" = 'start now 60 60 [wait:60@240]
+  [ "$(trace_lines | sed -n '5,6p')" = 'start now 60 60 [wait:60@240]
 refresh not reached 0 0 -' ] || fail "the answer to the watch's question left something under way: $(trace_lines)"
   j_is .trace.open false; j_is .trace.waited 60; j_is .trace.seconds 300
   put_row "$(ago 480)" start done refresh
   out=$("$E" task log demo ABC-122 --json) || fail "task log --json exited non-zero: $out"
-  [ "$(trace_lines | sed -n '4,5p')" = 'start done 60 60 [wait:60@240]
+  [ "$(trace_lines | sed -n '5,6p')" = 'start done 60 60 [wait:60@240]
 refresh now now 0 [work:now@300]' ] || fail "the card's start after the question is wrong: $(trace_lines)"
-  j_is '.trace.steps[3].passes[0].handoffs | map(.status) | join(" ")' 'needs-human answered done'
+  j_is '.trace.steps[4].passes[0].handoffs | map(.status) | join(" ")' 'needs-human answered done'
 }
 
 # An opened card stays open when its agent goes. Once its merge is recorded,
@@ -341,14 +345,14 @@ case_log_keeps_a_card_whose_agent_has_gone() {
   out=$("$E" task log demo ABC-122 --json) || fail "task log --json exited non-zero: $out"
   j_is '[.stand, .word, .mark, .terminal] | tojson' '[null,"Merged",null,null]'
   j_is '[.trace.steps[] | "\(.step):\(.state)"] | join(" ")' \
-    'define:not logged plan:not logged breakdown:not logged start:done refresh:not logged build:done review:done pr:done'
+    'research:not logged define:not logged plan:not logged breakdown:not logged start:done refresh:not logged build:done review:done pr:done'
   j_is '[.trace.steps[].passes[].handoffs[]] | length' 6
   shows_are 'merged, in the list' ABC-122 'null false null null null'
   q "delete from handoffs where card = 'ABC-122' and step in ('pr', 'review');"
   put 2026-01-01T11:21:00Z review done build
   pr_tab closed
   shown_as_listed "build under way, the task's tab closed" '["build","Stuck","stuck"]'
-  j_is .terminal null; j_is '.trace.steps[5].state' now
+  j_is .terminal null; j_is '.trace.steps[6].state' now
 }
 
 # A top-level function of a mod's code in $1, from its line, which starts
@@ -374,6 +378,9 @@ mod_function() { printf '%s\n' "$1" | awk -v m="$2" 'index($0, m) == 1 { on = 1 
 # failed. The mod may take the keyboard; Escape on its root, and "← Needs
 # you", clear ocnus.open; and Next opens the card of the entry after the
 # open card's in the list's order, going round from the last to the first.
+# While the open card's questions stand alone, its terminal is none, so the
+# window closes, and a change only in whether a question's agent runs draws
+# again, so that the terminal comes back once it runs.
 case_opened_agent_asks_ocnus() {
   local dir=$ROOT/herdr/mods/needs-you main opened trace both body want
   for want in main.js opened.js trace.js mod.json; do
@@ -422,6 +429,11 @@ $trace"
   done
   case $(mod_method "$main" 'terminal(') in *'const t = this.log?.terminal;'*) ;;
     *) fail "the terminal's window does not show the terminal task log gives" ;; esac
+  case $(mod_method "$main" 'terminal(') in
+    *'if (standsAlone(ofCard(this.questions, open.card))) return null;'*'const t = this.log?.terminal;'*) ;;
+    *) fail "terminal() gives the terminal while the open card's questions stand alone, with no agent in it" ;; esac
+  case $(mod_method "$main" 'redraw(') in *'q.running ?? null,'*) ;;
+    *) fail "redraw() leaves out whether a question's agent runs, so the terminal would not come back at once" ;; esac
   for want in "export const ENDED = \"Session ended: the card merged and ocnus's watch finished its task.\";" \
     'export const CLOSED_ENDED = "Session ended: the card was closed, and ocnus put its tab away.";' \
     'export const NO_AGENT = "No agent is running for this card.";' \
@@ -430,7 +442,7 @@ $trace"
   done
 
   # A question shows as the list draws it, by entry(), which answers it.
-  [ "$(printf '%s\n' "$main" | grep -c 't, true)')" = 2 ] ||
+  [ "$(printf '%s\n' "$main" | grep -c 't, true, !alone)')" = 2 ] ||
     fail "the opened agent does not draw the open card's questions with entry(), as the list does"
   case $opened in *'.children(o.entries)'*) ;; *) fail "opened.js does not draw the entries main.js gives it" ;; esac
 
@@ -564,8 +576,11 @@ $trace"
 # 320 px, round a column of the entries that keeps their height, in a box
 # with the bar laid over it. The slot under the box still takes the rest of
 # the tab, and is measured for the terminal's window, which follows it.
+# While the questions stand alone, the box is drawn the same way but takes
+# the whole tab, with no cap, and scrolls only what the tab cannot hold, and
+# there is no slot under it, for the terminal's window or its line.
 case_opened_questions_box_scrolls() {
-  local file=$ROOT/herdr/mods/needs-you/opened.js body want
+  local file=$ROOT/herdr/mods/needs-you/opened.js body want alone
   # conversation()'s code on one line, without comments, each call of a
   # chain straight after the one before it.
   body=$(mod_function "$(grep -v '^ *//' "$file")" 'function conversation(' | sed 's/^ *//' | tr -d '\n')
@@ -582,6 +597,12 @@ case_opened_questions_box_scrolls() {
   done
   grep -qE '^import [{] ([^}]*, )?Scrollbar(, [^}]*)? [}] from "gpui-base";$' "$file" ||
     fail "opened.js does not import Scrollbar from gpui-base"
+  case ${body%%opened-slot*} in *'if (o.alone) {'*) ;;
+    *) fail "conversation() has no branch for questions that stand alone, before the slot: $body" ;; esac
+  alone=${body#*if (o.alone) \{}
+  alone=${alone%%\}*}
+  [ "$alone" = 'return v_flex().flex_1().min_h(0).child(div().relative().flex_1().min_h(0).child(v_flex().id("opened-entries").size_full().overflow_y_scroll().child(v_flex().flex_none().px(20).py(12).gap(10).children(o.entries))).child(Scrollbar.vertical("opened-entries").mode("always").absolute().inset_0()));' ] ||
+    fail "conversation() does not draw questions that stand alone as the whole tab, uncapped, scrolling, with no slot: $alone"
 }
 
 # --- minimizing the question box and the brief ------------------------------
@@ -617,7 +638,9 @@ fold_js() {
 # order Needs you lists them, its kind's word in the colour its entry has,
 # its text cut to one line, and Expand, which shows the whole box again,
 # whose entries answer as they do in the list. The sample `herdr-app check`
-# draws has ABC-4 with its box and its brief minimized.
+# draws has ABC-4 with its box and its brief minimized. While the questions
+# stand alone, with no terminal to give the room to, the entries have no
+# Minimize, and a box minimized before shows whole.
 case_opened_questions_box_minimizes() {
   local dir=$ROOT/herdr/mods/needs-you main body want at_fold at_text sample
   main=$(needs_you_main)
@@ -626,7 +649,9 @@ case_opened_questions_box_minimizes() {
   body=$(mod_method "$main" 'entry(')
   [ -n "$body" ] || { fail "main.js has no entry()"; return; }
   for want in 'const color = kindColor(q, t);' \
-    '.when(inOpened, (el) => el.child(this.textLink(`ask-${q.id}-minimize`, "Minimize", t, (_e, cx) => this.foldQuestions(cx)))))'; do
+    'entry(space, q, title, st, t, inOpened = false, foldable = inOpened) {' \
+    '.when(foldable, (el) => el.child(this.textLink(`ask-${q.id}-minimize`, "Minimize", t, (_e, cx) => this.foldQuestions(cx)))))' \
+    '.when(!inOpened, (el) => el.child(this.openLink(space, q, t)));'; do
     case $body in *"$want"*) ;; *) fail "entry() does not have: $want" ;; esac
   done
   at_fold=$(printf '%s\n' "$body" | grep -n 'this.foldQuestions(cx)' | cut -d: -f1 | head -n 1)
@@ -653,7 +678,8 @@ case_opened_questions_box_minimizes() {
     *) fail "Minimize does not keep the IDs of the questions the box holds" ;; esac
   body=$(mod_method "$main" 'openedOf(')
   for want in 'const listed = ordered(questions);' 'const own = ofCard(listed, open.card);' \
-    'entries: own.map((q) => this.entry(' 'line: folded ? this.entryLine(own[0], t) : null,'; do
+    'entries: own.map((q) => this.entry(' 'answers.get(keyOf(open.space, q)) ?? null, t, true, !alone)),' \
+    'const folded = mine && !alone && ' 'line: folded ? this.entryLine(own[0], t) : null,'; do
     case $body in *"$want"*) ;; *) fail "openedOf() does not have: $want" ;; esac
   done
 
@@ -671,8 +697,8 @@ case_opened_questions_box_minimizes() {
     *) fail "the sample has no opened agent with its box and its brief minimized" ;;
   esac
   body=$(mod_method "$main" 'samples(')
-  for want in 'folded: s.folded === true,' 'line: s.folded === true ? this.entryLine(own[0], t) : null,' \
-    'briefFolded: s.briefFolded === true,'; do
+  for want in 'const folded = s.folded === true && !alone;' 'folded,' 'line: folded ? this.entryLine(own[0], t) : null,' \
+    'answers.get(keyOf(SAMPLE.space, q)) ?? null, t, true, !alone)),' 'briefFolded: s.briefFolded === true,'; do
     case $body in *"$want"*) ;; *) fail "samples() does not have: $want" ;; esac
   done
 }
@@ -732,13 +758,60 @@ false' ] || fail "stillFolded() does not keep the box minimized only while every
   ! grep -qE '^import |require\(|process\.' <<<"$(grep -v '^ *//' "$ROOT/herdr/mods/needs-you/fold.js")" ||
     fail "fold.js imports something, or reads the process it runs in, so node cannot run it as Herdr does"
   main=$(needs_you_main)
-  grep -qxF 'import { stillFolded } from "./fold.js";' <<<"$main" || fail "main.js does not import stillFolded from fold.js"
+  grep -qxF 'import { stillFolded, standsAlone } from "./fold.js";' <<<"$main" ||
+    fail "main.js does not import stillFolded and standsAlone from fold.js"
   case $(mod_method "$main" 'lookOpen(') in
     *'if (this.folded !== null && !stillFolded(this.folded, idsOf(ofCard(this.questions, open.card)))) {'*'this.folded = null;'*) ;;
     *) fail "lookOpen() does not open the box for good once a question it did not hold is listed" ;;
   esac
   case $(mod_method "$main" 'openedOf(') in *'stillFolded(this.folded, idsOf(own))'*) ;;
     *) fail "openedOf() does not draw the box minimized by stillFolded()" ;; esac
+}
+
+# While the open card's questions wait and its agent is not running, the
+# question box stands alone in Conversation, in place of the terminal, as
+# fold.js, which node runs here, says: for a parked card, and for one whose
+# agent cannot be resumed, which task asks gives as running false and parked
+# false. A question whose agent runs, one from an ocnus that gives no
+# running, and a card with no question leave the terminal as it was.
+# main.js works it out from the card's questions for the opened agent and
+# for each of the sample's faces, which `herdr-app check` draws: ABC-17,
+# parked, with its tab's shell and its box minimized before, and with no
+# tab, and ABC-18, whose agent cannot be resumed.
+case_opened_box_stands_alone_while_no_agent_runs() {
+  local out main body want sample
+  out=$(fold_js '
+console.log(standsAlone([{ id: "48", running: false, parked: true }]));
+console.log(standsAlone([{ id: "49", running: false, parked: false }]));
+console.log(standsAlone([{ id: "48", running: false, parked: true }, { id: "pa1", running: false, parked: false }]));
+console.log(standsAlone([{ id: "44", running: true, parked: false }]));
+console.log(standsAlone([{ id: "48", running: false, parked: true }, { id: "pa1", running: true, parked: false }]));
+console.log(standsAlone([{ id: "44" }]));
+console.log(standsAlone([{ id: "48", parked: true }]));
+console.log(standsAlone([]));
+console.log(standsAlone(null));') || { fail "$out"; return; }
+  [ "$out" = 'true
+true
+true
+false
+false
+false
+false
+false
+false' ] || fail "standsAlone() does not hold only while a question waits and none has its agent running: $out"
+  main=$(needs_you_main)
+  for name in openedOf samples; do
+    case $(mod_method "$main" "$name(") in *'const alone = standsAlone(own);'*'alone,'*) ;;
+      *) fail "$name() does not give opened.js whether the card's questions stand alone, by standsAlone()" ;; esac
+  done
+  sample=$(awk '/^const SAMPLE = /{ on = 1 } on { print } on && /^};/{ exit }' "$ROOT/herdr/mods/needs-you/main.js")
+  for want in '{ card: "ABC-17", log: "parked", tab: "conversation", folded: true }' \
+    '{ card: "ABC-17", log: "closed", tab: "conversation" }' '{ card: "ABC-18", log: "closed", tab: "conversation",' \
+    'options: ["start one in Docker", "use the staging database", "stop here"], running: false, parked: false },' \
+    '"ABC-18": "' 'parked: { stand: "review", word: "Asking", mark: "needs-human", terminal: "t17",' \
+    'closed: { stand: "review", word: "Asking", mark: "needs-human", terminal: null,'; do
+    case $sample in *"$want"*) ;; *) fail "the sample does not have: $want" ;; esac
+  done
 }
 
 # The question box and the brief are open each time an agent is opened:
@@ -761,7 +834,7 @@ case_opened_agent_starts_open_again() {
       *) fail "$name() does not open the box and the brief" ;; esac
   done
   body=$(mod_method "$main" 'openedOf(')
-  for want in 'const folded = mine && own.length > 0 && stillFolded(this.folded, idsOf(own));' \
+  for want in 'const folded = mine && !alone && own.length > 0 && stillFolded(this.folded, idsOf(own));' \
     'briefFolded: mine && this.briefFolded,'; do
     case $body in *"$want"*) ;; *) fail "openedOf() does not have: $want" ;; esac
   done
