@@ -119,6 +119,12 @@ Usage:
                                        on origin, write the card's whole hand-off log into an
                                        ocnus attachment on the card in Linear, released by this
                                        machine, and throw a researched or build card's task away
+  ocnus task handover <space> <card> --tell-agent
+                                       the same, but tell the card's agent first, with a fixed
+                                       message, that the card is moving to another machine: to
+                                       record no hand-off, stop its test runs, commit a build
+                                       card's changes and end its turn, so that changes not
+                                       committed do not stop it before that turn
   ocnus task handover <space> <card> --check [--json]
                                        say whether the card can be handed over now, and why not,
                                        changing nothing and asking Linear nothing: ready, agent

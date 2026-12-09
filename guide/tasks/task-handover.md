@@ -104,7 +104,7 @@ ocnus task handover <space> <card> --check --json  # the same, as one line of JS
   `agent` is the most urgent of what the tab's terminals are doing: `blocked`, `error`, `unknown`, `working`, `done`, `idle` or `not running`.
   `uncommitted` names each worktree with changes not committed, and each of its files as `untracked`, `staged`, `changed`, `staged and changed` or `unmerged`.
 - **It exits 0 whatever it finds**, and non-zero only when it cannot check, as for a space or a card ID it does not know.
-- **The Orchestrate chat runs it before it hands a card over**, and runs the handover only for `ready` (see [Tasks: the Orchestrate chat](the-orchestrate-chat.md)).
+- **The Orchestrate chat runs it before it hands a card over**, and runs the handover for `ready`, and for `agent` only once you say yes to telling the agent, as below (see [Tasks: the Orchestrate chat](the-orchestrate-chat.md)).
 - **In a worktree**, `./cli/ocnus task handover <space> <card> --check`, alone or with `--json`, reads as the installed copy does; `task handover` without `--check` is refused.
 
 ## Listing what can be handed over
@@ -130,6 +130,25 @@ ocnus task handover --all --check --json    # the same, as one line of JSON
 - **It never hands anything over**: `task handover` without `--check` takes the one card it is given, and with no card, or with `--all`, it is a usage error.
 - **The Orchestrate chat runs it when you ask what else your other machine could take**, and adds the Backlog cards that can be started there, from `ocnus task ls --json` (see [Tasks: the Orchestrate chat](the-orchestrate-chat.md)).
 - **In a worktree**, `./cli/ocnus task handover <space> --check` and `./cli/ocnus task handover --all --check`, alone or with `--json`, read as the installed copy does.
+
+## Telling the agent first
+
+```sh
+ocnus task handover <space> <card> --tell-agent  # tell the card's agent to stop cleanly, then hand the card over
+```
+
+- **`--tell-agent` is for a card that `--check` calls `agent`**: its agent is mid-turn, or its task has changes not committed and its agent runs.
+  It runs every check a handover runs first, and changes nothing when one of them refuses the card, but for a build card's changes not committed, when they are all that is wrong with its task: those no longer stop it, since the agent is to commit them.
+- **It sends the card's agent a fixed message, and no other words.**
+  The message, from `prompts/task-handover.md`, says the card is moving to another machine with `ocnus task handover`, and that this is not a step's hand-off and not an answer to a question, so that the agent records no hand-off, runs no skill and does not go on with its step.
+  It says to stop any test run the agent started or waits on, to commit every change in the task's worktrees on the task's branch, for a card in its build phase alone, and pushing nothing, then to end its turn.
+  It goes to each terminal of the card's tab whose agent runs, with `hc send`, as ocnus's other messages to an agent go, so that it arrives as a message from the terminal the handover runs in.
+  An agent whose turn had ended is waited on until it starts on the message, for up to 15 seconds, and the card is not handed over when it does not.
+- **It sends nothing, and changes nothing, when no agent can take the message**: a card whose agent is not running, as a parked card's is, one whose agent waits on a person or hit an error, and one whose tab has a terminal whose program reports no status or that hc cannot answer for.
+  It is never given with `--check`.
+- **Then the handover goes on as without it**: it waits for the agent's turn to end, ends its session with `/exit`, and checks the card and its task again.
+  An agent that ends its turn with changes still not committed leaves the card on this machine: its session is put away, but nothing is pushed or written in Linear, and the handover names each file and says to commit or remove them, then run it again.
+- **In a worktree**, `./cli/ocnus task handover <space> <card> --tell-agent` is refused, as any handover is.
 
 ## Picking a card up
 
