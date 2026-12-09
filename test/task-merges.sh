@@ -543,6 +543,106 @@ case_task_merges_leaves_a_busy_agent() {
   merge_recorded_once 'once the turn has ended'
 }
 
+# A card whose agent asked, then ended its turn with a background shell its
+# session started still running, which keeps hc saying working for as long
+# as it runs: the turn hooks wrote stop from t1 a minute ago, after the
+# question and after hc says t1's status last changed (turns.sh). With the
+# Herdr app closed or open, a pass reads the agent as idle, records the merge
+# once, ends the agent with /exit and finishes the task. The stop is older
+# than the merge the pass records before it ends the agent, which no turn of
+# the agent's follows, so it still counts then. Before this change the watch
+# left the card for as long as the shell ran, as it left LAB-448's merge for
+# two and a half hours.
+case_task_merges_records_a_merge_while_a_shell_of_an_ended_turn_runs() {
+  merges_demo api web
+  local herdr what
+  for herdr in stopped running; do
+    what="Herdr $herdr"
+    merges_reset
+    rm -f "$TMP/hc-ls.json" "$TMP"/hc-get-t1*.json
+    herdr_tabs 1:t5
+    core_terminals abc-1-x:t1; hc_term t1 working; close_term t1 shell after-send; herdr_tabs abc-1-x:t1
+    turn_at ABC-1 build stop t1 60
+    herdr_as "$herdr"; app_in_hc_log; : > "$TMP/herdr-calls.log"
+    both_merged
+    merges --once
+    [ "$MERGES_CODE" = 0 ] || fail "$what: exited $MERGES_CODE: $MERGES_OUT"
+    merge_recorded_once "$what"
+    task_finished "$what"
+    [ -n "$(hc_line_of '^send t1 /exit$')" ] || fail "$what: did not end the agent whose turn had ended with /exit: $(hc_calls)"
+    case $(store_q "select flags from handoffs where card = 'ABC-1' and next = 'merged'") in
+      *'task not finished'*) fail "$what: the merge says the task was not finished: $(store_q "select flags from handoffs where card = 'ABC-1' and next = 'merged'")" ;;
+    esac
+  done
+}
+
+# An agent whose turn is still going after it asked is left to go on, though
+# its turn file is there, as before this change: one that called a tool after
+# its question, whose file says go, one whose stop is older than the
+# question, one whose stop was written from another terminal, and one whose
+# stop is older than hc says t1's status last changed, as when a session
+# started there since without the hooks. A pass records nothing, and sends
+# nothing to t1.
+case_task_merges_leaves_an_agent_whose_turn_goes_on() {
+  merges_demo api web
+  herdr_as stopped
+  core_terminals abc-1-x:t1
+  local before what
+  before=$(abc1_rows)
+  for what in 'go after the question' 'stop before the question' "another terminal's stop" "stop before t1's status changed"; do
+    merges_reset
+    rm -rf "$HOME/.config/ocnus/turns"
+    hc_term t1 working
+    case $what in
+      'go after the question') turn_at ABC-1 build go t1 60 ;;
+      'stop before the question') turn_at ABC-1 build stop t1 900 ;;
+      "another terminal's stop") turn_at ABC-1 build stop t2 60 ;;
+      "stop before t1's status changed") hc_term t1 working '' agent 30 && turn_at ABC-1 build stop t1 60 ;;
+    esac
+    both_merged
+    merges --once
+    [ "$MERGES_CODE" = 0 ] || fail "$what: exited $MERGES_CODE: $MERGES_OUT"
+    nothing_recorded "$what" "$before"
+    ! grep -Eq '^(send|kill) t1' "$TMP/hc-calls.log" || fail "$what: sent or ended something: $(hc_calls)"
+  done
+}
+
+# The card's own Claude Code idle in the task's tab, though it reports no
+# status, its claude carrying the card's build turn hooks and its turn file
+# saying start, written from that terminal since the card's latest hand-off:
+# once the pull requests have all merged, the merge is recorded and the task
+# finished, the agent ended first with /exit, as for an agent that reports
+# idle. A program in the tab without those hooks is still left to go on,
+# with nothing recorded, whatever its turn file says. Before LAB-515 the
+# merge of such a card was never recorded, and once card_seen read it as
+# idle, its task was left unfinished, as a program that reports no status.
+case_task_merges_finishes_with_an_idle_agent_that_reports_no_status() {
+  merges_demo api web
+  herdr_as stopped
+  core_terminals abc-1-x:t1
+  local before
+  before=$(abc1_rows)
+  merges_reset
+  hc_term t1 none '' agent
+  turn_at ABC-1 build start t1
+  both_merged
+  merges --once
+  [ "$MERGES_CODE" = 0 ] || fail "with a program without the hooks, exited $MERGES_CODE: $MERGES_OUT"
+  nothing_recorded 'a program without the hooks' "$before"
+  merges_reset
+  hc_term t1 none '' claude:ABC-1:build; close_term t1 shell after-send
+  turn_at ABC-1 build start t1
+  both_merged
+  merges --once
+  [ "$MERGES_CODE" = 0 ] || fail "with an agent at rest, exited $MERGES_CODE: $MERGES_OUT"
+  merge_recorded_once 'an agent at rest that reports no status'
+  task_finished 'an agent at rest that reports no status'
+  [ -n "$(hc_line_of '^send t1 /exit$')" ] || fail "did not end the agent at rest with /exit: $(hc_calls)"
+  case $(store_q "select coalesce(flags, '') from handoffs where card = 'ABC-1' and next = 'merged'") in
+    *'not finished'*) fail "left the task unfinished: $(store_q "select flags from handoffs where next = 'merged'")" ;;
+  esac
+}
+
 # The human's answer that they have merged, as the agent records it once told
 # in the tab, before it asks again.
 AGENT_ANSWER='step: pr
@@ -1433,4 +1533,25 @@ case_forge_is_kept_while_a_card_waits_on_its_merge() {
   merge_recorded_once 'the merge before the switch'
   out=$("$E" forge gitlab 2>&1) || fail "forge gitlab exited non-zero once the merge was recorded: $out"
   [ "$(jq -r .forge "$f")" = gitlab ] || fail "the file does not hold the forge: $(cat "$f")"
+}
+
+# The merge that ocnus's watch records ends the card's run, so the
+# attachment it writes then holds the card for no machine, and the card's
+# Machine label comes off, alone.
+case_task_merges_takes_the_machine_label_off_at_the_merge() {
+  merges_demo api web
+  # No canned answers: the stand-in answers from the attachments and labels
+  # it keeps.
+  rm -rf "$TMP/linear"
+  machine_named mac-a
+  export LINEAR_API_KEY=$KEY
+  stub_linear_holder
+  card_labels ABC-1 '[{"id":"type-feat","name":"feat","parent":{"name":"Type"}},{"id":"machine-mac-a","name":"mac-a","parent":{"name":"Machine"}}]'
+  both_merged
+  merges --once
+  [ "$MERGES_CODE" = 0 ] || fail "the pass exited $MERGES_CODE: $MERGES_OUT"
+  [ "$(abc1_rows | grep -c '^pr done merged$')" = 1 ] || fail "did not record the merge: $(abc1_rows) $MERGES_OUT"
+  [ -z "$(machine_label ABC-1)" ] || fail "did not take the Machine label off at the merge: $(label_changes)"
+  [ "$(label_changes)" = '{"id":"uuid-ABC-1","input":{"removedLabelIds":["machine-mac-a"]}}' ] ||
+    fail "did not take mac-a's label off alone: $(label_changes)"
 }

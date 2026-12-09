@@ -38,6 +38,7 @@ ocnus task close <space> <card> [--write-up] --asked <question>
   For each terminal in the tab, it reads what hc says the program is doing.
   While the agent is working, it waits with `hc wait`.
   An agent that hc says is working counts as idle once its turn has ended since the card's latest hand-off, as the turn hooks of its own terminal tell it, since Claude Code says working for as long as a background shell its session started still runs (see [Tasks: the turn hooks](turn-ends.md)).
+  The card's own Claude Code that reports no status counts as idle too once its turn hooks say it is at rest there (see [Tasks: the turn hooks](turn-ends.md#an-agent-that-reports-no-status)).
   While it is blocked on a person or hit an error, it checks every 5 seconds.
   It waits however long that takes.
 - **Then it ends the session with `/exit`**, sent with `hc send`, and checks every second, for up to 30 seconds, until the tab's own shell is back in the foreground with no status.
@@ -46,6 +47,11 @@ ocnus task close <space> <card> [--write-up] --asked <question>
   When the agent begins a turn on `/exit` all the same, as one that took it as a message does, it says so at once, without the 30 seconds.
   When hc refuses `/exit`, it says hc's reason.
   The tab's command is the login-shell wrapper that `task new` gives it, so a shell is left there once the agent exits.
+- **Then it stops what the session left running.**
+  Claude Code does not end the background shells its session started as it exits, such as a `tail -f /dev/null` an agent left going, so they would run on with no session left to end them.
+  Just before it sends `/exit`, it notes every process under the agent, the program in the terminal's foreground, and when each one started.
+  Once the agent has exited, each of them that still runs with the same start, and anything under it, gets TERM, and what still runs 3 seconds later gets KILL, and it says which it stopped.
+  A process given one of their pids since, and every process that was not under the agent, is left as it is.
 - **Then it closes the tab**, as `task finish` closes a task's: with the app open, the tab of that name, with `tab.close`; then, with the app open or closed, each terminal still labelled for it in herdr-core, with `hc kill`, which covers a tab the app shows under another name.
   Opening the app after that shows no tab for it.
 - **A build session's task stays as it was.**
@@ -53,7 +59,8 @@ ocnus task close <space> <card> [--write-up] --asked <question>
   With its task's tab closed the card is no longer running, so its row leaves Agents, unless the card is then parked.
 - **The clean exit archives the session in the Claude app.**
   With Remote Control on, Claude Code archives its session in the Claude app's list as it exits.
-  `hc kill` hangs up and then escalates, which can skip that, so it never ends a live agent: when the agent has not exited 30 seconds after `/exit`, has begun a turn on it or was not sent it, or a terminal in the tab runs a program that reports no status, or that hc cannot answer for, it ends nothing and leaves the tab open, saying so, and exits non-zero.
+  `hc kill` hangs up and then escalates, which can skip that, so it never ends a live agent: when the agent has not exited 30 seconds after `/exit`, has begun a turn on it or was not sent it, or a terminal in the tab runs a program that reports no status, but for the card's agent at rest, or that hc cannot answer for, it ends nothing and leaves the tab open, saying so, and exits non-zero.
+  For a program that reports no status, it says to close the tab yourself once it is done with, and for one that shows only while it waits for the agent's turn to end, it says to look in the tab.
   The session's transcript is not touched, so `claude --resume` still opens it.
 - **A card that waits on you is parked once its tab has closed**, as one waiting on your answer, your approval or your merge, since ocnus can continue the session put away (see [Tasks: `task resume`](task-resume.md)).
   `task handoff` puts the session away at every such stop, once the agent has recorded its `needs-human` hand-off and its turn has ended, when ocnus can continue the session.
@@ -62,6 +69,8 @@ ocnus task close <space> <card> [--write-up] --asked <question>
   For a write-up session, the build tab, other cards' write-up tabs and the terminal `task start` was run in stay open, and a card with no write-up tab open starts as before.
   For a build session, the card's write-up tab, when it is still open, and every other card's tabs stay open.
 - **With `--detach`, it waits for nothing**, as the card list's Close runs it, since Herdr gives a mod's command 10 minutes at most and a turn can last longer.
+  The web page's Close runs it so too (see [Tasks: the web page](the-web-page.md)).
+  Before anything else, it asks Linear which machine holds the card, as `task resume` does, and stops, putting nothing away and saying which machine holds it, when another machine holds it or has taken it since (see [Tasks: `task handover` and `task pickup`](task-handover.md#the-machine-a-card-was-taken-from)).
   It makes the same checks first, and stops where they stop.
   When no agent in the tab is working, blocked or has hit an error, it puts the session away at once, in the same run, as above, but fails, leaving the tab open, when an agent has begun a turn since it checked.
   Otherwise it starts `task close` detached, as `task start` does, says so and exits 0, and herdr-core waits for the turn to end, however long that takes.
@@ -74,9 +83,11 @@ ocnus task close <space> <card> [--write-up] --asked <question>
   `task new` starts it so, detached, once it has opened the write-up tab of a card whose latest hand-off is `build` `done, then define`.
   It waits for the build agent's turn to end, which is the turn in which it ran `task new`, and ends the agent's Claude session with `/exit`.
   Then it removes each of the task's worktrees, deletes the task's branch in each repo and removes the task's folder, and closes the task's tab, the one named after that folder.
+  It deletes from origin too the wip ref that the build step's hand-offs pushed the task's commits to, `refs/ocnus/wip/<branch>` (see [Tasks: `task handover` and `task pickup`](task-handover.md#the-card-in-linear-at-every-hand-off)), but not one at a commit that neither the task's branch nor the default branch has, as one a take left, which it leaves, saying so.
   It throws away work that is not committed and commits that are not merged, since you chose the full write-up, whose approval starts a new task.
   It checks first, before it ends the agent, and changes nothing when a worktree of the task is locked, is not on the task's branch, or is on a branch that has an upstream or is on origin, which may be a pull request's: it says why and exits non-zero, and the task and its tab stay.
   It is refused for a card whose build step has not handed it back, since such a card's task holds the work its pull requests come from.
+  It is refused while a terminal in the task's tab runs a program that reports no status, or that hc cannot answer for, and says to close the tab yourself once it is done with, then run it again.
   It is refused with `--detach` too, since it waits for the build agent's turn.
   It is refused with `--write-up` as well, which keeps `task close` to the tab named after the card.
 - **With `--asked` and a question's id, it is the close that parks a card**, as `task handoff` starts it once the agent has recorded that question (see [Tasks: `task resume`](task-resume.md#parking-a-card-once-it-asks)).

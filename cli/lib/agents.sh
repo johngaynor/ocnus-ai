@@ -1,7 +1,7 @@
 # The agent on each card's current step, as Herdr sees it: waiting on a
-# person in its tab, hit an error, stopped without handing off, or not
-# running. `task log` reads it each time it runs and stores none of it, with
-# the Herdr app open or closed. Sourced by cli/ocnus.
+# person in its tab, hit an error, stopped without handing off, not running,
+# or not to be read. `task log` reads it each time it runs and stores none of
+# it, with the Herdr app open or closed. Sourced by cli/ocnus.
 #
 # A card's agent is the one running its current phase. That is the write-up
 # phase, in the tab `task new` names after the card, until the work starts,
@@ -34,24 +34,47 @@
 #     answers. The answer, start answered, is no step under way: no agent
 #     takes it (`task answer`, in asks.sh).
 #   - Blocked or error always shows.
+#   - While a card waits on its agent's question, or on the pull request
+#     below (pr waiting), an agent whose turn has ended since, as the turn
+#     file of the card's phase says (turn_over, in turns.sh), is idle,
+#     though hc says it is working, as it does while a background shell its
+#     session started runs (card_seen).
 #   - While a step is under way, an agent whose turn has ended (done or idle)
 #     has stopped without handing off. A step is under way when the latest
 #     hand-off is an answer, but for an answer to the watch's question, or
 #     done with a step an agent runs next: not start (or setup, its old
 #     name), which the human runs, nor merged.
+#   - An agent whose question the human dismissed, its latest hand-off an
+#     answer that is ASK_DISMISS (ask_dismissed, in asks.sh), waits for them
+#     to type in its chat, its turn over: done or idle is dismissed then, in
+#     place of stopped, until it works again, as once the human types there,
+#     or records another hand-off.
 #   - While a step is under way, a tab that is closed, or whose terminals all
 #     have their own shell in the foreground and no status, has no agent
 #     running: it has exited, or never started.
 #   - A program other than the shell that reports no status, or a terminal hc
-#     cannot answer for, says nothing: what it is doing is not known.
+#     cannot answer for: what it is doing is not known. But a card's own
+#     Claude Code that reports no status reads as idle once its turn hooks
+#     say it is at rest: its command line carries the card's turn hooks for
+#     the phase, and its turn file says stop or start, written from that
+#     terminal since the card's latest hand-off (turn_rest, in turns.sh). A
+#     stop counts only while the card waits on its agent's question or on the
+#     pull request below, as for an agent hc says is working; a start counts
+#     whatever the step. Otherwise, while a step is under way, or the card
+#     waits on its agent's question (needs-human, but for
+#     the pr step's wait for the merge, which is the human's alone), its
+#     agent can't be read, as unread, labelled with what the human can do:
+#     answer the question in its tab, or look there, or end what runs there,
+#     so that the card can be resumed. Otherwise it says nothing.
 #   - For the first 15 seconds after `task new` or `task start` records its
-#     start, the agent is still starting, so it is neither stopped nor not
-#     running yet.
+#     start, the agent is still starting, so it is neither stopped, not
+#     running nor unread yet.
 #   - While a card waits on its agent's question (its latest hand-off is
 #     needs-human, but for the watch's), a tab that has read as working for
 #     10 minutes or more since the question was recorded, and since hc says
 #     its status last changed, is busy, whatever keeps it so, such as a
-#     shell its session left running, so that the stall shows. Its time
+#     shell left running by a session with no turn file to say its turn has
+#     ended, so that the stall shows. Its time
 #     counts from the question, and it shows before what can see the pull
 #     requests of a card whose pull requests wait on the human.
 #   - While a card's pull requests wait on the human (its latest hand-off is
@@ -110,9 +133,12 @@ AGENT_ASKED_BUSY=600
 
 # The space's tabs, read once per run by agents_read from herdr-core and from
 # the Herdr app: one line per tab, its name and its terminals, separated by
-# the unit separator. AGENTS_ON is 1 once either has been read.
+# the unit separator. AGENTS_ON is 1 once either has been read. AGENTS_SPACE
+# is the name of the space they were read for, whose turn files card_seen
+# reads (turns.sh).
 AGENTS_ON=0
 AGENT_TABS=''
+AGENTS_SPACE=''
 
 # Read the space's tabs: herdr-core's live terminals labelled with the space,
 # each in the tab its ocnus.tab label names, and the app's tabs in the
@@ -121,7 +147,7 @@ AGENT_TABS=''
 #   agents_read <space> <the space's folder>
 agents_read() {
   local name=$1 dir=$2 out t terms gets='' core='' app='' got=0
-  AGENTS_ON=0 AGENT_TABS='' AGENT_CLOSING_READ=0
+  AGENTS_ON=0 AGENT_TABS='' AGENT_CLOSING_READ=0 AGENTS_SPACE=$1
   command -v jq >/dev/null 2>&1 || return 0
   have_hc || return 0
 
@@ -197,6 +223,44 @@ took_text() {
   fi
 }
 
+# jq: from what `hc get --json` said of each terminal of a card's tabs, one
+# object a line as card_seen wraps it, {tab, t, hc}, two lines. The first is
+# each terminal hc says is working, as <address>=<when its status last
+# changed, in milliseconds, or nothing>, joined by spaces, so that card_seen
+# can ask whether its agent's turn has ended. The second is the pick, with
+# the unit separator between its words: what the most urgent terminal says,
+# the kind of a blocked one, when its status changed, the tab it is in and
+# its address; or, with none reporting a status, unknown or none and the
+# address of the first live one. Each terminal $ended names, the addresses
+# joined by spaces, is idle where hc says working, and each $rest names is
+# idle where hc reports no status, the card's own agent at rest there.
+CARD_SEEN_PICK='
+  {blocked: 0, error: 1, working: 2, done: 3, idle: 4} as $rank
+  | ($ended | split(" ")) as $over
+  | ($rest | split(" ")) as $at_rest
+  | [.[] | .tab as $tab | .t as $address | .hc
+    | ((.state // "live") == "live") as $live
+    | (.status | if type == "object" then .state else null end) as $s
+    | (if $s == "working" and any($over[]; . == $address) then "idle" else $s end) as $s
+    | if .state == "finished" then {w: "none"}
+      elif .status == null then
+        (if (.foreground.pid? // null) != null and .foreground.pid != .pid
+         then (if any($at_rest[]; . == $address) then {w: "idle", r: $rank.idle, tab: $tab}
+           else {w: "unknown"} end)
+         else {w: "none"} end)
+      elif ($s | type) == "string" and ($rank | has($s))
+      then {w: $s, r: $rank[$s], kind: .status.kind, ms: .status_ms, tab: $tab}
+      else {w: "unknown"} end
+    | . + {address: $address, live: $live}] as $t
+  | ([$t[] | select(.w == "working")
+      | "\(.address)=\(.ms | if type == "number" and . >= 0 then floor | tostring else "" end)"]
+      | join(" ")),
+    (([$t[] | select(.r != null)] | sort_by(.r) | first)
+      // ((if any($t[]; .w == "unknown") then {w: "unknown"} else {w: "none"} end)
+        + {address: ([$t[] | select(.live) | .address] | first)})
+      | [.w, (.kind // "" | tostring), (.ms // "" | tostring), (.tab // "" | tostring), (.address // "" | tostring)]
+      | join("\u001f"))'
+
 # What the agent in a card's tab is doing, from the tabs agents_read found:
 # AGENT_SEEN is one word, and AGENT_TAB the tab it was seen in. The tab is the
 # write-up phase's, named after the card, until the work starts, then the
@@ -209,7 +273,27 @@ took_text() {
 #   blocked, error, working, done or idle
 #              what the program last reported: of several terminals with a
 #              status, the most urgent, blocked first, then error, working,
-#              done and idle
+#              done and idle. While the card's latest hand-off is its
+#              agent's question, needs-human, or the pr step's wait for the
+#              pull request below, pr waiting, a terminal hc says is working
+#              is idle once its agent has ended its turn since then, as the
+#              turn file of the card's phase says for it (turn_over, in
+#              turns.sh), the phase going by the step as the tab does: a
+#              background shell its session started keeps Claude Code saying
+#              working after its turn. So ocnus's watch records the merge of
+#              such a card, and every reader of a card's tab sees the same.
+#              A card under way on a step is read as hc says: its agent may
+#              have ended its turn to wait for a command it started in the
+#              background, which begins its next turn once it ends.
+#              A terminal that reports no status is idle when the card's
+#              own agent is at rest there, as the turn hooks of the card's
+#              phase say (turn_rest, in turns.sh), in the space agents_read
+#              read the tabs for: a stop only while the card waits so, as
+#              for one hc says is working, and a start whatever the step,
+#              since that session has taken no prompt since it began. With
+#              AGENT_REST_ANY_STEP at 1, as `task restart` sets it, a stop
+#              counts whatever the step too, as `task close` reads one
+#              (close_doing, in close.sh).
 # AGENT_KIND is the kind of a blocked one, and AGENT_MS when the status last
 # changed, in milliseconds, or empty. AGENT_TERMINAL is the address of the
 # terminal Herdr shows the agent in: the one it took the status from, or,
@@ -222,6 +306,7 @@ took_text() {
 # requests have merged (merges.sh).
 #   card_seen <card> <the card in lower case> <step>
 AGENT_SEEN=closed AGENT_KIND='' AGENT_MS='' AGENT_TAB='' AGENT_TERMINAL=''
+AGENT_REST_ANY_STEP=0
 card_seen() {
   local card=$1 low=$2 step=$3
   AGENT_SEEN=closed AGENT_KIND='' AGENT_MS='' AGENT_TAB='' AGENT_TERMINAL=''
@@ -247,35 +332,53 @@ card_seen() {
   # The most urgent of the tabs' terminals: what it says, the kind of a
   # blocked one, when its status changed, the tab it is in and its address;
   # or, with none reporting a status, the address of the first live one.
-  local seen kind='' ms='' tab=${tabs[0]} i=0 t out wrapped='' failed=0 term=''
+  # The card's own agent at rest in a terminal that reports no status, as
+  # its turn hooks say, a stop counting only while the card waits on a
+  # question or on the pull request below, as for turn_over below (turn_rest,
+  # with waits), or whatever the step with AGENT_REST_ANY_STEP at 1: those
+  # terminals, a space before and after each.
+  local seen kind='' ms='' tab=${tabs[0]} i=0 t out wrapped='' failed=0 term='' phase=build rest=' ' waits=waits
+  [ "$writeup" = 0 ] || phase=write-up
+  [ "$AGENT_REST_ANY_STEP" != 1 ] || waits=''
   while [ "$i" -lt "${#tabs[@]}" ]; do
     for t in ${termlists[$i]}; do
       if out=$(hc_cmd get "$t" --json 2>/dev/null) && [ -n "$out" ]; then
         wrapped="$wrapped{\"tab\":$i,\"t\":\"$(json_str "$t")\",\"hc\":$out}"$'\n'
+        ! turn_rest "$AGENTS_SPACE" "$card" "$phase" "$t" "$out" "$waits" || rest="$rest$t "
       else
         failed=1
       fi
     done
     i=$((i + 1))
   done
-  seen=$(printf '%s' "$wrapped" | jq -rs '
-    {blocked: 0, error: 1, working: 2, done: 3, idle: 4} as $rank
-    | [.[] | .tab as $tab | .t as $address | .hc
-      | ((.state // "live") == "live") as $live
-      | (.status | if type == "object" then .state else null end) as $s
-      | if .state == "finished" then {w: "none"}
-        elif .status == null then
-          (if (.foreground.pid? // null) != null and .foreground.pid != .pid
-           then {w: "unknown"} else {w: "none"} end)
-        elif ($s | type) == "string" and ($rank | has($s))
-        then {w: $s, r: $rank[$s], kind: .status.kind, ms: .status_ms, tab: $tab}
-        else {w: "unknown"} end
-      | . + {address: $address, live: $live}] as $t
-    | ([$t[] | select(.r != null)] | sort_by(.r) | first)
-      // ((if any($t[]; .w == "unknown") then {w: "unknown"} else {w: "none"} end)
-        + {address: ([$t[] | select(.live) | .address] | first)})
-    | [.w, (.kind // "" | tostring), (.ms // "" | tostring), (.tab // "" | tostring), (.address // "" | tostring)]
-    | join("\u001f")' 2>/dev/null) || seen=unknown
+  local picked='' working='' ended='' w=''
+  if picked=$(printf '%s' "$wrapped" | jq -rs --arg ended '' --arg rest "$rest" "$CARD_SEEN_PICK" 2>/dev/null); then
+    working=${picked%%$'\n'*} seen=${picked#*$'\n'}
+  else
+    seen=unknown
+  fi
+  # While the card waits on its agent's question or on the pull request
+  # below, a terminal hc says is working whose agent has ended its turn since
+  # that hand-off, as the turn file of the card's phase says for that
+  # terminal, no earlier than hc says its status last changed (turn_over,
+  # with waits, in turns.sh), is idle: Claude Code says working for as long
+  # as a background shell its session started runs, even once its turn has
+  # ended, as `task close` reads it (close_doing_in, in close.sh). The pick
+  # is made again with each such terminal idle. turn_over reads the store
+  # only for a terminal its file names with a stop, so a tab whose agent
+  # wrote none, or works, costs no more than before.
+  if [ -n "$working" ] && [ -n "$AGENTS_SPACE" ]; then
+    for w in $working; do
+      ! turn_over "$AGENTS_SPACE" "$card" "$phase" "${w%%=*}" "${w#*=}" waits || ended=$ended${ended:+ }${w%%=*}
+    done
+    if [ -n "$ended" ]; then
+      if picked=$(printf '%s' "$wrapped" | jq -rs --arg ended "$ended" --arg rest "$rest" "$CARD_SEEN_PICK" 2>/dev/null); then
+        seen=${picked#*$'\n'}
+      else
+        seen=unknown
+      fi
+    fi
+  fi
   IFS=$sep read -r seen kind ms i term <<< "$seen"
   case $i in '' | *[!0-9]*) ;; *) [ "$i" -ge "${#tabs[@]}" ] || tab=${tabs[$i]} ;; esac
   [ "$seen" != none ] || [ "$failed" = 0 ] || seen=unknown
@@ -284,15 +387,15 @@ card_seen() {
 
 # Work out a card's agent from its latest hand-off, as AGENT_JSON: null when
 # there is nothing to say, or one line of JSON, {state, kind, tab, label,
-# for, seconds, pulls}. state is blocked, error, stopped, not running, busy,
-# closed, conflict, unwatched or asked; kind is permission, question, auth or
-# null; tab is the tab's name, or null when it is closed or there is no
-# agent; pulls are the URLs of the pull requests the label names, a list that
-# is empty for any state but closed and conflict. for and seconds count from
-# when hc says the status last changed, or from the hand-off when it gives no
-# time, and always from the hand-off for closed, conflict and unwatched,
-# which are about the pull requests, for busy, which is about the question,
-# and for asked, the watch's question.
+# for, seconds, pulls}. state is blocked, error, stopped, dismissed, not
+# running, unread, busy, closed, conflict, unwatched or asked; kind is
+# permission, question, auth or null; tab is the tab's name, or null when it
+# is closed or there is no agent; pulls are the URLs of the pull requests the label
+# names, a list that is empty for any state but closed and conflict. for and
+# seconds count from when hc says the status last changed, or from the
+# hand-off when it gives no time, and always from the hand-off for closed,
+# conflict and unwatched, which are about the pull requests, for busy, which
+# is about the question, and for asked, the watch's question.
 # AGENT_LABEL and AGENT_FOR are the label and for as they are, for the card's
 # own log. It runs for every card in the log, so it starts no
 # program for a card with no tab open whose pull requests do not wait on the
@@ -317,10 +420,10 @@ card_seen() {
 # resumed the card for it. It is 0 for any other card.
 #   card_agent <card> <the card in lower case> <step> <status> <next>
 #              <seconds since the hand-off> <space> [<the hand-off's question>]
-#              [<the space's folder>]
+#              [<the space's folder>] [<the hand-off's answer>]
 AGENT_JSON=null AGENT_LABEL='' AGENT_FOR='' AGENT_READY=0 AGENT_PARKED=0
 card_agent() {
-  local card=$1 low=$2 step=$3 status=$4 next=$5 since=$6 space=$7 question=${8:-} dir=${9:-}
+  local card=$1 low=$2 step=$3 status=$4 next=$5 since=$6 space=$7 question=${8:-} dir=${9:-} answer=${10:-}
   AGENT_JSON=null AGENT_LABEL='' AGENT_FOR='' AGENT_READY=0 AGENT_PARKED=0 AGENT_SEEN=closed AGENT_TERMINAL=''
   # The watch's question about a card it could not start: the question shows.
   if [ "$step $status" = 'start needs-human' ]; then
@@ -363,13 +466,23 @@ card_agent() {
     blocked | error) state=$seen ;;
     done | idle) [ "$under" = 0 ] || state=stopped ;;
     none | closed) [ "$under" = 0 ] || state='not running' ;;
+    # Nothing ocnus does with the agent can be relied on while it cannot be
+    # read, when the card waits on it, or on the human's answer to its
+    # question. The pr step's wait for the merge is the human's alone.
+    unknown)
+      if [ "$under" = 1 ] || { [ "$status" = needs-human ] && [ "$step" != pr ]; }; then
+        state=unread
+      fi
+      ;;
   esac
   # An agent that `task new` or `task start` has only just started.
   case $state in
-    stopped | 'not running')
+    stopped | 'not running' | unread)
       case $step in new | start) [ "$since" -ge "$AGENT_START_GRACE" ] || state='' ;; esac
       ;;
   esac
+  # An agent whose question the human dismissed waits for them in its chat.
+  [ "$state" != stopped ] || [ "$status" != answered ] || ! ask_dismissed "$answer" || state=dismissed
   # An agent that asked the human and whose tab has read as working for
   # long since, whatever keeps it so, before what can see the pull requests.
   # The watch's question has returned above, so the question is the agent's.
@@ -423,7 +536,16 @@ card_agent() {
       ;;
     error) kind='' label='agent hit an error' ;;
     stopped) kind='' label='agent stopped without handing off' ;;
+    dismissed) kind='' label='question dismissed: waiting on you in its chat' ;;
     'not running') kind='' label='agent not running' ;;
+    unread)
+      kind=''
+      if [ "$status" = needs-human ]; then
+        label="agent can't be read: answer it in its tab, or end what runs there so ocnus can resume it with your answer"
+      else
+        label="agent can't be read: look in its tab, or end what runs there, then run: ocnus task resume $space $card"
+      fi
+      ;;
     busy) kind='' label='agent still working since it asked' ;;
     closed) kind='' label="$names closed without merging, no agent running" ;;
     conflict) kind='' label="$names in conflict, no agent running" ;;
@@ -484,7 +606,7 @@ card_agent() {
 AGENTS_SQL='agents (card, agent, ready, seen, terminal, closing, parked, outdated) as (select null, null, null, null, null, null, null, null where 0)'
 AGENT_NOW='' AGENT_OUTDATED=''
 agents_table() {
-  local view=$1 name=$2 dir=$3 rows sep=$'\x1f' card low step status next since question values='' only='' term closing waits outdated
+  local view=$1 name=$2 dir=$3 rows sep=$'\x1f' card low step status next since question answer values='' only='' term closing waits outdated
   AGENTS_SQL='agents (card, agent, ready, seen, terminal, closing, parked, outdated) as (select null, null, null, null, null, null, null, null where 0)' AGENT_NOW='' AGENT_OUTDATED=''
   # The profiles and sessions as they are now, read afresh for each table.
   PROFILE_HASHES='' SESSION_ROWS='' SESSION_ROWS_READ=''
@@ -497,11 +619,12 @@ agents_table() {
   [ "$AGENTS_ON" = 1 ] || only="and step in ('pr', 'start') and status = 'needs-human'"
   rows=$(store -separator "$sep" "$STORE" "$view
     select card, lower(card), step, status, coalesce(next, ''),
-      max(cast(strftime('%s', 'now') - strftime('%s', at) as integer), 0), coalesce(question, '')
+      max(cast(strftime('%s', 'now') - strftime('%s', at) as integer), 0), coalesce(question, ''),
+      case when status = 'answered' then replace(coalesce(answer, ''), char(10), ' ') else '' end
     from shown where after is null $only order by id;") || return 0
-  while IFS=$sep read -r card low step status next since question; do
+  while IFS=$sep read -r card low step status next since question answer; do
     [ -n "$card" ] || continue
-    card_agent "$card" "$low" "$step" "$status" "$next" "$since" "$name" "$question" "$dir" ||
+    card_agent "$card" "$low" "$step" "$status" "$next" "$since" "$name" "$question" "$dir" "$answer" ||
       AGENT_JSON=null AGENT_READY=0 AGENT_PARKED=0 AGENT_SEEN=closed AGENT_TERMINAL=''
     term=null
     [ -z "$AGENT_TERMINAL" ] || term=$(sql_str "$AGENT_TERMINAL")

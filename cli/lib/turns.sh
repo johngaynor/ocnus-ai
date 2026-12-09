@@ -18,9 +18,12 @@
 # <time> <terminal>", with the time in whole seconds since 1970 and the
 # herdr-core terminal the agent runs in, from the HC_TERMINAL_ID that Claude
 # Code's hooks see as the agent does:
-#   go    SessionStart, UserPromptSubmit and PreToolUse: a session starts, a
-#         prompt starts a turn, or a tool is called in one, as a turn that
-#         starts without a prompt does
+#   start SessionStart as a session starts, is resumed or is cleared: it has
+#         taken no prompt and called no tool yet
+#   go    UserPromptSubmit and PreToolUse, and SessionStart as a session is
+#         compacted, which may be in the middle of a turn: a prompt starts a
+#         turn, or a tool is called in one, as a turn that starts without a
+#         prompt does
 #   stop  Stop and StopFailure: the turn has ended, or ended on an error
 # Claude Code fires Stop as the turn ends, whatever shell is left running:
 # LAB-448's host marks have it 9 seconds after the agent's question.
@@ -29,25 +32,60 @@
 # file says stop, written from that terminal, at or after the time of the
 # card's latest hand-off in the store, and no earlier than hc says that
 # terminal's status last changed: that agent ended a turn after it recorded
-# where the card is, and has taken no prompt and called no tool since, and
-# no other program has started in the terminal since. `task close` then
-# reads that terminal, which hc says is working, as idle (close_doing, in
-# close.sh), so the close that parks a card goes on to its /exit as it does
-# once hc says idle. The file speaks for the one terminal it names, so
-# another agent in the same tab, which wrote no stop of its own, is waited
-# for, and so is a session started in that terminal since without the hooks,
-# as with a plain `claude --resume`, which changes the terminal's status
-# after the stop. A session started before the hooks were given, or with
-# another harness, has no file, so it is waited for as before, and so is one
-# whose file says go, whose stop is older than that hand-off, or that cannot
-# be read.
+# where the card is, and has taken no prompt and called no tool since, and no
+# other program has started in the terminal since. The merge ocnus's watch
+# records is not counted as that hand-off: no turn of the agent's follows it,
+# and the watch records it before it ends the agent. `task close` then reads
+# that terminal, which hc says is working, as idle (close_doing, in close.sh),
+# so the close that parks a card goes on to its /exit as it does once hc says
+# idle. So does every reader of a card's tab (card_seen, in agents.sh) while
+# the card waits on its agent's question or on the pull request below, as a
+# parked card does: ocnus's watch on the merges records the merge of such a
+# card and finishes its task, ending the agent with /exit (merges.sh), and
+# `task log`, the card list, the stack pass, `task answer`, `task resume` and
+# `task restart` read it as idle too. A card under way on a step is read as hc
+# says, since its agent may have ended its turn to wait for a command it
+# started in the background, and Claude Code begins its next turn once that
+# command ends. The file speaks for the one terminal it names, so another
+# agent in the same tab, which wrote no stop of its own, is waited for, and so
+# is a session started in that terminal since without the hooks, as with a
+# plain `claude --resume`, which changes the terminal's status after the stop.
+# A session started before the hooks were given, or with another harness, has
+# no file, so it is waited for as before, and so is one whose file says go,
+# whose stop is older than that hand-off, or that cannot be read.
+#
+# Herdr may report no status at all for such an agent, as LAB-467's did once
+# its session was resumed in its tab with no prompt: its tab showed Claude
+# Code idle, but hc said nothing, so it read as a program whose doing is not
+# known, and `task answer`, `task restart` and `task close` refused it. So
+# the agent in a terminal of the card's tab is at rest (turn_rest) when hc
+# reports no status for that terminal, a program other than its shell is in
+# its foreground, that program's command line, as hc gives it, carries the
+# card's turn hooks for the phase, its Stop hook writing the card's turn
+# file, and that file says stop or start, written from that terminal at or
+# after the time of the card's latest hand-off. card_seen (agents.sh) and
+# close_doing (close.sh) read such a terminal as idle, so the card is
+# answered, restarted and closed as one whose agent reports idle. card_seen
+# counts a stop only while the card waits on its agent's question or on the
+# pull request below, as it reads an agent hc says is working, since a card
+# under way on a step may have ended its turn to wait for a background
+# command; a start, a session that has taken no prompt since it began, it
+# counts whatever the step. Anything
+# else stays not known: a program whose command line lacks those hooks, as
+# an editor or a command the human runs in the tab, a claude given another
+# card's or the other phase's, or a file that says go, or whose mark is
+# older than that hand-off. An answer typed into such an agent counts as
+# taken once its file says go, written from that terminal since it was sent
+# (turn_went), since hc says nothing of its turn either.
 
 TURNS_DIR=$ENT_HOME/turns
 
 # The settings, as one line of JSON for claude's --settings=, that give the
 # agent of the card $2 of the space $1 in the phase $3 the turn hooks: each
 # runs cli/turn-mark with its mark and the card's turn file for that phase,
-# each path quoted for the shell that runs it. The space's folder of turn
+# each path quoted for the shell that runs it. SessionStart has two, by
+# Claude Code's matcher for why the session starts: start as it starts, is
+# resumed or is cleared, and go as it is compacted. The space's folder of turn
 # files is made here, as turn-mark makes none. It is put together without
 # jq, as ask_hooks is (asks.sh). It fails for a space or a card that could
 # not be part of a command, for a phase that is neither write-up nor build,
@@ -55,30 +93,38 @@ TURNS_DIR=$ENT_HOME/turns
 # be made.
 #   turn_hooks <space> <card ID, in upper case> <write-up | build>
 turn_hooks() {
-  local space=$1 card=$2 phase=$3 dir go stop
+  local space=$1 card=$2 phase=$3 dir start go stop
   valid_name "$space" && [[ $card =~ $CARD_RE ]] || return 1
   case $phase in write-up | build) ;; *) return 1 ;; esac
   command -v perl >/dev/null 2>&1 || return 1
   dir=$TURNS_DIR/$space
   mkdir -p "$dir" 2>/dev/null || return 1
+  start=$(json_str "$(sh_quote "$REPO/cli/turn-mark") start $(sh_quote "$dir/$card.$phase")")
   go=$(json_str "$(sh_quote "$REPO/cli/turn-mark") go $(sh_quote "$dir/$card.$phase")")
   stop=$(json_str "$(sh_quote "$REPO/cli/turn-mark") stop $(sh_quote "$dir/$card.$phase")")
-  printf '{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"%s"}]}],"UserPromptSubmit":[{"hooks":[{"type":"command","command":"%s"}]}],"PreToolUse":[{"matcher":"*","hooks":[{"type":"command","command":"%s"}]}],"Stop":[{"hooks":[{"type":"command","command":"%s"}]}],"StopFailure":[{"hooks":[{"type":"command","command":"%s"}]}]}}' \
-    "$go" "$go" "$go" "$stop" "$stop"
+  printf '{"hooks":{"SessionStart":[{"matcher":"startup|resume|clear","hooks":[{"type":"command","command":"%s"}]},{"matcher":"compact","hooks":[{"type":"command","command":"%s"}]}],"UserPromptSubmit":[{"hooks":[{"type":"command","command":"%s"}]}],"PreToolUse":[{"matcher":"*","hooks":[{"type":"command","command":"%s"}]}],"Stop":[{"hooks":[{"type":"command","command":"%s"}]}],"StopFailure":[{"hooks":[{"type":"command","command":"%s"}]}]}}' \
+    "$start" "$go" "$go" "$go" "$stop" "$stop"
 }
 
 # Whether the agent in the terminal $4 of the card $2 of the space $1, in the
-# phase $3, has ended its turn since the card's latest hand-off: its turn
-# file says stop, written from that terminal, at or after the time of that
-# hand-off in the store, and, given $5, when hc says the terminal's status
-# last changed, in milliseconds since 1970, at or after that second too. The
-# times in the file and the store are whole seconds, the hand-off's cut to
-# the second it was recorded in, so a stop in that same second counts. It
-# has not without the store, a hand-off or the file, with a file that names
-# no terminal or another one, or with one that says anything else.
-#   turn_over <space> <card ID, in upper case> <write-up | build> <terminal> [<ms>]
+# phase $3, has ended its turn since the card's latest hand-off, but for the
+# merge ocnus's watch recorded: its turn file says stop, written from that
+# terminal, at or after the time of that hand-off in the store, and, given
+# $5, when hc says the terminal's status last changed, in milliseconds since
+# 1970, at or after that second too. The times in the file and the store are
+# whole seconds, the hand-off's cut to the second it was recorded in, so a
+# stop in that same second counts. It has not without the store, a hand-off
+# or the file, with a file that names no terminal or another one, or with
+# one that says anything else. With waits as $6, it has only while that
+# hand-off is a wait, as the hand-offs that park a card are (handoff_park,
+# in handoff.sh): a question, needs-human, or the pr step's wait for the
+# pull request below, pr waiting. card_seen asks so (agents.sh): an agent
+# under way on a step may end its turn while a command it started in the
+# background runs, and Claude Code begins its next turn once that command
+# ends, so its turn has not ended for good.
+#   turn_over <space> <card ID, in upper case> <write-up | build> <terminal> [<ms>] [waits]
 turn_over() {
-  local file mark='' at='' term='' since ms=${5:-}
+  local file mark='' at='' term='' ms=${5:-}
   valid_name "$1" && [[ $2 =~ $CARD_RE ]] && [ -n "$4" ] || return 1
   case $3 in write-up | build) ;; *) return 1 ;; esac
   file=$TURNS_DIR/$1/$2.$3
@@ -91,9 +137,84 @@ turn_over() {
     *[!0123456789]*) return 1 ;;
     *) [ "$at" -ge "$((ms / 1000))" ] || return 1 ;;
   esac
+  turn_handed "$1" "$2" "$at" "${6:-}"
+}
+
+# Whether the time $3, in whole seconds since 1970, is at or after the time
+# of the latest hand-off of the card $2 of the space $1 in the store, cut to
+# the second it was recorded in, but for the merge ocnus's watch recorded:
+# pr done with merged next, and the human's answer it recorded just before
+# it, in the same statement (merge_record, in merges.sh). No turn of the
+# agent's follows those rows, and the watch records them before it ends the
+# agent. It is not without the store or a hand-off. With waits as $4, it is
+# only while that hand-off is a wait, as turn_over says.
+#   turn_handed <space> <card ID, in upper case> <seconds> [waits]
+turn_handed() {
+  local since=''
   have_sqlite && [ -f "$STORE" ] || return 1
-  since=$(store "$STORE" "select cast(strftime('%s', at) as integer) from handoffs
-    where space = $(sql_str "$1") and card = $(sql_str "$2") order by id desc limit 1;") || return 1
+  # With waits, whether that hand-off is a wait, 1 or 0, after its time.
+  since=$(store "$STORE" "select cast(strftime('%s', h.at) as integer)
+      || ' ' || (h.status = 'needs-human' or (h.step = 'pr' and h.status = 'waiting')) from handoffs h
+    where h.space = $(sql_str "$1") and h.card = $(sql_str "$2")
+      and not exists (select 1 from handoffs m where m.space = h.space and m.card = h.card
+        and m.step = 'pr' and m.status = 'done' and m.next = 'merged' and m.at = h.at
+        and (m.id = h.id or (m.id = h.id + 1 and h.step = 'pr' and h.status = 'answered')))
+    order by h.id desc limit 1;") || return 1
+  [ "${4:-}" != waits ] || [ "${since#* }" = 1 ] || return 1
+  since=${since%% *}
   case $since in '' | *[!0123456789]*) return 1 ;; esac
-  [ "$at" -ge "$since" ]
+  [ "$3" -ge "$since" ]
+}
+
+# Whether the agent in the terminal $4 of the card $2 of the space $1, in
+# the phase $3, is at rest though hc reports no status for it, as the head
+# of this file says, from what `hc get --json` said of that terminal, $5:
+# hc reports no status, a program other than the terminal's shell is in its
+# foreground, one of that program's arguments is a --settings= whose Stop
+# hook runs turn-mark with the card's turn file for that phase, and the file
+# says stop or start, written from that terminal at or after the time of the
+# card's latest hand-off. The hook is looked for as turn_hooks writes it into
+# the JSON of --settings=, by the end of turn-mark's path, so that a session
+# that another copy of ocnus started counts too. It is not at rest without
+# the store, a hand-off, the file, jq or hc's answer. With waits as $6, a
+# stop counts only while that hand-off is a wait, as turn_over says: card_seen
+# asks so, since an agent under way on a step may end its turn to wait for a
+# command it started in the background. A start counts whatever the hand-off
+# is: the session has taken no prompt and called no tool since it began.
+#   turn_rest <space> <card ID, in upper case> <write-up | build> <terminal> <hc get's answer> [waits]
+turn_rest() {
+  local file mark='' at='' term='' hook waits=${6:-}
+  valid_name "$1" && [[ $2 =~ $CARD_RE ]] && [ -n "$4" ] && [ -n "$5" ] || return 1
+  case $3 in write-up | build) ;; *) return 1 ;; esac
+  file=$TURNS_DIR/$1/$2.$3
+  [ -f "$file" ] || return 1
+  read -r mark at term 2>/dev/null < "$file" || [ -n "$mark" ] || return 1
+  case $mark in start | stop) ;; *) return 1 ;; esac
+  [ "$term" = "$4" ] || return 1
+  case $at in '' | *[!0123456789]*) return 1 ;; esac
+  [ "$mark" = stop ] || waits=''
+  turn_handed "$1" "$2" "$at" "$waits" || return 1
+  hook=$(json_str "/cli/turn-mark' stop $(sh_quote "$file")")
+  [ "$(printf '%s' "$5" | jq -r --arg hook "$hook" '
+    .status == null
+    and (.foreground.pid? // null) != null and .foreground.pid != .pid
+    and any(.foreground.argv[]? | strings; startswith("--settings=") and contains($hook))' 2>/dev/null)" = true ]
+}
+
+# Whether the agent in the terminal $4 of the card $2 of the space $1, in
+# the phase $3, has started a turn at or after the time $5, in whole seconds
+# since 1970: its turn file says go, written from that terminal then or
+# since, as once it takes a prompt typed into it.
+#   turn_went <space> <card ID, in upper case> <write-up | build> <terminal> <seconds>
+turn_went() {
+  local file mark='' at='' term=''
+  valid_name "$1" && [[ $2 =~ $CARD_RE ]] && [ -n "$4" ] || return 1
+  case $3 in write-up | build) ;; *) return 1 ;; esac
+  case $5 in '' | *[!0123456789]*) return 1 ;; esac
+  file=$TURNS_DIR/$1/$2.$3
+  [ -f "$file" ] || return 1
+  read -r mark at term 2>/dev/null < "$file" || [ -n "$mark" ] || return 1
+  [ "$mark" = go ] && [ "$term" = "$4" ] || return 1
+  case $at in '' | *[!0123456789]*) return 1 ;; esac
+  [ "$at" -ge "$5" ]
 }

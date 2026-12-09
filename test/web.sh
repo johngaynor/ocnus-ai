@@ -16,20 +16,24 @@ WEB=$ROOT/web
 # the PATH to /usr/bin and /bin. Empty when there is no node.
 NODE=$(node -p 'process.execPath' 2>/dev/null) || NODE=
 
-# The ocnus web a case started, and the port of the server a case started on
-# its own.
+# The ocnus web a case started last, every one it started, and the port of
+# the server a case started on its own.
 WEB_PID=''
+WEB_PIDS=''
 SERVER_PORT=''
 
 # web_repo: the case's repo with web/, the card list's order.js, which the
 # server serves as /order.js, and the repo's package.json, as a clone has
 # them, so that node reads the server as it does there, the real node on
-# the case's PATH, and OCNUS_TAILSCALE_APP at a place in the case's folder
-# with nothing there, so that no case finds the Tailscale app of the machine
-# the tests run on. Fails the case, saying why, when there is no node.
+# the case's PATH, the case's machine named mac-a, as `ocnus install` names
+# it, which ocnus web needs, and OCNUS_TAILSCALE_APP at a place in the
+# case's folder with nothing there, so that no case finds the Tailscale app
+# of the machine the tests run on. Fails the case, saying why, when there is
+# no node.
 web_repo() {
   [ -n "$NODE" ] ||
     { fail "there is no node on the PATH the tests started with, and it takes one to run ocnus web's server"; return 1; }
+  machine_named mac-a
   cp -R "$WEB" "$REPO/web"
   mkdir -p "$REPO/herdr/mods/card-list"
   cp "$ROOT/herdr/mods/card-list/order.js" "$REPO/herdr/mods/card-list/order.js"
@@ -38,23 +42,25 @@ web_repo() {
   export OCNUS_TAILSCALE_APP=$TMP/no-app/Tailscale
 }
 
-# stub_tailscale <state> [<name>] [<path>]: a stand-in for tailscale, at
-# $TMP/bin/tailscale or the path given. Its status --json gives the state as
-# BackendState and the name as Self's DNSName, which Tailscale ends with a
-# dot; with the state -, it fails as tailscale does when its daemon is not
-# running. Its serve writes its process to $TMP/serve.pid and runs until it
-# is killed. Each call's arguments are logged, a line each, in
-# $TMP/tailscale-calls.log.
+# stub_tailscale <state> [<name>] [<path>] [<folder>]: a stand-in for
+# tailscale, at $TMP/bin/tailscale or the path given, whose files are in the
+# folder given, or $TMP, as another machine's would be. Its status --json
+# gives the state as BackendState and the name as Self's DNSName, which
+# Tailscale ends with a dot; with the state -, it fails as tailscale does
+# when its daemon is not running. Its serve writes its process to serve.pid
+# in its folder and runs until it is killed. Each call's arguments are
+# logged, a line each, in tailscale-calls.log in its folder.
 stub_tailscale() {
-  local at=${3:-$TMP/bin/tailscale}
+  local at=${3:-$TMP/bin/tailscale} dir=${4:-$TMP}
+  mkdir -p "$dir"
   if [ "$1" = - ]; then
-    rm -f "$TMP/tailscale-status.json"
+    rm -f "$dir/tailscale-status.json"
   else
     jq -n --arg s "$1" --arg n "${2:-}" \
-      '{BackendState: $s, Self: (if $n == "" then {} else {DNSName: $n} end)}' > "$TMP/tailscale-status.json"
+      '{BackendState: $s, Self: (if $n == "" then {} else {DNSName: $n} end)}' > "$dir/tailscale-status.json"
   fi
   mkdir -p "$(dirname "$at")"
-  { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'EOF'; } > "$at"
+  { printf '#!/usr/bin/env bash\nT=%q\n' "$dir"; cat <<'EOF'; } > "$at"
 printf '%s\n' "$*" >> "$T/tailscale-calls.log"
 case ${1:-} in
   status)
@@ -93,10 +99,18 @@ node_calls() { cat "$TMP/node-calls.log" 2>/dev/null; }
 # bash cannot undo for what it starts, so perl does, as start_suite in
 # test/runner.sh does. Its output, errors included, goes to $TMP/web.out, and
 # $WEB_PID is its process.
-start_web() {
-  local as_from_a_terminal='setpgrp(0, 0); $SIG{INT} = "DEFAULT"; exec @ARGV or die "$!\n"'
-  perl -e "$as_from_a_terminal" "$E" web "$@" > "$TMP/web.out" 2>&1 &
+start_web() { start_web_to "$TMP/web.out" "$@"; }
+
+# start_web_to <file> <arg>...: start_web, with the output in the file given,
+# as for a second machine's ocnus web, which the environment the function is
+# called with gives its own ocnus folder and tailscale. Each one started is
+# in $WEB_PIDS, for web_cleanup.
+start_web_to() {
+  local out=$1 as_from_a_terminal='setpgrp(0, 0); $SIG{INT} = "DEFAULT"; exec @ARGV or die "$!\n"'
+  shift
+  perl -e "$as_from_a_terminal" "$E" web "$@" > "$out" 2>&1 &
   WEB_PID=$!
+  WEB_PIDS="$WEB_PIDS $WEB_PID"
 }
 
 # stop_web: Ctrl-C to the ocnus web start_web started, as the terminal sends
@@ -110,12 +124,13 @@ stop_web() {
 }
 
 # web_cleanup: kill whatever a case started and left going, so that no case
-# leaves a process behind: ocnus web's whole group, the stand-in serve and a
-# server started on its own.
+# leaves a process behind: each ocnus web's whole group, each stand-in
+# serve, another machine's in a folder of $TMP, and a server started on its
+# own.
 web_cleanup() {
   local pid
-  [ -z "$WEB_PID" ] || kill -9 -- "-$WEB_PID" 2>/dev/null
-  for pid in $(cat "$TMP/serve.pid" "$TMP/server.pid" 2>/dev/null); do kill -9 "$pid" 2>/dev/null; done
+  for pid in $WEB_PIDS; do kill -9 -- "-$pid" 2>/dev/null; done
+  for pid in $(cat "$TMP/serve.pid" "$TMP"/*/serve.pid "$TMP/server.pid" 2>/dev/null); do kill -9 "$pid" 2>/dev/null; done
   return 0
 }
 
@@ -254,13 +269,13 @@ answer_spaces() {
 }
 
 # start_server: web/server.mjs, started on its own on any free port, running the
-# stand-in ocnus, for the tailnet name mac.example.ts.net. Its process is in
-# $TMP/server.pid and its port in $SERVER_PORT. Fails the case, saying why,
-# when it does not say it listens within 10 seconds. Not in a subshell: the
-# server ends once the process that started it has, as it does once ocnus
-# web has.
+# stand-in ocnus, for the tailnet name mac.example.ts.net and the machine
+# mac-a. Its process is in $TMP/server.pid and its port in $SERVER_PORT.
+# Fails the case, saying why, when it does not say it listens within 10
+# seconds. Not in a subshell: the server ends once the process that started
+# it has, as it does once ocnus web has.
 start_server() {
-  "$NODE" "$REPO/web/server.mjs" --port 0 --ocnus "$TMP/bin/ocnus-for-web" --host mac.example.ts.net \
+  "$NODE" "$REPO/web/server.mjs" --port 0 --ocnus "$TMP/bin/ocnus-for-web" --host mac.example.ts.net --machine mac-a \
     > "$TMP/server.out" 2> "$TMP/server.err" &
   echo "$!" > "$TMP/server.pid"
   web_waits 100 grep -q '^listening ' "$TMP/server.out" ||
@@ -317,32 +332,54 @@ $1"
 
 # What `task log --all --json` gives for two spaces, and `task ls --all
 # --json` for three: in shop, ABC-9 stuck, ABC-2 parked and asking, ABC-4
-# waiting on its merge, and ABC-5 working, built on ABC-4; ABC-1, which
-# stands on plan with no agent running; ABC-12 and ABC-3, which have no
-# hand-offs; and ABC-0, which has merged, and is not open. site's hand-offs
-# could not be read, and notes has no Linear team.
+# waiting on its merge with its agent in its tab, and ABC-5 working, built
+# on ABC-4; ABC-6, asking with no agent running; ABC-1, which stands on plan
+# with no agent running; ABC-12 and ABC-3, which have no hand-offs; and
+# ABC-0, which has merged, and is not open. ABC-3 is a parent, of ABC-4 and
+# ABC-5, with one of its three slices done, and ABC-9 is one, of ABC-12,
+# with none of its two done. site's hand-offs could not be read, and notes
+# has no Linear team. And what `task asks --all --json` gives for the cards
+# that wait: ABC-2's question, parked, ABC-4's merge, with its agent in its
+# tab, and ABC-6's question, with no agent running.
 CARDS_SAMPLE='
 const log = { spaces: [
   { space: "shop", cards: [
-    { card: "ABC-5", stand: "build", running: true, parked: false, word: "Working", mark: "working", need: 3, for: "12m", agent: null, below: "ABC-4" },
-    { card: "ABC-4", stand: "pr", running: true, parked: false, word: "Merge?", mark: "ready", need: 2, for: "2h 5m", agent: null, below: null },
-    { card: "ABC-2", stand: "review", running: false, parked: true, word: "Asking", mark: "needs-human", need: 1, for: "3m",
+    { card: "ABC-5", status: "done", stand: "build", running: true, parked: false, word: "Working", mark: "working", need: 3, for: "12m",
+      agent: null, below: "ABC-4" },
+    { card: "ABC-4", status: "needs-human", stand: "pr", running: true, parked: false, word: "Merge?", mark: "ready", need: 2, for: "2h 5m",
+      agent: null, below: null },
+    { card: "ABC-2", status: "needs-human", stand: "review", running: false, parked: true, word: "Asking", mark: "needs-human", need: 1, for: "3m",
       agent: { label: "asking", for: "40s" }, below: null },
-    { card: "ABC-9", stand: "build", running: true, parked: false, word: "Stuck", mark: "stuck", need: 0, for: "1h",
+    { card: "ABC-6", status: "needs-human", stand: "review", running: false, parked: false, word: "Asking", mark: "needs-human", need: 1, for: "1h",
+      agent: null, below: null },
+    { card: "ABC-9", status: "done", stand: "build", running: true, parked: false, word: "Stuck", mark: "stuck", need: 0, for: "1h",
       agent: { label: "stopped", for: "5m" }, below: null },
-    { card: "ABC-1", stand: "plan", running: false, parked: false, word: null, mark: null, need: null, for: "2d 3h", agent: null, below: null },
-    { card: "ABC-0", stand: null, running: false, parked: false, word: null, mark: null, need: null, for: "5d", agent: null, below: null } ] },
+    { card: "ABC-1", status: "done", stand: "plan", running: false, parked: false, word: null, mark: null, need: null, for: "2d 3h",
+      agent: null, below: null },
+    { card: "ABC-0", status: "done", stand: null, running: false, parked: false, word: null, mark: null, need: null, for: "5d",
+      agent: null, below: null } ] },
   { space: "site", error: "could not read the hand-offs <here>" } ] };
 const cards = { spaces: [
   { space: "shop", statuses: [
     { name: "Todo", type: "unstarted", cards: [
-      { space: "shop", id: "ABC-1", title: "Plan <it>" }, { space: "shop", id: "ABC-12", title: "Twelve" },
-      { space: "shop", id: "ABC-3", title: "Three" }] },
+      { space: "shop", id: "ABC-1", title: "Plan <it>", parent: null },
+      { space: "shop", id: "ABC-12", title: "Twelve", parent: { id: "ABC-9", title: "Nine", subIssues: 2, done: 0 } }] },
     { name: "In Progress", type: "started", cards: [
-      { space: "shop", id: "ABC-5", title: "Five" }, { space: "shop", id: "ABC-4", title: "Four" },
-      { space: "shop", id: "ABC-2", title: "Two" }, { space: "shop", id: "ABC-9", title: "Nine" }] }] },
+      { space: "shop", id: "ABC-5", title: "Five", parent: { id: "ABC-3", title: "Three", subIssues: 3, done: 1 } },
+      { space: "shop", id: "ABC-4", title: "Four", parent: { id: "ABC-3", title: "Three", subIssues: 3, done: 1 } },
+      { space: "shop", id: "ABC-2", title: "Two" }, { space: "shop", id: "ABC-6", title: "Six" },
+      { space: "shop", id: "ABC-9", title: "Nine" }, { space: "shop", id: "ABC-3", title: "Three" }] }] },
   { space: "site", statuses: [{ name: "Backlog", type: "backlog", cards: [{ space: "site", id: "WEB-7", title: "Dark mode" }] }] },
   { space: "notes", error: "space '"'"'notes'"'"' has no Linear team" } ] };
+const asks = { spaces: [
+  { space: "shop", questions: [
+    { id: "21", space: "shop", card: "ABC-2", kind: "choice", step: "review", seconds: 40, text: "Which?", options: ["a", "b"],
+      running: false, parked: true },
+    { id: "22", space: "shop", card: "ABC-4", kind: "merge", step: "pr", seconds: 7500, text: "Merge it.", options: ["merge"],
+      running: true, parked: false },
+    { id: "23", space: "shop", card: "ABC-6", kind: "choice", step: "review", seconds: 3600, text: "Which?", options: ["a", "b"],
+      running: false, parked: false }] },
+  { space: "site", questions: [] } ] };
 '
 
 # What /api/card gives for ABC-5, and /api/brief: its hand-offs, its events
@@ -424,7 +461,8 @@ case_web_serves_the_page_at_the_tailnet_address_until_stopped() {
 # and --port gives another. A port that is not a number from 0 to 65535, or
 # anything else on the line, is refused, and nothing is started. Each server
 # is given the path of the cli/ocnus that started it, to run for the page,
-# and the tailnet name, which its requests have to name.
+# the tailnet name, which its requests have to name, and the machine's name,
+# which the page shows.
 case_web_runs_the_server_on_the_port_it_is_given() {
   local port args
   web_repo || return
@@ -437,8 +475,8 @@ case_web_runs_the_server_on_the_port_it_is_given() {
     if [ "$port" = 4317 ]; then start_web; else start_web --port "$port"; fi
     web_waits 100 web_said 'https://mac.example.ts.net/' ||
       { fail "did not print the address for $port: $(cat "$TMP/web.out")"; web_cleanup; return; }
-    [ "$(node_calls)" = "$REPO/web/server.mjs --port $port --ocnus $REPO/cli/ocnus --host mac.example.ts.net" ] ||
-      fail "did not start the server with port $port, its ocnus and the tailnet name: $(node_calls)"
+    [ "$(node_calls)" = "$REPO/web/server.mjs --port $port --ocnus $REPO/cli/ocnus --host mac.example.ts.net --machine mac-a" ] ||
+      fail "did not start the server with port $port, its ocnus, the tailnet name and the machine's name: $(node_calls)"
     grep -qx "serve --https=443 http://127.0.0.1:$port" "$TMP/tailscale-calls.log" ||
       fail "tailscale serve was not given port $port: $(tailscale_calls)"
     stop_web
@@ -451,6 +489,58 @@ case_web_runs_the_server_on_the_port_it_is_given() {
     case $(cat "$TMP/err") in *'usage: ocnus web [--port <port>]'*) ;; *) fail "web $args did not give the usage: $(cat "$TMP/err")" ;; esac
   done
   [ -z "$(node_calls)$(tailscale_calls)" ] || fail "a refused line started something: $(node_calls) $(tailscale_calls)"
+}
+
+# Two machines on one tailnet, each with its own ocnus folder, machine name
+# and tailscale, which gives each its own name on the tailnet, each run ocnus
+# web at once. Each prints its own address, both pages are served at once,
+# each server gives its own machine's name at /api/machine and refuses the
+# other's name in its Host, and Ctrl-C to one leaves the other's page
+# served.
+case_web_serves_two_machines_at_once() {
+  local a b port_a port_b out
+  web_repo || return
+  stub_tailscale Running mac-a.example.ts.net.
+  stub_tailscale Running mac-b.example.ts.net. "$TMP/b/bin/tailscale" "$TMP/b"
+  machine_named mac-b "$TMP/b/ocnus"
+  start_web --port 0
+  a=$WEB_PID
+  OCNUS_HOME=$TMP/b/ocnus PATH=$TMP/b/bin:$PATH start_web_to "$TMP/b/web.out" --port 0
+  b=$WEB_PID
+  web_waits 100 web_said 'https://mac-a.example.ts.net/' ||
+    { fail "machine A did not print its address: $(cat "$TMP/web.out")"; web_cleanup; return; }
+  web_waits 100 grep -qF 'https://mac-b.example.ts.net/' "$TMP/b/web.out" ||
+    { fail "machine B did not print its address: $(cat "$TMP/b/web.out")"; web_cleanup; return; }
+  ! web_said 'mac-b.example.ts.net' || fail "machine A printed machine B's address: $(cat "$TMP/web.out")"
+  ! grep -qF 'mac-a.example.ts.net' "$TMP/b/web.out" || fail "machine B printed machine A's address: $(cat "$TMP/b/web.out")"
+  port_a=$(sed -n 's|^serve --https=443 http://127\.0\.0\.1:\([0-9][0-9]*\)$|\1|p' "$TMP/tailscale-calls.log")
+  port_b=$(sed -n 's|^serve --https=443 http://127\.0\.0\.1:\([0-9][0-9]*\)$|\1|p' "$TMP/b/tailscale-calls.log")
+  [ -n "$port_a" ] && [ -n "$port_b" ] && [ "$port_a" != "$port_b" ] ||
+    { fail "the two did not each serve a port of their own: '$port_a' '$port_b'"; web_cleanup; return; }
+
+  for out in "$port_a mac-a" "$port_b mac-b"; do
+    [ "$(answer_status "$(web_ask GET "${out% *}" / "Host: ${out#* }.example.ts.net")")" = 200 ] ||
+      fail "${out#* }'s page was not served while the other's was"
+  done
+  out=$(web_ask GET "$port_a" /api/machine 'X-Ocnus-Web: 1' 'Host: mac-a.example.ts.net')
+  [ "$(answer_body "$out")" = '{"machine":"mac-a"}' ] || fail "machine A's server did not give its name: $out"
+  out=$(web_ask GET "$port_b" /api/machine 'X-Ocnus-Web: 1' 'Host: mac-b.example.ts.net')
+  [ "$(answer_body "$out")" = '{"machine":"mac-b"}' ] || fail "machine B's server did not give its name: $out"
+  out=$(web_ask GET "$port_a" /api/machine 'X-Ocnus-Web: 1' 'Host: mac-b.example.ts.net')
+  [ "$(answer_status "$out")" = 403 ] || fail "machine A's server answered to machine B's name: $out"
+  out=$(web_ask GET "$port_b" / 'Host: mac-a.example.ts.net')
+  [ "$(answer_status "$out")" = 403 ] || fail "machine B's server answered to machine A's name: $out"
+
+  WEB_PID=$a
+  stop_web
+  [ "$(web_ask GET "$port_a" /)" = refused ] || fail "machine A's server still answered after Ctrl-C"
+  out=$(web_ask GET "$port_b" /api/machine 'X-Ocnus-Web: 1' 'Host: mac-b.example.ts.net')
+  [ "$(answer_body "$out")" = '{"machine":"mac-b"}' ] || fail "machine B's page was not served once machine A's stopped: $out"
+  kill -0 "$(cat "$TMP/b/serve.pid")" 2>/dev/null || fail "machine B's tailscale serve ended with machine A's"
+  ! grep -q 'Stopped' "$TMP/b/web.out" || fail "machine B stopped with machine A: $(cat "$TMP/b/web.out")"
+  WEB_PID=$b
+  stop_web
+  web_cleanup
 }
 
 # --- what the server answers ---------------------------------------------------
@@ -524,6 +614,51 @@ case_web_server_runs_ocnus_for_the_page_alone() {
   done
   [ ! -s "$TMP/server.err" ] || fail "the server printed on stderr: $(cat "$TMP/server.err")"
   web_cleanup
+}
+
+# GET /api/machine gives the name ocnus web gave the server, the one `ocnus
+# install` gave the machine, as JSON, and runs no ocnus. Like every /api/
+# route, it is refused without the page's header, for a Host that names
+# another server, and for any method but GET. A server given no name, or one
+# that a machine may not have, does not start, and says how it is run.
+case_web_server_gives_its_machines_name() {
+  local out name pid code
+  web_repo || return
+  stub_ocnus_for_web
+  start_server || { web_cleanup; return; }
+  out=$(web_ask GET "$SERVER_PORT" /api/machine 'X-Ocnus-Web: 1')
+  [ "$(answer_status "$out")" = 200 ] || fail "/api/machine did not answer 200: $out"
+  [ "$(answer_body "$out")" = '{"machine":"mac-a"}' ] || fail "/api/machine did not give the machine's name: $out"
+  case $(answer_headers "$out") in *'"application/json'*) ;; *) fail "/api/machine is not JSON: $out" ;; esac
+  out=$(web_ask GET "$SERVER_PORT" /api/machine 'X-Ocnus-Web: 1' 'Host: mac.example.ts.net')
+  [ "$(answer_body "$out")" = '{"machine":"mac-a"}' ] || fail "/api/machine did not answer at the tailnet name: $out"
+  out=$(web_ask GET "$SERVER_PORT" /api/machine)
+  [ "$(answer_status "$out")" = 403 ] || fail "/api/machine without the header was not refused: $out"
+  out=$(web_ask GET "$SERVER_PORT" /api/machine 'X-Ocnus-Web: 1' 'Host: evil.example')
+  [ "$(answer_status "$out")" = 403 ] || fail "/api/machine for another name was not refused: $out"
+  out=$(web_ask POST "$SERVER_PORT" /api/machine 'X-Ocnus-Web: 1')
+  [ "$(answer_status "$out")" = 405 ] || fail "POST /api/machine was not refused with 405: $out"
+  [ -z "$(ocnus_calls)" ] || fail "/api/machine ran ocnus: $(ocnus_calls)"
+  web_cleanup
+
+  for name in - '' 'two words' 'a/b' "$(printf '%041d' 0 | tr 0 a)"; do
+    if [ "$name" = - ]; then
+      "$NODE" "$REPO/web/server.mjs" --port 0 --ocnus "$TMP/bin/ocnus-for-web" --host mac.example.ts.net > "$TMP/server.out" 2>&1 &
+    else
+      "$NODE" "$REPO/web/server.mjs" --port 0 --ocnus "$TMP/bin/ocnus-for-web" --host mac.example.ts.net --machine "$name" \
+        > "$TMP/server.out" 2>&1 &
+    fi
+    pid=$!
+    web_waits 100 web_gone "$pid" ||
+      { kill -9 "$pid" 2>/dev/null; fail "the server started with the machine's name '$name': $(cat "$TMP/server.out")"; continue; }
+    wait "$pid" 2>/dev/null
+    code=$?
+    [ "$code" = 2 ] || fail "the server exited $code, not 2, with the machine's name '$name'"
+    case $(sed -n 1p "$TMP/server.out") in
+      'failed usage: '*'--machine <'*) ;;
+      *) fail "the server did not say how it is run, with the machine's name '$name': $(cat "$TMP/server.out")" ;;
+    esac
+  done
 }
 
 # POST /api/answer runs `ocnus task answer <space> <card> <question>
@@ -742,6 +877,39 @@ case_web_server_says_what_ocnus_said_when_an_answer_fails() {
   [ "$(answer_status "$out")" = 502 ] && [ "$(answer_body "$out" | jq -r .error)" = 'could not read the spaces' ] ||
     fail "a failed space ls does not give what it said: $out"
   [ "$(ocnus_args)" = '[space][ls][--json]' ] || fail "ran task answer when space ls failed: $(ocnus_args)"
+  [ ! -s "$TMP/server.err" ] || fail "the server printed on stderr: $(cat "$TMP/server.err")"
+  web_cleanup
+}
+
+# When ocnus on this machine refuses an answer, a start, a resume or a close
+# because another machine holds the card in Linear, as task answer, task
+# new, task resume and task close --detach do once Linear says so, each
+# route answers 502 with what ocnus said, which names that machine, so that
+# the page shows it, and runs nothing more.
+case_web_server_says_which_machine_holds_a_card_it_was_refused() {
+  local out item path key card body said
+  web_repo || return
+  stub_ocnus_for_web
+  answer_spaces
+  act_log
+  start_server || { web_cleanup; return; }
+
+  for item in '/api/answer:task-answer:ABC-3:Nothing was sent or merged.' '/api/start:task-new:ABC-3:Nothing was started.' \
+    '/api/resume:task-resume:WEB-7:Nothing was resumed.' '/api/close:task-close:ABC-5:Nothing was closed.'; do
+    IFS=: read -r path key card said <<< "$item"
+    said="$(held_says "$card") $said"
+    [ "$path" != /api/answer ] || said="$card's question 43 no longer waits here: $said"
+    printf 'ocnus: %s\n' "$said" > "$TMP/ocnus-fails.$key"
+    body="{\"space\":\"shop\",\"card\":\"$card\"}"
+    [ "$path" != /api/answer ] || body="{\"space\":\"shop\",\"card\":\"$card\",\"question\":\"43\",\"answer\":\"approve\"}"
+    : > "$TMP/ocnus-args.log"
+    if [ "$path" = /api/answer ]; then out=$(post_answer "$body"); else out=$(post_act "$path" "$body"); fi
+    [ "$(answer_status "$out")" = 502 ] && [ "$(answer_body "$out" | jq -r .error)" = "$said" ] ||
+      fail "$path does not say what ocnus said of a card mac-b holds: $out"
+    case $(answer_body "$out" | jq -r .error) in *'held by mac-b'*) ;; *) fail "$path does not name the machine that holds $card: $out" ;; esac
+    [ "$(ocnus_args | grep -c "^\[task\]\[${key#task-}\]")" = 1 ] || fail "$path ran $key other than once: $(ocnus_args)"
+    rm -f "$TMP/ocnus-fails.$key"
+  done
   [ ! -s "$TMP/server.err" ] || fail "the server printed on stderr: $(cat "$TMP/server.err")"
   web_cleanup
 }
@@ -1196,6 +1364,29 @@ case_web_server_runs_an_answer_and_a_resume_of_a_card_one_at_a_time() {
 
 # --- what it needs ---------------------------------------------------------------
 
+# On a machine that `ocnus install` gave no name, or whose file holds no name
+# a machine may have, ocnus web says to run ocnus install to name it, exits
+# non-zero and serves nothing: it asks Tailscale nothing and starts no
+# server.
+case_web_needs_the_machines_name() {
+  local name code
+  web_repo || return
+  stub_node
+  stub_tailscale Running mac.example.ts.net.
+  for name in - '' 'two words'; do
+    if [ "$name" = - ]; then rm -f "$HOME/.config/ocnus/machine"; else machine_named "$name"; fi
+    code=0
+    "$E" web > "$TMP/out" 2> "$TMP/err" || code=$?
+    [ "$code" != 0 ] || fail "exited zero with the machine's name '$name'"
+    case $(cat "$TMP/err") in
+      *'this machine has no name yet'*'served nothing'*'Run ocnus install in a terminal to give it one'*) ;;
+      *) fail "with the machine's name '$name', did not say to run ocnus install to name it: $(cat "$TMP/err")" ;;
+    esac
+  done
+  [ -z "$(tailscale_calls)" ] || fail "asked tailscale with no name for the machine: $(tailscale_calls)"
+  [ -z "$(node_calls)" ] || fail "started the server with no name for the machine: $(node_calls)"
+}
+
 # With no tailscale on the PATH, and none where the macOS app keeps it, ocnus
 # web says Tailscale is not installed, exits non-zero, and starts nothing. The
 # app's, where OCNUS_TAILSCALE_APP says it is, is found with none on the PATH.
@@ -1263,6 +1454,91 @@ case_web_needs_node() {
 }
 
 # --- what the page shows -------------------------------------------------------
+
+# The page names the machine that serves it: its title starts with the name
+# `ocnus install` gave the machine, so that two machines' pages show
+# different names in a browser's tabs, and is the page's own until the name
+# is read. index.html has a #machine line at the top of header.top, above
+# the questions, the cards and a card's view alike. app.js reads
+# /api/machine before anything else, and again within 5 seconds while it
+# does not have the name; then it shows the name in #machine and the title,
+# and keeps them while a card's view is open.
+case_web_page_names_its_machine() {
+  local out html
+  out=$(view_js 'console.log([pageTitle("mac-a"), pageTitle("mac-b"), pageTitle(null), pageTitle("")].join(" | "));') ||
+    { fail "$out"; return; }
+  [ "$out" = 'mac-a · ocnus | mac-b · ocnus | ocnus: Needs you | ocnus: Needs you' ] ||
+    fail "the title does not start with the machine's name, or is not the page's own without one: $out"
+  html=$(cat "$WEB/page/index.html")
+  case $html in
+    *'<title>ocnus: Needs you</title>'*'<header class="top">
+<p id="machine" hidden></p>
+<h1 id="heading">'*'</header>
+<main id="list">'*'<section id="card" class="column" hidden></section>'*) ;;
+    *) fail "index.html has no #machine line at the top of header.top, above the list and a card's view: $html" ;;
+  esac
+  case $(awk '/^#machine \{/,/^\}/' "$WEB/page/style.css") in
+    *'overflow-wrap: anywhere;'*) ;;
+    *) fail "a long machine name does not wrap" ;;
+  esac
+  [ -n "$NODE" ] || { fail "there is no node on the PATH the tests started with, and it takes one to run app.js"; return; }
+  mkdir -p "$TMP/page"
+  cp "$WEB/page/app.js" "$WEB/page/view.js" "$ROOT/herdr/mods/card-list/order.js" "$TMP/page/"
+  printf '{"type": "module"}\n' > "$TMP/page/package.json"
+  out=$("$NODE" --input-type=module -e '
+    import { pathToFileURL } from "node:url";
+    const reads = [];
+    const machine = [{ ok: false, status: 502, body: { error: "could not reach it" } }, { ok: true, status: 200, body: { machine: "mac-a" } }];
+    globalThis.fetch = async (path) => {
+      reads.push(path);
+      if (path === "/api/machine") {
+        const a = machine.shift();
+        return { ok: a.ok, status: a.status, json: async () => a.body };
+      }
+      const body = path === "/api/asks" || path === "/api/cards" || path === "/api/log" ? { spaces: [] } : {};
+      return { ok: true, status: 200, json: async () => body };
+    };
+    const timers = [];
+    globalThis.setTimeout = (f, ms) => { timers.push([f, ms]); return timers.length; };
+    globalThis.clearTimeout = () => {};
+    globalThis.HTMLTextAreaElement = class {};
+    const on = {};
+    const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, contains: () => false, querySelectorAll: () => [],
+      addEventListener: (type, f) => { on[`${id} ${type}`] = f; } });
+    const els = Object.fromEntries(["machine", "heading", "status", "list", "cards", "cards-status", "card-list", "card"].map((id) => [id, el(id)]));
+    els.machine.hidden = true;
+    els.card.hidden = true;
+    globalThis.document = { title: "ocnus: Needs you", getElementById: (id) => els[id], activeElement: null, visibilityState: "visible",
+      addEventListener: () => {} };
+    globalThis.window = { addEventListener: () => {}, scrollTo: () => {} };
+    globalThis.location = { hash: "", pathname: "/", search: "" };
+    globalThis.history = { state: null, pushState: (s) => { history.state = s; }, replaceState: () => {}, back: () => {} };
+    const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); };
+    const shows = () => [els.machine.textContent || "-", els.machine.hidden, document.title, els.list.hidden, els.card.hidden].join(" ");
+    const again = () => timers.filter(([f]) => f.name === "readMachine");
+    await import(pathToFileURL(process.argv[1]).href);
+    await settle();
+    console.log(reads[0], shows());
+    console.log(again().length, again().every(([, ms]) => ms <= 5000));
+    await again()[0][0]();
+    await settle();
+    console.log(shows());
+    const b = { dataset: { space: "shop", card: "ABC-5" } };
+    b.closest = () => b;
+    on["card-list click"]({ target: b });
+    await settle();
+    console.log(shows());
+    console.log(again().length, reads.filter((p) => p === "/api/machine").length);' "$TMP/page/app.js" 2>&1) ||
+    { fail "app.js did not run: $out"; return; }
+  [ "$(sed -n 1p <<< "$out")" = '/api/machine - true ocnus: Needs you false true' ] ||
+    fail "the page does not read /api/machine first, or shows a name before it has one: $out"
+  [ "$(sed -n 2p <<< "$out")" = '1 true' ] || fail "the page does not read /api/machine again within 5 seconds when it fails: $out"
+  [ "$(sed -n 3p <<< "$out")" = 'mac-a false mac-a · ocnus false true' ] ||
+    fail "the page does not show the machine's name at its top and in its title above the list: $out"
+  [ "$(sed -n 4p <<< "$out")" = 'mac-a false mac-a · ocnus true false' ] ||
+    fail "the page does not keep the machine's name at its top and in its title above a card's view: $out"
+  [ "$(sed -n 5p <<< "$out")" = '1 2' ] || fail "the page read /api/machine again once it had the name: $out"
+}
 
 # Each question shows its space, its card's ID and title, its kind in the
 # Needs you mod's word, its step, how long it has waited, its text, its
@@ -1430,7 +1706,7 @@ case_web_page_sends_merge_and_allow_from_now_on_only_once_confirmed() {
     const docOn = {};
     const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, contains: () => false, querySelectorAll: () => [],
       addEventListener: (type, f) => { if (id === "list") on[type] = f; } });
-    const els = Object.fromEntries(["heading", "status", "list", "cards", "cards-status", "card-list", "card"].map((id) => [id, el(id)]));
+    const els = Object.fromEntries(["machine", "heading", "status", "list", "cards", "cards-status", "card-list", "card"].map((id) => [id, el(id)]));
     globalThis.document = { getElementById: (id) => els[id], activeElement: null, visibilityState: "visible",
       addEventListener: (type, f) => { docOn[type] = f; } };
     globalThis.window = { addEventListener: () => {}, scrollTo: () => {} };
@@ -1591,10 +1867,12 @@ case_web_page_posts_an_answer_and_reads_again() {
     'headers: { "Content-Type": "application/json" }' 'headers: { ...HEADERS, ...init.headers }' \
     'space: article.dataset.space, card: article.dataset.card, question: article.dataset.question, answer: value' \
     'if (was === "sending" || was === "sent") return;' 'given.set(key, { state: "sending", label });' \
-    'given.set(key, { state: "sent", label });' 'given.set(key, { state: "failed", label, said: e?.message ?? String(e) });' \
-    'list(asks, titles, given, confirming)' 'button[data-answer]' 'addEventListener("submit"' 'e.preventDefault();' \
+    'given.set(key, { state: "sent", label });' \
+    'given.set(key, { state: "failed", label, said: e?.message ?? String(e), cardsAfter: cardsBegun });' \
+    'list(asks, titles, given, confirming, away())' 'button[data-answer]' 'addEventListener("submit"' 'e.preventDefault();' \
     'drafts.set(keyOfArticle(article), e.target.value)' 'timer = setTimeout(readAsks, 0);' \
-    'for (const key of gone(asks, given.keys())) if (given.get(key).state !== "sending") given.delete(key);' \
+    'for (const key of gone(asks, given.keys())) {' \
+    'if (st.state !== "sending" && !(st.state === "failed" && (isAway(key, far) || cardsRead <= st.cardsAfter))) given.delete(key);' \
     'for (const key of gone(asks, drafts.keys())) drafts.delete(key);'; do
     case $app in *"$want"*) ;; *) fail "app.js does not have: $want" ;; esac
   done
@@ -1668,7 +1946,7 @@ case_web_page_fits_a_phone() {
 case_web_page_lists_each_spaces_cards_in_the_card_lists_order() {
   local out
   out=$(view_order_js "$CARDS_SAMPLE"'
-    const spaces = cardsBySpace(log, cards, order);
+    const spaces = cardsBySpace(log, cards, order, new Map(), asks);
     console.log(spaces.map((s) => `${s.space}: ${s.rows.map((r) => r.id).join(" ")}`).join(" | "));
     console.log(JSON.stringify(spaces.map((s) => s.errors)));
     console.log(spaces[0].rows.map((r) => [r.id, r.stand ?? "-", r.word, r.mark ?? "-", r.time ?? "-", r.depth].join(",")).join(" | "));
@@ -1683,13 +1961,13 @@ case_web_page_lists_each_spaces_cards_in_the_card_lists_order() {
     console.log(cardsBySpace(null, cards, order).map((s) => `${s.space}: ${s.rows.map((r) => r.id).join(" ")}`).join(" | "));
     console.log(cardList(cardsBySpace(null, null, order)), cardList(cardsBySpace({ spaces: [{ space: "a", cards: [] }] }, null, order)));') ||
     { fail "$out"; return; }
-  [ "$(sed -n 1p <<< "$out")" = 'shop: ABC-9 ABC-2 ABC-4 ABC-5 ABC-12 ABC-3 ABC-1 | site: WEB-7 | notes: ' ] ||
+  [ "$(sed -n 1p <<< "$out")" = 'shop: ABC-9 ABC-2 ABC-4 ABC-5 ABC-12 ABC-6 ABC-3 ABC-1 | site: WEB-7 | notes: ' ] ||
     fail "each space's cards are not its open ones, in the card list's order: $(sed -n 1p <<< "$out")"
   [ "$(sed -n 2p <<< "$out")" = "[[],[\"could not read the hand-offs <here>\"],[\"space 'notes' has no Linear team\"]]" ] ||
     fail "a space that could not be read does not say what ocnus said: $(sed -n 2p <<< "$out")"
-  [ "$(sed -n 3p <<< "$out")" = 'ABC-9,build,Stuck,stuck,5m,0 | ABC-2,review,Asking,needs-human,40s,0 | ABC-4,pr,Merge?,ready,2h 5m,0 | ABC-5,build,Working,working,12m,1 | ABC-12,-,Todo,-,-,0 | ABC-3,-,Todo,-,-,0 | ABC-1,plan,Todo,-,2d 3h,0' ] ||
+  [ "$(sed -n 3p <<< "$out")" = 'ABC-9,build,Stuck,stuck,5m,0 | ABC-2,review,Asking,needs-human,40s,0 | ABC-4,pr,Merge?,ready,2h 5m,0 | ABC-5,build,Working,working,12m,1 | ABC-12,-,Todo,-,-,0 | ABC-6,review,Asking,needs-human,1h,0 | ABC-3,-,,-,-,0 | ABC-1,plan,Todo,-,2d 3h,0' ] ||
     fail "a card's step, status, mark and time are not the log's, or its status in Linear: $(sed -n 3p <<< "$out")"
-  [ "$(sed -n 4p <<< "$out")" = '<section class="space-cards"><h3 class="space-name">shop</h3><ul class="cards"><li><button type="button" class="card-row" data-space="shop" data-card="ABC-9"><span class="card-name"><span class="id">ABC-9</span> <span class="title">Nine</span></span><span class="line"><span class="stand">build</span> <span class="word stuck">Stuck</span> <span class="for">5m</span></span></button></li><li><button type="button" class="card-row" data-space="shop" data-card="ABC-2"><span class="card-name"><span class="id">ABC-2</span> <span class="title">Two</span></span><span class="line"><span class="stand">review</span> <span class="word needs-human">Asking</span> <span class="for">40s</span></span></button><div class="acts"><div class="buttons"><button type="button" class="answer" data-act="resume" data-space="shop" data-card="ABC-2">Resume</button></div></div></li><li><button type="button" class="card-row" data-space="shop" data-card="ABC-4"><span class="card-name"><span class="id">ABC-4</span> <span class="title">Four</span></span><span class="line"><span class="stand">pr</span> <span class="word ready">Merge?</span> <span class="for">2h 5m</span></span></button></li><li><button type="button" class="card-row under" data-space="shop" data-card="ABC-5"><span class="card-name"><span class="id">ABC-5</span> <span class="title">Five</span></span><span class="line"><span class="stand">build</span> <span class="word working">Working</span> <span class="for">12m</span></span></button></li><li><button type="button" class="card-row" data-space="shop" data-card="ABC-12"><span class="card-name"><span class="id">ABC-12</span> <span class="title">Twelve</span></span><span class="line"><span class="word">Todo</span></span></button></li><li><button type="button" class="card-row" data-space="shop" data-card="ABC-3"><span class="card-name"><span class="id">ABC-3</span> <span class="title">Three</span></span><span class="line"><span class="word">Todo</span></span></button></li><li><button type="button" class="card-row" data-space="shop" data-card="ABC-1"><span class="card-name"><span class="id">ABC-1</span> <span class="title">Plan &#60;it&#62;</span></span><span class="line"><span class="stand">plan</span> <span class="word">Todo</span> <span class="for">2d 3h</span></span></button></li></ul></section>' ] ||
+  [ "$(sed -n 4p <<< "$out")" = '<section class="space-cards"><h3 class="space-name">shop</h3><ul class="cards"><li><button type="button" class="card-row" data-space="shop" data-card="ABC-9"><span class="card-name"><span class="id">ABC-9</span> <span class="title">Nine</span></span><span class="line"><span class="stand">build</span> <span class="word stuck">Stuck</span> <span class="for">5m</span> <span class="slices">parent · 0 of 2 done</span></span></button></li><li><button type="button" class="card-row" data-space="shop" data-card="ABC-2"><span class="card-name"><span class="id">ABC-2</span> <span class="title">Two</span></span><span class="line"><span class="stand">review</span> <span class="word needs-human">Asking</span> <span class="agent">parked</span> <span class="for">40s</span></span></button><div class="acts"><div class="buttons"><button type="button" class="answer" data-act="resume" data-space="shop" data-card="ABC-2">Resume</button></div></div></li><li><button type="button" class="card-row" data-space="shop" data-card="ABC-4"><span class="card-name"><span class="id">ABC-4</span> <span class="title">Four</span></span><span class="line"><span class="stand">pr</span> <span class="word ready">Merge?</span> <span class="agent">agent in its tab</span> <span class="for">2h 5m</span></span></button></li><li><button type="button" class="card-row under" data-space="shop" data-card="ABC-5"><span class="card-name"><span class="id">ABC-5</span> <span class="title">Five</span></span><span class="line"><span class="stand">build</span> <span class="word working">Working</span> <span class="for">12m</span></span></button></li><li><button type="button" class="card-row" data-space="shop" data-card="ABC-12"><span class="card-name"><span class="id">ABC-12</span> <span class="title">Twelve</span></span><span class="line"><span class="word">Todo</span></span></button></li><li><button type="button" class="card-row" data-space="shop" data-card="ABC-6"><span class="card-name"><span class="id">ABC-6</span> <span class="title">Six</span></span><span class="line"><span class="stand">review</span> <span class="word needs-human">Asking</span> <span class="agent">no agent</span> <span class="for">1h</span></span></button></li><li><button type="button" class="card-row" data-space="shop" data-card="ABC-3"><span class="card-name"><span class="id">ABC-3</span> <span class="title">Three</span></span><span class="line"><span class="slices">parent · 1 of 3 done</span></span></button></li><li><button type="button" class="card-row" data-space="shop" data-card="ABC-1"><span class="card-name"><span class="id">ABC-1</span> <span class="title">Plan &#60;it&#62;</span></span><span class="line"><span class="stand">plan</span> <span class="word">Todo</span> <span class="for">2d 3h</span></span></button></li></ul></section>' ] ||
     fail "shop's cards do not show as they should: $(sed -n 4p <<< "$out")"
   [ "$(sed -n 5p <<< "$out")" = '<section class="space-cards"><h3 class="space-name">site</h3><p class="error">could not read the hand-offs &#60;here&#62;</p><ul class="cards"><li><button type="button" class="card-row" data-space="site" data-card="WEB-7"><span class="card-name"><span class="id">WEB-7</span> <span class="title">Dark mode</span></span><span class="line"><span class="word">Backlog</span></span></button><div class="acts"><div class="buttons"><button type="button" class="answer" data-act="start" data-space="site" data-card="WEB-7">Start</button></div></div></li></ul></section>' ] ||
     fail "a space whose hand-offs could not be read does not show its cards with what ocnus said: $(sed -n 5p <<< "$out")"
@@ -1697,10 +1975,155 @@ case_web_page_lists_each_spaces_cards_in_the_card_lists_order() {
     fail "a space whose cards could not be listed does not say why: $(sed -n 6p <<< "$out")"
   [ "$(sed -n 7p <<< "$out")" = '<section class="space-cards"><h3 class="space-name">a</h3><ul class="cards"><li><button type="button" class="card-row" data-space="a" data-card="A-2"><span class="card-name"><span class="id">A-2</span></span><span class="line"><span class="stand">build</span> <span class="word working">Working</span> <span class="for">1m</span> <span class="on">on A-1</span></span></button></li><li><button type="button" class="card-row" data-space="a" data-card="A-3"><span class="card-name"><span class="id">A-3</span></span><span class="line"><span class="stand">build</span> <span class="word">Odd</span> <span class="for">1m</span></span></button></li></ul></section>' ] ||
     fail "a card built on one with no row does not name it, or a mark that is no mark is a class: $(sed -n 7p <<< "$out")"
-  [ "$(sed -n 8p <<< "$out")" = 'shop: ABC-12 ABC-9 ABC-5 ABC-4 ABC-3 ABC-2 ABC-1 | site: WEB-7 | notes: ' ] ||
+  [ "$(sed -n 8p <<< "$out")" = 'shop: ABC-12 ABC-9 ABC-6 ABC-5 ABC-4 ABC-3 ABC-2 ABC-1 | site: WEB-7 | notes: ' ] ||
     fail "the open cards do not show, highest ID first, before the log is read: $(sed -n 8p <<< "$out")"
   [ "$(sed -n 9p <<< "$out")" = '<p class="nothing">No open cards.</p> <section class="space-cards"><h3 class="space-name">a</h3><p class="nothing">No open cards.</p></section>' ] ||
     fail "no cards do not say so: $(sed -n 9p <<< "$out")"
+}
+
+# The line of a card's row in a card list's HTML, as a node helper for the
+# checks, and the line of a card's view, each "none" when there is none.
+LINE_OF='
+const line = (html, id) => (html.match(new RegExp(`data-card="${id}"><span class="card-name">.*?<span class="line">(.*?)</span></button>`)) ?? [])[1] ?? "none";
+const viewLine = (html) => (html.match(/<p class="line">(.*?)<\/p>/) ?? [])[1] ?? "none";
+'
+
+# A card that waits on the human, on its question or on its pull requests,
+# says on its row, after its status, whether it is parked, with no agent
+# until it is answered, has its agent in its tab to take the answer, or has
+# no agent running, and its view says the same. It takes that from its
+# question, as `task asks` gives it, since the log's running says only that
+# its tab is open, as it is when the tab holds its own shell alone. With no
+# question for it, it says what the log can tell: parked, no agent while its
+# tab is closed, and its agent in its tab while the agent is blocked there.
+# A card that does not wait, one that waits on the question ocnus's watch
+# asks, which no agent takes, and one whose log and question do not say
+# whether its agent runs, say none of them.
+case_web_page_says_whether_a_waiting_card_is_parked() {
+  local out
+  out=$(view_order_js "$CARDS_SAMPLE$LINE_OF"'
+    const spaces = cardsBySpace(log, cards, order, new Map(), asks);
+    const html = cardList(spaces);
+    for (const id of ["ABC-2", "ABC-4", "ABC-6"]) console.log(line(html, id));
+    const row = (id) => spaces[0].rows.find((r) => r.id === id);
+    for (const id of ["ABC-2", "ABC-4", "ABC-6"]) console.log(viewLine(cardView({ space: "shop", card: id }, row(id), null, null)));
+    console.log(["ABC-5", "ABC-9", "ABC-1", "ABC-3"].some((id) => line(html, id).includes("agent")));
+    const logA = { spaces: [{ space: "a", cards: [
+      { card: "A-1", step: "start", status: "needs-human", stand: "start", running: false, parked: false, word: "Asking", mark: "needs-human",
+        need: 1, for: "2m" },
+      { card: "A-2", step: "build", status: "done", stand: "build", running: true, parked: false, word: "Permission", mark: "needs-human",
+        need: 1, for: "1m", agent: { state: "blocked", kind: "permission", for: "1m" } },
+      { card: "A-3", step: "review", status: "needs-human", stand: "review", word: "Asking", mark: "needs-human", need: 1, for: "1m" },
+      { card: "A-4", step: "review", status: "needs-human", stand: "review", running: true, parked: false, word: "Asking", mark: "needs-human",
+        need: 1, for: "3m" },
+      { card: "A-5", step: "plan", status: "needs-human", stand: "plan", running: true, parked: false, word: "Asking", mark: "needs-human",
+        need: 1, for: "4m" }] }] };
+    const asksA = { spaces: [{ space: "a", questions: [
+      { id: "1", card: "A-1", kind: "choice", step: "start", seconds: 120, text: "Start?", options: ["a"], running: true, parked: false },
+      { id: "4", card: "A-4", kind: "choice", step: "review", seconds: 180, text: "Which?", options: ["a"], running: false, parked: false }] }] };
+    const spacesA = cardsBySpace(logA, { spaces: [{ space: "a", statuses: [{ name: "In Progress", cards: [{ id: "A-1" }, { id: "A-3" }] }] }] },
+      order, new Map(), asksA);
+    const other = cardList(spacesA);
+    for (const id of ["A-1", "A-2", "A-3", "A-4", "A-5"]) console.log(line(other, id));
+    console.log(viewLine(cardView({ space: "a", card: "A-4" }, spacesA[0].rows.find((r) => r.id === "A-4"), null, null)));
+    const unread = cardList(cardsBySpace(log, cards, order));
+    for (const id of ["ABC-2", "ABC-4", "ABC-6"]) console.log(line(unread, id));') || { fail "$out"; return; }
+  [ "$(sed -n 1p <<< "$out")" = '<span class="stand">review</span> <span class="word needs-human">Asking</span> <span class="agent">parked</span> <span class="for">40s</span>' ] ||
+    fail "a parked card's row does not say it is parked: $(sed -n 1p <<< "$out")"
+  [ "$(sed -n 2p <<< "$out")" = '<span class="stand">pr</span> <span class="word ready">Merge?</span> <span class="agent">agent in its tab</span> <span class="for">2h 5m</span>' ] ||
+    fail "a waiting card with its agent in its tab does not say so: $(sed -n 2p <<< "$out")"
+  [ "$(sed -n 3p <<< "$out")" = '<span class="stand">review</span> <span class="word needs-human">Asking</span> <span class="agent">no agent</span> <span class="for">1h</span>' ] ||
+    fail "a waiting card with no agent running that is not parked does not say so: $(sed -n 3p <<< "$out")"
+  [ "$(sed -n 4p <<< "$out")" = "$(sed -n 1p <<< "$out")" ] && [ "$(sed -n 5p <<< "$out")" = "$(sed -n 2p <<< "$out")" ] &&
+    [ "$(sed -n 6p <<< "$out")" = "$(sed -n 3p <<< "$out")" ] ||
+    fail "a waiting card's view does not say what its row says: $(sed -n 4,6p <<< "$out")"
+  [ "$(sed -n 7p <<< "$out")" = false ] || fail "a card that does not wait says where its agent is: $out"
+  [ "$(sed -n 8p <<< "$out")" = '<span class="stand">start</span> <span class="word needs-human">Asking</span> <span class="for">2m</span>' ] ||
+    fail "a card that waits on the watch's question says where its agent is: $(sed -n 8p <<< "$out")"
+  [ "$(sed -n 9p <<< "$out")" = '<span class="stand">build</span> <span class="word needs-human">Permission</span> <span class="agent">agent in its tab</span> <span class="for">1m</span>' ] ||
+    fail "a card blocked on a permission prompt does not say its agent is in its tab: $(sed -n 9p <<< "$out")"
+  [ "$(sed -n 10p <<< "$out")" = '<span class="stand">review</span> <span class="word needs-human">Asking</span> <span class="for">1m</span>' ] ||
+    fail "a card whose log does not say whether its agent runs says where it is: $(sed -n 10p <<< "$out")"
+  [ "$(sed -n 11p <<< "$out")" = '<span class="stand">review</span> <span class="word needs-human">Asking</span> <span class="agent">no agent</span> <span class="for">3m</span>' ] ||
+    fail "a waiting card whose tab holds only its shell, as its question says, does not say no agent runs: $(sed -n 11p <<< "$out")"
+  [ "$(sed -n 12p <<< "$out")" = '<span class="stand">plan</span> <span class="word needs-human">Asking</span> <span class="for">4m</span>' ] ||
+    fail "a waiting card whose tab is open, with no question to say whether an agent is in it, says where its agent is: $(sed -n 12p <<< "$out")"
+  [ "$(sed -n 13p <<< "$out")" = "$(sed -n 11p <<< "$out")" ] ||
+    fail "the view of a waiting card whose tab holds only its shell does not say what its row says: $(sed -n 13p <<< "$out")"
+  [ "$(sed -n 14p <<< "$out")" = "$(sed -n 1p <<< "$out")" ] &&
+    [ "$(sed -n 15p <<< "$out")" = '<span class="stand">pr</span> <span class="word ready">Merge?</span> <span class="for">2h 5m</span>' ] &&
+    [ "$(sed -n 16p <<< "$out")" = "$(sed -n 3p <<< "$out")" ] ||
+    fail "before the questions are read, a waiting card does not say only what the log can tell: $(sed -n 14,16p <<< "$out")"
+}
+
+# Each question says, after how long it has waited, whether its card is
+# parked, so that an answer resumes it, has its agent in its tab to take
+# the answer, or has no agent running, as `task asks` says it. The question
+# ocnus's watch asks, which no agent takes, and one that does not say
+# whether its agent runs, say none of them.
+case_web_page_says_whether_a_questions_card_is_parked() {
+  local out
+  out=$(view_js '
+    const q = { id: "44", space: "shop", card: "ABC-2", kind: "choice", step: "review", seconds: 200, text: "Which?", options: ["a", "b"] };
+    const meta = (html) => (html.match(/<p class="meta">(.*?)<\/p>/) ?? [])[1] ?? "none";
+    console.log(meta(entry({ ...q, running: false, parked: true }, null)));
+    console.log(meta(entry({ ...q, running: true, parked: false }, null)));
+    console.log(meta(entry({ ...q, running: false, parked: false }, null)));
+    console.log(meta(entry({ ...q, step: "start", running: true, parked: false }, null)));
+    console.log(meta(entry(q, null)));
+    const html = list({ spaces: [{ space: "shop", questions: [{ ...q, running: false, parked: true },
+      { ...q, id: "45", card: "ABC-6", running: false, parked: false }] }] }, new Map());
+    console.log(html.includes("parked: an answer resumes it"), html.includes("agent not running"));') || { fail "$out"; return; }
+  [ "$(sed -n 1p <<< "$out")" = '<span class="kind">Asking</span> <span class="step">review</span> <span class="waited">waited 3m</span> <span class="agent">parked: an answer resumes it</span>' ] ||
+    fail "a parked card's question does not say an answer resumes it: $(sed -n 1p <<< "$out")"
+  [ "$(sed -n 2p <<< "$out")" = '<span class="kind">Asking</span> <span class="step">review</span> <span class="waited">waited 3m</span> <span class="agent">agent in its tab</span>' ] ||
+    fail "a question whose agent is in its tab does not say so: $(sed -n 2p <<< "$out")"
+  [ "$(sed -n 3p <<< "$out")" = '<span class="kind">Asking</span> <span class="step">review</span> <span class="waited">waited 3m</span> <span class="agent">agent not running</span>' ] ||
+    fail "a question whose agent is not running, and is not parked, does not say so: $(sed -n 3p <<< "$out")"
+  [ "$(sed -n 4p <<< "$out")" = '<span class="kind">Asking</span> <span class="step">start</span> <span class="waited">waited 3m</span>' ] ||
+    fail "the watch's question says where an agent is: $(sed -n 4p <<< "$out")"
+  [ "$(sed -n 5p <<< "$out")" = '<span class="kind">Asking</span> <span class="step">review</span> <span class="waited">waited 3m</span>' ] ||
+    fail "a question that does not say whether its agent runs says where it is: $(sed -n 5p <<< "$out")"
+  [ "$(sed -n 6p <<< "$out")" = 'true true' ] || fail "the list of questions does not say where each card's agent is: $(sed -n 6p <<< "$out")"
+}
+
+# A parent card, one `task ls` names as the parent of an open slice, says on
+# its row, and in its view, that it is a parent and how many of its slices
+# are done, as `task ls` counts them for each slice. With no status from the
+# log, that takes the place of its status in Linear; with its own agent
+# running or parked, its step, status and time stay, and the count comes
+# after them. A card that is no parent, a slice among them, shows no count,
+# and nor does a parent whose counts are not numbers.
+case_web_page_shows_a_parents_slices_done() {
+  local out
+  out=$(view_order_js "$CARDS_SAMPLE$LINE_OF"'
+    const spaces = cardsBySpace(log, cards, order);
+    const html = cardList(spaces);
+    for (const id of ["ABC-3", "ABC-9"]) console.log(line(html, id));
+    const row = (id) => spaces[0].rows.find((r) => r.id === id);
+    for (const id of ["ABC-3", "ABC-9"]) console.log(viewLine(cardView({ space: "shop", card: id }, row(id), null, null)));
+    console.log(["ABC-5", "ABC-4", "ABC-12", "ABC-2", "ABC-1"].some((id) => line(html, id).includes("slices")), html.includes("In Progress"));
+    const other = cardList(cardsBySpace({ spaces: [{ space: "a", cards: [
+      { card: "A-1", status: "needs-human", stand: "breakdown", running: false, parked: true, word: "Asking", mark: "needs-human",
+        need: 1, for: "4m" },
+      { card: "A-2", status: "done", stand: "plan", running: false, parked: false, word: null, mark: null, need: null, for: "1d" }] }] },
+      { spaces: [{ space: "a", statuses: [{ name: "In Progress", cards: [{ id: "A-1" }, { id: "A-2" },
+        { id: "A-4", parent: { id: "a-1", subIssues: 4, done: 3 } }, { id: "A-5", parent: { id: "A-2", subIssues: 2, done: 2 } },
+        { id: "A-6", parent: { id: "A-7", subIssues: "3", done: 1 } }, { id: "A-7" }] }] }] }, order));
+    for (const id of ["A-1", "A-2", "A-7"]) console.log(line(other, id));') || { fail "$out"; return; }
+  [ "$(sed -n 1p <<< "$out")" = '<span class="slices">parent · 1 of 3 done</span>' ] ||
+    fail "a parent with no status from the log does not say how many of its slices are done, in place of its status in Linear: $(sed -n 1p <<< "$out")"
+  [ "$(sed -n 2p <<< "$out")" = '<span class="stand">build</span> <span class="word stuck">Stuck</span> <span class="for">5m</span> <span class="slices">parent · 0 of 2 done</span>' ] ||
+    fail "a parent whose agent is running does not keep its step and status beside its count: $(sed -n 2p <<< "$out")"
+  [ "$(sed -n 3p <<< "$out")" = "$(sed -n 1p <<< "$out")" ] && [ "$(sed -n 4p <<< "$out")" = "$(sed -n 2p <<< "$out")" ] ||
+    fail "a parent's view does not say what its row says: $(sed -n 3,4p <<< "$out")"
+  [ "$(sed -n 5p <<< "$out")" = 'false false' ] || fail "a card that is no parent shows a count, or a parent its status in Linear: $(sed -n 5p <<< "$out")"
+  [ "$(sed -n 6p <<< "$out")" = '<span class="stand">breakdown</span> <span class="word needs-human">Asking</span> <span class="agent">parked</span> <span class="for">4m</span> <span class="slices">parent · 3 of 4 done</span>' ] ||
+    fail "a parked parent does not keep its step and status beside its count: $(sed -n 6p <<< "$out")"
+  [ "$(sed -n 7p <<< "$out")" = '<span class="stand">plan</span> <span class="for">1d</span> <span class="slices">parent · 2 of 2 done</span>' ] ||
+    fail "a parent the log has no status for does not show its count in place of its status in Linear: $(sed -n 7p <<< "$out")"
+  [ "$(sed -n 8p <<< "$out")" = '<span class="word">In Progress</span>' ] ||
+    fail "a parent whose counts are not numbers shows a count: $(sed -n 8p <<< "$out")"
 }
 
 # A card's view: Cards, which goes back to the list; the card's space, ID and
@@ -1759,17 +2182,34 @@ case_web_page_shows_a_cards_text_brief_and_what_its_agent_did() {
 }
 
 # The page reads the log every 5 seconds or less, so that a card's move to
-# another step shows within 10, with no reload, and orders the cards with
-# the card list's order.js, which it imports from the server.
+# another step, or its being parked or resumed, shows within 10, with no
+# reload, and orders the cards with the card list's order.js, which it
+# imports from the server. It reads the questions every 5 seconds or less
+# too, and gives them to the cards, drawing the cards again with them, so
+# that a card's being parked or resumed shows within 10 on its question and
+# on its row, which takes where its agent is from its question. It reads the
+# open cards every minute or less, drawing the cards again with them, so
+# that a slice's move to Done shows in its parent's count within 2 minutes.
 case_web_page_reads_the_cards_every_5_seconds() {
-  local out app want
-  out=$(view_js 'console.log(LOG_MS <= 5000);') || { fail "$out"; return; }
-  [ "$out" = true ] || fail "the log is not read every 5 seconds or less: $out"
+  local out app want titles questions
+  out=$(view_js 'console.log(LOG_MS <= 5000, ASKS_MS <= 5000, CARDS_MS <= 60000);') || { fail "$out"; return; }
+  [ "$out" = 'true true true' ] ||
+    fail "the log and the questions are not read every 5 seconds or less, and the open cards every minute or less: $out"
   app=$(cat "$WEB/page/app.js")
   for want in 'import * as order from "./order.js";' 'read("/api/log")' \
-    'logTimer = setTimeout(readLog, Math.max(0, LOG_MS - (Date.now() - start)));' 'cardsBySpace(log, cards, order)'; do
+    'logTimer = setTimeout(readLog, Math.max(0, LOG_MS - (Date.now() - start)));' 'cardsBySpace(log, cards, order, far, asks)'; do
     case $app in *"$want"*) ;; *) fail "app.js does not have: $want" ;; esac
   done
+  questions=$(awk '/^async function readAsks\(\) \{/,/^\}/' "$WEB/page/app.js")
+  case $questions in
+    *'asks = await read("/api/asks");'*'drawCards();'*'setTimeout(readAsks, '*) ;;
+    *) fail "the cards are not drawn again each time the questions are read: $questions" ;;
+  esac
+  titles=$(awk '/^async function readTitles\(\) \{/,/^\}/' "$WEB/page/app.js")
+  case $titles in
+    *'cards = await read("/api/cards");'*'drawCards();'*'setTimeout(readTitles, CARDS_MS);'*) ;;
+    *) fail "the open cards are not drawn again each time they are read: $titles" ;;
+  esac
 }
 
 # The page's app.js, run in node on a stand-in page and server: it lists the
@@ -1802,7 +2242,7 @@ case_web_page_opens_a_card_and_goes_back() {
     const on = {};
     const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, contains: () => false, querySelectorAll: () => [],
       addEventListener: (type, f) => { on[`${id} ${type}`] = f; } });
-    const els = Object.fromEntries(["heading", "status", "list", "cards", "cards-status", "card-list", "card"].map((id) => [id, el(id)]));
+    const els = Object.fromEntries(["machine", "heading", "status", "list", "cards", "cards-status", "card-list", "card"].map((id) => [id, el(id)]));
     els.card.hidden = true;
     globalThis.document = { getElementById: (id) => els[id], activeElement: null, visibilityState: "visible", addEventListener: () => {} };
     const winOn = {};
@@ -1822,7 +2262,7 @@ case_web_page_opens_a_card_and_goes_back() {
     };
     await import(pathToFileURL(process.argv[1]).href);
     await settle();
-    console.log(reads.filter((p) => p !== "/api/asks").sort().join(" "));
+    console.log(reads.filter((p) => p !== "/api/asks" && p !== "/api/machine").sort().join(" "));
     const logTimer = timers.find(([f]) => f.name === "readLog");
     console.log(Boolean(logTimer) && logTimer[1] <= 5000, els["card-list"].innerHTML.includes("data-card=\"ABC-5\""),
       els.card.hidden, els.list.hidden, els.cards.hidden);
@@ -1956,6 +2396,117 @@ case_web_page_shows_what_ocnus_said_of_a_start_resume_or_close() {
     fail "what was said of a start, resume or close the row no longer offers is not let go alone, or a card's key is not its space and ID: $(sed -n 3p <<< "$out")"
 }
 
+# --- another machine's cards ---------------------------------------------------
+
+# What `task asks --all --json`, `task log --all --json` and `task ls --all
+# --json` give on mac-a for shop, whose cards say which machine holds each
+# in Linear, as task ls gives their holder: H-1, held by mac-b, running and
+# asking here, as before mac-b took it; H-2, released by mac-b, parked and
+# asking here; H-3, held by mac-a, this machine, running and asking; H-4 in
+# Backlog and H-5 in Todo, with no holder; and H-6 in Backlog, held by
+# mac-b, never run here.
+HOLDER_SAMPLE='
+const asks = { spaces: [{ space: "shop", questions: [
+  { id: "1", space: "shop", card: "H-1", kind: "choice", step: "build", seconds: 50, text: "Which one?", options: ["a", "b"] },
+  { id: "2", space: "shop", card: "h-2", kind: "approval", step: "breakdown", seconds: 40, text: "Approve H-2?", options: ["approve"] },
+  { id: "3", space: "shop", card: "H-3", kind: "approval", step: "breakdown", seconds: 30, text: "Approve H-3?", options: ["approve"] } ] }] };
+const log = { spaces: [{ space: "shop", cards: [
+  { card: "H-1", stand: "build", running: true, parked: false, word: "Asking", mark: "needs-human", need: 1, for: "1m", close: true, closing: false },
+  { card: "H-2", stand: "breakdown", running: false, parked: true, word: "Approve?", mark: "needs-human", need: 1, for: "2m", close: false, closing: false },
+  { card: "H-3", stand: "breakdown", running: true, parked: false, word: "Approve?", mark: "needs-human", need: 1, for: "3m", close: true, closing: false } ] }] };
+const holder = (machine, released) => ({ machine, released, at: "2026-12-08T10:00:00.000Z", step: "build" });
+const cards = { spaces: [{ space: "shop", teams: ["H"], machine: "mac-a", statuses: [
+  { name: "Backlog", type: "backlog", cards: [
+    { space: "shop", id: "H-4", title: "Four", holder: null }, { space: "shop", id: "H-6", title: "Six", holder: holder("mac-b", false) }] },
+  { name: "Todo", type: "unstarted", cards: [{ space: "shop", id: "H-5", title: "Five", holder: null }] },
+  { name: "In Progress", type: "started", cards: [
+    { space: "shop", id: "H-1", title: "One", holder: holder("mac-b", false) }, { space: "shop", id: "H-2", title: "Two", holder: holder("mac-b", true) },
+    { space: "shop", id: "H-3", title: "Three", holder: holder("mac-a", false) }] }] }] };
+'
+
+# The page shows this machine's work alone. A card another machine holds in
+# Linear, or has released there, as task ls gives its holder, is away
+# (awayOf): its questions are not in the list, nor counted in the heading,
+# and it has no row, whether this machine's log has it running or parked or
+# not, so nothing offers to start, resume or close it. A card this machine
+# holds, and an open card no machine holds, as one in Backlog, show, and
+# the one in Backlog keeps Start. The page's machine is the one /api/machine
+# gives, or until it is read, the one task ls names for the space; on a
+# machine with no name, no card is away. A card's view of an away card says
+# which machine holds it, or released it, and nothing more.
+case_web_page_leaves_out_the_cards_another_machine_holds() {
+  local out
+  out=$(view_order_js "$HOLDER_SAMPLE"'
+    const away = awayOf(cards, "mac-a");
+    console.log(JSON.stringify([...away]));
+    console.log([...awayOf(cards, null).keys()].join(" "), "|", [...awayOf(cards, "mac-b").keys()].join(" "), "|",
+      awayOf({ spaces: [{ ...cards.spaces[0], machine: null }] }, null).size, awayOf(null, "mac-a").size);
+    console.log(heading(asks, away), "|", heading(asks));
+    const html = list(asks, titlesOf(cards), new Map(), new Map(), away);
+    console.log(["H-1", "h-2", "H-3"].map((c) => html.includes(`data-card="${c}"`)).join(" "));
+    const spaces = cardsBySpace(log, cards, order, away);
+    console.log(spaces[0].rows.map((r) => `${r.id}:${actsOf(r).join("+") || "-"}`).join(" "));
+    const rows = cardList(spaces, new Map(), away);
+    console.log(["H-1", "H-2", "H-6"].some((c) => rows.includes(`data-card="${c}"`)));
+    console.log(cardsBySpace(log, cards, order).map((s) => s.rows.map((r) => r.id).join(" ")).join(""));
+    const view = (card) => cardView({ space: "shop", card }, null, { state: "read", data: { linear: { title: "Secret" } } },
+      { state: "read", data: { task: "Secret brief" } }, Date.now(), away);
+    console.log(view("H-1"));
+    console.log(view("h-2"));
+    console.log(view("H-3").includes("Secret"), view("H-6").includes("Secret"));') ||
+    { fail "$out"; return; }
+  [ "$(sed -n 1p <<< "$out")" = '[["shop/H-6",{"machine":"mac-b","released":false}],["shop/H-1",{"machine":"mac-b","released":false}],["shop/H-2",{"machine":"mac-b","released":true}]]' ] ||
+    fail "the cards away are not those another machine holds or released: $(sed -n 1p <<< "$out")"
+  [ "$(sed -n 2p <<< "$out")" = 'shop/H-6 shop/H-1 shop/H-2 | shop/H-3 | 0 0' ] ||
+    fail "the page's machine is not /api/machine's, or task ls's until it is read, or a machine with no name leaves a card out: $(sed -n 2p <<< "$out")"
+  [ "$(sed -n 3p <<< "$out")" = '1 question waits on you | 3 questions wait on you' ] ||
+    fail "the heading counts the questions of a card another machine holds: $(sed -n 3p <<< "$out")"
+  [ "$(sed -n 4p <<< "$out")" = 'false false true' ] || fail "the list has a question of a card another machine holds, or not this machine's: $(sed -n 4p <<< "$out")"
+  [ "$(sed -n 5p <<< "$out")" = 'H-3:close H-5:- H-4:start' ] ||
+    fail "the rows are not this machine's cards and those no machine holds, with Start for the one in Backlog: $(sed -n 5p <<< "$out")"
+  [ "$(sed -n 6p <<< "$out")" = false ] || fail "the card list has a row of a card another machine holds: $out"
+  [ "$(sed -n 7p <<< "$out")" = 'H-1 H-2 H-3 H-6 H-5 H-4' ] || fail "with no card away, a card is left out: $(sed -n 7p <<< "$out")"
+  [ "$(sed -n 8p <<< "$out")" = '<div class="opened"><button type="button" class="answer back" data-back="">← Cards</button><header class="card-head"><p class="where"><span class="space">shop</span> <span class="id">H-1</span></p></header><p class="note away">mac-b holds H-1 in Linear, so this machine leaves it alone.</p></div>' ] ||
+    fail "the view of a card mac-b holds does not say so alone: $(sed -n 8p <<< "$out")"
+  [ "$(sed -n 9p <<< "$out")" = '<div class="opened"><button type="button" class="answer back" data-back="">← Cards</button><header class="card-head"><p class="where"><span class="space">shop</span> <span class="id">h-2</span></p></header><p class="note away">mac-b has released H-2 in Linear, and it has not been picked up here, so this machine leaves it alone.</p></div>' ] ||
+    fail "the view of a card mac-b released does not say so alone: $(sed -n 9p <<< "$out")"
+  [ "$(sed -n 10p <<< "$out")" = 'true false' ] || fail "the view of this machine's card does not show it, or one held elsewhere does: $(sed -n 10p <<< "$out")"
+}
+
+# When ocnus refused an answer, a start, a resume or a close because another
+# machine took the card after the page last read it, the card is away once
+# the cards are read again, and has no question or row; but what ocnus said,
+# which names that machine, shows in the card's place, as text: with the
+# space and the card above the questions, and with the card under its
+# space's name above the cards. It is not let go while the card is away
+# (goneActs), and what was said of a card that is not away shows only beside
+# its own row or question, as before.
+case_web_page_says_which_machine_holds_a_card_it_was_refused() {
+  local out
+  out=$(view_order_js "$HOLDER_SAMPLE"'
+    const away = awayOf(cards, "mac-a");
+    const told = "H-1 is held by mac-b in Linear <b>. Nothing was resumed.";
+    const given = new Map([["shop/H-1/1", { state: "failed", label: "a", said: told }], ["shop/H-3/3", { state: "failed", label: "Approve", said: "busy" }]]);
+    const html = list(asks, titlesOf(cards), given, new Map(), away);
+    console.log(html.split("\n")[0]);
+    console.log(html.includes("<p class=\"said\">busy</p>"), html.split("\n").length);
+    console.log(list({ spaces: [{ space: "shop", questions: [] }] }, new Map(), given, new Map(), away));
+    const acting = new Map([["shop/H-2", { act: "resume", state: "failed", said: told }], ["shop/H-4", { act: "close", state: "failed", said: "old" }]]);
+    const spaces = cardsBySpace(log, cards, order, away);
+    console.log(cardList(spaces, acting, away).split("<ul")[0]);
+    console.log(goneActs(spaces, acting, away).join(" "), "|", goneActs(spaces, acting).join(" "));') ||
+    { fail "$out"; return; }
+  [ "$(sed -n 1p <<< "$out")" = '<p class="said away"><span class="space">shop</span> <span class="card">H-1</span> H-1 is held by mac-b in Linear &#60;b&#62;. Nothing was resumed.</p>' ] ||
+    fail "what ocnus said of an answer to a card mac-b holds does not show in its place: $(sed -n 1p <<< "$out")"
+  [ "$(sed -n 2p <<< "$out")" = 'true 2' ] || fail "what was said of a card not away does not show at its question alone: $out"
+  [ "$(sed -n 3p <<< "$out")" = '<p class="said away"><span class="space">shop</span> <span class="card">H-1</span> H-1 is held by mac-b in Linear &#60;b&#62;. Nothing was resumed.</p>' ] ||
+    fail "what was said of a card mac-b holds does not show once ocnus no longer lists its question: $(sed -n 3p <<< "$out")"
+  [ "$(sed -n 4p <<< "$out")" = '<section class="space-cards"><h3 class="space-name">shop</h3><p class="said away"><span class="id">H-2</span> H-1 is held by mac-b in Linear &#60;b&#62;. Nothing was resumed.</p>' ] ||
+    fail "what ocnus said of a resume of a card mac-b holds does not show under the space's name: $(sed -n 4p <<< "$out")"
+  [ "$(sed -n 5p <<< "$out")" = 'shop/H-4 | shop/H-2 shop/H-4' ] ||
+    fail "what was said of a card mac-b holds is let go, or what the row no longer offers is kept: $(sed -n 5p <<< "$out")"
+}
+
 # The page's app.js, run in node on a stand-in page and server: a tap on
 # Start posts the card's space and ID to /api/start, as JSON with the page's
 # header, and from the tap its button reads Starting… and no button takes a
@@ -1998,7 +2549,7 @@ case_web_page_starts_a_card_one_at_a_time_and_reads_again() {
     const on = {};
     const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, contains: () => false, querySelectorAll: () => [],
       addEventListener: (type, f) => { on[`${id} ${type}`] = f; } });
-    const els = Object.fromEntries(["heading", "status", "list", "cards", "cards-status", "card-list", "card"].map((id) => [id, el(id)]));
+    const els = Object.fromEntries(["machine", "heading", "status", "list", "cards", "cards-status", "card-list", "card"].map((id) => [id, el(id)]));
     globalThis.document = { getElementById: (id) => els[id], activeElement: null, visibilityState: "visible", addEventListener: () => {} };
     globalThis.window = { addEventListener: () => {}, scrollTo: () => {} };
     globalThis.location = { hash: "", pathname: "/", search: "" };
@@ -2045,6 +2596,88 @@ case_web_page_starts_a_card_one_at_a_time_and_reads_again() {
   [ "$(sed -n 6p <<< "$out")" = '<div class="acts"><p class="said">herdr-core is not &#60;running&#62;</p><div class="buttons"><button type="button" class="answer" data-act="close" data-space="shop" data-card="A-1">Close</button></div></div>' ] ||
     fail "a close ocnus refused does not show what it said, with Close back: $out"
   [ "$(sed -n 7p <<< "$out")" = '/api/cards /api/close /api/log 2' ] || fail "a close that failed did not post once and read the log and the cards again: $out"
+}
+
+# The page's app.js, run in node on a stand-in page and server, on mac-a: a
+# close and an answer of H-1, which the page last read as this machine's,
+# that ocnus refuses since mac-b has taken it: what ocnus said, which names
+# mac-b, is kept while the log and the questions, read again first, no
+# longer have H-1, and once the cards, read again at once, say mac-b holds
+# it, it shows in H-1's place, with no row or question of H-1's left.
+case_web_page_keeps_what_ocnus_said_of_a_card_another_machine_took() {
+  local out
+  [ -n "$NODE" ] || { fail "there is no node on the PATH the tests started with, and it takes one to run app.js"; return; }
+  mkdir -p "$TMP/page"
+  cp "$WEB/page/app.js" "$WEB/page/view.js" "$ROOT/herdr/mods/card-list/order.js" "$TMP/page/"
+  printf '{"type": "module"}\n' > "$TMP/page/package.json"
+  out=$("$NODE" --input-type=module -e "$HOLDER_SAMPLE"'
+    import { pathToFileURL } from "node:url";
+    const took = "H-1 was taken by mac-b at 2026-12-08T10:00:00Z, and Linear has it held by mac-b now.";
+    const before = { spaces: [{ ...cards.spaces[0], statuses: cards.spaces[0].statuses.map((st) => ({ ...st,
+      cards: st.cards.map((c) => (c.id === "H-1" ? { ...c, holder: null } : c)) })) }] };
+    let shownCards = before;
+    let shownLog = log;
+    let shownAsks = asks;
+    const held = new Map();
+    globalThis.fetch = (path, init = {}) => {
+      const answer = () => {
+        if (path === "/api/close" || path === "/api/answer") return { ok: false, status: 502, json: async () => ({ error: took }) };
+        const body = path === "/api/machine" ? { machine: "mac-a" } : path === "/api/asks" ? shownAsks : path === "/api/cards" ? shownCards
+          : path === "/api/log" ? shownLog : {};
+        return { ok: true, status: 200, json: async () => body };
+      };
+      if (held.has(path)) return new Promise((resolve) => held.get(path).push(() => resolve(answer())));
+      return Promise.resolve(answer());
+    };
+    const hold = (path) => held.set(path, []);
+    const release = (path) => {
+      const waiting = held.get(path) ?? [];
+      held.delete(path);
+      waiting.forEach((f) => f());
+    };
+    globalThis.setTimeout = () => 0;
+    globalThis.clearTimeout = () => {};
+    globalThis.HTMLTextAreaElement = class {};
+    const on = {};
+    const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, contains: () => false, querySelectorAll: () => [],
+      addEventListener: (type, f) => { on[`${id} ${type}`] = f; } });
+    const els = Object.fromEntries(["machine", "heading", "status", "list", "cards", "cards-status", "card-list", "card"].map((id) => [id, el(id)]));
+    globalThis.document = { getElementById: (id) => els[id], activeElement: null, visibilityState: "visible", addEventListener: () => {} };
+    globalThis.window = { addEventListener: () => {}, scrollTo: () => {} };
+    globalThis.location = { hash: "", pathname: "/", search: "" };
+    globalThis.history = { state: null, pushState: () => {}, replaceState: () => {}, back: () => {} };
+    const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); };
+    const said = (id) => els[id].innerHTML.includes("mac-b at 2026-12-08T10:00:00Z");
+    await import(pathToFileURL(process.argv[1]).href);
+    await settle();
+    console.log(els["card-list"].innerHTML.includes("data-card=\"H-1\""), els.list.innerHTML.includes("data-card=\"H-1\""), els.heading.textContent);
+    hold("/api/cards");
+    shownLog = { spaces: [{ space: "shop", cards: log.spaces[0].cards.filter((c) => c.card !== "H-1") }] };
+    shownAsks = { spaces: [{ space: "shop", questions: asks.spaces[0].questions.filter((q) => q.card !== "H-1") }] };
+    const b = { dataset: { act: "close", space: "shop", card: "H-1" } };
+    b.closest = () => b;
+    on["card-list click"]({ target: b });
+    await settle();
+    const article = { dataset: { space: "shop", card: "H-1", question: "1" } };
+    const a = { dataset: { answer: "a", label: "A" }, closest: (sel) => (sel === "article" ? article : a) };
+    on["list click"]({ target: a });
+    await settle();
+    console.log(said("card-list"), said("list"));
+    shownCards = cards;
+    release("/api/cards");
+    await settle();
+    console.log(said("card-list"), said("list"), els["card-list"].innerHTML.includes("data-card=\"H-1\""), els.list.innerHTML.includes("data-question=\"1\""));
+    console.log(els["card-list"].innerHTML.split("<ul")[0]);
+    console.log(els.list.innerHTML.split("\n")[0]);' "$TMP/page/app.js" 2>&1) || { fail "app.js did not run: $out"; return; }
+  [ "$(sed -n 1p <<< "$out")" = 'true true 2 questions wait on you' ] ||
+    fail "the page does not show a card no machine holds, with its question: $out"
+  [ "$(sed -n 2p <<< "$out")" = 'false false' ] &&
+    [ "$(sed -n 3p <<< "$out")" = 'true true false false' ] ||
+    fail "what ocnus said of a card mac-b took does not show in its place once the cards say mac-b holds it: $out"
+  [ "$(sed -n 4p <<< "$out")" = '<section class="space-cards"><h3 class="space-name">shop</h3><p class="said away"><span class="id">H-1</span> H-1 was taken by mac-b at 2026-12-08T10:00:00Z, and Linear has it held by mac-b now.</p>' ] ||
+    fail "what ocnus said of a close of a card mac-b took does not show under its space: $(sed -n 4p <<< "$out")"
+  [ "$(sed -n 5p <<< "$out")" = '<p class="said away"><span class="space">shop</span> <span class="card">H-1</span> H-1 was taken by mac-b at 2026-12-08T10:00:00Z, and Linear has it held by mac-b now.</p>' ] ||
+    fail "what ocnus said of an answer to a card mac-b took does not show above the questions: $(sed -n 5p <<< "$out")"
 }
 
 # The npm package has web/, which ocnus web serves from on an install from

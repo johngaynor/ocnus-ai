@@ -165,9 +165,11 @@ sliced_card_answer() {
 # label on the card: the card, whose id is uuid-<card>, with $2 as its
 # labels, as JSON objects, or none when $2 is empty or left out, and team
 # ABC's quick label of the Flow group, abc-quick, or no such label anywhere
-# when $3 is none.
+# when $3 is none. $4 names another label of the group in quick's place, as
+# research for `task new --research`, whose id is abc-<the label>.
 flow_read() {
-  local found='{"id":"abc-quick","name":"quick","team":{"key":"ABC"}}'
+  local label=${4:-quick} found
+  found="{\"id\":\"abc-$label\",\"name\":\"$label\",\"team\":{\"key\":\"ABC\"}}"
   [ "${3:-}" != none ] || found=''
   printf '{"data":{"issues":{"nodes":[{"id":"uuid-%s","identifier":"%s","labels":{"nodes":[%s]}}]},"issueLabels":{"nodes":[%s]}}}' \
     "$1" "$1" "${2:-}" "$found"
@@ -355,7 +357,12 @@ comments_sent() {
 # what it answered such a question, the Nth call, in
 # $TMP/linear/judged-N.json. A question for a card, as `task pickup` asks it
 # for a research card's title, is answered with $TMP/linear/card.json, as
-# linear_holder_card leaves it, or with no such card. Both homes of a case
+# linear_holder_card leaves it, or with no such card. The question for a
+# card's Machine label (holder_label) is answered with the labels kept for
+# that card in $TMP/linear/labels-<card>.json, as card_labels and each
+# change leave them, and the group machine_group leaves, or mac-a and mac-b;
+# a change of its labels (issueUpdate) changes the labels kept for it, and
+# is answered with them, as Linear answers it. Both homes of a case
 # ask the same stand-in, so what one writes is what the other reads. A
 # canned answer for the Nth call,
 # $TMP/linear/N.json, is given in its place, as stub_linear gives one,
@@ -378,7 +385,33 @@ if [ -f "$T/linear/$n.json" ]; then
   exit 0
 fi
 card=$(printf '%s' "$body" | jq -r '.variables.input.issueId // .variables.card // ""')
+# The Machine group's labels, as machine_group leaves them, or mac-a's and
+# mac-b's, the workspace's.
+group=$(cat "$T/linear/machine-group.json" 2>/dev/null ||
+  printf '%s' '[{"id":"machine-mac-a","name":"mac-a","team":null},{"id":"machine-mac-b","name":"mac-b","team":null}]')
 case $body in
+  *'mine: issueLabels('*)
+    # A card's Machine label: the card with the labels kept for it, this
+    # machine's label in the group, and one label of the group at all.
+    jq -cn --arg card "$card" --argjson body "$body" --argjson group "$group" \
+      --slurpfile kept <(cat "$T/linear/labels-$card.json" 2>/dev/null) '
+      {data: {issue: {id: ("uuid-" + $card), identifier: $card, labels: {nodes: ($kept[0] // [])}},
+        mine: {nodes: [$group[] | select(.name == $body.variables.machine)]},
+        group: {nodes: [$group[] | {id}] | .[:1]}}}'
+    ;;
+  *issueUpdate*)
+    # A change of a card's labels: those taken off go, and those added come
+    # from the Machine group, kept for the card until the next change.
+    card=$(printf '%s' "$body" | jq -r '.variables.id | sub("^uuid-"; "")')
+    jq -c --argjson body "$body" --argjson group "$group" '
+      [.[] | select(.id as $i | ($body.variables.input.removedLabelIds // []) | index($i) | not)]
+      + [$group[] | select(.id as $i | ($body.variables.input.addedLabelIds // []) | index($i))
+         | {id, name, parent: {name: "Machine"}}]' \
+      <(cat "$T/linear/labels-$card.json" 2>/dev/null || echo '[]') > "$T/linear/labels-$card.new" &&
+      mv "$T/linear/labels-$card.new" "$T/linear/labels-$card.json"
+    jq -c '{data: {issueUpdate: {success: true, issue: {labels: {nodes: [.[] | {name, parent}]}}}}}' \
+      "$T/linear/labels-$card.json"
+    ;;
   *'issues('*'attachments('*)
     # The attachments of several cards at once, as ocnus's watch asks for
     # them: of the cards kept, those the question's $filter picks, as Linear
@@ -421,6 +454,33 @@ esac
 printf '\n200'
 STUB
   chmod +x "$TMP/bin/curl"
+}
+# The labels of the Machine group that stub_linear_holder has: one for each
+# name given, the workspace's, or none at all, as when Linear has no such
+# group, when no name is. Without it, the group has mac-a and mac-b.
+#   machine_group [<name>]...
+machine_group() {
+  local n out='[]'
+  mkdir -p "$TMP/linear"
+  for n in "$@"; do
+    out=$(jq -c --arg n "$n" '. + [{id: ("machine-" + $n), name: $n, team: null}]' <<< "$out")
+  done
+  printf '%s\n' "$out" > "$TMP/linear/machine-group.json"
+}
+# The card $1's labels as stub_linear_holder keeps them, $2 a JSON list of
+# {id, name, parent}, as Linear lists a card's labels.
+card_labels() { mkdir -p "$TMP/linear"; printf '%s\n' "$2" > "$TMP/linear/labels-$1.json"; }
+# The names of the card $1's labels of the Machine group, as
+# stub_linear_holder keeps them, a comma between, or nothing.
+machine_label() {
+  jq -r '[.[] | select(.parent.name? == "Machine") | .name] | join(",")' "$TMP/linear/labels-$1.json" 2>/dev/null || true
+}
+# The changes of a card's labels that holder_label asked for, one line each:
+# the change's variables, as JSON, with the card's id and what was added and
+# taken off.
+label_changes() {
+  curl_calls | grep -F issueUpdate | grep -F 'labels(first: 100)' | sed 's/.*--data-binary \(.*\) --write-out .*/\1/' |
+    jq -c '.variables' 2>/dev/null || true
 }
 # The card stub_linear_holder answers a question for a card with, as
 # card_answer gives it, with the same words.

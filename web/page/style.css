@@ -59,6 +59,17 @@ body {
   border-bottom: 1px solid var(--border);
 }
 
+/* The machine that serves the page, as `ocnus install` named it, above the
+   heading, so that it shows above the questions and a card's view alike. A
+   name of 40 characters fits on one line at 390 pixels. */
+#machine {
+  margin: 0 0 2px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--working);
+  overflow-wrap: anywhere;
+}
+
 h1 {
   margin: 0;
   font-size: 18px;
@@ -331,6 +342,18 @@ main li,
   white-space: pre-wrap;
 }
 
+/* What ocnus said of a card another machine holds, in the card's place. */
+.said.away {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.said.away .space,
+.said.away .card,
+.said.away .id {
+  font-weight: 600;
+}
+
 .status {
   font-weight: 600;
 }
@@ -358,9 +381,10 @@ main li,
 
 /* The cards, below the questions: each space under its name, and each card
    a row as wide as the column, at least 44 pixels high to tap, with its ID
-   and title, then its step, its status in the colour of its mark and how
-   long it has been so. A card built on the card above it starts further
-   in. */
+   and title, then its step, its status in the colour of its mark, where
+   its agent is when it waits on the human, how long it has been so, and a
+   parent's count of its slices, which stands out as its status does. A
+   card built on the card above it starts further in. */
 
 .column h2 {
   margin: 0;
@@ -475,7 +499,8 @@ main li,
   color: var(--muted);
 }
 
-.line .word {
+.line .word,
+.line .slices {
   font-weight: 600;
   color: var(--fg);
 }

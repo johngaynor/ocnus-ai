@@ -126,9 +126,9 @@ case_log_counts_every_card_on_a_step() {
 
 # A card's mark says how its agent is doing, as the section colours its dot:
 # needs-human while its agent is blocked on a prompt in its tab, whatever
-# kind; working while its step is under way, and for a program in its tab
-# that reports no status; and stuck when the log says its agent hit an
-# error, stopped without handing off or is not running. A card waiting on
+# kind; working while its step is under way; and stuck when the log says its
+# agent hit an error, stopped without handing off, is not running, or can't
+# be read, as for a program in its tab that reports no status. A card waiting on
 # the human is needs-human whatever its tab is doing, unless its agent hit
 # an error. A step that failed is stuck, unless its agent waits on a prompt.
 # The marks of a step come most urgent first, whatever order its cards came
@@ -144,7 +144,13 @@ case_log_counts_mark_each_card_by_its_agent() {
     j_is "$CARD | .agent.state" blocked
   done
   hc_term t1 working; counts_are 'working' 'plan 1 [working]'
-  hc_term t1 none;    counts_are 'a program that reports no status' 'plan 1 [working]'
+  hc_term t1 none;    counts_are 'a program that reports no status' 'plan 1 [stuck]'
+  j_is "$CARD | .agent.state" unread
+  j_is "$CARD | .agent.label" "agent can't be read: look in its tab, or end what runs there, then run: ocnus task resume demo ABC-122"
+  j_is "$CARD | [.word, .mark] | join(\" \")" 'Stuck stuck'
+  j_is "$CARD | .unread" "agent can't be read: look in its tab, or end what runs there, then run: ocnus task resume demo ABC-122"
+  hc_term t1 working; counts_are 'working once more' 'plan 1 [working]'
+  j_is "$CARD | .unread" null
   hc_term t1 error;   counts_are 'hit an error' 'plan 1 [stuck]'
   for state in done idle; do
     hc_term t1 "$state"; counts_are "its turn over, $state" 'plan 1 [stuck]'
@@ -547,7 +553,8 @@ case_log_says_which_cards_are_running() {
 # Each card of the list's JSON has a word, the first of these that holds,
 # with its mark and its need:
 #   Stuck       stuck        0  the log gives its agent a state other than
-#                               blocked, or its step failed
+#                               blocked, as unread for a program in its tab
+#                               that reports nothing, or its step failed
 #   Permission  needs-human  1  its agent is blocked on a permission prompt
 #   Approve?    needs-human  1  breakdown asks the human to approve the card
 #   Asking      needs-human  1  its agent is blocked otherwise, or it asks
@@ -569,7 +576,7 @@ case_log_gives_each_card_its_word() {
   for kind in question auth ''; do
     hc_term t1 blocked "$kind";  word_is "its agent blocked on ${kind:-a prompt of no kind}" 'Asking needs-human 1'
   done
-  hc_term t1 none;               word_is 'a program that reports nothing' 'Working working 3'
+  hc_term t1 none;               word_is 'a program that reports nothing, its agent unread' 'Stuck stuck 0'
   asks_at 2026-01-01T10:02:00Z plan 'show them | hide them'
   hc_term t1 idle;               word_is 'a question' 'Asking needs-human 1'
   herdr_tabs 1:t5;               word_is 'a question, its tab closed' 'Asking needs-human 1'
@@ -594,6 +601,37 @@ case_log_gives_each_card_its_word() {
   word_is 'failed, its agent idle' 'Stuck stuck 0'
   hc_term t1 blocked permission; word_is 'failed, its agent on a permission prompt' 'Stuck stuck 0'
   herdr_tabs 1:t5;               word_is 'failed, its tab closed' 'Stuck stuck 0'
+}
+
+# A card whose question the human dismissed, with Something else / dismiss
+# in Needs you, waits on them in its agent's chat: its agent's state is
+# dismissed, so it is Stuck, marked stuck, first in the order of need, and
+# stuck on its step in the counts, with Close, as any Stuck card has. Once
+# the human types there, it shows what its agent does: Working while it
+# works, and Asking when it asks again. An agent that stops after recording
+# the human's words as another answer has stopped without handing off.
+# Before this change the card showed as one whose agent stopped.
+case_log_shows_a_card_whose_question_was_dismissed_as_stuck() {
+  planning
+  stub_hc_status
+  herdr_tabs ABC-122:t1
+  asks_at 2026-01-01T10:02:00Z plan 'show them | hide them'
+  put 2026-01-01T10:03:00Z plan answered '' 'Something else / dismiss'
+  hc_term t1 idle
+  word_is 'its question dismissed' 'Stuck stuck 0'
+  j_is "$CARD | .agent.state" dismissed
+  counts_are 'its question dismissed' 'plan 1 [stuck]'
+  can_close 'its question dismissed' true
+  hc_term t1 working
+  word_is 'the human typed in its chat, its agent working' 'Working working 3'
+  counts_are 'the human typed in its chat, its agent working' 'plan 1 [working]'
+  put 2026-01-01T10:04:00Z plan answered '' 'show them to managers alone'
+  hc_term t1 idle
+  word_is "its agent stopped after the human's words" 'Stuck stuck 0'
+  j_is "$CARD | .agent.state" stopped
+  asks_at 2026-01-01T10:05:00Z plan 'managers | everyone'
+  word_is 'its agent asks again' 'Asking needs-human 1'
+  counts_are 'its agent asks again' 'plan 1 [needs-human]'
 }
 
 # A card still waiting on its agent's question, whose tab has read as
@@ -804,18 +842,24 @@ case_log_words_a_parked_cards_pull_requests_that_wait_on_the_human() {
 
 # A stacked slice whose pr step waits for the pull request below to open, as
 # pr waiting, asks the human nothing, so the card list never says Asking
-# for it. With its tab closed, or holding only its own shell, and a session
-# ocnus can continue, it is parked, as a wait parks it, with no word, mark
-# or need, and no agent state, as a card that is not running has none. With
-# its agent idle in its tab, it is running and Working, as any card whose
-# agent's tab is open with no question is, and not parked.
-case_log_gives_a_wait_for_the_pull_request_below_no_asking_word() {
+# for it: its word is Waiting, marked working, at need 3, and its waits
+# names the slice below, ABC-101, as the stacks table does, so that its row
+# says whose pull request it waits on. With its tab closed, or holding only
+# its own shell, and a session ocnus can continue, it is parked, as a wait
+# parks it, with no agent state, so it keeps its row in Agents and is never
+# Stuck. With its agent idle in its tab, it is running, and Waiting still.
+# The counts mark it working, and the plain list says what it waits on. With
+# no slice below in the stacks table, it is Waiting with no waits. Every
+# other card's waits is null. Before this change it had no word, mark or
+# need, and its row in Agents said nothing.
+case_log_gives_a_wait_for_the_pull_request_below_its_own_word() {
   pr_waits
   "$E" install >/dev/null || fail "install exited non-zero"
   stub claude
   q "delete from handoffs where card = 'ABC-122' and step = 'pr';
     insert into handoffs (at, space, card, step, status, summary)
       values ('2026-01-01T11:26:30Z', 'demo', 'ABC-122', 'pr', 'waiting', 'The pull request below is not open yet.');"
+  stack_recorded demo ABC-122 ABC-101 api feat/abc-101-export
   mkdir -p "$P/demo/tasks/abc-122-fix-it"
   session_at ABC-122 build "$PARKED_BUILD" 11:00:00
   write_transcript "$PARKED_BUILD" "$P/demo/tasks/abc-122-fix-it" >/dev/null
@@ -823,11 +867,20 @@ case_log_gives_a_wait_for_the_pull_request_below_no_asking_word() {
   for tab in closed shell; do
     pr_tab "$tab"
     parked_is "waiting, tab $tab" 'true null false'
-    shows_are "waiting, tab $tab" ABC-122 'pr false null null null'
+    shows_are "waiting, tab $tab" ABC-122 'pr false Waiting working 3'
+    pr_is "waiting, tab $tab" "$CARD | .waits" ABC-101
+    [ "$(counts | grep '^pr ')" = 'pr 1 [working] 1' ] || fail "waiting, tab $tab: the counts are: $(counts)"
   done
+  j_is '[.cards[] | select(.card != "ABC-122") | .waits] | unique | tojson' '[null]'
+  out=$("$E" task log demo) || fail "task log exited non-zero: $out"
+  log_has "^ABC-122 +waiting on ABC-101's pull request +for "
   pr_tab idle
   parked_is 'waiting, its agent idle in its tab' 'false null true'
-  shows_are 'waiting, its agent idle in its tab' ABC-122 'pr true Working working 3'
+  shows_are 'waiting, its agent idle in its tab' ABC-122 'pr true Waiting working 3'
+  pr_is 'waiting, its agent idle in its tab' "$CARD | .waits" ABC-101
+  q "delete from stacks where card = 'ABC-122';"
+  shows_are 'waiting, no slice below recorded' ABC-122 'pr true Waiting working 3'
+  pr_is 'waiting, no slice below recorded' "$CARD | .waits" null
 }
 
 # Read demo's list again, into $out, and fail unless ABC-122's closing and
@@ -846,7 +899,8 @@ can_close() { closes_are "$1" "false $2"; }
 # or its agent's turn has ended: its agent idle or done, or none running in
 # its tab, as while its pull requests wait on the human to merge them. A row
 # that is not Stuck has none while its agent works or is blocked on a prompt
-# in its tab, or while a program there reports nothing; nor has a card that
+# in its tab, and a Stuck one none while a program there reports nothing, as
+# ocnus cannot tell that it is safe to end; nor has a card that
 # is not running. A card at its quick step is in its write-up phase. Before
 # this change a card in its build phase had no Close, Stuck or not, and nor
 # had a card at its quick step.
@@ -857,7 +911,7 @@ case_log_says_which_cards_can_be_closed() {
   hc_term t1 working;            can_close 'Working' false
   hc_term t1 blocked permission; can_close 'Permission' false
   hc_term t1 blocked question;   can_close 'Asking in its tab' false
-  hc_term t1 none;               can_close 'a program that reports nothing' false
+  hc_term t1 none;               can_close 'Stuck, a program that reports nothing' false
   hc_term t1 idle;               can_close 'Stuck, its agent stopped without handing off' true
   hc_term t1 error;              can_close 'Stuck, its agent hit an error' true
   hc_term t1 none '' shell;      can_close 'Stuck, no agent running in its tab' true
@@ -1415,8 +1469,9 @@ $want"
 #   - A row matches when the search, without the spaces round it and
 #     whatever its casing, is in its ID, its title, its parent line, its
 #     place and its parent's ID and title in Linear (of), the card it is
-#     built on (on), its stack's line, its word, what it waits on, or a
-#     parent's merged count, but not across two of them, and not in its
+#     built on (on), its stack's line, its word, what it waits on, a
+#     Held card's waits or a Waiting card's waiting, or a parent's merged
+#     count, but not across two of them, and not in its
 #     time or its tokens, which change as its clock ticks.
 #   - In Linear, a matching card shows with its parent's row and that
 #     parent's other sub-issues, and a matching card with no parent under
@@ -1447,6 +1502,7 @@ case_card_list_narrows_rows_to_a_search() {
       ["word", row("ABC-1", { word: "Merge?" }), "merge?"],
       ["status", row("ABC-1", { word: "In Review" }), "in review"],
       ["waits", row("ABC-1", { waits: "waits on ABC-9, ABC-10" }), "abc-10"],
+      ["waiting", row("ABC-1", { waiting: "waiting on ABC-15\x27s pull request" }), "abc-15\x27s pull"],
       ["merged", { head: true, id: "ABC-30", title: "Vibe", word: "no agent", merged: "1/4 merged" }, "1/4 merged"],
       ["no agent", { head: true, id: "ABC-30", title: "Vibe", word: "no agent", merged: "1/4 merged" }, "NO AGENT"],
     ];
@@ -1489,13 +1545,138 @@ case_card_list_narrows_rows_to_a_search() {
       ids(narrowAgents(agents, "")), JSON.stringify(narrowLinear(undefined, "x")), JSON.stringify(narrowAgents(null, "x")));') ||
     { fail "$out"; return; }
   want='casing: true true true true true
-matches: id=true title=true parent=true place=true of=true on=true stack=true word=true status=true waits=true merged=true no agent=true
+matches: id=true title=true parent=true place=true of=true on=true stack=true word=true status=true waits=true waiting=true merged=true no agent=true
 not: time=false tokens=false across=false other=false
 linear: ABC-30 ABC-15 ABC-16* ABC-21 | ABC-8 ABC-9* ABC-12 loose ABC-11* | loose ABC-20* | ABC-8* ABC-9* ABC-12* | none
 agents: ABC-9 ABC-12 ABC-17* | ABC-9* ABC-12 ABC-17 | ABC-15* | ABC-5* | none
 left as they were: true
 empty: true true true true ABC-5 ABC-9 ABC-12 ABC-17 ABC-15 [] []'
   [ "$out" = "$want" ] || fail "search.js did not narrow the card list's rows to a search as it should. It gave:
+$out
+and not:
+$want"
+}
+
+# In Linear, the row of a card another machine holds names that machine as
+# its word, and has the line `held by <machine> at <step>` under its title
+# (main.js's awayRow), so a search for a machine's name, or part of it,
+# finds the cards it holds, by their word or by that line, whatever its
+# casing, and a search for the step it is at finds them too. The line is
+# matched alone, so a search cannot match across it and the title.
+case_card_list_search_finds_a_card_by_the_machine_that_holds_it() {
+  local out want
+  out=$(search_js '
+    const ids = (rows) => rows.map((r) => (r.loose ? "loose" : r.id) + (r.hit ? "*" : "")).join(" ") || "none";
+    const row = (id, more = {}) => ({ id, title: "", parent: null, word: "", time: "", tok: null, ...more });
+    const held = row("ABC-27", { title: "Export the hand-off log", word: "mac-b", held: "held by mac-b at build" });
+    const long = row("ABC-31", { title: "Long machine name", word: "john-mbp-m1-upstairs-studio",
+      held: "held by john-mbp-m1-upstairs-studio at plan" });
+    console.log("held:", ["mac-b", "MAC-B", "held by mac-b", "at build", "UPSTAIRS-studio", "held by john-mbp"]
+      .map((q) => matches(q.includes("john") || q.includes("UPSTAIRS") ? long : held, q)).join(" "));
+    console.log("line alone:", matches({ id: "ABC-1", title: "Toast", held: "held by mac-b at build" }, "toast held"));
+    const linear = [
+      { loose: true },
+      row("ABC-20", { title: "Board keyboard nav" }),
+      held,
+      long,
+      row("ABC-26", { title: "Hand a card over", word: "Released" }),
+    ];
+    console.log("linear:", ["mac-b", "john-mbp", "held by", "mac-c"].map((q) => ids(narrowLinear(linear, q))).join(" | "));') ||
+    { fail "$out"; return; }
+  want='held: true true true true true true
+line alone: false
+linear: loose ABC-27* | loose ABC-31* | loose ABC-27* ABC-31* | none'
+  [ "$out" = "$want" ] || fail "search.js did not find the rows of the cards a machine holds by its name. It gave:
+$out
+and not:
+$want"
+}
+
+# machines_js <checks>: what node prints for the checks, run after
+# machines.js and search.js as one module, as order_js runs them after
+# order.js, so that they can narrow Machines' rows with narrowLinear. Fails,
+# saying why, when there is no node, no machines.js or no search.js.
+machines_js() {
+  [ -n "$NODE" ] ||
+    { echo "there is no node on the PATH the tests started with, and it takes one to run machines.js"; return 1; }
+  [ -f "$CARD_LIST/machines.js" ] || { echo "there is no herdr/mods/card-list/machines.js"; return 1; }
+  [ -f "$CARD_LIST/search.js" ] || { echo "there is no herdr/mods/card-list/search.js"; return 1; }
+  { cat "$CARD_LIST/machines.js" "$CARD_LIST/search.js"; printf '\n%s\n' "$1"; } | "$NODE" --input-type=module 2>&1
+}
+
+# Machines, the card list's third view, lists the open cards under the
+# machine that holds each, which machines.js works out from the holder that
+# `task ls --json` gives each card, and imports nothing, so node runs it
+# here:
+#   - A head row for each machine that holds a card, this machine's first,
+#     marked as this machine, whatever its name, then the others by name,
+#     each with how many cards it holds, followed by the cards it holds, by
+#     ID, the highest number first, read as a number.
+#   - Then the line No machine, with the cards a machine has released and
+#     those with no holder, by ID the same way. With no name for this
+#     machine, no head is marked, and the heads come by name alone.
+#   - A search narrows the rows as it does Linear's: a matching card shows
+#     under its machine's head, a search for a machine's name, or for this
+#     machine, shows that machine's cards, and a matching card no machine
+#     holds shows under No machine.
+#   - The cards given are left as they were.
+case_card_list_lists_the_open_cards_by_machine() {
+  local out want
+  out=$(machines_js '
+    const show = (rows) => rows.map((r) => (r.head ? `head:${r.title}(${[r.word, r.holds].filter(Boolean).join(",")})`
+      : r.loose ? `loose:${r.text}` : r.id) + (r.hit ? "*" : "")).join(" ") || "none";
+    const row = (k) => ({ id: k.id, title: k.title, parent: null, word: "Todo", time: null, tok: null });
+    const held = (machine, released = false) => ({ machine, released, at: "2026-12-09T08:00:00.000Z", step: "build" });
+    const cards = [
+      { id: "LAB-3", title: "Mine, low", holder: held("mac-m") },
+      { id: "LAB-7", title: "On b", holder: held("mac-b") },
+      { id: "LAB-12", title: "Mine, high", holder: held("mac-m") },
+      { id: "LAB-9", title: "On c", holder: held("mac-c") },
+      { id: "LAB-5", title: "Released by b", holder: held("mac-b", true) },
+      { id: "LAB-10", title: "No holder", holder: null },
+      { id: "LAB-2", title: "Never held" },
+    ];
+    const kept = JSON.stringify(cards);
+    const rows = machineRows(cards, "mac-m", row);
+    console.log("rows:", show(rows));
+    console.log("no name:", show(machineRows(cards, null, row)));
+    console.log("search:", ["lab-7", "MAC-C", "this machine", "released", "nothing like it"]
+      .map((q) => show(narrowLinear(rows, q))).join(" | "));
+    console.log("none:", show(machineRows([], "mac-m", row)), show(machineRows(undefined, "mac-m", row)));
+    console.log("left as they were:", JSON.stringify(cards) === kept);') || { fail "$out"; return; }
+  want='rows: head:mac-m(this machine,2 cards) LAB-12 LAB-3 head:mac-b(1 card) LAB-7 head:mac-c(1 card) LAB-9 loose:No machine LAB-10 LAB-5 LAB-2
+no name: head:mac-b(1 card) LAB-7 head:mac-c(1 card) LAB-9 head:mac-m(2 cards) LAB-12 LAB-3 loose:No machine LAB-10 LAB-5 LAB-2
+search: head:mac-b(1 card) LAB-7* | head:mac-c(1 card)* LAB-9 | head:mac-m(this machine,2 cards)* LAB-12 LAB-3 | loose:No machine LAB-5* | none
+none: none none
+left as they were: true'
+  [ "$out" = "$want" ] || fail "machines.js did not list the open cards by machine as it should. It gave:
+$out
+and not:
+$want"
+}
+
+# On the Dashboard, Machines is one list of every space's cards, each with
+# its space, so that machines.js puts the cards one machine holds in two
+# spaces under that machine's one head, each row with its own space. Cards
+# of two teams come by team key, the highest first, and two cards of one ID
+# by their spaces' names.
+case_card_list_lists_every_spaces_cards_by_machine() {
+  local out want
+  out=$(machines_js '
+    const show = (rows) => rows.map((r) => (r.head ? `head:${r.title}(${[r.word, r.holds].filter(Boolean).join(",")})`
+      : r.loose ? `loose:${r.text}` : `${r.space}/${r.id}`)).join(" ");
+    const row = (k) => ({ id: k.id, title: k.title, space: k.space });
+    const held = (machine) => ({ machine, released: false, at: "2026-12-09T08:00:00.000Z", step: "build" });
+    console.log(show(machineRows([
+      { space: "shop", id: "SHOP-2", title: "Notes", holder: held("mac-a") },
+      { space: "shop", id: "SHOP-6", title: "Refunds", holder: held("mac-b") },
+      { space: "shop", id: "SHOP-4", title: "Export", holder: null },
+      { space: "site", id: "WEB-7", title: "Pricing", holder: held("mac-a") },
+      { space: "site", id: "WEB-9", title: "Footer", holder: held("mac-b") },
+      { space: "notes", id: "SHOP-4", title: "Same ID", holder: null },
+    ], "mac-a", row)));') || { fail "$out"; return; }
+  want='head:mac-a(this machine,2 cards) site/WEB-7 shop/SHOP-2 head:mac-b(2 cards) site/WEB-9 shop/SHOP-6 loose:No machine notes/SHOP-4 shop/SHOP-4'
+  [ "$out" = "$want" ] || fail "machines.js did not put every space's cards under the machine that holds each as it should. It gave:
 $out
 and not:
 $want"
@@ -1626,10 +1807,12 @@ case_card_list_mod_asks_ocnus() {
   ! grep -qE '^import |require\(|process\.' <<< "$order" ||
     fail "order.js imports something, or reads the process it runs in, so node cannot run it as Herdr does"
   from=$(grep -v '^ *//' "$f" | sed -n 's/^import .* from "\(.*\)";$/\1/p' | LC_ALL=C sort | tr '\n' ' ')
-  [ "$from" = './order.js ./search.js ./show.js gpui-base gpui-kit herdr ' ] ||
-    fail "main.js imports from something other than Herdr's modules, order.js, search.js and show.js: $from"
+  [ "$from" = './machines.js ./order.js ./search.js ./show.js gpui-base gpui-kit herdr ' ] ||
+    fail "main.js imports from something other than Herdr's modules, machines.js, order.js, search.js and show.js: $from"
   [ -f "$CARD_LIST/search.js" ] && ! grep -qE '^import |require\(|process\.' <<<"$(grep -v '^ *//' "$CARD_LIST/search.js")" ||
     fail "there is no search.js, or it imports something or reads the process it runs in, so node cannot run it as Herdr does"
+  [ -f "$CARD_LIST/machines.js" ] && ! grep -qE '^import |require\(|process\.' <<<"$(grep -v '^ *//' "$CARD_LIST/machines.js")" ||
+    fail "there is no machines.js, or it imports something or reads the process it runs in, so node cannot run it as Herdr does"
   # The log's below, the card a running card is built on, is order.js's to
   # read. stackLine() reads another: the below of the stack that task ls
   # gives a card, which a slice's row in Linear names.
@@ -1647,14 +1830,21 @@ case_card_list_mod_asks_ocnus() {
     *) fail "shape() does not count every row of Agents on the toggle" ;;
   esac
   # A row starts further in by its depth alone, and the line under its title
-  # starts with the mark of a card whose agent is out of date, naming the
-  # command that starts it afresh, from the log's outdated alone, then the
-  # card it is built on, from its on alone.
+  # starts with the label of a card whose agent can't be read, from the log's
+  # unread alone, then the mark of a card whose agent is out of date, naming
+  # the command that starts it afresh, from the log's outdated alone, then
+  # whose pull request a Waiting card waits on, from the log's waits alone,
+  # then the card it is built on, from its on alone.
   grep -qE '^const STACK_PX = 20;' "$f" || fail "main.js does not start a row 20px further in for each level of its depth"
+  part=$(printf '%s\n' "$code" | awk '/^function runningRow\(/{ on = 1 } on { print } on && /^}$/{ exit }')
+  case $part in
+    *'waiting: typeof c.waits === "string" && c.waits ? `waiting on ${c.waits}'"'"'s pull request` : null,'*) ;;
+    *) fail "runningRow() does not name the slice whose pull request a card waits on from the log's waits: $part" ;;
+  esac
   part=$(mod_method "$code" 'row(r, key, space, open, starting, wide, t)')
   for want in '.when(r.depth > 0, (el) => el.pl(10 + STACK_PX * r.depth))' \
-    'const under = [r.outdated ? `out of date: ocnus task restart ${space} ${r.id}` : null, r.on ? `on ${r.on}` : null,' \
-    'r.parent].filter(Boolean).join(" · ");' \
+    'const under = [r.unread, r.outdated ? `out of date: ocnus task restart ${space} ${r.id}` : null, r.waiting ?? null,' \
+    'r.on ? `on ${r.on}` : null, r.parent].filter(Boolean).join(" · ");' \
     '.when(under !== "", (el) => el.child(div().truncate().text_size(11).text_color(t.dim).child(under)))'; do
     case $part in *"$want"*) ;; *) fail "row() does not have: $want" ;; esac
   done
@@ -1662,6 +1852,11 @@ case_card_list_mod_asks_ocnus() {
     grep -qF 'parent: withParent && k ? parentLine(k) : null, outdated: c.outdated === true,' <<< "$code" &&
     [ "$(printf '%s\n' "$code" | grep -cF 'out of date')" = 1 ] ||
     fail "main.js marks a row out of date other than in runningRow() from the log's outdated: $(printf '%s\n' "$code" | grep -F -e outdated -e 'out of date')"
+  # The label of an agent that can't be read starts that line, from the log's
+  # unread alone.
+  [ "$(printf '%s\n' "$code" | grep -cF 'c.unread')" = 1 ] &&
+    grep -qF '    unread: typeof c.unread === "string" ? c.unread : null,' <<< "$code" ||
+    fail "main.js gives a row the label of an agent that can't be read other than in runningRow() from the log's unread: $(printf '%s\n' "$code" | grep -F unread)"
   [ "$(printf '%s\n' "$code" | grep -cF '.pl(')" = 1 ] && [ "$(printf '%s\n' "$code" | grep -cF 'STACK_PX')" = 2 ] ||
     fail "main.js starts a row further in other than by its depth: $(printf '%s\n' "$code" | grep -F -e '.pl(' -e STACK_PX)"
   [ "$(printf '%s\n' "$code" | grep -cF '`on ${')" = 1 ] ||
@@ -1884,7 +2079,8 @@ case_card_list_mod_asks_ocnus() {
     'close: true, closing: false' 'close: true, closing: true' 'const SAMPLE_BOARD = ' \
     'stack: { below: null, inGitHubStack: true, changeComing: false, canMerge: true }' \
     'stack: { below: "ABC-9", inGitHubStack: null, changeComing: true, canMerge: false }' \
-    '{ space: "shop", statuses: [' '{ space: "site", statuses: [' "{ space: \"notes\", error: \"space 'notes' has no Linear team"; do
+    '{ space: "shop", machine: "mac-a", statuses: [' '{ space: "site", machine: "mac-a", statuses: [' \
+    "{ space: \"notes\", error: \"space 'notes' has no Linear team"; do
     case $sample in *"$want"*) ;; *) fail "main.js's sample does not have: $want" ;; esac
   done
   # A stack of three running cards, ABC-17 on ABC-12 on ABC-9, and ABC-15,
@@ -1934,7 +2130,8 @@ case_card_list_mod_asks_ocnus() {
   esac
   grep -qxF 'const NO_MATCH = "No card matches the search.";' "$f" || fail "main.js has no line for a search no card matches"
   part=$(printf '%s\n' "$code" | awk '/^function searched\(/{ on = 1 } on { print } on && /^}$/{ exit }')
-  for want in 'const narrow = { agents: narrowAgents, linear: narrowLinear };' \
+  for want in 'const narrow = { agents: narrowAgents, linear: narrowLinear, machines: narrowLinear };' \
+    'for (const name of Object.keys(narrow)) {' \
     'out[name] = rows.length ? { rows } : { line: NO_MATCH, error: false };' '.filter((p) => p.rows.length);' \
     'out[name] = parts.length ? { parts } : { line: NO_MATCH, error: false };'; do
     case $part in *"$want"*) ;; *) fail "searched() does not have: $want" ;; esac
@@ -1943,6 +2140,42 @@ case_card_list_mod_asks_ocnus() {
   part=$(printf '%s\n' "$code" | awk '/^function linearRows\(/{ on = 1 } on { print } on && /^}$/{ exit }')
   case $part in *'const of = `${g.parent.id} ${g.parent.title ?? ""}`.trim();'*', of });'*) ;;
     *) fail "linearRows() does not give a sub-issue's row its parent's ID and title, for the search" ;;
+  esac
+  case $part in *'rows.push({ loose: true, text: "No parent card" });'*) ;;
+    *) fail "linearRows() does not give its line for the cards with no parent its text" ;;
+  esac
+  # Machines: a third view, on the toggle with its count of open cards, whose
+  # rows machines.js puts under the machine that holds each card
+  # (case_card_list_lists_the_open_cards_by_machine), each drawn as Linear
+  # draws it. On the Dashboard it is one list of every space's cards, each row
+  # with its space, drawn before its ID, and acting in that space.
+  grep -qF 'machines: "every open card · by machine"' "$f" || fail "VIEWS has no Machines view"
+  case $(mod_method "$code" 'header(view, counts, query, t)') in
+    *'.child(side("linear", "Linear", counts.linear))'*'.child(side("machines", "Machines", counts.machines)))'*) ;;
+    *) fail "header() does not have Machines as the toggle's third side, with its count" ;;
+  esac
+  part=$(printf '%s\n' "$code" | awk '/^function machinesRows\(/{ on = 1 } on { print } on && /^}$/{ exit }')
+  for want in 'return machineRows(cards, me, (k) => {' 'linearRow(k, logged(log).get(k.id.toUpperCase()) ?? null, log.steps, undefined, me)' \
+    '{ ...row, space: k.space }'; do
+    case $part in *"$want"*) ;; *) fail "machinesRows() does not have: $want" ;; esac
+  done
+  case $(printf '%s\n' "$code" | awk '/^function shape\(/{ on = 1 } on { print } on && /^}$/{ exit }') in
+    *'counts.linear = counts.machines = cards.length;'*'machinesRows(cards, () => log, '*) ;;
+    *) fail "shape() does not give Machines every open card, and count them on the toggle" ;;
+  esac
+  part=$(printf '%s\n' "$code" | awk '/^function board\(/{ on = 1 } on { print } on && /^}$/{ exit }')
+  for want in 'for (const name of ["agents", "linear", "machines"]) {' 'cards.push({ ...k, space: s.space })' \
+    'machinesRows(cards, (k) => logs.get(k.space), me)' '{ note: `${s.space}: ${s.linear.line}`, error: true }'; do
+    case $part in *"$want"*) ;; *) fail "board() does not have: $want" ;; esac
+  done
+  part=$(mod_method "$code" 'items(rows, view, space, opened, starting, t)')
+  for want in 'if (r.loose) return' '.child(r.text);' 'if (r.machine) return this.machineHead(' 'const at = r.space ?? space;' \
+    'this.row(r, `${view}-${at}-${r.id}`, at, open(r.id), starting, view !== "agents", t)'; do
+    case $part in *"$want"*) ;; *) fail "items() does not have: $want" ;; esac
+  done
+  case $(mod_method "$code" 'row(r, key, space, open, starting, wide, t)') in
+    *'.when(Boolean(r.space), (el) => el.child('*'.child(r.space)))'*'.child(r.id))'*) ;;
+    *) fail "row() does not draw a row's own space before its ID" ;;
   esac
   # A row that matches has a border in the accent colour, and keeps its
   # click, Start and Close, which the checks above find unchanged.

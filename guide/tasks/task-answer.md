@@ -37,6 +37,8 @@ ocnus task answer my-space ABC-77 38 merge
 
 An answer is for one question, the one the list showed.
 When that question no longer waits, because it was answered in the tab or by an earlier answer, or the agent has asked another since, nothing is sent or merged, and the command says why, with the newer question's id when there is one, and exits non-zero.
+A card whose Claude Code agent is idle in its tab but reports no status to Herdr is answered as one whose agent reports idle, once its turn hooks say it is at rest there (see [Tasks: the turn hooks](turn-ends.md#an-agent-that-reports-no-status)).
+The answer then counts as taken once hc says the agent is working, or once its turn file says `go`, written from its terminal since the answer was sent.
 A question whose agent is not running, with its tab closed or its own shell in the foreground, is answered by resuming its card, when the card is parked: its session can be continued, as [`task resume`](task-resume.md) continues one, and the list marks the question `parked: an answer resumes it`.
 Its tab opens again without Herdr showing it, or its shell is given the command, and the session continues with your answer as its message, so that the agent records your answer and carries on as if you had typed it in its tab.
 One that cannot be resumed, such as one with no session recorded, which the list marks `agent not running`, takes no answer: nothing is sent, and the command says why.
@@ -56,7 +58,9 @@ A merge also says what its card cost, in tokens and in dollars, as `task log` gi
 An agent's own options are numbered rows.
 A click runs `task answer` with that option, then shows `✓ Sent`, or what ocnus said when it refused, with the buttons back.
 On a parked card's question, the click resumes the card with that option, as `task answer` does.
-The last row, Something else, answers nothing: it opens the agent, for you to answer in your own words.
+The last row, `Something else / dismiss`, turns down every option: a click sends it as any row does, and the agent records it as your answer, then asks nothing, records no other hand-off and runs nothing until you tell it what you want in its chat.
+Its question then leaves Needs you, and the card shows as Stuck until you type there (see [Hand-offs: stuck and stopped agents](../../herdr/guide/hand-offs/stuck-agents.md)).
+The question ocnus's watch asks about a card a canceled card holds has no agent to wait, so its last row is Something else, which answers nothing.
 See [herdr/guide/mods/needs-you.md](../../herdr/guide/mods/needs-you.md#needs-you).
 
 ## In detail
@@ -88,7 +92,8 @@ See [herdr/guide/mods/needs-you.md](../../herdr/guide/mods/needs-you.md#needs-yo
 
   | When | What it says |
   |---|---|
-  | The agent is at a prompt in its tab, hit an error, runs a program that reports no status, or is still working after 30 seconds | which |
+  | The agent is at a prompt in its tab, hit an error, or is still working after 30 seconds | which |
+  | The agent's tab runs a program that reports no status and is not the card's agent at rest, or a terminal `hc` cannot answer for | that what the agent is doing is not known, and what you can do instead: type the answer in that tab yourself, or end what runs there and run it again, which then resumes the card with the answer |
   | `hc` refuses the send, or the agent does not start on the answer within 15 seconds | that; in the second case the text may still be in its prompt box |
   | A parked card's tab cannot be opened, or its shell cannot be given the command | why |
   | A parked card's resumed agent does not start on the answer within a minute | that, and where its session was resumed, so that you can look in its tab |

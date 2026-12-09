@@ -56,7 +56,7 @@ canceled card blocks has two more start rows: the question ocnus's watch
 asks the human about it, `start` `needs-human`, and the human's answer,
 `start` `answered`, which `task answer` records. Merged is where a card
 ends: it is only ever named as the next step.
-A researched card, one started with `task new --research` or one still typed `research`, asks a question first, which its research step answers on the card, before it lists the things worth doing that it found.
+A researched card, one started with `task new --research`, one with the `research` label of the `Flow` group, or one still typed `research`, asks a question first, which its research step answers on the card, before it lists the things worth doing that it found.
 Its research step names define next once the human has approved some of those things, which the card is written up from, or names merged next once the human approves none of them, which moves the card to Done in Linear, and `task log` shows that end as closed, since nothing merged.
 No step names research next: the human chooses the research step before the card's run starts.
 Define, plan and breakdown name merged next the same way when the human says the card is done before it is built, as when other cards have built what it asks, and `task log` shows that end as closed too.
@@ -213,7 +213,7 @@ Until that close has ended the card is not parked yet, and the close leaves the 
 A stacked slice whose pr step waits for the pull request of the slice below to open, as a `pr` `waiting` hand-off, is parked the same way, though it asks the human nothing: ocnus's watch resumes it once that pull request is open, or the slice below has merged, or with its question when that one was closed without merging, or when the slice below has failed or has no task on this machine.
 An answer given with `ocnus task answer`, or with an option in Needs you, resumes a parked card with that answer, and ocnus's watch on the merges resumes one with its message when a pull request of the card is closed without merging or comes into conflict, so that its agent carries on as if the answer or the message had been typed in its tab.
 `task asks` marks a parked card's question `parked: an answer resumes it`, where it marks the question of any other card whose agent is not running `agent not running`.
-In Herdr, `Brief me & open →` and Something else in Needs you, and a click on the card's row in the card list, resume a parked card with no message and then open its agent, so that the human answers it in their own words.
+In Herdr, `Brief me & open →` in Needs you, and a click on the card's row in the card list, resume a parked card with no message and then open its agent, so that the human answers it in their own words.
 `task log` shows a parked card as waiting on the human, gives it `parked: true` in its JSON, and the card list keeps its row in Agents with the word of its question, Asking, Approve? or Merge?, not as stuck for having no agent running.
 Its pull requests show as stuck all the same, as any card's with no agent running do, while one is closed or in conflict, until ocnus's watch has resumed it, and while nothing can watch them.
 
@@ -224,6 +224,7 @@ Moving a card from the machine it is on to another, so that its work goes on the
 `ocnus task pickup` picks it up on another machine: it holds the card there in the same attachment, adds the log to that machine's hand-offs, and opens the card's tab with a fresh agent, which carries on from the card's latest hand-off.
 The holder is the machine the attachment names, by the name `ocnus install` gives each machine: the one that holds the card, or the one that released it last.
 Every hand-off on a machine with a name and a Linear key writes the attachment too, held by that machine, with the card's whole log, and in the build phase first pushes the card's commits that origin lacks to `refs/ocnus/wip/<branch>`, so that a card has its holder from its first hand-off on.
+The card's label from the `Machine` label group in Linear names the machine that holds it, so that Linear's board and list show it: it goes on with each write that holds the card, and comes off at a handover and when the card's run ends.
 Taking a card is a pickup with `--take`, of a card whose holder never released it, as one on a machine that is lost: it goes on from what the holder's last hand-off left in Linear and on origin.
 A machine a card was taken from records the card as handed over once it sees the new holder in Linear, and leaves it alone from then on, with its task left as it was.
 A machine named in the attachment took the card from this one only when the attachment says the card came from here, or its log holds a hand-off this machine recorded: any other holder is left alone with nothing recorded, and a holder whose run of the card has ended holds it for no machine.
@@ -249,10 +250,8 @@ a step, so it is the one skill not named `sdlc-…`.
 
 ## Opened agent
 
-One card's agent shown in the right column of the `vibe` layout, in place of
-Needs you, while Herdr's shared value `ocnus.open` names the card: the card
-list's click on a running card sets it, and so do Brief me & open and
-Something else on a question. It has a header with where the card stands, a
+One card's agent shown in the right column of the `vibe` layout, in place of Needs you, while Herdr's shared value `ocnus.open` names the card: the card list's click on a running card sets it, and so do Brief me & open on a question and Something else on the question ocnus's watch asks.
+It has a header with where the card stands, a
 brief of the card's agent, Conversation, which is the agent's own terminal,
 live, and the card's Trace. It is a view of the `needs-you` mod, not a mod of
 its own, and an agent, not a card, is what is opened: the card names which
@@ -327,7 +326,7 @@ tools. There are two kinds:
 `agents/` also holds `ocnus-defects`, the subagent the review step starts for its defect pass.
 It is no phase profile, since no phase starts with it, and `ocnus profile set` does not name it.
 
-`ocnus profile set` gives each of the five it names, `write-up`, `build`, `research`, `reviewer` and `verifier`, the model and effort it runs on.
+`ocnus profile set` gives each of the four it names, `write-up`, `build`, `reviewer` and `verifier`, the model and effort it runs on.
 
 ## Agent
 

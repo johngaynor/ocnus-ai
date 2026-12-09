@@ -1,6 +1,7 @@
 # Tests for what recording the approval does: the card and its slices move
-# to not-started, and an approval by the setting, with the breakdown approval
-# off. Sourced by test/run.sh.
+# to not-started, an approval by the setting, with the breakdown approval
+# off, and a send-back to the build step by the setting, with the rebuild
+# approval off. Sourced by test/run.sh.
 
 # What the hand-off areas share.
 # shellcheck source=/dev/null
@@ -360,15 +361,36 @@ case_handoff_refuses_the_settings_approval_while_the_approval_is_on() {
 }
 
 # Only breakdown's done block with start next says the setting approved the
-# card, and only as `approved: setting`. Anywhere else the line is refused,
-# with the approval off, saying the human approves the card, and nothing is
+# card, and the review step's done block with build next that the setting
+# sent the work back, and only as `approved: setting`. Anywhere else the line
+# is refused, with both approvals off, saying where it goes, and nothing is
 # recorded.
 case_handoff_refuses_the_approved_line_anywhere_else() {
   demo
   approval_off
+  rebuild_off
   local block
   for block in "$DONE_BLOCK
-approved: setting" 'step: plan
+approved: setting" 'step: review
+status: done
+next: pr
+summary: Every Done when item is met.
+approved: setting
+risk: normal' 'step: review
+status: needs-human
+question: Item 2 is still not met. Build again, or stop here?
+options: build again | stop here
+approved: setting' 'step: review
+status: answered
+answer: build again
+approved: setting' 'step: review
+status: failed
+reason: Item 2 is still not met.
+approved: setting' 'step: build
+status: done
+next: review
+summary: Built item 2 again.
+approved: setting' 'step: plan
 status: done
 next: breakdown
 summary: Appended the Plan.
@@ -388,7 +410,8 @@ next: build
 summary: Approved as one piece.
 approved: setting'; do
     refused "$block" "'approved:' goes only on breakdown's done block with next: start"
-    refused "$block" 'the human approves the card'
+    refused "$block" "or on the review step's done block with next: build"
+    refused "$block" 'The setting approves nothing else'
   done
   for block in 'human' 'Setting' 'the setting'; do
     refused "step: breakdown
@@ -396,10 +419,187 @@ status: done
 next: start
 summary: Approved as one piece.
 approved: $block" "'approved:' can only be 'setting'"
+    refused "$SEND_BACK
+approved: $block" "'approved:' can only be 'setting'"
   done
   refused 'step: breakdown
 status: done
 next: start
 summary: Approved as one piece.
-approved: human' 'the human approves the card'
+approved: human' 'their answer is the approval'
+  # A first send-back has no approval at all: the review step sends the work
+  # back once without asking.
+  refused "$SETTING_SEND_BACK" 'the first time without asking'
+}
+
+# --- a send-back to the build step by the setting ---------------------------
+
+# The review step's send-back to the build step, which it makes the first
+# time without asking, and after a send-back once the human has answered
+# build again.
+SEND_BACK='step: review
+status: done
+next: build
+summary: Item 2 is not met: the export ignores the date range.
+risk: normal'
+# The same send-back when the setting made it, with the rebuild approval
+# off, the second or the third time: no one was asked, so there is no
+# needs-human or answered row before it, and the block says so in its
+# approved line. The lines are in the order task handoff prints them.
+SETTING_SEND_BACK='step: review
+status: done
+next: build
+summary: Sent back by the setting, with the rebuild approval off, the second time of 3. Item 2 is not met.
+approved: setting
+risk: normal'
+# The line task log prints under such a row.
+REBUILD_LINE='    approved: by the setting (ocnus approval --rebuild off), not the human'
+# The build step's hand-off after a send-back.
+REBUILT='step: build
+status: done
+next: review
+summary: Built item 2 again.'
+
+# The review step asks the human before a send-back after the first, as the
+# rebuild approval on has it, and they answer build again.
+asked_and_built_again() {
+  hand 'step: review
+status: needs-human
+summary: Item 2 is still not met.
+question: Item 2 is still not met. Build again, or stop here?
+options: build again | stop here' >/dev/null || fail "task handoff refused the review step's question"
+  hand 'step: review
+status: answered
+answer: build again' >/dev/null || fail "task handoff refused the human's answer"
+}
+
+# The setting's send-back must be refused, with the settings file as $1 says,
+# with a message holding $2 that says the human is asked then, and recording
+# nothing.
+send_back_refused() {
+  local n
+  n=$(rows)
+  if out=$(hand "$SETTING_SEND_BACK" 2>&1); then fail "took the setting's send-back with $1"; return; fi
+  case $out in *"$2"*) ;; *) fail "with $1, the refusal does not say '$2': $out" ;; esac
+  case $out in *'the human is asked then'*) ;; *) fail "with $1, the refusal does not say the human is asked: $out" ;; esac
+  [ "$(rows)" = "$n" ] || fail "recorded the setting's send-back with $1"
+}
+
+# With the rebuild approval off, the setting sends the work back the second
+# and the third time, and task handoff takes `approved: setting` then. It
+# refuses it for a first send-back, which needs no approval, and for a
+# fourth, which the human is asked about, saying so and recording nothing.
+# Another card's send-backs count for nothing.
+case_handoff_takes_the_settings_send_back_the_second_and_third_time() {
+  demo
+  rebuild_off
+  printf '%s\n' "$SEND_BACK" | "$E" task handoff demo ABC-1 >/dev/null || fail "task handoff refused ABC-1's send-back"
+  printf '%s\n' "$SEND_BACK" | "$E" task handoff demo ABC-1 >/dev/null || fail "task handoff refused ABC-1's second send-back"
+  local before
+  before=$(rows)
+  if out=$(hand "$SETTING_SEND_BACK" 2>&1); then fail "took the setting's approval of a first send-back: $out"; fi
+  case $out in *'the first time without asking'*) ;; *) fail "did not say the first send-back needs no approval: $out" ;; esac
+  [ "$(rows)" = "$before" ] || fail "recorded the refused first send-back"
+  hand "$SEND_BACK" >/dev/null || fail "task handoff refused the first send-back"
+  hand "$REBUILT" >/dev/null || fail "task handoff refused the build step's hand-off"
+  out=$(hand "$SETTING_SEND_BACK" 2>"$TMP/err") || fail "task handoff refused the setting's second send-back: $(cat "$TMP/err")"
+  [ "$out" = "$SETTING_SEND_BACK" ] || fail "did not print the block back as it is: $out"
+  hand "$REBUILT" >/dev/null || fail "task handoff refused the build step's second hand-off"
+  local third=${SETTING_SEND_BACK/the second time/the third time}
+  out=$(hand "$third" 2>"$TMP/err") || fail "task handoff refused the setting's third send-back: $(cat "$TMP/err")"
+  [ "$out" = "$third" ] || fail "did not print the block back as it is: $out"
+  hand "$REBUILT" >/dev/null || fail "task handoff refused the build step's third hand-off"
+  before=$(rows)
+  if out=$(hand "$SETTING_SEND_BACK" 2>&1); then fail "took the setting's approval of a fourth send-back: $out"; fi
+  case $out in *'ABC-122 has been sent back to the build step 3 times already'*'the human is asked before a fourth'*) ;;
+    *) fail "did not say the human is asked before a fourth send-back: $out" ;;
+  esac
+  [ "$(rows)" = "$before" ] || fail "recorded the refused fourth send-back"
+  [ "$(q "select count(*) from handoffs where card = 'ABC-122' and approved = 'setting'")" = 2 ] ||
+    fail "did not keep the setting's approval on the second and the third send-back alone: $(q "select id, step, next, approved from handoffs where card = 'ABC-122'")"
+  # The human's answer still sends it back a fourth time.
+  asked_and_built_again
+  hand "$SEND_BACK" >/dev/null || fail "task handoff refused the fourth send-back once the human answered"
+}
+
+# A send-back the human approved counts as one too: after the first, which
+# went without asking, and a second the human was asked about, while the
+# rebuild approval was on, the setting sends back the third once it is off,
+# and no more.
+case_handoff_counts_the_send_backs_the_human_approved() {
+  demo
+  hand "$SEND_BACK" >/dev/null || fail "task handoff refused the first send-back"
+  hand "$REBUILT" >/dev/null || fail "task handoff refused the build step's hand-off"
+  asked_and_built_again
+  hand "$SEND_BACK" >/dev/null || fail "task handoff refused the second send-back, which the human approved"
+  hand "$REBUILT" >/dev/null || fail "task handoff refused the build step's second hand-off"
+  rebuild_off
+  local third=${SETTING_SEND_BACK/the second time/the third time}
+  out=$(hand "$third" 2>"$TMP/err") || fail "task handoff refused the setting's third send-back: $(cat "$TMP/err")"
+  [ "$out" = "$third" ] || fail "did not print the block back as it is: $out"
+  hand "$REBUILT" >/dev/null || fail "task handoff refused the build step's third hand-off"
+  if out=$(hand "$SETTING_SEND_BACK" 2>&1); then fail "took the setting's approval of a fourth send-back: $out"; fi
+  case $out in *'3 times already'*) ;; *) fail "did not count the send-back the human approved: $out" ;; esac
+}
+
+# The setting sends the work back only while the rebuild approval is off, as
+# the settings file says when the block is recorded: with no settings file,
+# with the approval on, with a file that is not valid JSON and with a
+# "rebuild" that is not true or false, the block is refused, saying the
+# human is asked then, and nothing is recorded. The breakdown approval off
+# does not let it through.
+case_handoff_refuses_the_settings_send_back_while_the_approval_is_on() {
+  demo
+  local settings=$HOME/.config/ocnus/settings.json
+  hand "$SEND_BACK" >/dev/null || fail "task handoff refused the first send-back"
+  hand "$REBUILT" >/dev/null || fail "task handoff refused the build step's hand-off"
+  local before
+  before=$(rows)
+  rm -f "$settings"
+  send_back_refused 'no settings file' 'the rebuild approval is on'
+  printf '{"approval": {"rebuild": true}}\n' > "$settings"
+  send_back_refused '"rebuild": true' 'the rebuild approval is on'
+  printf '{"approval": {"breakdown": false}}\n' > "$settings"
+  send_back_refused 'the breakdown approval off' 'the rebuild approval is on'
+  printf '{"approval": {"rebuild": false}\n' > "$settings"
+  send_back_refused 'a file that is not valid JSON' "$settings is not valid settings"
+  printf '{"approval": {"rebuild": "off"}}\n' > "$settings"
+  send_back_refused '"rebuild": "off"' 'the rebuild approval cannot be read'
+  # Once the file is valid with the approval off, it is taken: the setting
+  # as it is when the review step hands off counts.
+  printf '{"approval": {"rebuild": false}}\n' > "$settings"
+  hand "$SETTING_SEND_BACK" >/dev/null 2>&1 || fail "task handoff refused the setting's send-back with the rebuild approval off"
+  [ "$(rows)" = $((before + 1)) ] || fail "did not record the setting's send-back once the approval was off"
+}
+
+# task log shows the setting's send-back as the review row it is, with a
+# line under it saying the setting approved it, which names the rebuild
+# approval, and that line under that row alone. --json gives that step
+# "approved": "setting" and every other step null. The breakdown approval's
+# line still names the breakdown approval.
+case_log_shows_the_settings_send_back() {
+  demo
+  hand "$DONE_BLOCK" >/dev/null || fail "task handoff refused define's block"
+  q "insert into handoffs (at, space, card, step, status, next, summary, approved)
+     values ('2026-01-01T10:00:00Z', 'demo', 'ABC-122', 'breakdown', 'done', 'start', 'Approved by the setting.', 'setting');"
+  hand "$SEND_BACK" >/dev/null || fail "task handoff refused the first send-back"
+  hand "$REBUILT" >/dev/null || fail "task handoff refused the build step's hand-off"
+  rebuild_off
+  hand "$SETTING_SEND_BACK" >/dev/null || fail "task handoff refused the setting's send-back"
+  hand "$REBUILT" >/dev/null || fail "task handoff refused the build step's second hand-off"
+  out=$("$E" task log demo ABC-122) || fail "task log exited non-zero: $out"
+  [ "$(grep -cxF -- "$REBUILD_LINE" <<<"$out")" = 1 ] || fail "the log does not show the setting's send-back once: $out"
+  [ "$(grep -cxF -- "$SETTING_LINE" <<<"$out")" = 1 ] || fail "the log does not show the setting's approval of the card once: $out"
+  [ "$(grep -c 'approved:' <<<"$out")" = 2 ] || fail "the log shows an approved line on another row: $out"
+  # The rebuild line comes right after the summary of the review row that
+  # the setting recorded, not under the first send-back.
+  [ "$(grep -B1 -xF -- "$REBUILD_LINE" <<<"$out" | sed -n 1p)" = '    summary: Sent back by the setting, with the rebuild approval off, the second time of 3. Item 2 is not met.' ] ||
+    fail "the rebuild line is not under the setting's send-back: $out"
+  [ "$(grep -A1 -F '    summary: Item 2 is not met: the export ignores the date range.' <<<"$out" | sed -n 2p)" = '    risk: normal' ] ||
+    fail "the first send-back has a line between its summary and its risk: $out"
+  out=$("$E" task log demo ABC-122 --json) || fail "task log --json exited non-zero: $out"
+  j_is '.steps | length' 6
+  j_is '[.steps[] | select(.approved == "setting") | .step] | join(",")' 'breakdown,review'
+  j_is '[.steps[] | select(.step == "review") | .approved] | map(tostring) | join(",")' 'null,setting'
+  j_is '[.steps[] | select(.approved == null)] | length' 4
 }

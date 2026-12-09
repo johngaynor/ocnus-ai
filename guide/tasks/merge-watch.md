@@ -19,10 +19,13 @@ With `gh` signed out, or its token refused, no card's pull requests can be seen,
 Once every pull request of a card has merged, it records the merge: your answer, `merged on GitHub, seen by ocnus's watch`, so `task log` shows how long the pull requests waited on you, then `done` with `merged` next, naming each pull request, which moves the card to Done in Linear.
 A card that could not be moved is added to the merge's flags, so `task log` shows why.
 It does so when the task's tab is closed, when the agent has exited and left its shell, and when the agent is idle in the tab, its turn over, without a turn from it.
+An agent whose turn has ended since it asked, as its turn file says, counts as idle, though Herdr says it is working while a background shell its session started still runs (see [Tasks: the turn hooks](turn-ends.md)).
 A parked card, which waits on you with no agent running and a session that can be continued, is not resumed for its merge: the merge is recorded and the task finished all the same.
 So the merge is recorded within a few minutes, with the Herdr app open or closed, while herdr-core is running.
 It leaves the card for a later pass while the agent is busy or runs a program that reports no status, and records nothing while a pull request is open, closed without merging or in conflict; it pushes nothing.
+The card's own Claude Code that reports no status is idle to it once the turn hooks say it is at rest, so its merge is recorded and its task finished as for an agent that reports idle (see [Tasks: the turn hooks](turn-ends.md#an-agent-that-reports-no-status)).
 Once it has recorded the merge, it finishes the task, which no agent does: an agent idle in the task's tab is ended first, as `task close` ends one, with `/exit` and up to 30 seconds for its shell to come back, never killed, then `task finish` (see [Tasks: `task finish`](task-finish.md)) removes the task and closes its tab, with the Herdr app open or closed.
+What the agent's session left running, such as that background shell, is stopped once the agent has exited, as `task close` stops it (see [Tasks: `task close`](task-close.md)).
 When `task finish` refuses, as for work it would lose, or the agent does not exit, the task is left as it is, and `task log` shows why, as `task not finished: …` in the merge's flags; run `task finish` yourself once you have dealt with it.
 Then it starts the cards the merged card was blocking that are ready, as the chain's paragraphs in [Tasks: the chain](the-chain.md) say, and adds each card it started, and each one it left with why, to the merge's flags.
 It ends once no card waits, and `--once` checks once.
@@ -40,6 +43,7 @@ The agent then brings the pull request up to date, or asks you about the closed 
 It wakes the agent once for each closed or conflicting pull request, and not again while it stays so: a pull request seen again in another state, such as brought up to date, can wake it again later.
 It never wakes it for one the agent saw itself and is asking you about: one it recorded the pr step's answer for, `closed on GitHub, …<url>` or `in conflict on GitHub, …<url>`, since the card's latest hand-off of another step.
 A busy agent, a program that reports no status, or a closed tab whose card cannot be resumed, is woken at a later pass, once it is idle or has exited.
+The card's own Claude Code at rest in its tab, though it reports no status, is woken as an idle one is.
 A stacked slice whose pr step waits for the pull request of the slice below to open, as `pr` `waiting`, waits on no merge, but the watch runs while its stack is open, and once that pull request shows open, it wakes or resumes the slice the same way, once for that wait, to run its pr step from the top (see [Tasks: stacking slices](stacking-slices.md)).
 It does the same once the merge below is recorded, which closes the slice's stack, and it runs on until each wait has woken its slice, so that a wake it puts off, while the agent is at work or could not be woken, comes at a later pass.
 While the pull request below is not open, it also wakes or resumes the slice once for its wait when the slice below has failed, as its latest hand-off says, or has no task on this machine, to ask you what to do, since that pull request may never open then.

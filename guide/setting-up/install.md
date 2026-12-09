@@ -37,11 +37,12 @@
 
    It links every mod and layout into Herdr, every skill into `~/.claude/skills` and the three phase profiles in [agents/](../../agents/) into `~/.claude/agents`, and refreshes Herdr if the app is open.
    You can leave out the layouts you do not use, from the checklist it shows in a terminal or with `--leave-out`, as in `ocnus install --leave-out vibe`, and it keeps that choice for `update` and `status` (see [Setting up a machine: the layouts](layouts.md)).
-   It also makes `~/.config/ocnus/settings.json`, the model and effort each of the five profiles runs on, with every profile on Opus at `xhigh` effort (see [Setting up a machine: the profiles](profiles.md)).
+   It also makes `~/.config/ocnus/settings.json`, the model and effort each of the four profiles runs on, with every profile on Opus at `xhigh` effort (see [Setting up a machine: the profiles](profiles.md)).
    It is safe to re-run, and it never replaces a real file or someone else's link that is already there, or a settings file that is there.
 
    The first time, in a terminal, it asks you to name this machine, before anything else, and offers the Mac's own name, which Enter takes.
    A card handed over to another machine names the machine it came from and the one that holds it by these names (see [Tasks: `task handover` and `task pickup`](../tasks/task-handover.md)).
+   `ocnus web`'s page names the machine that serves it by its name too, and `ocnus web` serves nothing on a machine with none (see [Tasks: the web page](../tasks/the-web-page.md)).
    The name is kept in `~/.config/ocnus/machine`, and holds letters, digits, `.`, `_` and `-` alone, at most 40 of them: each run of other characters in what you type becomes one `-`.
    Run again, `install` keeps the name the machine has, and does not ask for one.
    Piped, or with no terminal, it sets no name, and says that running it in a terminal sets one.
@@ -59,7 +60,7 @@
 
    Once Herdr has been opened, `ocnus update` links them.
 
-5. Switch Herdr to the `default` layout, which holds ocnus's panels: the Ocnus spaces panel, the Cards and Steps panels, the Step counts section right above the Usage section, which is above Memory and CPU, the Test runs section right under CPU, the Layout dropdown and the settings button.
+5. Switch Herdr to the `default` layout, which holds ocnus's panels: the Ocnus spaces panel, the Cards and Steps panels, the Step counts section right above the Usage section, which is above Memory and CPU, the Test runs section right under CPU, the Shipped section right under Test runs, the Layout dropdown and the settings button.
    Herdr's own Agents section is not on it.
    `install` ends by telling you to switch.
    Herdr starts on its own layout, which has no Layout dropdown, so the first switch is `ctrl-shift-l`, pressed until `default` shows; on `default` the dropdown is at the top of the sidebar.
@@ -125,7 +126,7 @@ It asks herdr-core alone, never the app, so the app being closed is in order:
 
 - `herdr-core not running; ocnus starts it when a task needs it`: `task new` and `task start` start it.
 
-Before herdr-core, under the paths it starts with, it gives this machine's name, or says that it has none yet and that running `ocnus install` in a terminal gives it one, which is in order until a card is handed over.
+Before herdr-core, under the paths it starts with, it gives this machine's name, or says that it has none yet and that running `ocnus install` in a terminal gives it one, which is in order until a card is handed over or `ocnus web` is run.
 Then it lists each mod, layout, skill and phase profile and whether it is linked, and on a clone each dev profile's subagent and whether it is written.
 Each layout you left out, and its picture, is `left out` instead, before Herdr has been opened too, which is in order.
 Before Herdr has been opened, each mod and layout is `waiting`, which is in order too, and a line says to open Herdr once, then run `ocnus update`.

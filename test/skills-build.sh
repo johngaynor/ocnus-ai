@@ -1,7 +1,8 @@
 # Tests for what sdlc-build says: that it pushes nothing, installs what the
-# tests need first, runs the whole suite once its change is done, through
-# ocnus tests run, names the tree it passed on, checks a test that fails on
-# the default branch, and takes a later round from the review step.
+# tests need first, runs the test areas the repo's docs map its change to, or
+# the whole suite, once its change is done, through ocnus tests run, names
+# the areas and the tree they passed on, checks a test that fails on the
+# default branch, and takes a later round from the review step.
 # No agent runs here: these only read the text. Sourced by test/run.sh.
 
 # What the skills areas share.
@@ -15,6 +16,22 @@ case_build_pushes_nothing() {
   local skill=$REPO/skills/sdlc-build/SKILL.md
   grep -qF 'Push nothing and open no pull request' "$skill" ||
     fail "sdlc-build does not say to push nothing and open no pull request"
+}
+
+# The build step pushes nothing itself, but each hand-off it records has
+# ocnus push the task's commits to the wip ref on origin, before the review
+# step, and the skill says so beside the line that says to push nothing,
+# with what it means: a commit the review step catches stays fetchable by
+# its hash, by anyone in a public repo.
+case_build_says_its_hand_offs_push_to_the_wip_ref() {
+  local skill=$REPO/skills/sdlc-build/SKILL.md line='' want
+  line=$(grep -F 'Push nothing and open no pull request. The review step' "$skill") ||
+    { fail "sdlc-build has no paragraph that says to push nothing"; return; }
+  for want in "each hand-off you record has ocnus push the task's commits to \`refs/ocnus/wip/<branch>\` on origin, before the review step" \
+      'a commit the review step catches stays fetchable on origin by its hash, even after you amend it away' \
+      'in a public repo anyone can fetch it'; do
+    [[ $line == *"$want"* ]] || fail "sdlc-build does not say, beside the line that says to push nothing: $want"
+  done
 }
 
 # A build is done only when the tests pass, and review comes after it.
@@ -45,16 +62,16 @@ case_build_installs_what_the_tests_need_first() {
   fi
 }
 
-# The whole suite first runs once the change is done, not before anything has
+# The tests first run once the change is done, not before anything has
 # changed: a run then shows nothing a run at the end does not. The build step
-# runs it once and keeps what it prints, rather than running it again.
+# runs them once and keeps what it prints, rather than running them again.
 case_build_runs_the_whole_suite_once_its_change_is_done() {
   local skill=$REPO/skills/sdlc-build/SKILL.md first third before
   first=$(build_section 1)
   third=$(build_section 3)
   [ -n "$first" ] && [ -n "$third" ] || { fail "sdlc-build has no section 1 or no section 3"; return; }
   case $first in
-    *"Don't run the whole test suite yet. Section 3 runs it once your change is done"*) ;;
+    *"Don't run the whole test suite yet, nor the areas section 3 picks. Section 3 runs the tests once your change is done"*) ;;
     *) fail "sdlc-build's section 1 does not leave the whole suite to section 3" ;;
   esac
   # Nothing before section 3 says to run the suite, but the line that says not yet.
@@ -62,8 +79,8 @@ case_build_runs_the_whole_suite_once_its_change_is_done() {
     grep -vF "Don't run the whole test suite yet")
   [ -z "$before" ] || fail "sdlc-build says to run the tests before section 3: $before"
   case $third in
-    *"When every Done when item has its change, run the repo's whole test suite"*"It is the build step's first whole run."*) ;;
-    *) fail "sdlc-build's section 3 does not run the whole test suite as its first whole run" ;;
+    *"When every Done when item has its change, run the tests the change needs, in every worktree you changed"*"It is the build step's first run of them."*) ;;
+    *) fail "sdlc-build's section 3 does not run the tests the change needs as its first run of them" ;;
   esac
   case $third in
     *'Run it once, and keep what it prints'*) ;;
@@ -188,14 +205,18 @@ case_build_takes_a_later_round_from_the_review() {
     fail "sdlc-build would ask about a test the Review names as failing"
 }
 
-# The build step names the tree its last whole run passed on, so the review
-# step can use that run, and a change to docs alone runs only the tests that
-# read the files it changes. A skill or a prompt is not docs.
+# The build step names what its last run ran, the areas or the whole suite,
+# and the tree it passed on, so the review step can use that run, and a
+# change to docs alone, in a repo whose docs map no file to its areas, runs
+# only the tests that read the files it changes. A skill or a prompt is not
+# docs.
 case_build_names_the_tree_and_runs_less_for_docs_alone() {
   local third want
   third=$(build_section 3)
-  for want in '`git add -A && git write-tree`' "say in the hand-off's \`summary\` which tree it passed on" \
-      'gives another tree, and the review step runs the suite again' \
+  for want in '`git add -A && git write-tree`' "say in the hand-off's \`summary\` what ran and which tree it passed on" \
+      '`The whole suite passed on tree 4b825dc.`' '`The areas task-close and handoff passed on tree 4b825dc.`' \
+      '`Docs alone: the install tests passed on tree 4b825dc.`' \
+      'gives another tree, and the review step runs the tests again' \
       '**A change to docs alone.**' 'Documentation is a file nothing runs or loads' \
       'A Markdown file a program loads or an agent follows, such as a skill, a prompt or a template, is not documentation.' \
       'search the repo'"'"'s tests for its path and its name with `git grep -l`' \
@@ -205,10 +226,86 @@ case_build_names_the_tree_and_runs_less_for_docs_alone() {
       *) fail "sdlc-build's section 3 does not say: $want" ;;
     esac
   done
-  grep -qF 'the tree the tests passed on' "$REPO/skills/sdlc-build/SKILL.md" ||
-    fail "sdlc-build's done hand-off does not name the tree the tests passed on"
+  grep -qF 'which test areas ran, or the whole suite, and the tree the tests passed on' "$REPO/skills/sdlc-build/SKILL.md" ||
+    fail "sdlc-build's done hand-off does not name the areas that ran and the tree the tests passed on"
   grep -qF 'the tree the tests passed on' "$REPO/skills/sdlc-pr/SKILL.md" ||
     fail "sdlc-pr's done hand-off for a merge does not name the tree the tests passed on"
+}
+
+# Once its change is done, the build step runs only the test areas the
+# repo's docs map the task's files to: on the first round, every file changed
+# since the commit the task started from, mapped as the docs say, and the
+# union of their areas run in one command through ocnus tests run. It
+# runs the whole suite instead when the docs give no way, when a file maps to
+# no area that can be told, and when the docs say a file needs it, and a
+# commit hook's fix runs those tests again.
+case_build_runs_the_areas_the_repos_docs_map_to() {
+  local third fourth want
+  third=$(build_section 3)
+  for want in '**Which areas to run.**' \
+      'List every file the task has changed since the commit it started from' \
+      '`git add -A && git diff --cached --name-only <that commit>`' \
+      'That is every file the task has changed, on the first round: a round after a send-back builds on the run the review step checked, and lists only the files changed since, as **A round after a send-back.** below says.' \
+      'find each file'"'"'s test areas as the repo'"'"'s docs say, in its `CLAUDE.md`, `AGENTS.md` or `README`' \
+      'Run the union of those areas in one command.' \
+      'Give it the areas after `--`, all in one command, as in `ocnus tests run npm test -- task-close handoff`.' \
+      'Run the whole suite instead in any of these cases:' \
+      '- The repo'"'"'s docs give no way to map a changed file to its areas, or the repo can'"'"'t run less than the whole suite.' \
+      '- A file maps to no area that can be told' \
+      '- The docs say a file needs the whole suite.'; do
+    case $third in *"$want"*) ;; *) fail "sdlc-build's section 3 does not say: $want" ;; esac
+  done
+  case $third in
+    *'**Which areas to run.**'*'**A change to docs alone.**'*'Just before the run, note the tree'*) ;;
+    *) fail "sdlc-build's section 3 does not pick the areas, then the docs-alone rule, then note the tree" ;;
+  esac
+  fourth=$(build_section 4)
+  want='run the tests section 3 ran again, the same areas, with any a file the fix changed maps to, or the whole suite'
+  case $fourth in *"$want"*) ;; *) fail "sdlc-build's section 4 does not say: $want" ;; esac
+  case $fourth in *'run the whole suite again, since'*) fail "sdlc-build's section 4 still runs the whole suite after every hook fix" ;; esac
+}
+
+# A round after a send-back builds on the run the review step checked: it
+# lists only the files changed since the commit the last Review's round line
+# names, adds the areas of each test the Review found failing, and runs their
+# union through ocnus tests run. It runs what a first round runs when the
+# repo's docs give no way to map files to areas or can't run less, when a file
+# maps to no area that can be told or needs the whole suite, when the round
+# line names no commit, and when that commit is off the branch. Its hand-off
+# names the areas, the tree and the commit, and never says the whole suite
+# passed, so the pr step's whole run before the first push still runs.
+case_a_later_round_runs_only_the_areas_its_changes_touch() {
+  local third part='' example='' fifth want
+  third=$(build_section 3)
+  part=$(awk '/^\*\*A round after a send-back\.\*\*/ { on = 1 } /^\*\*A change to docs alone\.\*\*/ { exit } on' <<<"$third")
+  [ -n "$part" ] || { fail "sdlc-build's section 3 has no paragraph for a round after a send-back"; return; }
+  for want in 'Take that commit, in each worktree, from the last Review'"'"'s round line' \
+      'List only the files changed since it, with `git add -A && git diff --cached --name-only <that commit>`' \
+      'Add the areas of each test the Review found failing, and run the union in one command through `ocnus tests run`' \
+      'Run what a first round runs instead, every file since the commit the task started from, as above, in any of these cases:' \
+      '- The repo'"'"'s docs give no way to map a changed file to its areas, or the repo can'"'"'t run less than the whole suite, which a first round'"'"'s list starts with: so in such a repo a change to docs alone is judged on every file since the commit the task started from, as **A change to docs alone.** below says.' \
+      '- A file changed since that commit maps to no area that can be told, or the docs say it needs the whole suite.' \
+      '- The last Review'"'"'s round line names no commit for this worktree.' \
+      '`git merge-base --is-ancestor <that commit> HEAD` fails' \
+      'say in `summary` the round, the areas, the tree and the commit the run built on' \
+      '`Round 2: the areas handoff and task-close passed on tree 4b825dc, on top of the tests at a1b2c3d.`' \
+      'Never say `The whole suite passed on tree` for it'; do
+    case $part in *"$want"*) ;; *) fail "sdlc-build's paragraph for a round after a send-back does not say: $want" ;; esac
+  done
+  example=${part#*\`Round 2: }
+  example=${example%%\`*}
+  case $example in
+    *'The whole suite passed on tree'*) fail "a later round's summary says the whole suite passed, which the pr step would take for its whole run: $example" ;;
+  esac
+  case $third in
+    *'**Which areas to run.**'*'**A round after a send-back.**'*'**A change to docs alone.**'*) ;;
+    *) fail "sdlc-build's section 3 does not give a round after a send-back its paragraph after the area rule" ;;
+  esac
+  want='Run their areas with this round'"'"'s, as **A round after a send-back.** above says.'
+  case $third in *"$want"*) ;; *) fail "sdlc-build's section 3 does not say: $want" ;; esac
+  fifth=$(build_section 5)
+  want='what ran: the areas, the tree they passed on and the commit the run built on, as **A round after a send-back.** in section 3 says'
+  case $fifth in *"$want"*) ;; *) fail "sdlc-build's section 5 does not say: $want" ;; esac
 }
 
 # A finding the Review sent back names its class of bug, and the later round

@@ -323,6 +323,88 @@ case_task_close_ends_nothing_while_the_agent_runs() {
     fail "asked something of a terminal or tab, or started something: $(hc_calls)"
 }
 
+# A Claude Code agent that is idle in the card's tab but reports no status
+# to Herdr, its claude carrying the card's turn hooks for the phase and its
+# turn file saying start or stop, written from that terminal since the
+# card's latest hand-off, is put away as one whose agent reports idle: with
+# --detach, as the card list's Close runs it, it gets /exit at once, and the
+# tab closes once its shell is back. So it is in the write-up tab, and in
+# the task's tab for the build session. Before this change Close refused it,
+# as a program that reports no status.
+case_task_close_puts_away_an_idle_agent_that_reports_no_status() {
+  close_demo idle
+  close_row define needs-human
+  close_term t1 claude:ABC-122:write-up; close_term t1 shell after-send
+  turn_at ABC-122 write-up start t1
+  local out
+  : > "$TMP/hc-calls.log"; rm -f "$TMP/hc-runs.jsonl"
+  out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-122 --detach 2>&1) || fail "task close --detach exited non-zero for the write-up agent: $out"
+  [ "$(close_order)" = 'get t1 --json
+send t1 /exit
+get t1 --json
+app do tab.close {"id":"tb-ABC-122"}
+kill t1' ] || fail "did not send /exit at once, wait for the shell, then close the write-up tab: $(close_order)"
+  [ ! -s "$TMP/hc-runs.jsonl" ] || fail "left the agent to a close in herdr-core: $(cat "$TMP/hc-runs.jsonl")"
+  close_left_the_rest
+  case $out in *"Put away ABC-122's write-up session") ;; *) fail "did not put the write-up session away: $out" ;; esac
+  # The build session, in the task's tab.
+  close_row build failed
+  write_up_tabs idle
+  close_term t3 claude:ABC-122:build; close_term t3 shell after-send
+  turn_at ABC-122 build stop t3
+  : > "$TMP/hc-calls.log"
+  out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-122 --detach 2>&1) || fail "task close --detach exited non-zero for the build agent: $out"
+  [ "$(close_order t3)" = 'get t3 --json
+send t3 /exit
+get t3 --json
+app do tab.close {"id":"tb-abc-122-x"}
+kill t3' ] || fail "did not send /exit at once, wait for the shell, then close the task's tab: $(close_order t3)"
+  [ ! -s "$TMP/hc-runs.jsonl" ] || fail "left the build agent to a close in herdr-core: $(cat "$TMP/hc-runs.jsonl")"
+  close_left_the_rest build
+}
+
+# A program in the card's tab that reports no status and is not the card's
+# own agent at rest is never ended: Close refuses it, as a program that
+# reports no status, and sends, waits for, ends and closes nothing. That is a
+# program whose arguments lack the card's turn hooks, as an editor or a
+# command the human runs in the tab, whatever the turn file says; a claude
+# given another card's turn hooks, or those of the card's other phase; and
+# the card's own claude whose turn file says go, as in a turn, says start
+# from another terminal, or says stop from before the card's latest
+# hand-off.
+case_task_close_leaves_alone_what_is_not_the_cards_resting_agent() {
+  close_demo idle
+  close_row define needs-human
+  store_q "update handoffs set at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-300 seconds') where card = 'ABC-122';" >/dev/null
+  local what err
+  for what in 'a program without the hooks' "another card's hooks" "the other phase's hooks" 'a turn going on' \
+      "another terminal's start" 'a stop before the hand-off'; do
+    rm -rf "$HOME/.config/ocnus/turns"
+    close_term t1 claude:ABC-122:write-up
+    case $what in
+      'a program without the hooks') close_term t1 program && turn_at ABC-122 write-up stop t1 ;;
+      "another card's hooks")
+        close_term t1 claude:ABC-2:write-up && turn_at ABC-122 write-up start t1 && turn_at ABC-2 write-up start t1
+        ;;
+      "the other phase's hooks")
+        close_term t1 claude:ABC-122:build && turn_at ABC-122 write-up start t1 && turn_at ABC-122 build start t1
+        ;;
+      'a turn going on') turn_at ABC-122 write-up go t1 ;;
+      "another terminal's start") turn_at ABC-122 write-up start t2 ;;
+      'a stop before the hand-off') turn_at ABC-122 write-up stop t1 400 ;;
+    esac
+    : > "$TMP/hc-calls.log"; rm -f "$TMP/hc-runs.jsonl"
+    err=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-122 --detach 2>&1 >/dev/null) &&
+      fail "task close --detach exited zero ($what): $err"
+    case $err in
+      "ocnus: t1, in ABC-122's write-up tab, runs a program that reports no status"*'Nothing was changed.') ;;
+      *) fail "task close --detach did not refuse it as a program that reports no status ($what): $err" ;;
+    esac
+    ! grep -Eq '^(send |wait |kill |keys |interrupt |run |app do )' "$TMP/hc-calls.log" ||
+      fail "asked something of a terminal or tab, or started something ($what): $(hc_calls)"
+  done
+}
+
 # Run from an agent's terminal outside the card's tab, such as a Brainstorm
 # chat's, t6, `task close` sends /exit without that terminal's identity,
 # HC_TERMINAL_ID, which hc would mark it with as a message from t6, so that
@@ -455,6 +537,35 @@ case_task_close_detach_hands_a_turn_that_goes_on_to_herdr_core() {
     fail "task close --detach exited zero when herdr-core could not start the close: $out"
   case $out in "ocnus: ABC-122's write-up session stays open: herdr-core could not start what puts it away"*) ;; *) fail "did not say why on its error output: $out" ;; esac
   ! grep -Eq '^(send|wait|kill) |^app do ' "$TMP/hc-calls.log" || fail "ended or waited for something when herdr-core could not start the close: $(hc_calls)"
+}
+
+# With --detach, as the card list's Close and the web page's run it, a card
+# another machine holds in Linear is that machine's: task close asks Linear
+# who holds it, as task resume does, and stops, saying which machine holds
+# it, before it asks anything of a terminal or a tab, so that its session
+# here is left as it is and nothing is recorded. A card another machine has
+# taken from here since is recorded as handed over, and nothing of it here
+# is put away either.
+case_task_close_detach_stops_at_a_card_another_machine_holds() {
+  close_demo idle
+  close_term t1 shell after-send
+  local out rows
+  close_row build needs-human
+  held_by_b ABC-122
+  rows=$(store_q 'select * from handoffs order by id')
+  out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-122 --detach 2>&1) &&
+    fail "task close --detach exited zero for a card mac-b holds: $out"
+  case $out in *"$(held_says ABC-122) Nothing was closed.") ;; *) fail "did not say mac-b holds the card: $out" ;; esac
+  ! grep -Eq '^(get|send|wait|kill|keys|interrupt|run) |^app do ' "$TMP/hc-calls.log" ||
+    fail "asked something of a terminal or a tab for a card mac-b holds: $(hc_calls)"
+  [ "$(store_q 'select * from handoffs order by id')" = "$rows" ] || fail "the store's rows changed: $(store_q 'select * from handoffs')"
+  taken_by_b ABC-122
+  out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-122 --detach 2>&1) &&
+    fail "task close --detach exited zero for a card mac-b took: $out"
+  case $out in *"$(taken_says ABC-122) Nothing was closed.") ;; *) fail "did not say mac-b took the card: $out" ;; esac
+  taken_recorded ABC-122
+  ! grep -Eq '^(get|send|wait|kill|keys|interrupt|run) |^app do ' "$TMP/hc-calls.log" ||
+    fail "asked something of a terminal or a tab for a card mac-b took: $(hc_calls)"
 }
 
 # Run in the write-up tab itself, it would wait on its own turn: it refuses,
@@ -1478,4 +1589,38 @@ case_a_parking_close_waits_on_another_agent_in_the_tab() {
   [ -n "$waited" ] && [ -n "$sent" ] && [ "$waited" -lt "$sent" ] ||
     fail "did not wait for t5's turn before sending it /exit: $log"
   case $out in *"Put away ABC-122's write-up session") ;; *) fail "did not say it put the session away: $out" ;; esac
+}
+
+# A card whose agent asked, then ended its turn with a background shell its
+# session started still running, leaves no process of the session's behind
+# once the close that parks it has put the session away. It is set up as
+# case_a_parking_close_puts_away_an_ended_turn_while_a_shell_runs is, hc
+# saying the agent is working while the turn file says stop, with a real
+# process tree under the terminal (agent_tree). /exit ends the agent alone,
+# as Claude Code exits without ending its background shells, which leaves
+# the sleep running with no parent of the session's. The close stops it, and
+# leaves running a sleep that is not under the agent. Before this change the
+# session's sleep was left running.
+case_a_parking_close_leaves_no_shell_of_the_session_running() {
+  park_demo
+  [ -n "$PARK_RUN" ] || return
+  local out other
+  agent_tree
+  [ -n "$SHELL_PID" ] || { fail "could not start the agent's process tree"; return; }
+  other=$(/bin/sleep 300 </dev/null >/dev/null 2>&1 & echo $!)
+  turn_at ABC-122 write-up stop t1
+  term_pids "$TMP/hc-get-t1.json" "$TERM_PID" "$AGENT_PID"
+  close_term t1 shell after-send
+  term_pids "$TMP/hc-get-t1.after-send.json" "$TERM_PID" "$TERM_PID"
+  printf '%s\n' "$AGENT_PID" > "$TMP/hc-send-ends-t1"
+  : > "$TMP/hc-calls.log"
+  out=$(park_close_runs "$PARK_RUN") || fail "the close exited non-zero: $out"
+  grep -qx 'send t1 /exit' "$TMP/hc-calls.log" || fail "did not send /exit to t1: $(hc_calls)"
+  proc_ends "$AGENT_PID" || fail "the stand-in's /exit did not end the agent, $AGENT_PID"
+  proc_ends "$SHELL_PID" || fail "left the session's background shell, $SHELL_PID, running: $out"
+  proc_runs "$other" || fail "stopped $other, which is not under the agent: $out"
+  grep -qxF "  agent     stopping what the session in t1 left running: $SHELL_PID" <<< "$out" ||
+    fail "did not say it stopped the session's background shell, $SHELL_PID, alone: $out"
+  case $out in *"Put away ABC-122's write-up session") ;; *) fail "did not say it put the session away: $out" ;; esac
+  kill "$other" "$SHELL_PID" "$AGENT_PID" "$TERM_PID" 2>/dev/null
 }

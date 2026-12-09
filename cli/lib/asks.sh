@@ -17,7 +17,10 @@
 #               requests. --json gives it what its card's agents have used
 #               in all too, as `task log` gives the card's total (asks_used)
 #   choice      any other needs-human hand-off: the agent's own list of
-#               options
+#               options. --json gives it dismiss too, ASK_DISMISS, the row
+#               Needs you draws last under them, which turns down every
+#               option, but for the watch's question (below), which has no
+#               agent to wait for the human
 #   permission  Claude Code asking to allow a tool. It is listed with the
 #               rules that allowing it from now on would add, as text, from
 #               the suggestions Claude Code made with it (ASK_RULES_DEF)
@@ -29,10 +32,14 @@
 # an answer to it is refused. The option, or the human's own words, goes to
 # the card's agent with `hc send`, as if typed in its tab: to the terminal of
 # its tab whose turn has ended, found as ocnus's watch on the merges finds
-# one (card_seen, in agents.sh). An agent still ending its turn is waited
-# for, ANSWER_TURN_WAIT seconds. The answer counts as taken once hc has sent
-# it and the terminal says the agent is working, or at a prompt it has come
-# to since.
+# one (card_seen, in agents.sh), the card's own Claude Code at rest there
+# among them though Herdr reports no status for it, as its turn hooks say
+# (turn_rest, in turns.sh). An agent still ending its turn is waited for,
+# ANSWER_TURN_WAIT seconds. The answer counts as taken once hc has sent it
+# and the terminal says the agent is working, or at a prompt it has come to
+# since, or once the agent's turn file says go, written from that terminal
+# since the answer was sent (turn_went), as it does when the agent takes
+# the answer while reporting no status.
 #
 # A parked card, whose tab is closed or holds only its shell, with a session
 # that can be continued (card_parked, in resume.sh), is resumed with the
@@ -92,6 +99,14 @@ ANSWER_USAGE='usage: ocnus task answer <space> <card> <question> <answer>'
 ASK_ALLOW='allow' ASK_REFUSE='refuse' ASK_ALWAYS='allow from now on'
 # What the agent is told when the human refuses a permission prompt.
 ASK_REFUSED='The human refused this, with ocnus task answer.'
+# The last row Needs you draws under an agent's own list of options, as
+# `task asks --json` gives it in dismiss: it turns down every option, for the
+# human to say what they want in the agent's chat. `task answer` sends it as
+# it sends any option, the run prompts have the agent record it as its answer
+# and then wait for the human to type, and while it waits `task log` gives
+# the agent the state dismissed (card_agent, in agents.sh, with
+# ask_dismissed).
+ASK_DISMISS='Something else / dismiss'
 # Seconds between a hook's looks at its terminal and for an answer. A look
 # costs a few milliseconds, and the sooner a hook sees that its prompt was
 # answered in the tab, the less often the agent's next prompt finds it still
@@ -335,6 +350,17 @@ ask_kind() {
   esac
 }
 
+# Whether an answer an agent recorded is ASK_DISMISS: in any case, and with
+# spaces around it.
+#   ask_dismissed <answer>
+ask_dismissed() {
+  local a=$1
+  a=${a#"${a%%[![:space:]]*}"}
+  a=${a%"${a##*[![:space:]]}"}
+  [ "${#a}" = "${#ASK_DISMISS}" ] || return 1
+  [ "$(tr '[:upper:]' '[:lower:]' <<< "$a")" = "$(tr '[:upper:]' '[:lower:]' <<< "$ASK_DISMISS")" ]
+}
+
 # The same kind as SQL, for the list's JSON (cards_sql, in handoff.sh): merge,
 # approval or choice, from the columns that hold the hand-off's step and its
 # options. The first option is the text before the first " | ", without the
@@ -413,19 +439,21 @@ asks_stands() {
 # the time it was asked in seconds since 1970, and its terminal and pid for
 # a permission prompt. Each has its step: the step of its hand-off, or for a
 # permission prompt the step its card stands on (asks_stands), null for a
-# card with no hand-off. A merge has its open pull requests (ask_pulls), and
-# what its card's agents have used in all (asks_used), which is read for a
-# merge alone. It reads the store, the cost file, the watch's files, the
-# hooks' files and hc, and changes nothing. The space's tabs are read only
-# when an agent's hand-off waits, and a hand-off's agent counts as not
-# running when its tab is closed or holds its own shell alone, as it is with
-# no tab to look in. Such a question is parked when its card can be resumed
-# with the answer (card_parked, in resume.sh). The watch's question has no
-# agent, and counts as running: `task answer` records its answer.
+# card with no hand-off. A choice has dismiss, ASK_DISMISS, but for the
+# watch's question, and every other question has it null. A merge has its
+# open pull requests (ask_pulls), and what its card's agents have used in
+# all (asks_used), which is read for a merge alone. It reads the store, the
+# cost file, the watch's files, the hooks' files and hc, and changes
+# nothing. The space's tabs are read only when an agent's hand-off waits,
+# and a hand-off's agent counts as not running when its tab is closed or
+# holds its own shell alone, as it is with no tab to look in. Such a
+# question is parked when its card can be resumed with the answer
+# (card_parked, in resume.sh). The watch's question has no agent, and counts
+# as running: `task answer` records its answer.
 #   asks_collect <space> <the space's folder>
 asks_collect() {
   local space=$1 dir=$2 sep=$'\x1f' rows='' tabs=0 now
-  local id card step at asked seconds text options summary running parked pulls used
+  local id card step at asked seconds text options summary running parked pulls used dismiss
   if [ -e "$STORE" ]; then
     rows=$(store -separator "$sep" "$STORE" "select id, card, step, at,
         coalesce(cast(strftime('%s', at) as integer), 0),
@@ -451,14 +479,20 @@ asks_collect() {
       pulls=$(ask_pulls "$space" "$card" "$text")
       used=$(asks_used "$space" "$card")
     fi
+    # An agent's own list of options ends with the dismiss row, but for the
+    # watch's question, which no agent waits on.
+    dismiss=''
+    [ "$ASK_KIND" != choice ] || [ "$step" = start ] || dismiss=$ASK_DISMISS
     # used is taken as text and read here, so that what is not one JSON
     # object is null and never stops the list.
     jq -cn --arg id "$id" --arg card "$card" --arg kind "$ASK_KIND" --arg step "$step" --arg text "$text" \
       --arg options "$options" --arg at "$at" --argjson asked "$asked" --argjson seconds "$seconds" \
-      --arg summary "$summary" --argjson running "$running" --argjson parked "$parked" --arg pulls "$pulls" --arg used "$used" '
+      --arg summary "$summary" --argjson running "$running" --argjson parked "$parked" --arg pulls "$pulls" --arg used "$used" \
+      --arg dismiss "$dismiss" '
       {id: $id, card: $card, kind: $kind, text: $text,
        options: ($options | split(" | ") | map(gsub("^\\s+|\\s+$"; "")) | map(select(. != ""))
          | if $kind == "merge" and length > 0 then .[0] = "merge" else . end),
+       dismiss: (if $dismiss == "" then null else $dismiss end),
        at: $at, seconds: $seconds, summary: (if $summary == "" then null else $summary end),
        words: true, running: $running, parked: $parked}
       + (if $kind == "merge" then {pulls: ($pulls | split("\n") | map(select(. != ""))),
@@ -480,7 +514,7 @@ asks_collect() {
       --arg always "$ASK_ALWAYS" --argjson stands "$stands" '
       (.asked | if type == "number" then . else $now end) as $asked
       | {id, card, kind: "permission", text: (.text | if type == "string" then . else "" end),
-         options: ([$allow, $refuse] + (if .always == true then [$always] else [] end)),
+         options: ([$allow, $refuse] + (if .always == true then [$always] else [] end)), dismiss: null,
          at: (.at | if type == "string" then . else ($asked | todate) end),
          seconds: ([$now - $asked, 0] | max), summary: null, words: false, running: true, parked: false,
          tool: (.tool | if type == "string" then . else null end),
@@ -690,15 +724,19 @@ answer_waits() {
   die "$card's question $id no longer waits: it was answered already, in the tab or by an earlier answer. Nothing was sent or merged."
 }
 
-# The first terminal of the card's tab whose turn has ended, as hc says: the
-# write-up phase's tab, named after the card, until the work starts, then the
-# task's, as card_seen picks it. A researched card's agent is in the
-# write-up phase's tab from its research step on, and so is a quick card's,
-# until the work starts.
-#   answer_terminal <card> <the card in lower case> <step>
+# The first terminal of the card's tab whose turn has ended, as close_doing
+# reads it (close.sh), as card_seen reads it: idle or done as hc says, or as
+# the turn file of the card's phase says once hc says working, or the card's
+# own agent at rest there, as the turn hooks of the card's phase say, though
+# hc reports no status for it. The tab is the write-up phase's, named after
+# the card, until the work starts, then the task's, as card_seen picks it. A
+# researched card's agent is in the write-up phase's tab from its research
+# step on, and so is a quick card's, until the work starts (write_up_step, in
+# agents.sh).
+#   answer_terminal <space> <card> <the card in lower case> <step>
 answer_terminal() {
-  local card=$1 low=$2 step=$3 sep=$'\x1f' name terms t writeup=0
-  case $step in new | define | plan | breakdown | research | quick) writeup=1 ;; esac
+  local space=$1 card=$2 low=$3 step=$4 sep=$'\x1f' name terms t writeup=0 phase=build
+  ! write_up_step "$step" || { writeup=1 phase=write-up; }
   while IFS=$sep read -r name terms; do
     [ -n "$name" ] || continue
     if [ "$writeup" = 1 ]; then
@@ -707,7 +745,7 @@ answer_terminal() {
       case $name in "$low" | "$low"-*) ;; *) continue ;; esac
     fi
     for t in $terms; do
-      case $(terminal_doing "$t") in idle | done) printf '%s\n' "$t"; return 0 ;; esac
+      case $(close_doing "$t" "$space" "$card" "$phase") in idle | done) printf '%s\n' "$t"; return 0 ;; esac
     done
   done <<< "$AGENT_TABS"
   return 1
@@ -715,9 +753,13 @@ answer_terminal() {
 
 # Send an answer to the agent of a hand-off's question, as if typed in its
 # tab, and stop unless the agent starts on it. It goes only to a terminal
-# whose turn has ended, so the answer counts as taken once that terminal says
-# the agent is working, or blocked, as one that has come to a prompt in the
-# turn the answer began. An agent that is not running is resumed with the
+# whose turn has ended, as hc or the turn file says (answer_terminal), so the
+# answer counts as taken once that terminal says the agent is working, or
+# blocked, as one that has come to a prompt in the turn the answer began,
+# and the turn file no longer says the turn has ended (close_doing, in
+# close.sh), or once its turn file says go, written from that terminal since
+# the second the answer was sent (turn_went), for an agent that reports no
+# status. An agent that is not running is resumed with the
 # answer, when its card is parked (answer_resume). While a `task close`
 # waits to put the agent's session away, as the one that parks a card once
 # its agent asks (session_closing, in agents.sh), nothing is typed or
@@ -725,7 +767,7 @@ answer_terminal() {
 # then goes to the agent it left, or resumes the card it parked.
 #   answer_send <space> <the space's folder> <card> <question> <step> <answer>
 answer_send() {
-  local name=$1 dir=$2 card=$3 id=$4 step=$5 answer=$6 low t='' n=0 c=0 since=0 why
+  local name=$1 dir=$2 card=$3 id=$4 step=$5 answer=$6 low t='' n=0 c=0 since=0 why phase=build sent=0
   low=$(printf '%s' "$card" | tr '[:upper:]' '[:lower:]')
   command -v jq >/dev/null 2>&1 ||
     die "jq is not installed, so $card's agent could not be found. Nothing was sent."
@@ -747,7 +789,7 @@ answer_send() {
     card_seen "$card" "$low" "$step"
     case $AGENT_SEEN in
       idle | done)
-        t=$(answer_terminal "$card" "$low" "$step") && break
+        t=$(answer_terminal "$name" "$card" "$low" "$step") && break
         ;;
       working) ;;
       closed | none)
@@ -764,7 +806,7 @@ answer_send() {
         die "$card's agent hit an error in its tab, so nothing was sent. Look in its tab."
         ;;
       *)
-        die "what $card's agent is doing is not known: its tab runs a program that reports no status, or hc cannot answer for it. Nothing was sent."
+        die "what $card's agent is doing is not known: its tab $AGENT_TAB runs a program that reports no status, or hc cannot answer for it. Nothing was sent. Type the answer in that tab yourself, or end what runs there and run this again, which then resumes the card with the answer."
         ;;
     esac
     [ "$n" -lt "$ANSWER_TURN_WAIT" ] ||
@@ -781,13 +823,21 @@ answer_send() {
   # runs in, such as an Orchestrate chat's, which hc would name as its
   # sender, so that the agent takes it for the human's own answer and not
   # for a message from that terminal (hc_send_command, in common.sh).
+  sent=$(date +%s)
   why=$(hc_send_command "$t" "$answer" 2>&1 >/dev/null) || {
     why=$(printf '%s' "$why" | tr -s '\n' ' ')
     die "hc did not send the answer to $card's agent in $t${why:+ (${why% })}. Nothing was sent."
   }
+  # Taken once the agent's turn has begun on it: hc says working or blocked,
+  # and the turn file no longer says its turn has ended, as it does while hc
+  # says working because a background shell runs (close_doing), or, for an
+  # agent hc reports no status for, the turn file says go, written from that
+  # terminal since the answer was sent (turn_went).
   n=0
+  ! write_up_step "$step" || phase=write-up
   while :; do
-    case $(terminal_doing "$t") in working | blocked) break ;; esac
+    case $(close_doing "$t" "$name" "$card" "$phase") in working | blocked) break ;; esac
+    ! turn_went "$name" "$card" "$phase" "$t" "$sent" || break
     [ "$n" -lt "$ANSWER_START_WAIT" ] ||
       die "the answer was sent to $card's agent in $t, but the agent has not started on it after $ANSWER_START_WAIT seconds. Look in its tab: the answer may still be in its prompt box."
     sleep 1 || die "stopped while waiting for $card's agent to start on the answer. Look in its tab."
@@ -799,14 +849,17 @@ answer_send() {
 # Answer a card whose agent is not running, as answer_send found it, by
 # resuming it with the answer when it is parked (card_parked and resume_card,
 # in resume.sh), and stop unless its agent starts on it: the terminal the
-# session continues in says the agent is working, or at a prompt, within
-# ANSWER_RESUME_WAIT seconds, since claude starts first. A card that is not
+# session continues in says the agent is working, or at a prompt, or the
+# card's turn file says go, written from that terminal since the resume
+# began (turn_went, in turns.sh), as for an agent that reports no status,
+# within ANSWER_RESUME_WAIT seconds, since claude starts first. A card that is not
 # parked takes no answer, and the command says why, with nothing sent.
 #   answer_resume <space> <the space's folder> <card> <answer>
 answer_resume() {
-  local name=$1 dir=$2 card=$3 answer=$4 t n=0 how
+  local name=$1 dir=$2 card=$3 answer=$4 t n=0 how sent=0
   card_parked "$name" "$card" "$dir" ||
     die "$card's agent is not running: its tab is closed, or holds its own shell alone, and it cannot be resumed with the answer: $RESUME_WHY Nothing was sent."
+  sent=$(date +%s)
   resume_card "$name" "$card" "$dir" "$answer" ||
     die "$card's agent is not running, and its session could not be resumed with the answer: $RESUME_WHY Nothing was sent."
   how="$card's agent was not running, so its $RESUME_KIND session was resumed with the answer, $RESUME_HOW"
@@ -815,6 +868,7 @@ answer_resume() {
     die "$how, but which terminal it runs in is not known, so whether the agent started on it could not be told. Look in its tab."
   while :; do
     case $(terminal_doing "$t") in working | blocked) break ;; esac
+    ! turn_went "$name" "$card" "$(close_phase "$RESUME_KIND")" "$t" "$sent" || break
     [ "$n" -lt "$ANSWER_RESUME_WAIT" ] ||
       die "$how, but the agent has not started on it after $ANSWER_RESUME_WAIT seconds. Look in its tab."
     [ "$n" -gt 0 ] || say "$how: waiting up to $ANSWER_RESUME_WAIT seconds for it to start on it"

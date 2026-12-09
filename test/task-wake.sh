@@ -14,11 +14,14 @@
 WAKE_CONFLICT="ocnus-merges: $API_PR is in conflict with its default branch. Bring it up to date, as sdlc-pr says."
 WAKE_CLOSED="ocnus-merges: $API_PR was closed without merging. Ask the human whether to stop, as sdlc-pr says."
 # ABC-1's agent in its task's tab, in t1, with its status $1 as hc_term takes
-# it, or exited, with the tab's own shell in the foreground, for shell.
+# it, or exited, with the tab's own shell in the foreground, for shell, or at
+# rest, for rest: its claude, carrying the card's build turn hooks, reports
+# no status, and its turn file says stop, written from t1 now.
 agent_in_tab() {
   core_terminals abc-1-x:t1
   case $1 in
     shell) hc_term t1 none '' shell ;;
+    rest) hc_term t1 none '' claude:ABC-1:build && turn_at ABC-1 build stop t1 ;;
     *) hc_term t1 "$1" ;;
   esac
 }
@@ -35,7 +38,9 @@ abc1_back() {
 # A pull request in conflict with its default branch, or closed without
 # merging: an agent idle in the task's tab, or whose turn is done, is told
 # what was seen and to bring it up to date, or to ask the human whether to
-# stop, with the Herdr app open or closed. The message starts no watch: it
+# stop, with the Herdr app open or closed. So is the card's own Claude Code
+# at rest there though it reports no status, as its turn hooks say, which
+# before LAB-515 was never told. The message starts no watch: it
 # names no `task watch`. Nothing is recorded or pushed. Before ocnus's
 # watch it sat there until the human looked.
 case_task_merges_wakes_an_idle_agent() {
@@ -46,7 +51,7 @@ case_task_merges_wakes_an_idle_agent() {
   herdr_tabs abc-1-x:t1
   for herdr in stopped running; do
     herdr_as "$herdr"
-    for state in idle done; do
+    for state in idle done rest; do
       for api in CONFLICTING CLOSED; do
         what="Herdr $herdr, agent $state, api $api"
         forget_wakes
