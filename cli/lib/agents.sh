@@ -48,7 +48,12 @@
 #     have their own shell in the foreground and no status, has no agent
 #     running: it has exited, or never started.
 #   - A program other than the shell that reports no status, or a terminal hc
-#     cannot answer for, says nothing: what it is doing is not known.
+#     cannot answer for, says nothing: what it is doing is not known. But a
+#     card's own Claude Code that reports no status reads as idle once its
+#     turn hooks say it is at rest: its command line carries the card's turn
+#     hooks for the phase, and its turn file says stop or start, written from
+#     that terminal since the card's latest hand-off (turn_rest, in
+#     turns.sh).
 #   - For the first 15 seconds after `task new` or `task start` records its
 #     start, the agent is still starting, so it is neither stopped nor not
 #     running yet.
@@ -115,9 +120,12 @@ AGENT_ASKED_BUSY=600
 
 # The space's tabs, read once per run by agents_read from herdr-core and from
 # the Herdr app: one line per tab, its name and its terminals, separated by
-# the unit separator. AGENTS_ON is 1 once either has been read.
+# the unit separator. AGENTS_ON is 1 once either has been read, and
+# AGENTS_SPACE is the space they were read for, whose turn files card_seen
+# reads.
 AGENTS_ON=0
 AGENT_TABS=''
+AGENTS_SPACE=''
 
 # Read the space's tabs: herdr-core's live terminals labelled with the space,
 # each in the tab its ocnus.tab label names, and the app's tabs in the
@@ -126,7 +134,7 @@ AGENT_TABS=''
 #   agents_read <space> <the space's folder>
 agents_read() {
   local name=$1 dir=$2 out t terms gets='' core='' app='' got=0
-  AGENTS_ON=0 AGENT_TABS='' AGENT_CLOSING_READ=0
+  AGENTS_ON=0 AGENT_TABS='' AGENT_CLOSING_READ=0 AGENTS_SPACE=$1
   command -v jq >/dev/null 2>&1 || return 0
   have_hc || return 0
 
@@ -214,7 +222,10 @@ took_text() {
 #   blocked, error, working, done or idle
 #              what the program last reported: of several terminals with a
 #              status, the most urgent, blocked first, then error, working,
-#              done and idle
+#              done and idle. A terminal that reports no status is idle
+#              when the card's own agent is at rest there, as the turn hooks
+#              of the card's phase say (turn_rest, in turns.sh), in the
+#              space agents_read read the tabs for
 # AGENT_KIND is the kind of a blocked one, and AGENT_MS when the status last
 # changed, in milliseconds, or empty. AGENT_TERMINAL is the address of the
 # terminal Herdr shows the agent in: the one it took the status from, or,
@@ -252,18 +263,22 @@ card_seen() {
   # The most urgent of the tabs' terminals: what it says, the kind of a
   # blocked one, when its status changed, the tab it is in and its address;
   # or, with none reporting a status, the address of the first live one.
-  local seen kind='' ms='' tab=${tabs[0]} i=0 t out wrapped='' failed=0 term=''
+  # The card's own agent at rest in a terminal that reports no status, as
+  # its turn hooks say: those terminals, a space before and after each.
+  local seen kind='' ms='' tab=${tabs[0]} i=0 t out wrapped='' failed=0 term='' phase=build rest=' '
+  [ "$writeup" = 0 ] || phase=write-up
   while [ "$i" -lt "${#tabs[@]}" ]; do
     for t in ${termlists[$i]}; do
       if out=$(hc_cmd get "$t" --json 2>/dev/null) && [ -n "$out" ]; then
         wrapped="$wrapped{\"tab\":$i,\"t\":\"$(json_str "$t")\",\"hc\":$out}"$'\n'
+        ! turn_rest "$AGENTS_SPACE" "$card" "$phase" "$t" "$out" || rest="$rest$t "
       else
         failed=1
       fi
     done
     i=$((i + 1))
   done
-  seen=$(printf '%s' "$wrapped" | jq -rs '
+  seen=$(printf '%s' "$wrapped" | jq -rs --arg rest "$rest" '
     {blocked: 0, error: 1, working: 2, done: 3, idle: 4} as $rank
     | [.[] | .tab as $tab | .t as $address | .hc
       | ((.state // "live") == "live") as $live
@@ -271,7 +286,9 @@ card_seen() {
       | if .state == "finished" then {w: "none"}
         elif .status == null then
           (if (.foreground.pid? // null) != null and .foreground.pid != .pid
-           then {w: "unknown"} else {w: "none"} end)
+           then (if ($rest | contains(" " + $address + " ")) then {w: "idle", r: $rank.idle, tab: $tab}
+             else {w: "unknown"} end)
+           else {w: "none"} end)
         elif ($s | type) == "string" and ($rank | has($s))
         then {w: $s, r: $rank[$s], kind: .status.kind, ms: .status_ms, tab: $tab}
         else {w: "unknown"} end

@@ -104,7 +104,12 @@
 #   - its own shell in the foreground with no status, or finished: no agent
 #     runs there, so there is nothing to end;
 #   - a program that reports no status, or a terminal hc cannot answer for:
-#     what it is doing is not known, so the tab is left open.
+#     what it is doing is not known, so the tab is left open. But the card's
+#     own Claude Code that reports no status counts as idle once its turn
+#     hooks say it is at rest, and gets /exit: its command line carries the
+#     card's turn hooks for the phase, and its turn file says stop or start,
+#     written from that terminal since the card's latest hand-off
+#     (close_doing, and turn_rest in turns.sh).
 
 # The seconds task close waits for an agent to exit once it has sent /exit,
 # checking every second.
@@ -154,8 +159,11 @@ terminal_doing() {
 # $3 of the space $2 in the phase $4 says for that terminal, no earlier than
 # hc says its status last changed (turn_over, in turns.sh): Claude Code says
 # working for as long as a background shell its session started still runs,
-# even once the turn that started it has ended. Another terminal of the tab,
-# whose agent wrote no stop of its own, is read as hc says.
+# even once the turn that started it has ended. A terminal that reports no
+# status is idle, not unknown, when the card's own agent is at rest there,
+# as its turn hooks say (turn_rest, in turns.sh), since Herdr may report no
+# status for it. Another terminal of the tab, whose agent wrote no stop of
+# its own, is read as hc says.
 #   close_doing <terminal> <space> <card ID, in upper case> <write-up | build>
 close_doing() {
   local out=''
@@ -169,17 +177,18 @@ close_doing() {
 # (close_procs).
 #   close_doing_in <hc get's answer> <terminal> <space> <card ID, in upper case> <write-up | build>
 close_doing_in() {
-  local out=$1 doing='' ms=''
-  if [ -z "$out" ]; then
+  local got=$1 out='' doing='' ms=''
+  if [ -z "$got" ]; then
     printf 'unknown\n'
     return 0
   fi
-  out=$(printf '%s' "$out" | jq -r "$TERMINAL_DOING_DEF"'
+  out=$(printf '%s' "$got" | jq -r "$TERMINAL_DOING_DEF"'
     "\(doing) \(.status_ms | if type == "number" and . >= 0 then floor | tostring else "" end)"' 2>/dev/null) ||
     out=unknown
   doing=${out%% *} ms=${out#"$doing"} ms=${ms# }
   [ -n "$doing" ] || doing=unknown
   if [ "$doing" = working ] && turn_over "$3" "$4" "$5" "$2" "$ms"; then doing=idle; fi
+  if [ "$doing" = unknown ] && turn_rest "$3" "$4" "$5" "$2" "$got"; then doing=idle; fi
   printf '%s\n' "$doing"
 }
 
@@ -404,9 +413,10 @@ close_wanted() {
 #
 # What the agent is doing is what hc says (terminal_doing), but, given the
 # card $4 of the space $3 in the phase $5, idle where hc says working once
-# its turn has ended since the card's latest hand-off, as the turn hooks tell
-# it (close_doing). Without them, working is working, as for ocnus's watch
-# on the merges (merges.sh).
+# its turn has ended since the card's latest hand-off, or where hc reports no
+# status while the card's own agent is at rest there, as the turn hooks tell
+# it (close_doing). Without them, working is working, and no status is not
+# known, as for ocnus's watch on the merges (merges.sh).
 #   end_agent <terminal> [nowait] [<space> <card ID, in upper case> <write-up | build> [<the question's id> <the other close's name>]]
 end_agent() {
   local t=$1 nowait=${2:-} space=${3:-} card=${4:-} phase=${5:-} asked=${6:-} other=${7:-} doing='' said=0 n=0 sender='' sent=0 gone=0 out='' kept=''
@@ -609,7 +619,9 @@ DISCARD_LEFT='the task was left as said above. Look at what is there, then finis
 # named it. Before any agent is ended, it checks that the task can be thrown
 # away (discard_task, with --check), that it does not run in the tab itself,
 # where it would wait on its own turn, and that no program in the tab
-# reports no status: any of these leaves the task and the tab as they were.
+# reports no status, but the card's own build agent at rest there, as its
+# turn hooks say (close_doing): any of these leaves the task and the tab as
+# they were.
 # Then it ends the agent in each terminal of the tab, as end_agent does,
 # waiting for its turn to end, throws the task away, and closes the tab.
 # With no tab of the task's open, the task is thrown away at once, and a
@@ -653,7 +665,7 @@ close_task() {
   done
   # Before any agent is ended: a tab that cannot be closed is left whole.
   for t in $terms; do
-    [ "$(terminal_doing "$t")" != unknown ] ||
+    [ "$(close_doing "$t" "$name" "$card" build)" != unknown ] ||
       die "$t, in the tab of $card's task, runs a program that reports no status, or hc cannot answer for it, so the task and its tab are left as they are. Nothing was changed."
   done
 

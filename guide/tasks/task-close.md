@@ -38,6 +38,7 @@ ocnus task close <space> <card> [--write-up] --asked <question>
   For each terminal in the tab, it reads what hc says the program is doing.
   While the agent is working, it waits with `hc wait`.
   An agent that hc says is working counts as idle once its turn has ended since the card's latest hand-off, as the turn hooks of its own terminal tell it, since Claude Code says working for as long as a background shell its session started still runs (see [Tasks: the turn hooks](turn-ends.md)).
+  The card's own Claude Code that reports no status counts as idle too once its turn hooks say it is at rest there (see [Tasks: the turn hooks](turn-ends.md#an-agent-that-reports-no-status)).
   While it is blocked on a person or hit an error, it checks every 5 seconds.
   It waits however long that takes.
 - **Then it ends the session with `/exit`**, sent with `hc send`, and checks every second, for up to 30 seconds, until the tab's own shell is back in the foreground with no status.
@@ -58,7 +59,7 @@ ocnus task close <space> <card> [--write-up] --asked <question>
   With its task's tab closed the card is no longer running, so its row leaves Agents, unless the card is then parked.
 - **The clean exit archives the session in the Claude app.**
   With Remote Control on, Claude Code archives its session in the Claude app's list as it exits.
-  `hc kill` hangs up and then escalates, which can skip that, so it never ends a live agent: when the agent has not exited 30 seconds after `/exit`, has begun a turn on it or was not sent it, or a terminal in the tab runs a program that reports no status, or that hc cannot answer for, it ends nothing and leaves the tab open, saying so, and exits non-zero.
+  `hc kill` hangs up and then escalates, which can skip that, so it never ends a live agent: when the agent has not exited 30 seconds after `/exit`, has begun a turn on it or was not sent it, or a terminal in the tab runs a program that reports no status, but for the card's agent at rest, or that hc cannot answer for, it ends nothing and leaves the tab open, saying so, and exits non-zero.
   The session's transcript is not touched, so `claude --resume` still opens it.
 - **A card that waits on you is parked once its tab has closed**, as one waiting on your answer, your approval or your merge, since ocnus can continue the session put away (see [Tasks: `task resume`](task-resume.md)).
   `task handoff` puts the session away at every such stop, once the agent has recorded its `needs-human` hand-off and its turn has ended, when ocnus can continue the session.

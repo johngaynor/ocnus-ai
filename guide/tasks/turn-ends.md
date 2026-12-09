@@ -12,7 +12,8 @@ Each runs `cli/turn-mark`, which writes one line to the turn file of the card's 
 The phase is `write-up` or `build`, and a researched card's agent writes the `write-up` file.
 The line is a mark, the time in whole seconds since 1970, and the herdr-core terminal the agent runs in, from `$HC_TERMINAL_ID`, as `stop 1796745600 t7`:
 
-- **`go`**, when a session starts or is continued, when the agent takes a prompt, and before each tool call, as when a turn starts without a prompt.
+- **`start`**, when a session starts, is continued or is cleared, before it has taken a prompt.
+- **`go`**, when the agent takes a prompt, before each tool call, as when a turn starts without a prompt, and when a session is compacted, which may be in the middle of a turn.
 - **`stop`**, when a turn ends, or ends on an error.
 
 Claude Code ends the turn when the agent has written its reply, whatever shell it left running, so the file says `stop` while hc still says working.
@@ -39,6 +40,31 @@ Anything else is a turn that goes on, which is waited on as before:
 - A `stop` older than hc's last change of the terminal's status, as for a session started there since without the hooks, such as with a plain `claude --resume`.
 - No file, as for a session started before the hooks were given, or in a harness other than `claude`.
 - A file `cli/turn-mark` did not write, or the hand-off store not there.
+
+## An agent that reports no status
+
+Herdr may report no status at all for a card's Claude Code agent, as it did for LAB-467's once its session was continued in its tab with `--resume` and no prompt: the tab's title showed Claude Code idle, but hc said nothing of it.
+Such a terminal used to read as a program whose doing is not known, so `task answer`, Needs you, `task restart` and `task close` refused the card, and the only way on was to type into the tab.
+The turn hooks tell such an agent apart from any other program in the tab.
+The agent in a terminal of the card's tab is at rest when all of these hold:
+
+- hc reports no status for the terminal, and a program other than its own shell is in its foreground.
+- That program's command line, as hc gives it, carries the card's turn hooks for the session's phase: a `--settings=` whose `Stop` hook writes the card's turn file.
+- The turn file says `start` or `stop`, written from that terminal, at or after the time of the card's latest hand-off.
+
+Then the terminal reads as one whose agent is idle:
+
+- `task answer`, and so Needs you, types the answer into it, and the answer counts as taken once hc says the agent is working, or once the turn file says `go`, written from that terminal since the answer was sent (see [Tasks: `task answer`](task-answer.md)).
+- `task restart` ends the session with `/exit`, then starts the fresh one (see [Tasks: `task restart`](task-restart.md)).
+- `task close`, and so the card list's Close, ends the session with `/exit` and closes the tab (see [Tasks: `task close`](task-close.md)).
+- `task log` and the card list read it as idle, as they read an agent that reports idle.
+
+Anything else in such a terminal is still not known, and each of them refuses it, types nothing into it and ends nothing:
+
+- A program whose command line lacks the card's turn hooks, such as an editor or a command you run in the tab, whatever the turn file says.
+- A `claude` given another card's turn hooks, or those of the card's other phase.
+- A turn file that says `go`, as in a turn, or whose mark was written from another terminal, or is older than the card's latest hand-off.
+- No turn file, as for a session started before the `start` mark was given, until it is started again.
 
 ## What it cannot see
 

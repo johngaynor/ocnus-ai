@@ -31,7 +31,12 @@
 #   - only its shell, as once its agent has exited there: the shell is given
 #     the same command, with nothing to end;
 #   - a program that reports no status, or a terminal hc cannot answer for:
-#     it is refused, since what runs there is not known.
+#     it is refused, since what runs there is not known. But the card's own
+#     Claude Code that reports no status is an agent whose turn has ended
+#     once its turn hooks say it is at rest, as card_seen and end_agent read
+#     it (turn_rest, in turns.sh): its command line carries the card's turn
+#     hooks for the phase, and its turn file says stop or start, written
+#     from that terminal since the card's latest hand-off.
 # Run in the card's own tab, in its shell once its agent has exited there,
 # it starts the fresh session in that terminal, in its own place, as `task
 # resume` does (resume_leave_here). Run by the card's agent, in the agent's
