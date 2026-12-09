@@ -16,20 +16,24 @@ WEB=$ROOT/web
 # the PATH to /usr/bin and /bin. Empty when there is no node.
 NODE=$(node -p 'process.execPath' 2>/dev/null) || NODE=
 
-# The ocnus web a case started, and the port of the server a case started on
-# its own.
+# The ocnus web a case started last, every one it started, and the port of
+# the server a case started on its own.
 WEB_PID=''
+WEB_PIDS=''
 SERVER_PORT=''
 
 # web_repo: the case's repo with web/, the card list's order.js, which the
 # server serves as /order.js, and the repo's package.json, as a clone has
 # them, so that node reads the server as it does there, the real node on
-# the case's PATH, and OCNUS_TAILSCALE_APP at a place in the case's folder
-# with nothing there, so that no case finds the Tailscale app of the machine
-# the tests run on. Fails the case, saying why, when there is no node.
+# the case's PATH, the case's machine named mac-a, as `ocnus install` names
+# it, which ocnus web needs, and OCNUS_TAILSCALE_APP at a place in the
+# case's folder with nothing there, so that no case finds the Tailscale app
+# of the machine the tests run on. Fails the case, saying why, when there is
+# no node.
 web_repo() {
   [ -n "$NODE" ] ||
     { fail "there is no node on the PATH the tests started with, and it takes one to run ocnus web's server"; return 1; }
+  machine_named mac-a
   cp -R "$WEB" "$REPO/web"
   mkdir -p "$REPO/herdr/mods/card-list"
   cp "$ROOT/herdr/mods/card-list/order.js" "$REPO/herdr/mods/card-list/order.js"
@@ -38,23 +42,25 @@ web_repo() {
   export OCNUS_TAILSCALE_APP=$TMP/no-app/Tailscale
 }
 
-# stub_tailscale <state> [<name>] [<path>]: a stand-in for tailscale, at
-# $TMP/bin/tailscale or the path given. Its status --json gives the state as
-# BackendState and the name as Self's DNSName, which Tailscale ends with a
-# dot; with the state -, it fails as tailscale does when its daemon is not
-# running. Its serve writes its process to $TMP/serve.pid and runs until it
-# is killed. Each call's arguments are logged, a line each, in
-# $TMP/tailscale-calls.log.
+# stub_tailscale <state> [<name>] [<path>] [<folder>]: a stand-in for
+# tailscale, at $TMP/bin/tailscale or the path given, whose files are in the
+# folder given, or $TMP, as another machine's would be. Its status --json
+# gives the state as BackendState and the name as Self's DNSName, which
+# Tailscale ends with a dot; with the state -, it fails as tailscale does
+# when its daemon is not running. Its serve writes its process to serve.pid
+# in its folder and runs until it is killed. Each call's arguments are
+# logged, a line each, in tailscale-calls.log in its folder.
 stub_tailscale() {
-  local at=${3:-$TMP/bin/tailscale}
+  local at=${3:-$TMP/bin/tailscale} dir=${4:-$TMP}
+  mkdir -p "$dir"
   if [ "$1" = - ]; then
-    rm -f "$TMP/tailscale-status.json"
+    rm -f "$dir/tailscale-status.json"
   else
     jq -n --arg s "$1" --arg n "${2:-}" \
-      '{BackendState: $s, Self: (if $n == "" then {} else {DNSName: $n} end)}' > "$TMP/tailscale-status.json"
+      '{BackendState: $s, Self: (if $n == "" then {} else {DNSName: $n} end)}' > "$dir/tailscale-status.json"
   fi
   mkdir -p "$(dirname "$at")"
-  { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'EOF'; } > "$at"
+  { printf '#!/usr/bin/env bash\nT=%q\n' "$dir"; cat <<'EOF'; } > "$at"
 printf '%s\n' "$*" >> "$T/tailscale-calls.log"
 case ${1:-} in
   status)
@@ -93,10 +99,18 @@ node_calls() { cat "$TMP/node-calls.log" 2>/dev/null; }
 # bash cannot undo for what it starts, so perl does, as start_suite in
 # test/runner.sh does. Its output, errors included, goes to $TMP/web.out, and
 # $WEB_PID is its process.
-start_web() {
-  local as_from_a_terminal='setpgrp(0, 0); $SIG{INT} = "DEFAULT"; exec @ARGV or die "$!\n"'
-  perl -e "$as_from_a_terminal" "$E" web "$@" > "$TMP/web.out" 2>&1 &
+start_web() { start_web_to "$TMP/web.out" "$@"; }
+
+# start_web_to <file> <arg>...: start_web, with the output in the file given,
+# as for a second machine's ocnus web, which the environment the function is
+# called with gives its own ocnus folder and tailscale. Each one started is
+# in $WEB_PIDS, for web_cleanup.
+start_web_to() {
+  local out=$1 as_from_a_terminal='setpgrp(0, 0); $SIG{INT} = "DEFAULT"; exec @ARGV or die "$!\n"'
+  shift
+  perl -e "$as_from_a_terminal" "$E" web "$@" > "$out" 2>&1 &
   WEB_PID=$!
+  WEB_PIDS="$WEB_PIDS $WEB_PID"
 }
 
 # stop_web: Ctrl-C to the ocnus web start_web started, as the terminal sends
@@ -110,12 +124,13 @@ stop_web() {
 }
 
 # web_cleanup: kill whatever a case started and left going, so that no case
-# leaves a process behind: ocnus web's whole group, the stand-in serve and a
-# server started on its own.
+# leaves a process behind: each ocnus web's whole group, each stand-in
+# serve, another machine's in a folder of $TMP, and a server started on its
+# own.
 web_cleanup() {
   local pid
-  [ -z "$WEB_PID" ] || kill -9 -- "-$WEB_PID" 2>/dev/null
-  for pid in $(cat "$TMP/serve.pid" "$TMP/server.pid" 2>/dev/null); do kill -9 "$pid" 2>/dev/null; done
+  for pid in $WEB_PIDS; do kill -9 -- "-$pid" 2>/dev/null; done
+  for pid in $(cat "$TMP/serve.pid" "$TMP"/*/serve.pid "$TMP/server.pid" 2>/dev/null); do kill -9 "$pid" 2>/dev/null; done
   return 0
 }
 
@@ -225,12 +240,15 @@ post_answer() {
 # while $TMP/ocnus-fails.<the same> or $TMP/ocnus-fails exists, prints that
 # file on stderr and exits 1. While $TMP/ocnus-exits.<the same> exists, it
 # prints what it prints otherwise, then exits 1, as `task brief --json` does
-# when there is no brief to give.
+# when there is no brief to give. While $TMP/ocnus-sleeps.<the same> exists,
+# it sleeps the seconds that file holds first, once it has logged its
+# arguments, as a `task new` that takes its time does.
 stub_ocnus_for_web() {
   { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'EOF'; } > "$TMP/bin/ocnus-for-web"
 printf '%s\n' "$*" >> "$T/ocnus-calls.log"
 { printf '[%s]' "$@"; printf '\n'; } >> "$T/ocnus-args.log"
 k=${1:-}-${2:-}
+[ ! -f "$T/ocnus-sleeps.$k" ] || sleep "$(cat "$T/ocnus-sleeps.$k")"
 for f in "$T/ocnus-fails.$k" "$T/ocnus-fails"; do
   if [ -f "$f" ]; then cat "$f" >&2; exit 1; fi
 done
@@ -251,13 +269,13 @@ answer_spaces() {
 }
 
 # start_server: web/server.mjs, started on its own on any free port, running the
-# stand-in ocnus, for the tailnet name mac.example.ts.net. Its process is in
-# $TMP/server.pid and its port in $SERVER_PORT. Fails the case, saying why,
-# when it does not say it listens within 10 seconds. Not in a subshell: the
-# server ends once the process that started it has, as it does once ocnus
-# web has.
+# stand-in ocnus, for the tailnet name mac.example.ts.net and the machine
+# mac-a. Its process is in $TMP/server.pid and its port in $SERVER_PORT.
+# Fails the case, saying why, when it does not say it listens within 10
+# seconds. Not in a subshell: the server ends once the process that started
+# it has, as it does once ocnus web has.
 start_server() {
-  "$NODE" "$REPO/web/server.mjs" --port 0 --ocnus "$TMP/bin/ocnus-for-web" --host mac.example.ts.net \
+  "$NODE" "$REPO/web/server.mjs" --port 0 --ocnus "$TMP/bin/ocnus-for-web" --host mac.example.ts.net --machine mac-a \
     > "$TMP/server.out" 2> "$TMP/server.err" &
   echo "$!" > "$TMP/server.pid"
   web_waits 100 grep -q '^listening ' "$TMP/server.out" ||
@@ -421,7 +439,8 @@ case_web_serves_the_page_at_the_tailnet_address_until_stopped() {
 # and --port gives another. A port that is not a number from 0 to 65535, or
 # anything else on the line, is refused, and nothing is started. Each server
 # is given the path of the cli/ocnus that started it, to run for the page,
-# and the tailnet name, which its requests have to name.
+# the tailnet name, which its requests have to name, and the machine's name,
+# which the page shows.
 case_web_runs_the_server_on_the_port_it_is_given() {
   local port args
   web_repo || return
@@ -434,8 +453,8 @@ case_web_runs_the_server_on_the_port_it_is_given() {
     if [ "$port" = 4317 ]; then start_web; else start_web --port "$port"; fi
     web_waits 100 web_said 'https://mac.example.ts.net/' ||
       { fail "did not print the address for $port: $(cat "$TMP/web.out")"; web_cleanup; return; }
-    [ "$(node_calls)" = "$REPO/web/server.mjs --port $port --ocnus $REPO/cli/ocnus --host mac.example.ts.net" ] ||
-      fail "did not start the server with port $port, its ocnus and the tailnet name: $(node_calls)"
+    [ "$(node_calls)" = "$REPO/web/server.mjs --port $port --ocnus $REPO/cli/ocnus --host mac.example.ts.net --machine mac-a" ] ||
+      fail "did not start the server with port $port, its ocnus, the tailnet name and the machine's name: $(node_calls)"
     grep -qx "serve --https=443 http://127.0.0.1:$port" "$TMP/tailscale-calls.log" ||
       fail "tailscale serve was not given port $port: $(tailscale_calls)"
     stop_web
@@ -448,6 +467,58 @@ case_web_runs_the_server_on_the_port_it_is_given() {
     case $(cat "$TMP/err") in *'usage: ocnus web [--port <port>]'*) ;; *) fail "web $args did not give the usage: $(cat "$TMP/err")" ;; esac
   done
   [ -z "$(node_calls)$(tailscale_calls)" ] || fail "a refused line started something: $(node_calls) $(tailscale_calls)"
+}
+
+# Two machines on one tailnet, each with its own ocnus folder, machine name
+# and tailscale, which gives each its own name on the tailnet, each run ocnus
+# web at once. Each prints its own address, both pages are served at once,
+# each server gives its own machine's name at /api/machine and refuses the
+# other's name in its Host, and Ctrl-C to one leaves the other's page
+# served.
+case_web_serves_two_machines_at_once() {
+  local a b port_a port_b out
+  web_repo || return
+  stub_tailscale Running mac-a.example.ts.net.
+  stub_tailscale Running mac-b.example.ts.net. "$TMP/b/bin/tailscale" "$TMP/b"
+  machine_named mac-b "$TMP/b/ocnus"
+  start_web --port 0
+  a=$WEB_PID
+  OCNUS_HOME=$TMP/b/ocnus PATH=$TMP/b/bin:$PATH start_web_to "$TMP/b/web.out" --port 0
+  b=$WEB_PID
+  web_waits 100 web_said 'https://mac-a.example.ts.net/' ||
+    { fail "machine A did not print its address: $(cat "$TMP/web.out")"; web_cleanup; return; }
+  web_waits 100 grep -qF 'https://mac-b.example.ts.net/' "$TMP/b/web.out" ||
+    { fail "machine B did not print its address: $(cat "$TMP/b/web.out")"; web_cleanup; return; }
+  ! web_said 'mac-b.example.ts.net' || fail "machine A printed machine B's address: $(cat "$TMP/web.out")"
+  ! grep -qF 'mac-a.example.ts.net' "$TMP/b/web.out" || fail "machine B printed machine A's address: $(cat "$TMP/b/web.out")"
+  port_a=$(sed -n 's|^serve --https=443 http://127\.0\.0\.1:\([0-9][0-9]*\)$|\1|p' "$TMP/tailscale-calls.log")
+  port_b=$(sed -n 's|^serve --https=443 http://127\.0\.0\.1:\([0-9][0-9]*\)$|\1|p' "$TMP/b/tailscale-calls.log")
+  [ -n "$port_a" ] && [ -n "$port_b" ] && [ "$port_a" != "$port_b" ] ||
+    { fail "the two did not each serve a port of their own: '$port_a' '$port_b'"; web_cleanup; return; }
+
+  for out in "$port_a mac-a" "$port_b mac-b"; do
+    [ "$(answer_status "$(web_ask GET "${out% *}" / "Host: ${out#* }.example.ts.net")")" = 200 ] ||
+      fail "${out#* }'s page was not served while the other's was"
+  done
+  out=$(web_ask GET "$port_a" /api/machine 'X-Ocnus-Web: 1' 'Host: mac-a.example.ts.net')
+  [ "$(answer_body "$out")" = '{"machine":"mac-a"}' ] || fail "machine A's server did not give its name: $out"
+  out=$(web_ask GET "$port_b" /api/machine 'X-Ocnus-Web: 1' 'Host: mac-b.example.ts.net')
+  [ "$(answer_body "$out")" = '{"machine":"mac-b"}' ] || fail "machine B's server did not give its name: $out"
+  out=$(web_ask GET "$port_a" /api/machine 'X-Ocnus-Web: 1' 'Host: mac-b.example.ts.net')
+  [ "$(answer_status "$out")" = 403 ] || fail "machine A's server answered to machine B's name: $out"
+  out=$(web_ask GET "$port_b" / 'Host: mac-a.example.ts.net')
+  [ "$(answer_status "$out")" = 403 ] || fail "machine B's server answered to machine A's name: $out"
+
+  WEB_PID=$a
+  stop_web
+  [ "$(web_ask GET "$port_a" /)" = refused ] || fail "machine A's server still answered after Ctrl-C"
+  out=$(web_ask GET "$port_b" /api/machine 'X-Ocnus-Web: 1' 'Host: mac-b.example.ts.net')
+  [ "$(answer_body "$out")" = '{"machine":"mac-b"}' ] || fail "machine B's page was not served once machine A's stopped: $out"
+  kill -0 "$(cat "$TMP/b/serve.pid")" 2>/dev/null || fail "machine B's tailscale serve ended with machine A's"
+  ! grep -q 'Stopped' "$TMP/b/web.out" || fail "machine B stopped with machine A: $(cat "$TMP/b/web.out")"
+  WEB_PID=$b
+  stop_web
+  web_cleanup
 }
 
 # --- what the server answers ---------------------------------------------------
@@ -521,6 +592,51 @@ case_web_server_runs_ocnus_for_the_page_alone() {
   done
   [ ! -s "$TMP/server.err" ] || fail "the server printed on stderr: $(cat "$TMP/server.err")"
   web_cleanup
+}
+
+# GET /api/machine gives the name ocnus web gave the server, the one `ocnus
+# install` gave the machine, as JSON, and runs no ocnus. Like every /api/
+# route, it is refused without the page's header, for a Host that names
+# another server, and for any method but GET. A server given no name, or one
+# that a machine may not have, does not start, and says how it is run.
+case_web_server_gives_its_machines_name() {
+  local out name pid code
+  web_repo || return
+  stub_ocnus_for_web
+  start_server || { web_cleanup; return; }
+  out=$(web_ask GET "$SERVER_PORT" /api/machine 'X-Ocnus-Web: 1')
+  [ "$(answer_status "$out")" = 200 ] || fail "/api/machine did not answer 200: $out"
+  [ "$(answer_body "$out")" = '{"machine":"mac-a"}' ] || fail "/api/machine did not give the machine's name: $out"
+  case $(answer_headers "$out") in *'"application/json'*) ;; *) fail "/api/machine is not JSON: $out" ;; esac
+  out=$(web_ask GET "$SERVER_PORT" /api/machine 'X-Ocnus-Web: 1' 'Host: mac.example.ts.net')
+  [ "$(answer_body "$out")" = '{"machine":"mac-a"}' ] || fail "/api/machine did not answer at the tailnet name: $out"
+  out=$(web_ask GET "$SERVER_PORT" /api/machine)
+  [ "$(answer_status "$out")" = 403 ] || fail "/api/machine without the header was not refused: $out"
+  out=$(web_ask GET "$SERVER_PORT" /api/machine 'X-Ocnus-Web: 1' 'Host: evil.example')
+  [ "$(answer_status "$out")" = 403 ] || fail "/api/machine for another name was not refused: $out"
+  out=$(web_ask POST "$SERVER_PORT" /api/machine 'X-Ocnus-Web: 1')
+  [ "$(answer_status "$out")" = 405 ] || fail "POST /api/machine was not refused with 405: $out"
+  [ -z "$(ocnus_calls)" ] || fail "/api/machine ran ocnus: $(ocnus_calls)"
+  web_cleanup
+
+  for name in - '' 'two words' 'a/b' "$(printf '%041d' 0 | tr 0 a)"; do
+    if [ "$name" = - ]; then
+      "$NODE" "$REPO/web/server.mjs" --port 0 --ocnus "$TMP/bin/ocnus-for-web" --host mac.example.ts.net > "$TMP/server.out" 2>&1 &
+    else
+      "$NODE" "$REPO/web/server.mjs" --port 0 --ocnus "$TMP/bin/ocnus-for-web" --host mac.example.ts.net --machine "$name" \
+        > "$TMP/server.out" 2>&1 &
+    fi
+    pid=$!
+    web_waits 100 web_gone "$pid" ||
+      { kill -9 "$pid" 2>/dev/null; fail "the server started with the machine's name '$name': $(cat "$TMP/server.out")"; continue; }
+    wait "$pid" 2>/dev/null
+    code=$?
+    [ "$code" = 2 ] || fail "the server exited $code, not 2, with the machine's name '$name'"
+    case $(sed -n 1p "$TMP/server.out") in
+      'failed usage: '*'--machine <'*) ;;
+      *) fail "the server did not say how it is run, with the machine's name '$name': $(cat "$TMP/server.out")" ;;
+    esac
+  done
 }
 
 # POST /api/answer runs `ocnus task answer <space> <card> <question>
@@ -880,7 +996,341 @@ case_web_server_refuses_a_card_it_cannot_read() {
   web_cleanup
 }
 
+# act_log: what `task log <space> --json` gives, which the stand-in ocnus
+# prints for it, for every space: ABC-5 running, which can be closed, WEB-7
+# parked, ABC-6 running, whose close waits, ABC-8 running, which cannot be
+# closed yet, and ABC-9, which stands on plan with no agent. ABC-3 has no
+# hand-offs.
+act_log() {
+  printf '%s\n' '{"space":"shop","cards":[
+    {"card":"ABC-5","stand":"build","running":true,"parked":false,"close":true,"closing":false},
+    {"card":"WEB-7","stand":"review","running":false,"parked":true,"close":false,"closing":false},
+    {"card":"ABC-6","stand":"build","running":true,"parked":false,"close":true,"closing":true},
+    {"card":"ABC-8","stand":"build","running":true,"parked":false,"close":false,"closing":false},
+    {"card":"ABC-9","stand":"plan","running":false,"parked":false,"close":false,"closing":false}],"counts":[]}' \
+    > "$TMP/ocnus-says.task-log"
+}
+
+# post_act <path> <body> [<header>...]: the body as the page posts a start, a
+# resume or a close, to the path of the server start_server started, with
+# the page's header and as JSON, and any other header given.
+post_act() {
+  local path=$1 body=$2
+  shift 2
+  web_post "$SERVER_PORT" "$path" "$body" 'X-Ocnus-Web: 1' 'Content-Type: application/json' "$@"
+}
+
+# POST /api/start, /api/resume and /api/close run the card list's commands
+# for the card on the ocnus the server was given, once `space ls --json`
+# lists its space and `task log <space> --json` says the card list offers
+# it, as the card list runs them on the Dashboard, so that what the Mac
+# shows is left alone: `task new <space> <card> --no-focus` for a card with
+# no hand-offs or none running or parked, `task resume <space> <card>
+# --no-focus` for a parked card and `task close <space> <card> --detach`
+# for one the log gives Close. Each answers 200 with what ocnus said. An
+# Origin, as a browser sends with every POST, is let through when it names
+# the server the request names in its Host.
+case_web_server_starts_resumes_and_closes_a_card() {
+  local out item path body log want said h
+  web_repo || return
+  stub_ocnus_for_web
+  answer_spaces
+  act_log
+  printf 'Started ABC-3.\n' > "$TMP/ocnus-says.task-new"
+  printf 'Resumed WEB-7.\n' > "$TMP/ocnus-says.task-resume"
+  printf 'Closed ABC-5.\n' > "$TMP/ocnus-says.task-close"
+  start_server || { web_cleanup; return; }
+
+  for item in \
+    '/api/start|{"space":"shop","card":"ABC-3"}|[task][log][shop][--json]|[task][new][shop][ABC-3][--no-focus]|Started ABC-3.' \
+    '/api/start|{"space":"shop","card":"abc-9"}|[task][log][shop][--json]|[task][new][shop][abc-9][--no-focus]|Started ABC-3.' \
+    '/api/resume|{"space":"site","card":"web-7"}|[task][log][site][--json]|[task][resume][site][web-7][--no-focus]|Resumed WEB-7.' \
+    '/api/close|{"space":"shop","card":"ABC-5","more":1}|[task][log][shop][--json]|[task][close][shop][ABC-5][--detach]|Closed ABC-5.'; do
+    IFS='|' read -r path body log want said <<< "$item"
+    : > "$TMP/ocnus-args.log"
+    out=$(post_act "$path" "$body")
+    [ "$(answer_status "$out")" = 200 ] || { fail "$path $body was not answered with 200: $out"; continue; }
+    [ "$(answer_body "$out" | jq -r .said)" = "$said" ] || fail "$path $body did not give what ocnus said: $out"
+    case $(answer_headers "$out") in *'"application/json'*) ;; *) fail "the answer to $path is not JSON: $out" ;; esac
+    [ "$(ocnus_args)" = "[space][ls][--json]
+$log
+$want" ] || fail "$path $body did not run $want, once ocnus listed its space and its log: $(ocnus_args)"
+  done
+
+  for h in "https://mac.example.ts.net|Host: mac.example.ts.net" "http://127.0.0.1:$SERVER_PORT|Host: 127.0.0.1:$SERVER_PORT" \
+    "http://localhost:$SERVER_PORT|Host: localhost:$SERVER_PORT"; do
+    for item in '/api/start|ABC-3' '/api/resume|WEB-7' '/api/close|ABC-5'; do
+      out=$(post_act "${item%%|*}" "{\"space\":\"shop\",\"card\":\"${item#*|}\"}" "Origin: ${h%%|*}" "${h#*|}")
+      [ "$(answer_status "$out")" = 200 ] || fail "${item%%|*} from the server's own Origin ${h%%|*} was refused: $out"
+    done
+  done
+  [ ! -s "$TMP/server.err" ] || fail "the server printed on stderr: $(cat "$TMP/server.err")"
+  web_cleanup
+}
+
+# POST /api/start, /api/resume and /api/close refuse, with what was wrong,
+# and run nothing, a request: without the page's header; from another
+# site's page, whose Origin names another server; not sent as JSON, or of
+# more than 64 KB; whose body is not JSON, or does not give the space and the
+# card, each as text; or whose card is not a card's ID. None of these runs
+# ocnus at all. A space ocnus does not list is refused too, once `space ls`
+# has said so, and nothing more runs. Any method but POST gets 405, and no
+# answer has a CORS header.
+case_web_server_refuses_a_start_resume_or_close_it_cannot_take() {
+  local out item path body want h ok='{"space":"shop","card":"ABC-3"}'
+  web_repo || return
+  stub_ocnus_for_web
+  answer_spaces
+  start_server || { web_cleanup; return; }
+
+  for path in /api/start /api/resume /api/close; do
+    out=$(web_post "$SERVER_PORT" "$path" "$ok" 'Content-Type: application/json')
+    [ "$(answer_status "$out")" = 403 ] || fail "$path without the page's header was not refused: $out"
+    for h in 'https://evil.example' 'null' 'http://mac.example.ts.net' "http://127.0.0.1:$SERVER_PORT"; do
+      out=$(post_act "$path" "$ok" "Origin: $h" 'Host: mac.example.ts.net')
+      [ "$(answer_status "$out")" = 403 ] || fail "$path from the Origin $h was not refused: $out"
+      case $(answer_body "$out" | jq -r .error) in *'another site'*'Nothing was run.') ;; *) fail "the refusal of $path from $h does not say why: $out" ;; esac
+      case $(answer_headers "$out") in *access-control*) fail "the refusal of $path from $h has a CORS header: $out" ;; esac
+    done
+    out=$(web_post "$SERVER_PORT" "$path" "$ok" 'X-Ocnus-Web: 1' 'Content-Type: application/x-www-form-urlencoded')
+    [ "$(answer_status "$out")" = 415 ] || fail "$path sent as a form was not refused with 415: $out"
+    out=$(post_act "$path" "$(printf '{"space":"shop","card":"ABC-3","more":"%070000d"}' 0)")
+    [ "$(answer_status "$out")" = 413 ] || fail "$path of 70 KB was not refused with 413: $(answer_status "$out")"
+    for item in \
+      'not json|is not JSON' \
+      '["shop","ABC-3"]|"space" and "card"' \
+      '{"space":"shop"}|"space" and "card"' \
+      '{"space":"shop","card":3}|"space" and "card"' \
+      '{"card":"ABC-3"}|"space" and "card"' \
+      '{"space":"shop","card":"ABC"}|'"'ABC' is not a card ID" \
+      '{"space":"shop","card":"--json"}|is not a card ID' \
+      '{"space":"shop","card":"ABC-3 --task"}|is not a card ID' \
+      '{"space":"shop","card":"../ABC-3"}|is not a card ID'; do
+      body=${item%%|*}
+      want=${item#*|}
+      out=$(post_act "$path" "$body")
+      [ "$(answer_status "$out")" = 400 ] || { fail "$path $body was not refused with 400: $out"; continue; }
+      case $(answer_body "$out" | jq -r .error) in
+        *"$want"*'Nothing was run.') ;;
+        *) fail "the refusal of $path $body does not say '$want' and that nothing was run: $out" ;;
+      esac
+    done
+    for h in GET PUT DELETE; do
+      out=$(web_ask "$h" "$SERVER_PORT" "$path" 'X-Ocnus-Web: 1')
+      [ "$(answer_status "$out")" = 405 ] || fail "$h $path was not refused with 405: $out"
+      case $(answer_headers "$out") in *'"allow":"POST"'*) ;; *) fail "the 405 to $h $path does not say POST is allowed: $out" ;; esac
+    done
+  done
+  [ -z "$(ocnus_calls)" ] || fail "a refused start, resume or close ran ocnus: $(ocnus_calls)"
+
+  for path in /api/start /api/resume /api/close; do
+    : > "$TMP/ocnus-args.log"
+    out=$(post_act "$path" '{"space":"garden","card":"ABC-3"}')
+    [ "$(answer_status "$out")" = 400 ] && [ "$(answer_body "$out" | jq -r .error)" = "there is no ocnus space called 'garden'. Nothing was run." ] ||
+      fail "$path for a space ocnus does not list was not refused, saying so: $out"
+    [ "$(ocnus_args)" = '[space][ls][--json]' ] || fail "$path for a space ocnus does not list ran more than space ls: $(ocnus_args)"
+  done
+  [ ! -s "$TMP/server.err" ] || fail "the server printed on stderr: $(cat "$TMP/server.err")"
+  web_cleanup
+}
+
+# When task new, task resume or task close refuses or cannot do what it was
+# asked, as when Herdr is not running, its route answers 502 with what ocnus
+# said, without the name it starts its errors with, so the page shows it.
+# When space ls fails, it answers so with what that said, and runs nothing
+# more.
+case_web_server_says_what_ocnus_said_when_a_start_resume_or_close_fails() {
+  local out item path key card
+  web_repo || return
+  stub_ocnus_for_web
+  answer_spaces
+  act_log
+  start_server || { web_cleanup; return; }
+
+  for item in /api/start:task-new:ABC-3 /api/resume:task-resume:WEB-7 /api/close:task-close:ABC-5; do
+    IFS=: read -r path key card <<< "$item"
+    printf 'ocnus: herdr-core is not running, so %s could not be %s.\n' "$card" "$key" > "$TMP/ocnus-fails.$key"
+    out=$(post_act "$path" "{\"space\":\"shop\",\"card\":\"$card\"}")
+    [ "$(answer_status "$out")" = 502 ] && [ "$(answer_body "$out" | jq -r .error)" = "herdr-core is not running, so $card could not be $key." ] ||
+      fail "$path does not say what ocnus said when $key failed: $out"
+    rm -f "$TMP/ocnus-fails.$key"
+    : > "$TMP/ocnus-args.log"
+    printf 'ocnus: could not read the spaces\n' > "$TMP/ocnus-fails.space-ls"
+    out=$(post_act "$path" "{\"space\":\"shop\",\"card\":\"$card\"}")
+    [ "$(answer_status "$out")" = 502 ] && [ "$(answer_body "$out" | jq -r .error)" = 'could not read the spaces' ] ||
+      fail "$path does not say what a failed space ls said: $out"
+    [ "$(ocnus_args)" = '[space][ls][--json]' ] || fail "$path ran more than space ls once it failed: $(ocnus_args)"
+    rm -f "$TMP/ocnus-fails.space-ls"
+    : > "$TMP/ocnus-args.log"
+    printf 'ocnus: could not read the hand-offs\n' > "$TMP/ocnus-fails.task-log"
+    out=$(post_act "$path" "{\"space\":\"shop\",\"card\":\"$card\"}")
+    [ "$(answer_status "$out")" = 502 ] && [ "$(answer_body "$out" | jq -r .error)" = 'could not read the hand-offs' ] ||
+      fail "$path does not say what a failed task log said: $out"
+    [ "$(ocnus_args)" = '[space][ls][--json]
+[task][log][shop][--json]' ] || fail "$path ran more than space ls and task log once task log failed: $(ocnus_args)"
+    rm -f "$TMP/ocnus-fails.task-log"
+  done
+  [ ! -s "$TMP/server.err" ] || fail "the server printed on stderr: $(cat "$TMP/server.err")"
+  web_cleanup
+}
+
+# POST /api/start, /api/resume and /api/close run nothing for a card where
+# `task log <space> --json`, read just before, says the card list would not
+# offer it, as a page that has not read the log since another page started
+# the card would: a start of a card running or parked, a resume of a card
+# not parked, and a close of a card the log gives no Close, or whose close
+# waits already. Each is refused with 409, and why.
+case_web_server_starts_resumes_or_closes_only_as_the_log_allows() {
+  local out item path card want
+  web_repo || return
+  stub_ocnus_for_web
+  answer_spaces
+  act_log
+  start_server || { web_cleanup; return; }
+
+  for item in \
+    "/api/start|abc-5|abc-5 is started already: its agent is running. Nothing was run." \
+    "/api/start|WEB-7|WEB-7 is started already: it is parked, and Resume continues it. Nothing was run." \
+    "/api/resume|ABC-5|ABC-5 is not parked, so there is no session of it to resume: its agent is running. Nothing was run." \
+    "/api/resume|ABC-3|ABC-3 is not parked, so there is no session of it to resume. Nothing was run." \
+    "/api/close|ABC-8|ABC-8 has no session to close now: the log gives it no Close. Nothing was run." \
+    "/api/close|ABC-3|ABC-3 has no session to close now: the log gives it no Close. Nothing was run." \
+    "/api/close|ABC-6|a close waits for ABC-6 already. Nothing was run."; do
+    IFS='|' read -r path card want <<< "$item"
+    : > "$TMP/ocnus-args.log"
+    out=$(post_act "$path" "{\"space\":\"shop\",\"card\":\"$card\"}")
+    [ "$(answer_status "$out")" = 409 ] && [ "$(answer_body "$out" | jq -r .error)" = "$want" ] ||
+      fail "$path of $card was not refused with 409, saying why: $out"
+    [ "$(ocnus_args)" = '[space][ls][--json]
+[task][log][shop][--json]' ] || fail "$path of $card ran more than space ls and task log: $(ocnus_args)"
+  done
+  printf 'not JSON\n' > "$TMP/ocnus-says.task-log"
+  out=$(post_act /api/start '{"space":"shop","card":"ABC-3"}')
+  [ "$(answer_status "$out")" = 502 ] && [ "$(answer_body "$out" | jq -r .error)" = "ocnus did not give the space's hand-offs as JSON. Nothing was run." ] ||
+    fail "a log that is not JSON did not stop the start, saying so: $out"
+  case $(ocnus_calls) in *'task new'*) fail "a refused start ran task new: $(ocnus_calls)" ;; esac
+  [ ! -s "$TMP/server.err" ] || fail "the server printed on stderr: $(cat "$TMP/server.err")"
+  web_cleanup
+}
+
+# One start, resume or close runs at a time for a card, from every page that
+# asks: while `task new` runs for ABC-3, another start of it, in any case,
+# and a close of it are refused with 409, saying a start of it is under way,
+# and run nothing, while a start of another card runs. Once it has ended, a
+# start of ABC-3 runs again.
+case_web_server_runs_one_start_resume_or_close_of_a_card_at_a_time() {
+  local out item first
+  web_repo || return
+  stub_ocnus_for_web
+  answer_spaces
+  act_log
+  printf 'Started.\n' > "$TMP/ocnus-says.task-new"
+  printf '2\n' > "$TMP/ocnus-sleeps.task-new"
+  start_server || { web_cleanup; return; }
+
+  post_act /api/start '{"space":"shop","card":"ABC-3"}' > "$TMP/first.out" &
+  first=$!
+  web_waits 50 grep -q '^task new shop ABC-3' "$TMP/ocnus-calls.log" || fail "the first start did not run task new: $(ocnus_calls)"
+  for item in '/api/start|{"space":"shop","card":"abc-3"}' '/api/close|{"space":"shop","card":"ABC-3"}'; do
+    out=$(post_act "${item%%|*}" "${item#*|}")
+    [ "$(answer_status "$out")" = 409 ] || fail "${item%%|*} of ABC-3 was not refused while a start of it ran: $out"
+    case $(answer_body "$out" | jq -r .error) in
+      'a start of '*' is under way already, from this page or another. Nothing was run.') ;;
+      *) fail "the refusal of ${item%%|*} does not say a start of the card is under way: $out" ;;
+    esac
+  done
+  out=$(post_act /api/start '{"space":"shop","card":"ABC-4"}')
+  [ "$(answer_status "$out")" = 200 ] || fail "a start of another card was held up: $out"
+  wait "$first"
+  [ "$(answer_status "$(cat "$TMP/first.out")")" = 200 ] || fail "the first start did not end well: $(cat "$TMP/first.out")"
+  [ "$(grep -c '^task new' "$TMP/ocnus-calls.log")" = 2 ] || fail "task new did not run once for each card: $(ocnus_calls)"
+  rm -f "$TMP/ocnus-sleeps.task-new"
+  out=$(post_act /api/start '{"space":"shop","card":"ABC-3"}')
+  [ "$(answer_status "$out")" = 200 ] || fail "a start of ABC-3 was refused once the first had ended: $out"
+  [ ! -s "$TMP/server.err" ] || fail "the server printed on stderr: $(cat "$TMP/server.err")"
+  web_cleanup
+}
+
+# An answer takes its card as a start, a resume and a close do, since an
+# answer of a parked card's question resumes its session: while `task
+# resume` runs for WEB-7, an answer of WEB-7's question is refused with 409,
+# saying a resume of it is under way, and runs no task answer, while an
+# answer of another card's question runs. While `task answer` runs for
+# WEB-7, a resume of it, a start, a close and another answer of it are
+# refused, saying an answer of it is under way. Once each has ended, WEB-7
+# can be resumed again.
+case_web_server_runs_an_answer_and_a_resume_of_a_card_one_at_a_time() {
+  local out item first answer='{"space":"site","card":"web-7","question":"43","answer":"approve"}'
+  web_repo || return
+  stub_ocnus_for_web
+  answer_spaces
+  act_log
+  printf 'Resumed.\n' > "$TMP/ocnus-says.task-resume"
+  printf '2\n' > "$TMP/ocnus-sleeps.task-resume"
+  start_server || { web_cleanup; return; }
+
+  post_act /api/resume '{"space":"site","card":"WEB-7"}' > "$TMP/first.out" &
+  first=$!
+  web_waits 50 grep -q '^task resume site WEB-7' "$TMP/ocnus-calls.log" || fail "the resume did not run task resume: $(ocnus_calls)"
+  out=$(post_answer "$answer")
+  [ "$(answer_status "$out")" = 409 ] &&
+    [ "$(answer_body "$out" | jq -r .error)" = 'a resume of web-7 is under way already, from this page or another. Nothing was sent.' ] ||
+    fail "an answer of WEB-7 was not refused while a resume of it ran, saying so: $out"
+  out=$(post_answer '{"space":"site","card":"WEB-9","question":"50","answer":"approve"}')
+  [ "$(answer_status "$out")" = 200 ] || fail "an answer of another card was held up by the resume: $out"
+  wait "$first"
+  [ "$(answer_status "$(cat "$TMP/first.out")")" = 200 ] || fail "the resume did not end well: $(cat "$TMP/first.out")"
+  [ "$(grep -c '^task answer site' "$TMP/ocnus-calls.log")" = 1 ] || fail "task answer did not run for WEB-9 alone: $(ocnus_calls)"
+  rm -f "$TMP/ocnus-sleeps.task-resume"
+
+  : > "$TMP/ocnus-calls.log"
+  printf '2\n' > "$TMP/ocnus-sleeps.task-answer"
+  post_answer "$answer" > "$TMP/first.out" &
+  first=$!
+  web_waits 50 grep -q '^task answer site web-7' "$TMP/ocnus-calls.log" || fail "the answer did not run task answer: $(ocnus_calls)"
+  for item in '/api/resume|{"space":"site","card":"WEB-7"}' '/api/start|{"space":"site","card":"WEB-7"}' '/api/close|{"space":"site","card":"WEB-7"}'; do
+    out=$(post_act "${item%%|*}" "${item#*|}")
+    [ "$(answer_status "$out")" = 409 ] &&
+      [ "$(answer_body "$out" | jq -r .error)" = 'an answer of WEB-7 is under way already, from this page or another. Nothing was run.' ] ||
+      fail "${item%%|*} of WEB-7 was not refused while an answer of it ran, saying so: $out"
+  done
+  out=$(post_answer '{"space":"site","card":"WEB-7","question":"44","answer":"approve"}')
+  [ "$(answer_status "$out")" = 409 ] || fail "a second answer of WEB-7 was not refused while the first ran: $out"
+  wait "$first"
+  [ "$(answer_status "$(cat "$TMP/first.out")")" = 200 ] || fail "the answer did not end well: $(cat "$TMP/first.out")"
+  case $(ocnus_calls) in *'task resume'* | *'task new'* | *'task close'*) fail "a refused request ran ocnus: $(ocnus_calls)" ;; esac
+  [ "$(grep -c '^task answer' "$TMP/ocnus-calls.log")" = 1 ] || fail "task answer ran more than once: $(ocnus_calls)"
+  rm -f "$TMP/ocnus-sleeps.task-answer"
+  out=$(post_act /api/resume '{"space":"site","card":"WEB-7"}')
+  [ "$(answer_status "$out")" = 200 ] || fail "a resume of WEB-7 was refused once the answer had ended: $out"
+  [ ! -s "$TMP/server.err" ] || fail "the server printed on stderr: $(cat "$TMP/server.err")"
+  web_cleanup
+}
+
 # --- what it needs ---------------------------------------------------------------
+
+# On a machine that `ocnus install` gave no name, or whose file holds no name
+# a machine may have, ocnus web says to run ocnus install to name it, exits
+# non-zero and serves nothing: it asks Tailscale nothing and starts no
+# server.
+case_web_needs_the_machines_name() {
+  local name code
+  web_repo || return
+  stub_node
+  stub_tailscale Running mac.example.ts.net.
+  for name in - '' 'two words'; do
+    if [ "$name" = - ]; then rm -f "$HOME/.config/ocnus/machine"; else machine_named "$name"; fi
+    code=0
+    "$E" web > "$TMP/out" 2> "$TMP/err" || code=$?
+    [ "$code" != 0 ] || fail "exited zero with the machine's name '$name'"
+    case $(cat "$TMP/err") in
+      *'this machine has no name yet'*'served nothing'*'Run ocnus install in a terminal to give it one'*) ;;
+      *) fail "with the machine's name '$name', did not say to run ocnus install to name it: $(cat "$TMP/err")" ;;
+    esac
+  done
+  [ -z "$(tailscale_calls)" ] || fail "asked tailscale with no name for the machine: $(tailscale_calls)"
+  [ -z "$(node_calls)" ] || fail "started the server with no name for the machine: $(node_calls)"
+}
 
 # With no tailscale on the PATH, and none where the macOS app keeps it, ocnus
 # web says Tailscale is not installed, exits non-zero, and starts nothing. The
@@ -949,6 +1399,91 @@ case_web_needs_node() {
 }
 
 # --- what the page shows -------------------------------------------------------
+
+# The page names the machine that serves it: its title starts with the name
+# `ocnus install` gave the machine, so that two machines' pages show
+# different names in a browser's tabs, and is the page's own until the name
+# is read. index.html has a #machine line at the top of header.top, above
+# the questions, the cards and a card's view alike. app.js reads
+# /api/machine before anything else, and again within 5 seconds while it
+# does not have the name; then it shows the name in #machine and the title,
+# and keeps them while a card's view is open.
+case_web_page_names_its_machine() {
+  local out html
+  out=$(view_js 'console.log([pageTitle("mac-a"), pageTitle("mac-b"), pageTitle(null), pageTitle("")].join(" | "));') ||
+    { fail "$out"; return; }
+  [ "$out" = 'mac-a · ocnus | mac-b · ocnus | ocnus: Needs you | ocnus: Needs you' ] ||
+    fail "the title does not start with the machine's name, or is not the page's own without one: $out"
+  html=$(cat "$WEB/page/index.html")
+  case $html in
+    *'<title>ocnus: Needs you</title>'*'<header class="top">
+<p id="machine" hidden></p>
+<h1 id="heading">'*'</header>
+<main id="list">'*'<section id="card" class="column" hidden></section>'*) ;;
+    *) fail "index.html has no #machine line at the top of header.top, above the list and a card's view: $html" ;;
+  esac
+  case $(awk '/^#machine \{/,/^\}/' "$WEB/page/style.css") in
+    *'overflow-wrap: anywhere;'*) ;;
+    *) fail "a long machine name does not wrap" ;;
+  esac
+  [ -n "$NODE" ] || { fail "there is no node on the PATH the tests started with, and it takes one to run app.js"; return; }
+  mkdir -p "$TMP/page"
+  cp "$WEB/page/app.js" "$WEB/page/view.js" "$ROOT/herdr/mods/card-list/order.js" "$TMP/page/"
+  printf '{"type": "module"}\n' > "$TMP/page/package.json"
+  out=$("$NODE" --input-type=module -e '
+    import { pathToFileURL } from "node:url";
+    const reads = [];
+    const machine = [{ ok: false, status: 502, body: { error: "could not reach it" } }, { ok: true, status: 200, body: { machine: "mac-a" } }];
+    globalThis.fetch = async (path) => {
+      reads.push(path);
+      if (path === "/api/machine") {
+        const a = machine.shift();
+        return { ok: a.ok, status: a.status, json: async () => a.body };
+      }
+      const body = path === "/api/asks" || path === "/api/cards" || path === "/api/log" ? { spaces: [] } : {};
+      return { ok: true, status: 200, json: async () => body };
+    };
+    const timers = [];
+    globalThis.setTimeout = (f, ms) => { timers.push([f, ms]); return timers.length; };
+    globalThis.clearTimeout = () => {};
+    globalThis.HTMLTextAreaElement = class {};
+    const on = {};
+    const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, contains: () => false, querySelectorAll: () => [],
+      addEventListener: (type, f) => { on[`${id} ${type}`] = f; } });
+    const els = Object.fromEntries(["machine", "heading", "status", "list", "cards", "cards-status", "card-list", "card"].map((id) => [id, el(id)]));
+    els.machine.hidden = true;
+    els.card.hidden = true;
+    globalThis.document = { title: "ocnus: Needs you", getElementById: (id) => els[id], activeElement: null, visibilityState: "visible",
+      addEventListener: () => {} };
+    globalThis.window = { addEventListener: () => {}, scrollTo: () => {} };
+    globalThis.location = { hash: "", pathname: "/", search: "" };
+    globalThis.history = { state: null, pushState: (s) => { history.state = s; }, replaceState: () => {}, back: () => {} };
+    const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); };
+    const shows = () => [els.machine.textContent || "-", els.machine.hidden, document.title, els.list.hidden, els.card.hidden].join(" ");
+    const again = () => timers.filter(([f]) => f.name === "readMachine");
+    await import(pathToFileURL(process.argv[1]).href);
+    await settle();
+    console.log(reads[0], shows());
+    console.log(again().length, again().every(([, ms]) => ms <= 5000));
+    await again()[0][0]();
+    await settle();
+    console.log(shows());
+    const b = { dataset: { space: "shop", card: "ABC-5" } };
+    b.closest = () => b;
+    on["card-list click"]({ target: b });
+    await settle();
+    console.log(shows());
+    console.log(again().length, reads.filter((p) => p === "/api/machine").length);' "$TMP/page/app.js" 2>&1) ||
+    { fail "app.js did not run: $out"; return; }
+  [ "$(sed -n 1p <<< "$out")" = '/api/machine - true ocnus: Needs you false true' ] ||
+    fail "the page does not read /api/machine first, or shows a name before it has one: $out"
+  [ "$(sed -n 2p <<< "$out")" = '1 true' ] || fail "the page does not read /api/machine again within 5 seconds when it fails: $out"
+  [ "$(sed -n 3p <<< "$out")" = 'mac-a false mac-a · ocnus false true' ] ||
+    fail "the page does not show the machine's name at its top and in its title above the list: $out"
+  [ "$(sed -n 4p <<< "$out")" = 'mac-a false mac-a · ocnus true false' ] ||
+    fail "the page does not keep the machine's name at its top and in its title above a card's view: $out"
+  [ "$(sed -n 5p <<< "$out")" = '1 2' ] || fail "the page read /api/machine again once it had the name: $out"
+}
 
 # Each question shows its space, its card's ID and title, its kind in the
 # Needs you mod's word, its step, how long it has waited, its text, its
@@ -1116,7 +1651,7 @@ case_web_page_sends_merge_and_allow_from_now_on_only_once_confirmed() {
     const docOn = {};
     const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, contains: () => false, querySelectorAll: () => [],
       addEventListener: (type, f) => { if (id === "list") on[type] = f; } });
-    const els = Object.fromEntries(["heading", "status", "list", "cards", "cards-status", "card-list", "card"].map((id) => [id, el(id)]));
+    const els = Object.fromEntries(["machine", "heading", "status", "list", "cards", "cards-status", "card-list", "card"].map((id) => [id, el(id)]));
     globalThis.document = { getElementById: (id) => els[id], activeElement: null, visibilityState: "visible",
       addEventListener: (type, f) => { docOn[type] = f; } };
     globalThis.window = { addEventListener: () => {}, scrollTo: () => {} };
@@ -1375,9 +1910,9 @@ case_web_page_lists_each_spaces_cards_in_the_card_lists_order() {
     fail "a space that could not be read does not say what ocnus said: $(sed -n 2p <<< "$out")"
   [ "$(sed -n 3p <<< "$out")" = 'ABC-9,build,Stuck,stuck,5m,0 | ABC-2,review,Asking,needs-human,40s,0 | ABC-4,pr,Merge?,ready,2h 5m,0 | ABC-5,build,Working,working,12m,1 | ABC-12,-,Todo,-,-,0 | ABC-3,-,Todo,-,-,0 | ABC-1,plan,Todo,-,2d 3h,0' ] ||
     fail "a card's step, status, mark and time are not the log's, or its status in Linear: $(sed -n 3p <<< "$out")"
-  [ "$(sed -n 4p <<< "$out")" = '<section class="space-cards"><h3 class="space-name">shop</h3><ul class="cards"><li><button type="button" class="card-row" data-space="shop" data-card="ABC-9"><span class="card-name"><span class="id">ABC-9</span> <span class="title">Nine</span></span><span class="line"><span class="stand">build</span> <span class="word stuck">Stuck</span> <span class="for">5m</span></span></button></li><li><button type="button" class="card-row" data-space="shop" data-card="ABC-2"><span class="card-name"><span class="id">ABC-2</span> <span class="title">Two</span></span><span class="line"><span class="stand">review</span> <span class="word needs-human">Asking</span> <span class="for">40s</span></span></button></li><li><button type="button" class="card-row" data-space="shop" data-card="ABC-4"><span class="card-name"><span class="id">ABC-4</span> <span class="title">Four</span></span><span class="line"><span class="stand">pr</span> <span class="word ready">Merge?</span> <span class="for">2h 5m</span></span></button></li><li><button type="button" class="card-row under" data-space="shop" data-card="ABC-5"><span class="card-name"><span class="id">ABC-5</span> <span class="title">Five</span></span><span class="line"><span class="stand">build</span> <span class="word working">Working</span> <span class="for">12m</span></span></button></li><li><button type="button" class="card-row" data-space="shop" data-card="ABC-12"><span class="card-name"><span class="id">ABC-12</span> <span class="title">Twelve</span></span><span class="line"><span class="word">Todo</span></span></button></li><li><button type="button" class="card-row" data-space="shop" data-card="ABC-3"><span class="card-name"><span class="id">ABC-3</span> <span class="title">Three</span></span><span class="line"><span class="word">Todo</span></span></button></li><li><button type="button" class="card-row" data-space="shop" data-card="ABC-1"><span class="card-name"><span class="id">ABC-1</span> <span class="title">Plan &#60;it&#62;</span></span><span class="line"><span class="stand">plan</span> <span class="word">Todo</span> <span class="for">2d 3h</span></span></button></li></ul></section>' ] ||
+  [ "$(sed -n 4p <<< "$out")" = '<section class="space-cards"><h3 class="space-name">shop</h3><ul class="cards"><li><button type="button" class="card-row" data-space="shop" data-card="ABC-9"><span class="card-name"><span class="id">ABC-9</span> <span class="title">Nine</span></span><span class="line"><span class="stand">build</span> <span class="word stuck">Stuck</span> <span class="for">5m</span></span></button></li><li><button type="button" class="card-row" data-space="shop" data-card="ABC-2"><span class="card-name"><span class="id">ABC-2</span> <span class="title">Two</span></span><span class="line"><span class="stand">review</span> <span class="word needs-human">Asking</span> <span class="for">40s</span></span></button><div class="acts"><div class="buttons"><button type="button" class="answer" data-act="resume" data-space="shop" data-card="ABC-2">Resume</button></div></div></li><li><button type="button" class="card-row" data-space="shop" data-card="ABC-4"><span class="card-name"><span class="id">ABC-4</span> <span class="title">Four</span></span><span class="line"><span class="stand">pr</span> <span class="word ready">Merge?</span> <span class="for">2h 5m</span></span></button></li><li><button type="button" class="card-row under" data-space="shop" data-card="ABC-5"><span class="card-name"><span class="id">ABC-5</span> <span class="title">Five</span></span><span class="line"><span class="stand">build</span> <span class="word working">Working</span> <span class="for">12m</span></span></button></li><li><button type="button" class="card-row" data-space="shop" data-card="ABC-12"><span class="card-name"><span class="id">ABC-12</span> <span class="title">Twelve</span></span><span class="line"><span class="word">Todo</span></span></button></li><li><button type="button" class="card-row" data-space="shop" data-card="ABC-3"><span class="card-name"><span class="id">ABC-3</span> <span class="title">Three</span></span><span class="line"><span class="word">Todo</span></span></button></li><li><button type="button" class="card-row" data-space="shop" data-card="ABC-1"><span class="card-name"><span class="id">ABC-1</span> <span class="title">Plan &#60;it&#62;</span></span><span class="line"><span class="stand">plan</span> <span class="word">Todo</span> <span class="for">2d 3h</span></span></button></li></ul></section>' ] ||
     fail "shop's cards do not show as they should: $(sed -n 4p <<< "$out")"
-  [ "$(sed -n 5p <<< "$out")" = '<section class="space-cards"><h3 class="space-name">site</h3><p class="error">could not read the hand-offs &#60;here&#62;</p><ul class="cards"><li><button type="button" class="card-row" data-space="site" data-card="WEB-7"><span class="card-name"><span class="id">WEB-7</span> <span class="title">Dark mode</span></span><span class="line"><span class="word">Backlog</span></span></button></li></ul></section>' ] ||
+  [ "$(sed -n 5p <<< "$out")" = '<section class="space-cards"><h3 class="space-name">site</h3><p class="error">could not read the hand-offs &#60;here&#62;</p><ul class="cards"><li><button type="button" class="card-row" data-space="site" data-card="WEB-7"><span class="card-name"><span class="id">WEB-7</span> <span class="title">Dark mode</span></span><span class="line"><span class="word">Backlog</span></span></button><div class="acts"><div class="buttons"><button type="button" class="answer" data-act="start" data-space="site" data-card="WEB-7">Start</button></div></div></li></ul></section>' ] ||
     fail "a space whose hand-offs could not be read does not show its cards with what ocnus said: $(sed -n 5p <<< "$out")"
   [ "$(sed -n 6p <<< "$out")" = '<section class="space-cards"><h3 class="space-name">notes</h3><p class="error">space &#39;notes&#39; has no Linear team</p></section>' ] ||
     fail "a space whose cards could not be listed does not say why: $(sed -n 6p <<< "$out")"
@@ -1488,7 +2023,7 @@ case_web_page_opens_a_card_and_goes_back() {
     const on = {};
     const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, contains: () => false, querySelectorAll: () => [],
       addEventListener: (type, f) => { on[`${id} ${type}`] = f; } });
-    const els = Object.fromEntries(["heading", "status", "list", "cards", "cards-status", "card-list", "card"].map((id) => [id, el(id)]));
+    const els = Object.fromEntries(["machine", "heading", "status", "list", "cards", "cards-status", "card-list", "card"].map((id) => [id, el(id)]));
     els.card.hidden = true;
     globalThis.document = { getElementById: (id) => els[id], activeElement: null, visibilityState: "visible", addEventListener: () => {} };
     const winOn = {};
@@ -1508,7 +2043,7 @@ case_web_page_opens_a_card_and_goes_back() {
     };
     await import(pathToFileURL(process.argv[1]).href);
     await settle();
-    console.log(reads.filter((p) => p !== "/api/asks").sort().join(" "));
+    console.log(reads.filter((p) => p !== "/api/asks" && p !== "/api/machine").sort().join(" "));
     const logTimer = timers.find(([f]) => f.name === "readLog");
     console.log(Boolean(logTimer) && logTimer[1] <= 5000, els["card-list"].innerHTML.includes("data-card=\"ABC-5\""),
       els.card.hidden, els.list.hidden, els.cards.hidden);
@@ -1543,6 +2078,194 @@ case_web_page_opens_a_card_and_goes_back() {
   [ "$(sed -n 8p <<< "$out")" = 'true false false true 0' ] || fail "Cards does not go back to the list: $out"
   [ "$(sed -n 9p <<< "$out")" = '/api/brief?space=shop&card=ABC-2 /api/card?space=shop&card=ABC-2 false' ] ||
     fail "going forward to a card's address does not open it: $out"
+}
+
+# --- starting, resuming and closing a card -------------------------------------
+
+# What `task log --all --json` and `task ls --all --json` give for shop: A-1
+# running, which can be closed, in Backlog; A-2 parked; A-3 stuck, whose
+# close waits; A-4 working, which cannot be closed yet; A-5, on plan with no
+# agent, in Backlog and approved; and the open cards with no hand-offs: A-6
+# in Backlog, A-7 in Backlog and approved, A-8 in Backlog and held, A-9 in
+# Triage and A-10 in Todo.
+ACTS_SAMPLE='
+const log = { spaces: [{ space: "shop", cards: [
+  { card: "A-1", stand: "build", running: true, parked: false, word: "Working", mark: "working", need: 3, for: "1m", close: true, closing: false },
+  { card: "A-2", stand: "review", running: false, parked: true, word: "Asking", mark: "needs-human", need: 1, for: "2m", close: false, closing: false },
+  { card: "A-3", stand: "build", running: true, parked: false, word: "Stuck", mark: "stuck", need: 0, for: "3m", close: true, closing: true },
+  { card: "A-4", stand: "build", running: true, parked: false, word: "Working", mark: "working", need: 3, for: "4m", close: false, closing: false },
+  { card: "A-5", stand: "plan", running: false, parked: false, word: null, mark: null, need: null, for: "1d", close: false, closing: false } ] }] };
+const cards = { spaces: [{ space: "shop", statuses: [
+  { name: "Triage", type: "triage", cards: [{ space: "shop", id: "A-9", title: "Nine" }] },
+  { name: "Backlog", type: "backlog", cards: [
+    { space: "shop", id: "A-1", title: "One" }, { space: "shop", id: "A-5", title: "Five", waits: true },
+    { space: "shop", id: "A-6", title: "Six" }, { space: "shop", id: "A-7", title: "Seven", waits: true },
+    { space: "shop", id: "A-8", title: "Eight", held: true, waitsOn: [{ id: "A-1" }] }] },
+  { name: "Todo", type: "unstarted", cards: [{ space: "shop", id: "A-10", title: "Ten" }] },
+  { name: "In Progress", type: "started", cards: [
+    { space: "shop", id: "A-2", title: "Two" }, { space: "shop", id: "A-3", title: "Three" }, { space: "shop", id: "A-4", title: "Four" }] }] }] };
+'
+
+# Beside a card's row, under it, the page offers what the card list offers
+# it, by the card list's rules: Start for a card neither running nor parked,
+# whose status in Linear is of the type triage or backlog, that nothing
+# holds and that its waits does not say is approved; Resume for a parked
+# card; and Close where the log says the card can be closed, which reads
+# Closing… and takes no tap while the log says a close waits for it. A row
+# with none of them has nothing beside it, and the buttons of a card built
+# on another's row are as far in as it. While one is under way, its button
+# says so, and no button takes a tap.
+case_web_page_offers_start_resume_and_close_where_the_card_list_does() {
+  local out
+  out=$(view_order_js "$ACTS_SAMPLE"'
+    const spaces = cardsBySpace(log, cards, order);
+    console.log(spaces[0].rows.map((r) => `${r.id}:${actsOf(r).join("+") || "-"}`).join(" "));
+    const html = cardList(spaces);
+    const li = (h, id) => (h.split("<li>").find((p) => p.includes(`data-card="${id}">`)) ?? "").replace(/<\/li>.*$/s, "");
+    const acts = (h, id) => li(h, id).slice(li(h, id).indexOf("</button>") + 9);
+    console.log(acts(html, "A-6"));
+    console.log(acts(html, "A-2"));
+    console.log(acts(html, "A-3"));
+    console.log(["A-4", "A-5", "A-7", "A-8", "A-10"].map((id) => acts(html, id) === "").join(" "));
+    const busy = cardList(spaces, new Map([["shop/A-6", { act: "start", state: "running" }]]));
+    console.log(acts(busy, "A-6"));
+    console.log(acts(busy, "A-9"), acts(busy, "A-1"));
+    const under = cardsBySpace({ spaces: [{ space: "b", cards: [
+      { card: "B-1", stand: "pr", running: true, word: "Merge?", mark: "ready", need: 2, for: "1m", close: true },
+      { card: "B-2", stand: "build", running: true, word: "Working", mark: "working", need: 3, for: "1m", close: true, below: "B-1" }] }] }, null, order);
+    console.log(acts(cardList(under), "B-2"));') ||
+    { fail "$out"; return; }
+  [ "$(sed -n 1p <<< "$out")" = 'A-3:close A-2:resume A-1:close A-4:- A-10:- A-9:start A-8:- A-7:- A-6:start A-5:-' ] ||
+    fail "the rows do not offer what the card list offers: $(sed -n 1p <<< "$out")"
+  [ "$(sed -n 2p <<< "$out")" = '<div class="acts"><div class="buttons"><button type="button" class="answer" data-act="start" data-space="shop" data-card="A-6">Start</button></div></div>' ] ||
+    fail "a card not started does not have Start beside its row: $(sed -n 2p <<< "$out")"
+  [ "$(sed -n 3p <<< "$out")" = '<div class="acts"><div class="buttons"><button type="button" class="answer" data-act="resume" data-space="shop" data-card="A-2">Resume</button></div></div>' ] ||
+    fail "a parked card does not have Resume beside its row: $(sed -n 3p <<< "$out")"
+  [ "$(sed -n 4p <<< "$out")" = '<div class="acts"><div class="buttons"><button type="button" class="answer going" data-act="close" data-space="shop" data-card="A-3" disabled>Closing…</button></div></div>' ] ||
+    fail "a card whose close waits does not read Closing…, with no tap: $(sed -n 4p <<< "$out")"
+  [ "$(sed -n 5p <<< "$out")" = 'true true true true true' ] || fail "a card the card list offers nothing has something beside its row: $out"
+  [ "$(sed -n 6p <<< "$out")" = '<div class="acts"><div class="buttons"><button type="button" class="answer going" data-act="start" data-space="shop" data-card="A-6" disabled>Starting…</button></div></div>' ] ||
+    fail "a start under way does not say so, with no tap: $(sed -n 6p <<< "$out")"
+  [ "$(sed -n 7p <<< "$out")" = '<div class="acts"><div class="buttons"><button type="button" class="answer" data-act="start" data-space="shop" data-card="A-9" disabled>Start</button></div></div> <div class="acts"><div class="buttons"><button type="button" class="answer" data-act="close" data-space="shop" data-card="A-1" disabled>Close</button></div></div>' ] ||
+    fail "another button takes a tap while one is under way: $(sed -n 7p <<< "$out")"
+  [ "$(sed -n 8p <<< "$out")" = '<div class="acts under"><div class="buttons"><button type="button" class="answer" data-act="close" data-space="b" data-card="B-2">Close</button></div></div>' ] ||
+    fail "the buttons of a card built on another's row are not as far in as it: $(sed -n 8p <<< "$out")"
+}
+
+# When ocnus refused a start, a resume or a close, or it could not be done,
+# the card's row shows what was said, as text, above its button, back so it
+# can be tapped again. What was said of one the row no longer offers is not
+# shown, and is let go (goneActs), and so is nothing under way.
+case_web_page_shows_what_ocnus_said_of_a_start_resume_or_close() {
+  local out
+  out=$(view_order_js "$ACTS_SAMPLE"'
+    const spaces = cardsBySpace(log, cards, order);
+    const acting = new Map([["shop/A-2", { act: "resume", state: "failed", said: "herdr-core is not <running>" }],
+      ["shop/A-1", { act: "start", state: "failed", said: "old" }], ["shop/A-6", { act: "start", state: "failed", said: "Linear <b>" }],
+      ["shop/A-9", { act: "start", state: "running", after: 3 }]]);
+    const html = cardList(spaces, acting);
+    const li = (h, id) => (h.split("<li>").find((p) => p.includes(`data-card="${id}">`)) ?? "").replace(/<\/li>.*$/s, "");
+    const acts = (h, id) => li(h, id).slice(li(h, id).indexOf("</button>") + 9);
+    console.log(acts(cardList(spaces, new Map([...acting].filter(([k]) => k !== "shop/A-9"))), "A-2"));
+    console.log(acts(html, "A-1").includes("said"), acts(html, "A-6").includes("<p class=\"said\">Linear &#60;b&#62;</p>"));
+    console.log(`${goneActs(spaces, acting).join(" ")} | ${actKey("shop", "a-2")}`);') ||
+    { fail "$out"; return; }
+  [ "$(sed -n 1p <<< "$out")" = '<div class="acts"><p class="said">herdr-core is not &#60;running&#62;</p><div class="buttons"><button type="button" class="answer" data-act="resume" data-space="shop" data-card="A-2">Resume</button></div></div>' ] ||
+    fail "a resume that failed does not show what ocnus said, with Resume back: $(sed -n 1p <<< "$out")"
+  [ "$(sed -n 2p <<< "$out")" = 'false true' ] || fail "what was said shows on a row that no longer offers it, or not on one that does: $out"
+  [ "$(sed -n 3p <<< "$out")" = 'shop/A-1 | shop/A-2' ] ||
+    fail "what was said of a start, resume or close the row no longer offers is not let go alone, or a card's key is not its space and ID: $(sed -n 3p <<< "$out")"
+}
+
+# The page's app.js, run in node on a stand-in page and server: a tap on
+# Start posts the card's space and ID to /api/start, as JSON with the page's
+# header, and from the tap its button reads Starting… and no button takes a
+# tap, so a second tap posts nothing. Once ocnus has started it, the log and
+# the cards are read again at once, and the button stays so until that read
+# of the log has ended, which shows the card running. A close that ocnus
+# refused shows what it said beside the card's row, with Close back.
+case_web_page_starts_a_card_one_at_a_time_and_reads_again() {
+  local out
+  [ -n "$NODE" ] || { fail "there is no node on the PATH the tests started with, and it takes one to run app.js"; return; }
+  mkdir -p "$TMP/page"
+  cp "$WEB/page/app.js" "$WEB/page/view.js" "$ROOT/herdr/mods/card-list/order.js" "$TMP/page/"
+  printf '{"type": "module"}\n' > "$TMP/page/package.json"
+  out=$("$NODE" --input-type=module -e "$ACTS_SAMPLE"'
+    import { pathToFileURL } from "node:url";
+    const reads = [];
+    const posts = [];
+    const held = new Map();
+    let shown = log;
+    globalThis.fetch = (path, init = {}) => {
+      reads.push(path);
+      if (init.method === "POST") posts.push(`${path} ${init.body} ${init.headers["Content-Type"]} ${init.headers["X-Ocnus-Web"]}`);
+      const answer = () => {
+        if (path === "/api/close") return { ok: false, status: 502, json: async () => ({ error: "herdr-core is not <running>" }) };
+        const body = path === "/api/asks" ? { spaces: [] } : path === "/api/cards" ? cards : path === "/api/log" ? shown : { said: "Done." };
+        return { ok: true, status: 200, json: async () => body };
+      };
+      if (held.has(path)) return new Promise((resolve) => held.get(path).push(() => resolve(answer())));
+      return Promise.resolve(answer());
+    };
+    const hold = (path) => held.set(path, []);
+    const release = (path) => {
+      const waiting = held.get(path) ?? [];
+      held.delete(path);
+      waiting.forEach((f) => f());
+    };
+    globalThis.setTimeout = () => 0;
+    globalThis.clearTimeout = () => {};
+    globalThis.HTMLTextAreaElement = class {};
+    const on = {};
+    const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, contains: () => false, querySelectorAll: () => [],
+      addEventListener: (type, f) => { on[`${id} ${type}`] = f; } });
+    const els = Object.fromEntries(["machine", "heading", "status", "list", "cards", "cards-status", "card-list", "card"].map((id) => [id, el(id)]));
+    globalThis.document = { getElementById: (id) => els[id], activeElement: null, visibilityState: "visible", addEventListener: () => {} };
+    globalThis.window = { addEventListener: () => {}, scrollTo: () => {} };
+    globalThis.location = { hash: "", pathname: "/", search: "" };
+    globalThis.history = { state: null, pushState: () => {}, replaceState: () => {}, back: () => {} };
+    const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); };
+    const tap = async (data) => {
+      const b = { dataset: data };
+      b.closest = () => b;
+      on["card-list click"]({ target: b });
+      await settle();
+    };
+    const li = (id) => (els["card-list"].innerHTML.split("<li>").find((p) => p.includes(`data-card="${id}">`)) ?? "").replace(/<\/li>.*$/s, "");
+    const acts = (id) => li(id).slice(li(id).indexOf("</button>") + 9);
+    await import(pathToFileURL(process.argv[1]).href);
+    await settle();
+    console.log(acts("A-6"));
+    hold("/api/start");
+    await tap({ act: "start", space: "shop", card: "A-6" });
+    console.log(acts("A-6"), acts("A-9").includes(" disabled>Start<"));
+    await tap({ act: "start", space: "shop", card: "A-9" });
+    console.log(posts.join(" | "));
+    hold("/api/log");
+    reads.length = 0;
+    release("/api/start");
+    await settle();
+    console.log(reads.sort().join(" "), acts("A-6").includes("disabled>Starting…<"));
+    shown = { spaces: [{ space: "shop", cards: [...log.spaces[0].cards,
+      { card: "A-6", stand: "define", running: true, parked: false, word: "Working", mark: "working", need: 3, for: "1s", close: false, closing: false }] }] };
+    release("/api/log");
+    await settle();
+    console.log(JSON.stringify(acts("A-6")), acts("A-9").includes("disabled"), acts("A-2").includes("disabled"));
+    reads.length = 0;
+    await tap({ act: "close", space: "shop", card: "A-1" });
+    console.log(acts("A-1"));
+    console.log(reads.sort().join(" "), posts.length);' "$TMP/page/app.js" 2>&1) || { fail "app.js did not run: $out"; return; }
+  [ "$(sed -n 1p <<< "$out")" = '<div class="acts"><div class="buttons"><button type="button" class="answer" data-act="start" data-space="shop" data-card="A-6">Start</button></div></div>' ] ||
+    fail "the page does not offer Start beside a card not started: $out"
+  [ "$(sed -n 2p <<< "$out")" = '<div class="acts"><div class="buttons"><button type="button" class="answer going" data-act="start" data-space="shop" data-card="A-6" disabled>Starting…</button></div></div> true' ] ||
+    fail "a tap on Start does not say it is under way, or leaves another button to tap: $out"
+  [ "$(sed -n 3p <<< "$out")" = '/api/start {"space":"shop","card":"A-6"} application/json 1' ] ||
+    fail "Start does not post the card as JSON with the page's header, once, while one is under way: $out"
+  [ "$(sed -n 4p <<< "$out")" = '/api/cards /api/log true' ] || fail "the log and the cards are not read again once a start has ended, or Start is back before the log shows it: $out"
+  [ "$(sed -n 5p <<< "$out")" = '"" false false' ] || fail "the read of the log after a start does not show the card started, with the buttons back: $out"
+  [ "$(sed -n 6p <<< "$out")" = '<div class="acts"><p class="said">herdr-core is not &#60;running&#62;</p><div class="buttons"><button type="button" class="answer" data-act="close" data-space="shop" data-card="A-1">Close</button></div></div>' ] ||
+    fail "a close ocnus refused does not show what it said, with Close back: $out"
+  [ "$(sed -n 7p <<< "$out")" = '/api/cards /api/close /api/log 2' ] || fail "a close that failed did not post once and read the log and the cards again: $out"
 }
 
 # The npm package has web/, which ocnus web serves from on an install from

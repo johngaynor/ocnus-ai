@@ -11,6 +11,7 @@
     "cli/ocnus",
     "cli/host-mark",
     "cli/agent-rules",
+    "cli/turn-mark",
     "cli/lib/",
     "guide/",
     "herdr/",

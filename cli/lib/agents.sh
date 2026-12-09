@@ -174,9 +174,9 @@ agents_read() {
 
 # Whether a card whose latest hand-off's step is $1 has its agent in its
 # write-up tab, the one `task new` named after the card: at new, which starts
-# the write-up phase, at its steps, define, plan and breakdown, and at the
-# two steps in its place, a research card's research and a quick card's
-# quick. At any later step, from start on, the work has started, and its
+# the write-up phase, at its steps, define, plan and breakdown, at research,
+# which a researched card's write-up starts with, and at a quick card's
+# quick, in their place. At any later step, from start on, the work has started, and its
 # agent is in its task's tab. The tab the agent is looked for in goes by it
 # (card_seen), and so do the close that waits for the card (agents_table)
 # and the session `task close` puts away (close_kind, in close.sh).
@@ -228,9 +228,8 @@ card_seen() {
 
   # The write-up phase's tab until the work starts, then the task's, named
   # after its folder: the card in lower case, alone or before a dash. A
-  # research card's one step, research, is in the write-up phase's place,
-  # and its agent in that tab, as is a quick card's step, quick
-  # (write_up_step).
+  # researched card's research step is in the write-up phase, and its agent
+  # in that tab, as is a quick card's step, quick (write_up_step).
   local writeup=0 sep=$'\x1f' name terms tabs=() termlists=()
   ! write_up_step "$step" || writeup=1
   while IFS=$sep read -r name terms; do
@@ -309,7 +308,8 @@ card_seen() {
 # are closed and empty when it did not look, whatever AGENT_JSON is.
 #
 # AGENT_PARKED is 1 for a parked card: its latest hand-off is a question of
-# its agent's, card_seen found its tab closed or holding only its own shell,
+# its agent's, or the pr step's wait for the pull request below (pr
+# waiting), card_seen found its tab closed or holding only its own shell,
 # and its session can be continued (card_parked, in resume.sh), which is
 # asked only with the space's folder given. Its agent has no state then but
 # for its pull requests, as for any card with no agent running: nothing can
@@ -344,10 +344,11 @@ card_agent() {
   esac
 
   card_seen "$card" "$low" "$step"
-  # A question with no agent running to take it: the card is parked when
-  # ocnus can bring its agent back. card_parked reads only the store and the
-  # session's transcript, and leaves what card_seen saw as it was.
-  if [ "$status" = needs-human ] && [ -n "$dir" ]; then
+  # A question with no agent running to take it, or a wait for the pull
+  # request below: the card is parked when ocnus can bring its agent back.
+  # card_parked reads only the store and the session's transcript, and
+  # leaves what card_seen saw as it was.
+  if { [ "$status" = needs-human ] || [ "$step $status" = 'pr waiting' ]; } && [ -n "$dir" ]; then
     case $AGENT_SEEN in
       closed | none) ! card_parked "$space" "$card" "$dir" || AGENT_PARKED=1 ;;
     esac

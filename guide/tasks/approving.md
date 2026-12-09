@@ -17,6 +17,7 @@
   `task log` shows that too, under the approval's row.
 - **Your approval starts the build phase.**
   The approval asks `approve`, `change breakdown`, `change plan` or `change specification`.
+  A researched card's approval also asks `change research`, which sends the card back to its research step, and no other card's does (see [Tasks: research before the write-up](research-cards.md)).
   Once you approve, the agent records the approval and runs `ocnus task start` itself (see [Tasks: `task start`](task-start.md)), and the task's new tab opens, in the Herdr app, or in herdr-core while the app is closed, as when you run it yourself.
   For a card that was sliced, it starts each sub-issue that needs no other slice of the card and is not already started, done or canceled, each in a task and a tab of its own, so that they are built side by side.
   A slice that needs another waits for it, and ocnus's watch starts it once the slices it needs are done (see [Tasks: the chain](the-chain.md)).

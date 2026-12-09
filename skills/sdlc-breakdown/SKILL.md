@@ -147,6 +147,19 @@ options: approve | change breakdown | change plan | change specification
 EOF
 ```
 
+A researched card can be sent back to research as well. Tell one by its log: in `ocnus task log <space> <card ID>`, its latest `new` row, the one this run started with, says `done, then research`, since its research step came before define. Ask it the same question with one more option:
+
+```
+ocnus task handoff <space> <card ID> <<'EOF'
+step: breakdown
+status: needs-human
+question: Approve <card ID> as specified, planned and broken down, and start its build phase?
+options: approve | change breakdown | change plan | change specification | change research
+EOF
+```
+
+Ask any other card with the plain options above: research is chosen before a card's run starts, with `ocnus task new <space> <card ID> --research`, so a card that was not researched has no research to go back to.
+
 When the card's team maps the written-up move with `ocnus linear moves`, recording this ask moves the card in Linear to the status the team's map names, where it waits for the answer, and below the block the command says what happened to the card. When it says the card was not moved, tell the human in your message, and why. The ask is recorded either way, so don't record it again.
 
 Wait for their answer.
@@ -155,6 +168,8 @@ Wait for their answer.
 |---|---|
 | Change the breakdown | Revise the Breakdown section, with `--replace`, and ask again |
 | Change the Specification or the Plan | Make the change by that section's own skill, `sdlc-define` or `sdlc-plan`, as a revision the human asked for. That skill ends with its own `done` block, whose `next` does not apply here: come back to this step and re-check every section below the one that changed, because a new Done when item can make the Plan and the Breakdown wrong. Ask again |
+| Change the research, on a researched card | Send the card back to research, as they asked: run the `sdlc-research` skill again, as its Sent back from the approval section says. It looks into what they asked, writes the Research section again, asks them again which things to do, and hands off. The research task is still there, since ocnus throws it away only once the card is approved or closed. When it hands off `done` with `next: define`, run `sdlc-define`, then `sdlc-plan`, each rewriting its section in place, with `--replace`, from the new Approved list, without asking whether to revise. Then come back to this step: re-check the Breakdown against the new Plan, revise it with `--replace` where it has to change, and ask again. When it hands off `done` with `next: merged`, as when they approved none of the things, the card ends there, and this step with it |
+| Change the research, on a card that was not researched | Tell them that research is chosen before a card's run starts, with `ocnus task new <space> <card ID> --research`, so this card has none to go back to, and ask again |
 | Approve, and the card is one piece | The card is ready to build. Go on to part 3, then hand off, as described below |
 | Approve, and the card is sliced | Go on to part 2, then part 3 |
 

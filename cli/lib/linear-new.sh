@@ -4,10 +4,9 @@
 # with `linear new`, so that a card is made the same way on every run, with
 # the saved key: in the space's team, in its Backlog, where `task ls` lists
 # it, and the card list shows it with Start, like any card nobody has started.
-# The research step (sdlc-research) makes each card the human approves with
-# it too, with --related, which relates the card to the research card, and
-# so does a sweep of a space's flags (sweep-flags), with --related once for
-# each card that flagged the work. When the human asks the Brainstorm chat
+# A sweep of a space's flags (sweep-flags) makes each card the human
+# approves with it too, with --related once for each card that flagged the
+# work, which relates the new card to it. When the human asks the Brainstorm chat
 # for the quick path for a card, it makes the card with --flow quick, which
 # puts the quick label of the Flow group on it, so that `task new` takes the
 # quick path for it with no --quick (task_new, in task.sh).

@@ -1,6 +1,6 @@
 # Tasks: the web page
 
-To see and answer the questions that wait on you, and follow every space's cards, from your phone, or any other device on your tailnet, away from the Mac that runs Herdr, serve the web page from the Mac:
+To see and answer the questions that wait on you, and follow, start, resume and close every space's cards, from your phone, or any other device on your tailnet, away from the Mac that runs Herdr, serve the web page from the Mac:
 
 ```sh
 ocnus web
@@ -11,6 +11,8 @@ Serving the questions that wait on you at https://mac.example.ts.net/, for the d
 ```
 
 Open that address on the phone.
+The page names the machine that serves it, by the name `ocnus install` gave it, such as `john-mm-m4`, at its top, above the questions, the cards and a card's view alike.
+Its title starts with that name too, as in `john-mm-m4 · ocnus`, so pages from two machines open in one browser show different names in their tabs.
 The page lists the questions that wait on you in every space, the ones `ocnus task asks --all` lists (see [Tasks: `task asks`](task-asks.md)), in one list, most urgent first, as [the Needs you mod](../../herdr/guide/mods/needs-you.md) orders them: every question but the merges, oldest first, then the merges, oldest first.
 Each shows its space, its card's ID and title, its kind, the step its agent is at, how long it has waited, its text, the summary its agent recorded with it, when there is one, and what answers it.
 A space whose questions could not be listed shows what ocnus said for it.
@@ -47,6 +49,12 @@ Each question has its own state, so one being sent holds no other, and the page 
 The address serves the page only while `ocnus web` runs, until you stop it with Ctrl-C.
 It is not a service that starts with the Mac, so run it in a terminal you leave open, such as a tab of its own in Herdr.
 
+## More than one machine
+
+Two machines on one tailnet can each run `ocnus web` at once.
+Each prints its own address, at its own name on the tailnet, and both pages open at once, each naming its own machine.
+Each machine's server answers to that machine's name alone, so neither takes over the other's address, and stopping `ocnus web` on one leaves the other's page served.
+
 ## The cards
 
 Below the questions, the page lists every space's open cards, under each space's name, as [the card list](../../herdr/guide/mods/card-list.md) shows them in Herdr.
@@ -75,11 +83,42 @@ Cards, at its top, goes back too.
 A part that could not be read shows what ocnus said, and the rest of the view still shows.
 The view is read as it opens and on Refresh, so Refresh shows what the agent has done since.
 
+## Starting, resuming and closing a card
+
+Under a card's row, the page offers what [the card list](../../herdr/guide/mods/card-list.md) offers the card in Herdr, by the same rules:
+
+- **Start, for a card not started yet:** one neither running nor parked, in a status of the type Triage or Backlog in Linear, that no card holds and that `task ls` does not say is approved.
+  It runs [`task new`](task-new.md), as the card list's Start does, which opens the card's tab on the Mac with its write-up agent.
+- **Resume, for a parked card:** one that waits on you with no agent running.
+  It runs [`task resume`](task-resume.md), as a click on a parked card's row does in the card list, which opens the card's tab with its agent's session continued.
+- **Close, where the card list's Agents has Close:** a running card whose agent the log says can be put away, such as one stuck or done with its turn.
+  It runs [`task close --detach`](task-close.md), as the card list's Close does, which puts the agent's session away at once, or once its turn ends.
+  It reads Closing…, and takes no tap, while the log says a close waits for the card.
+
+A start and a resume open the card's tab without Herdr showing it, with `--no-focus`, so the Mac goes on showing what it showed.
+Herdr has to run on the Mac for any of them, since the card's tab is Herdr's.
+
+One runs at a time on the page.
+From the tap, its button says what it is doing, such as Starting…, and no button takes a tap.
+Once it has ended, the page reads where the cards stand again at once, and the button stays so until that read has ended, so it does not come back before the card shows what it did.
+
+The page's server runs one at a time for a card too, for every page that asks, such as the phone's and the Mac's browser: while one runs for the card, another for it is refused.
+An answer to the card's question counts as one of them, since answering a parked card resumes its session: while a start, a resume or a close of the card runs, an answer to its question is refused, and while an answer runs, they are.
+Just before it runs one, it reads where the card stands, and refuses it where the card list would not offer it, such as a start of a card another page has started since this one last read where the cards stand.
+So a second tap, on this page or another, never starts or resumes a card twice.
+The server sees only what its pages ask, so a start or a resume from the card list in Herdr, or by ocnus's watch, at the same moment as one from the page is not refused.
+
+When the server or ocnus refuses it or cannot do it, as with Herdr not running, the row shows what was said, with its button back, so you can try again.
+So does a server out of reach.
+A command that has not ended in time, 1 minute for a start or a resume and 2 for a close, may still be going: the row says so, and the server refuses another start, resume or close of that card until it has ended.
+
 ## What it needs
 
 - [Tailscale](https://tailscale.com/download) on the Mac, running and signed in, with MagicDNS and HTTPS turned on for the tailnet, and on each device that opens the page.
 - Node 16 or later, which runs the page's server, as it runs ocnus's install.
+- A name for the machine, which `ocnus install` gives it in a terminal (see [Setting up a machine](../setting-up/install.md)).
 
+On a machine `ocnus install` gave no name, `ocnus web` says to run `ocnus install` in a terminal to name it, serves nothing and exits non-zero, before it asks Tailscale anything.
 When Tailscale is not installed, not running or not signed in, `ocnus web` says which, serves nothing and exits non-zero.
 It finds Tailscale as `tailscale` on your `PATH`, or else as the macOS app's own command, `/Applications/Tailscale.app/Contents/MacOS/Tailscale`, or where `OCNUS_TAILSCALE_APP` says it is.
 No other command needs Tailscale.
@@ -95,7 +134,7 @@ The tailnet is the only gate: the page has no login of its own, so any device yo
 - **Another site cannot have the server run anything.**
   A site open in a browser on a device of the tailnet can send it requests, but each request the page makes carries a header of its own, which another site's page cannot send, and the server answers no request without it and runs nothing for one.
   A request has to name the server, by the Mac's name on the tailnet or as 127.0.0.1 or localhost at its port, so a site whose own name is made to lead to 127.0.0.1 is refused too.
-  An answer has to come as JSON, which no form of another site can send, and from the page's own address, as the `Origin` a browser sends with it says, so no other site can answer a question through the address.
+  An answer, a start, a resume or a close has to come as JSON, which no form of another site can send, and from the page's own address, as the `Origin` a browser sends with it says, so no other site can answer a question, or start, resume or close a card, through the address.
 
 ## In detail
 
@@ -105,7 +144,8 @@ The tailnet is the only gate: the page has no login of its own, so any device yo
   ocnus web [--port <port>]
   ```
 
-  - It checks first that Tailscale is running and signed in, with a name for the Mac on the tailnet, as `tailscale status --json` says, and that `node` is on your `PATH`, and serves nothing when one is not.
+  - It checks first that the machine has the name `ocnus install` gives it, then that Tailscale is running and signed in, with a name for the Mac on the tailnet, as `tailscale status --json` says, and that `node` is on your `PATH`, and serves nothing when one is not.
+  - It gives the server the machine's name, which the page shows.
   - It starts the page's server, `web/server.mjs`, on 127.0.0.1 at the port: 4317 when none is given, and any free one for 0.
   - Once the server listens, it runs `tailscale serve --https=443 http://127.0.0.1:<port>` in the foreground, as its child, and prints the address.
     Tailscale keeps what a serve in the foreground serves for as long as it runs, and drops it once it ends.
@@ -120,12 +160,16 @@ The tailnet is the only gate: the page has no login of its own, so any device yo
   |---|---|
   | `/` | The page, from `web/page/`, which with `/order.js` is all it serves of the files on the Mac |
   | `/order.js` | The card list's `herdr/mods/card-list/order.js`, which the page orders the running and parked cards with, as the card list does |
+  | `/api/machine` | `{"machine": "<name>"}`, the name `ocnus install` gave the machine, which the page shows at its top and in its title, with no ocnus run for it |
   | `/api/asks` | What `ocnus task asks --all --json` prints, as it is |
   | `/api/cards` | What `ocnus task ls --all --json` prints, as it is, for the cards' titles and the open cards |
   | `/api/log` | What `ocnus task log --all --json` prints, as it is, for where each card stands |
   | `/api/card?space=<space>&card=<card>` | `{"log", "events", "linear"}`, what `ocnus task log <space> <card> --json`, `ocnus task events <space> <card> --json` and `ocnus linear read <card> --json` print |
   | `/api/brief?space=<space>&card=<card>` | What `ocnus task brief <space> <card> --json` prints, with `--refresh` only for `refresh=1` |
   | `/api/answer` | A `POST` of `{"space", "card", "question", "answer"}`, with `"confirmed": true` for `merge` and `allow from now on`, which runs `ocnus task answer <space> <card> <question> <answer>` and answers `{"said": "<what ocnus said>"}` |
+  | `/api/start` | A `POST` of `{"space", "card"}`, which runs `ocnus task new <space> <card> --no-focus` and answers `{"said": "<what ocnus said>"}` |
+  | `/api/resume` | A `POST` of `{"space", "card"}`, which runs `ocnus task resume <space> <card> --no-focus` and answers `{"said": "<what ocnus said>"}` |
+  | `/api/close` | A `POST` of `{"space", "card"}`, which runs `ocnus task close <space> <card> --detach` and answers `{"said": "<what ocnus said>"}` |
 
   - `/api/`: Each request has to carry the header `X-Ocnus-Web: 1`, and the server sends no CORS headers, so a page of another site cannot send it.
     A request without it gets 403, and so does one whose `Host` names another server, and neither runs anything.
@@ -140,7 +184,16 @@ The tailnet is the only gate: the page has no login of its own, so any device yo
     It refuses, with 4xx and why, and runs no `task answer` for: an answer that is empty or has a control character in it, `merge` or `allow from now on` without `"confirmed": true`, which the page sends only once you confirm, a body that is not JSON or over 64 KB, and an `Origin` that is not the page's own.
     It sends `merge` and `allow from now on` to `task answer` in those words, however they were spaced or capitalized.
     When `task answer` refuses the answer or cannot deliver it, the answer is 502, with what it said.
+    It runs one at a time for a card with a start, a resume and a close, since an answer to a parked card resumes its session: while one of them or another answer runs for the card, from any page, it gets 409, and runs no `task answer`.
+  - `/api/start`, `/api/resume` and `/api/close`: Each runs its command with no shell.
+    It takes a space only when `ocnus space ls --json` lists it, and a card only when it is a card's ID.
+    It refuses, with 4xx and why, and runs none of them for: a body that is not JSON, not `{"space", "card"}` as text or over 64 KB, and an `Origin` that is not the page's own.
+    It runs one at a time for a card, since ocnus would run `task new` or `task resume` twice for it, opening a second tab: while one runs for the card, from any page, another for it, or an answer to its question, gets 409.
+    It reads `ocnus task log <space> --json` just before, and runs a start only of a card the log has neither running nor parked, a resume only of a parked card, and a close only of a card the log gives Close with no close waiting, as the card list offers them, and answers 409 and why for any other.
+    When the command refuses or fails, the answer is 502, with what it said.
+    It waits for the command as the card list does, up to 1 minute for `task new` and `task resume`, which open a tab, and up to 2 minutes for `task close`, then answers 504, saying that it may still be going.
+    The command runs on for up to 10 minutes, and the card stays taken until it has ended.
 - **The page, in `web/page/`, is one column, for a phone first.**
   It reads at 390 pixels wide without zooming or scrolling sideways, and follows the device's light or dark mode.
-  It needs nothing built and no framework: `view.js` makes the HTML of the questions, the cards and a card's view from what ocnus prints, with what answers each question and each confirm, and `app.js` reads it from the server, draws it, opens and closes the confirms and a card's view and sends the answers.
+  It needs nothing built and no framework: `view.js` makes the page's title and the HTML of the questions, the cards and a card's view from what ocnus prints, with what answers each question and each confirm, and what starts, resumes or closes each card, and `app.js` reads it, and the machine's name, from the server, draws it, opens and closes the confirms and a card's view and sends the answers, the starts, the resumes and the closes.
   The buttons, rows and cards are at least 44 pixels high, and the box's text is 16 pixels, so that the phone does not zoom in on it.

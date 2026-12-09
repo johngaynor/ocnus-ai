@@ -65,10 +65,13 @@ pr_url() {
 # (stack_rows) the newest pull request from that branch, the slice below's:
 #   forge      GitHub, gh is signed in
 #   api        acme/api, default branch main, stacked on feat/abc-121-x: <URL>
+# or, where the slice below has no work of its own on that branch, and so
+# opens no pull request from it (stack_below_works), that there is none to
+# wait for, without asking the forge.
 # It stops at the first thing that fails, exiting 1, saying what to run, as
 # for a GitLab of your own older than ocnus needs (forge_auth).
 pr_check() {
-  local usage='Usage: ocnus pr check <space> <card>' rows sep=$'\x1f' j wt folder line repo base r b code=0
+  local usage='Usage: ocnus pr check <space> <card>' rows sep=$'\x1f' j wt folder line repo base r u b below code=0
   [ "$#" -eq 2 ] || die "$usage"
   pr_task "$1" "$2" "$usage"
   task_worktrees "$PR_DIR" "$PR_TASK" "$PR_CARD" || die "$TASK_WHY"
@@ -88,11 +91,14 @@ pr_check() {
     repo=$FORGE_REPO
     forge_default "$wt" || die "$folder: $FORGE_NAME could not give the default branch of $repo: $FORGE_WHY"
     line="$repo, default branch $FORGE_DEFAULT"
-    base=''
-    while IFS=$sep read -r r _ b _; do
-      [ "$r" != "$folder" ] || base=$b
+    base='' below=''
+    while IFS=$sep read -r r u b _; do
+      [ "$r" != "$folder" ] || base=$b below=$u
     done <<< "$rows"
-    if [ -n "$base" ] && [ "$base" != "$FORGE_DEFAULT" ]; then
+    if [ -n "$base" ] && [ "$base" != "$FORGE_DEFAULT" ] && [ -n "$below" ] &&
+      ! stack_below_works "$1" "$below" "$folder" "$wt" "$base"; then
+      line="$line, stacked on $base: no $FORGE_PULL to wait for, as $below has no commits of its own there"
+    elif [ -n "$base" ] && [ "$base" != "$FORGE_DEFAULT" ]; then
       forge_newest "$wt" "$base" ||
         die "$folder: $FORGE_NAME could not give the $FORGE_PULL of $base, the branch it is stacked on: $FORGE_WHY"
       line="$line, stacked on $base: ${FORGE_URL:-no $FORGE_PULL yet}"

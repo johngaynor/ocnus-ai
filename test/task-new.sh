@@ -1022,40 +1022,40 @@ case_task_new_writes_up_in_full_a_card_the_quick_path_was_taken_for() {
     fail "the label did not pick the quick path once the card's task had started: $(log_of ABC-4)"
 }
 
-# A research card has no write-up, so it takes no quick path: task new
-# --quick stops before anything is made, says why and what to run, and opens
-# no tab, makes no task and records no start. An option task new does not
-# know, or a second card, is refused before Linear is asked.
-case_task_new_refuses_the_quick_path_for_a_research_card() {
+# --quick wins on a card still typed research: task new takes the quick
+# path, whose step gives the card a type of its own, makes no research task
+# and starts no research step. An option task new does not know, or a
+# second card, is refused before Linear is asked, naming the usage.
+case_task_new_takes_the_quick_path_for_a_card_typed_research() {
   research_demo api
   local out
-  out=$("$E" task new demo ABC-1 --quick 2>&1) && fail "took the quick path for a research card: $out"
-  case $out in *'ABC-1 is a research card'*'Start it with: ocnus task new demo ABC-1.'*) ;; *) fail "did not say why, and what to run: $out" ;; esac
-  [ "$(tab_calls)" = 0 ] || fail "opened a tab"
-  [ ! -e "$RT" ] || fail "made the research card's task: $(ls -A "$RT" 2>&1)"
+  out=$("$E" task new demo ABC-1 --quick 2>&1) || fail "refused the quick path for a card typed research: $out"
+  [ "$(last_task)" = "$(quick_message ABC-1)" ] || fail "the card did not start on the quick path: $(log_of ABC-1)"
+  grep -Eq '  new +done, then quick$' <<< "$(log_of ABC-1)" || fail "the log does not start with quick next: $(log_of ABC-1)"
+  [ ! -e "$RT" ] || fail "made a research task: $(ls -A "$RT" 2>&1)"
   [ "$(worktrees_of "$API")" = 1 ] || fail "made a worktree: $(git -C "$API" worktree list)"
-  ! grep -Eq '  new +done' <<< "$(log_of ABC-1)" || fail "recorded a start: $(log_of ABC-1)"
+  : > "$TMP/herdr-calls.log"
   out=$("$E" task new demo ABC-1 --quik 2>&1) && fail "took an option it does not know: $out"
-  case $out in *'unknown option for task new: --quik'*'ocnus task new <space> <card> [--quick]'*) ;; *) fail "did not name the option and the usage: $out" ;; esac
+  case $out in *'unknown option for task new: --quik'*'ocnus task new <space> <card> [--quick | --research]'*) ;; *) fail "did not name the option and the usage: $out" ;; esac
   out=$("$E" task new demo ABC-1 ABC-2 2>&1) && fail "took two cards: $out"
   case $out in *'task new takes one card'*) ;; *) fail "did not say it takes one card: $out" ;; esac
   [ "$(tab_calls)" = 0 ] || fail "opened a tab"
-  [ "$(curl_count)" = 1 ] || fail "asked Linear $(curl_count) times, not once: $(curl_calls)"
 }
 
-# The quick label of the Flow group stops a plain task new on a research
-# card as --quick does: before anything is made, naming the label and saying
-# to take it off in Linear, with no tab, no task and no start recorded. Once
+# The quick label of the Flow group stops a plain task new on a card still
+# typed research, since the label and the type ask for different paths:
+# before anything is made, naming the label and saying to run it with
+# --research or --quick, with no tab, no task and no start recorded. Once
 # the quick path has been taken for the card, as when it was retyped
-# research after its quick step, the label is set aside, and the card gets
-# the research agent.
+# research after its quick step, the label is set aside, and a plain task
+# new starts it at research.
 case_task_new_refuses_a_research_card_labelled_quick() {
   research_demo api
   linear_answers "$(card_answer ABC-1 'How are orders exported' research '' quick)"
   local out
   out=$("$E" task new demo ABC-1 2>&1) && fail "started a research card labelled quick: $out"
   case $out in
-    *'ABC-1 is a research card'*'quick label of the Flow group'*'Take that label off'*'ocnus task new demo ABC-1.'*'Nothing was changed.'*) ;;
+    *'ABC-1 is typed research'*'quick label of the Flow group'*'--research'*'--quick'*'ocnus task new demo ABC-1 --research.'*'Nothing was changed.'*) ;;
     *) fail "did not name the label, and say what to do: $out" ;;
   esac
   [ "$(tab_calls)" = 0 ] || fail "opened a tab"
@@ -1064,8 +1064,8 @@ case_task_new_refuses_a_research_card_labelled_quick() {
   ! grep -Eq '  new +done' <<< "$(log_of ABC-1)" || fail "recorded a start: $(log_of ABC-1)"
   records_row ABC-1 demo quick failed ''
   out=$("$E" task new demo ABC-1 2>&1) || fail "refused a research card whose quick path was taken: $out"
-  [ "$(new_row ABC-1 summary)" = "Took the research path, since the card is typed research." ] ||
-    fail "did not take the research path once the label was set aside: $(new_row ABC-1 summary)"
+  [ "$(new_row ABC-1 summary)" = "Took the research step first, since the card is typed research." ] ||
+    fail "did not start at research once the label was set aside: $(new_row ABC-1 summary)"
 }
 
 # task new --quick starts only with sdlc-quick linked, and says what to run,

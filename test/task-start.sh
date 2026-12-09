@@ -171,6 +171,47 @@ case_task_start_starts_a_card_whose_run_ended_elsewhere() {
     fail "the hand-off after the start did not bring the attachment up to date: $(cat "$TMP/linear/attachment-ABC-1.json") $out"
 }
 
+# A card or slice mac-b approved, which mac-b holds from its approval with an
+# empty log (b_approval), is mac-b's to start: task start here stops before
+# it makes anything, says that mac-b approved it, and makes no task, branch
+# or tab, records no row and writes nothing in Linear. Before this card,
+# task start told you to hand the card over on mac-b, which task handover
+# refuses for a card approved and not started.
+case_task_start_stops_at_a_card_another_machine_approved() {
+  task_demo api
+  local out
+  printf 'step: define\nstatus: done\nnext: plan\nsummary: Done.\n' | LINEAR_API_KEY='' "$E" task handoff demo ABC-9 >/dev/null ||
+    fail "could not make the hand-off store"
+  held_by_b ABC-1
+  b_approval > "$TMP/linear/attachment-ABC-1.json"
+  out=$("$E" task start demo ABC-1 2>&1) && fail "task start exited zero for a card mac-b approved: $out"
+  case $out in *"ABC-1 was not started: $(approved_says ABC-1) Nothing was made.") ;; *) fail "did not say mac-b approved the card: $out" ;; esac
+  [ ! -e "$T/abc-1-x" ] && ! has_branch "$API" feat/abc-1-x || fail "made the task or its branch"
+  [ "$(tab_calls)" = 0 ] || fail "asked Herdr for a tab: $(cat "$TMP/herdr-calls.log")"
+  [ "$(abc1_rows)" = '' ] || fail "recorded a row of ABC-1's: $(abc1_rows)"
+  [ -z "$(attachments_sent)" ] || fail "wrote in Linear: $(attachments_sent)"
+  [ "$(cat "$TMP/linear/attachment-ABC-1.json")" = "$(b_approval)" ] || fail "changed mac-b's attachment: $(cat "$TMP/linear/attachment-ABC-1.json")"
+}
+
+# A card mac-a holds from its approval, with an empty log, as its approval
+# holds a sub-issue (holder_approve), is mac-a's to start: task start on
+# mac-a makes its task, and its start row brings the attachment up to date,
+# held by mac-a at the start with mac-a's log, the start row alone.
+case_task_start_starts_a_card_it_holds_from_its_approval() {
+  task_demo api
+  local out
+  printf 'step: define\nstatus: done\nnext: plan\nsummary: Done.\n' | LINEAR_API_KEY='' "$E" task handoff demo ABC-9 >/dev/null ||
+    fail "could not make the hand-off store"
+  held_by_b ABC-1
+  b_approval | jq -c '.machine = "mac-a"' > "$TMP/linear/attachment-ABC-1.json"
+  out=$("$E" task start demo ABC-1 2>&1) || fail "task start exited non-zero for a card mac-a holds: $out"
+  [ "$(branch_of "$T/abc-1-x/api")" = feat/abc-1-x ] || fail "did not make the task: $out"
+  [ "$(abc1_rows)" = 'start done refresh' ] || fail "did not record the start alone: $(abc1_rows)"
+  [ "$(jq -c '[.machine, .released, .step, .next, (.log | fromjson | map(.origin + " " + .step))]' "$TMP/linear/attachment-ABC-1.json")" = \
+    '["mac-a",false,"start","refresh",["mac-a start"]]' ] ||
+    fail "Linear does not have the card held by mac-a at its start, with its log: $(cat "$TMP/linear/attachment-ABC-1.json") $out"
+}
+
 case_task_start_leaves_the_main_checkout_alone() {
   task_demo api
   git -C "$API" checkout -q -b wip

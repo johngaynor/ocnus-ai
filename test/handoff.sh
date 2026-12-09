@@ -495,6 +495,91 @@ reason: gh is not signed in, so nothing was pushed. Run: gh auth login' \
     'pr         failed' '    reason: gh is not signed in, so nothing was pushed. Run: gh auth login'
 }
 
+# The pr step of a slice stacked on a slice below whose merge is not
+# recorded, whose pull request below is not open yet, records a wait: pr
+# waiting, with a summary alone, which is no question. It is printed back
+# and kept as it is. A wait is refused, saying why and recording nothing,
+# for another step, without its summary or with a question, for a card that
+# is not stacked, and for one whose slice below has merged. The slice below
+# has its task on this machine, as one that can still open its pull request
+# has.
+case_handoff_records_a_wait_for_the_pull_request_below() {
+  demo
+  local out wait='step: pr
+status: waiting
+summary: The pull request of ABC-121, the slice below, is not open yet, so nothing was pushed.'
+  refused "$wait" "ABC-122 is not stacked on a slice below whose merge is not recorded, so its pr step has no pull request below to wait for"
+  stack_recorded demo ABC-121 ABC-120 api feat/abc-120-first
+  refused "$wait" "ABC-122 is not stacked on a slice below whose merge is not recorded, so its pr step has no pull request below to wait for"
+  stack_recorded demo ABC-122 ABC-121 api feat/abc-121-first
+  mkdir -p "$P/demo/tasks/abc-121-first"
+  refused 'step: build
+status: waiting
+summary: Waits.' 'waiting is for the pr step alone'
+  refused 'step: pr
+status: waiting' "a hand-off with status waiting needs a 'summary:' line"
+  refused "$wait
+question: Open it?" "a hand-off with status waiting has no 'question:' line"
+  refused 'step: pr
+status: paused
+summary: Waits.' 'Use done, needs-human, waiting, answered or failed.'
+  out=$(hand "$wait") || fail "task handoff refused the wait: $out"
+  [ "$out" = "$wait" ] || fail "did not print the wait back: $out"
+  [ "$(q "select step || '|' || status || '|' || coalesce(next, '') || '|' || summary || '|' || coalesce(question, '') from handoffs")" = \
+    'pr|waiting||The pull request of ABC-121, the slice below, is not open yet, so nothing was pushed.|' ] ||
+    fail "wrong row: $(q 'select * from handoffs')"
+  put_for ABC-121 2026-01-01T12:00:00Z pr done merged
+  out=$(hand "$wait" 2>&1) && fail "recorded a wait once the slice below had merged: $out"
+  case $out in *'ABC-122 is not stacked on a slice below whose merge is not recorded'*) ;;
+    *) fail "did not say the slice below has merged: $out" ;; esac
+  [ "$(q "select count(*) from handoffs where card = 'ABC-122'")" = 1 ] || fail "recorded a refused wait: $(q 'select * from handoffs')"
+}
+
+# A wait is refused, recording nothing, when the slice below can no longer
+# open its pull request, so that the pr step asks the human instead of
+# waiting for ever: when the slice below has no task on this machine, and
+# when its latest hand-off is failed, which is named first when both are so.
+# The refusal names the slice below and which of the two it is, and says to
+# ask the human. The slice below with its task again, and its latest
+# hand-off no longer failed, the wait is recorded. Once the slice below has
+# merged, its task gone as `task finish` removes it, the wait is refused as
+# for a slice below that has merged, not for its task.
+case_handoff_refuses_a_wait_on_a_slice_below_that_cannot_open_its_pull_request() {
+  demo
+  local out ask='Ask the human what to do instead, as sdlc-pr says. Nothing was recorded.' wait='step: pr
+status: waiting
+summary: The pull request of ABC-121, the slice below, is not open yet, so nothing was pushed.'
+  stack_recorded demo ABC-122 ABC-121 api feat/abc-121-first
+  refused "$wait" "ABC-122 does not wait for the pull request below: ABC-121, the slice below it, has no task on this machine, so its pull request may never open. $ask"
+  # A plain file in the task's place is no task.
+  mkdir -p "$P/demo/tasks"
+  : > "$P/demo/tasks/abc-121-first"
+  refused "$wait" 'ABC-121, the slice below it, has no task on this machine'
+  rm -f "$P/demo/tasks/abc-121-first"
+  mkdir -p "$P/demo/tasks/abc-121-first"
+  out=$(hand "$wait") || fail "task handoff refused the wait once the slice below had its task: $out"
+  put_for ABC-121 2026-01-01T12:00:00Z review failed
+  out=$(hand "$wait" 2>&1) && fail "recorded a wait on a slice below whose latest hand-off is failed: $out"
+  case $out in
+    *"ABC-122 does not wait for the pull request below: ABC-121, the slice below it, has failed (see: ocnus task log demo ABC-121), so its pull request may never open. $ask"*) ;;
+    *) fail "did not say the slice below has failed and to ask the human: $out" ;;
+  esac
+  rm -rf "$P/demo/tasks/abc-121-first"
+  out=$(hand "$wait" 2>&1) && fail "recorded a wait on a slice below that failed and has no task: $out"
+  case $out in *'ABC-121, the slice below it, has failed'*) ;;
+    *) fail "did not name the failed hand-off first: $out" ;; esac
+  [ "$(q "select count(*) from handoffs where card = 'ABC-122'")" = 1 ] || fail "recorded a refused wait: $(q 'select * from handoffs')"
+  mkdir -p "$P/demo/tasks/abc-121-first"
+  put_for ABC-121 2026-01-01T12:05:00Z review answered '' 'build again'
+  out=$(hand "$wait") || fail "task handoff refused the wait once the slice below's latest hand-off was not failed: $out"
+  [ "$(q "select count(*) from handoffs where card = 'ABC-122'")" = 2 ] || fail "did not record the wait: $(q 'select * from handoffs')"
+  rm -rf "$P/demo/tasks/abc-121-first"
+  put_for ABC-121 2026-01-01T13:00:00Z pr done merged
+  out=$(hand "$wait" 2>&1) && fail "recorded a wait once the slice below had merged: $out"
+  case $out in *'ABC-122 is not stacked on a slice below whose merge is not recorded'*) ;;
+    *) fail "did not refuse the wait as for a slice below that has merged: $out" ;; esac
+}
+
 # The review step's done block carries the risk tier it set from the files
 # the change touches, high, normal or low, with pr next or build next. It is
 # recorded in its own column, printed back after the summary and the flags,
@@ -711,17 +796,166 @@ status: failed
 reason: Not merged.' 'merged'
 }
 
-# research is a research card's one step, and its done hand-off ends the
-# card, so it names merged next: any other step is refused, saying so.
-case_handoff_refuses_research_done_but_for_merged() {
+# No step hands a card on to research: a card is researched only when task
+# new starts it so, before its run starts. A block that names research next
+# is refused from every step, saying so, with nothing recorded.
+case_handoff_refuses_research_as_next() {
+  demo
+  local step
+  for step in define plan breakdown research quick refresh build review pr; do
+    refused "step: $step
+status: done
+next: research
+summary: Look into it first." 'no step hands a card on to research'
+  done
+}
+
+# Only a card task new started at research has a research step: a research
+# block of any status is refused, saying how a card is researched, with no
+# store, for a card with no new row, and for one task new started at define.
+# Once task new starts it again at research, the block is taken.
+case_handoff_refuses_research_for_a_card_not_started_there() {
+  demo
+  local block='step: research
+status: needs-human
+question: Which of the things should the card do?
+options: all of them | some of them, by number | none of them | look further'
+  refused "$block" 'ABC-122 was not started at the research step'
+  researched ABC-121
+  out=$(hand "$block" 2>&1) && fail "took a research block for a card with no new row: $out"
+  case $out in *'ABC-122 was not started at the research step'*'--research'*) ;; *) fail "did not say how a card is researched: $out" ;; esac
+  q "insert into handoffs (at, space, card, step, status, next)
+    values ('$(date -u +%Y-%m-%dT%H:%M:%SZ)', 'demo', 'ABC-122', 'new', 'done', 'define');"
+  out=$(hand 'step: research
+status: failed
+reason: Stopped.' 2>&1) && fail "took a research block for a card started at define: $out"
+  case $out in *'ABC-122 was not started at the research step'*) ;; *) fail "did not say the card was not started at research: $out" ;; esac
+  [ "$(q "select count(*) from handoffs where card = 'ABC-122'")" = 1 ] || fail "recorded a research block: $(q "select step, status from handoffs")"
+  researched
+  out=$(hand "$block" 2>&1) || fail "task handoff refused a research block for a card started there: $out"
+}
+
+# research hands on to define once the human has chosen which things to do,
+# or to merged when they chose none: any other step that can come next is
+# refused, saying what to write, with nothing recorded.
+case_handoff_takes_research_on_to_define_or_merged() {
   demo
   local next
-  for next in define plan breakdown start refresh build review pr research; do
+  for next in plan breakdown start refresh build review pr quick; do
     refused "step: research
 status: done
 next: $next
-summary: Answered the question." "'next: merged'"
+summary: Answered the question." "write 'next: define' or 'next: merged', not 'next: $next'"
   done
+  research_answered
+  out=$(hand 'step: research
+status: done
+next: define
+summary: Answered the question. The human approved 1 and 3.' 2>&1) ||
+    fail "task handoff refused research done with next: define after the human's answer: $out"
+  [ "$(q "select step || ' ' || status || ' ' || coalesce(next, '-') from handoffs where card = 'ABC-122' order by id")" = 'new done research
+research answered -
+research done define' ] || fail "wrong rows: $(q 'select step, status, next from handoffs order by id')"
+}
+
+# The research step always asks the human which of the things it found to
+# do, whatever the breakdown approval says, so research done is recorded only
+# right after their answer, with define next or merged next: before any
+# question, and after a question not yet answered, it is refused, saying
+# so, with the approval off too.
+case_handoff_takes_research_done_only_after_the_humans_answer() {
+  demo
+  approval_off
+  local n block next
+  researched
+  for next in merged define; do
+    block="step: research
+status: done
+next: $next
+summary: Answered the question."
+    out=$(hand "$block" 2>&1) && fail "took research done with next: $next and no question asked: $out"
+    case $out in *'always asks the human'*'research answered'*) ;; *) fail "did not say the human is asked first: $out" ;; esac
+  done
+  hand 'step: research
+status: needs-human
+question: Which of the things should the card do?
+options: all of them | some of them, by number | none of them | look further' >/dev/null 2>&1 ||
+    fail "task handoff refused the research question"
+  n=$(rows)
+  out=$(hand "$block" 2>&1) && fail "took research done with its question unanswered: $out"
+  [ "$(rows)" = "$n" ] || fail "recorded a refused research done: $(rows) rows, not $n"
+  hand 'step: research
+status: answered
+answer: none of them' >/dev/null && hand "$block" >/dev/null 2>&1 ||
+    fail "task handoff refused research done right after the human's answer"
+}
+
+# At the breakdown approval of a researched card, the human can send it back
+# to research: once breakdown has asked and recorded their answer, the
+# research step asks again, records their new answer and hands on to define,
+# and define, plan and breakdown follow as before, asking for approval again.
+case_handoff_takes_research_again_after_the_breakdown_approval() {
+  demo
+  local block out
+  research_answered
+  for block in 'step: research
+status: done
+next: define
+summary: Answered the question. The human approved 1.' 'step: define
+status: done
+next: plan
+summary: Wrote the Specification.' 'step: plan
+status: done
+next: breakdown
+summary: Wrote the Plan.' 'step: breakdown
+status: needs-human
+question: Approve ABC-122 as specified, planned and broken down, and start its build phase?
+options: approve | change breakdown | change plan | change specification | change research' 'step: breakdown
+status: answered
+answer: change research: look at the cache too' 'step: research
+status: needs-human
+question: Which of the things worth doing on ABC-122 should the card do?
+options: all of them | some of them, by number | none of them | look further' 'step: research
+status: answered
+answer: 1 and 2' 'step: research
+status: done
+next: define
+summary: Looked at the cache too. The human approved 1 and 2.' 'step: define
+status: done
+next: plan
+summary: Rewrote the Specification.' 'step: plan
+status: done
+next: breakdown
+summary: Rewrote the Plan.'; do
+    out=$(hand "$block" 2>&1) || { fail "task handoff refused a step of the card sent back to research: $out"$'\n'"$block"; return; }
+  done
+  [ "$(q "select group_concat(step || ' ' || status, ', ') from (select step, status from handoffs where card = 'ABC-122' order by id)")" = \
+    'new done, research answered, research done, define done, plan done, breakdown needs-human, breakdown answered, research needs-human, research answered, research done, define done, plan done' ] ||
+    fail "wrong rows: $(q "select step, status from handoffs where card = 'ABC-122' order by id")"
+}
+
+# A card task new started at define has no research to go back to: after its
+# breakdown approval's answer, a research block is refused, saying how a card
+# is researched, with nothing recorded.
+case_handoff_refuses_research_after_the_approval_of_a_card_not_researched() {
+  demo
+  local n step next status at
+  researched ABC-121
+  at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  q "insert into handoffs (at, space, card, step, status, next) values ('$at', 'demo', 'ABC-122', 'new', 'done', 'define');"
+  for step in 'define done plan' 'plan done breakdown' 'breakdown needs-human -' 'breakdown answered -'; do
+    read -r step status next <<<"$step"
+    [ "$next" != - ] || next=''
+    q "insert into handoffs (at, space, card, step, status, next) values ('$at', 'demo', 'ABC-122', '$step', '$status', nullif('$next', ''));"
+  done
+  n=$(rows)
+  out=$(hand 'step: research
+status: needs-human
+question: Which of the things worth doing on ABC-122 should the card do?
+options: all of them | some of them, by number | none of them | look further' 2>&1) &&
+    fail "took a research block after the approval of a card started at define: $out"
+  case $out in *'ABC-122 was not started at the research step'*'--research'*) ;; *) fail "did not say how a card is researched: $out" ;; esac
+  [ "$(rows)" = "$n" ] || fail "recorded a research block: $(rows) rows, not $n"
 }
 
 # The line that names the step was called phase. A block that still has one,
@@ -1124,4 +1358,156 @@ case_handoff_uploads_git_lfs_objects_before_the_wip_ref() {
     fail "did not upload the commit's Git LFS objects with git lfs push: $(cat "$TMP/git-lfs-calls.log" 2>&1)"
   grep -qx "wip ref then: $(git -C "$WT" rev-parse HEAD~1)" "$TMP/git-lfs-calls.log" ||
     fail "did not upload the Git LFS objects before it moved the wip ref: $(cat "$TMP/git-lfs-calls.log" 2>&1)"
+}
+
+# --- the approval holds the card's sub-issues --------------------------------
+
+# The sub-issues of ABC-122 that the stand-in Linear of holder_demo has:
+# ABC-123 and ABC-124, open with no attachment, ABC-125, canceled, and
+# ABC-126, which mac-b holds as b_approval has it.
+four_slices() {
+  sliced_card_answer ABC-122 '{"ABC-123":"Backlog","ABC-124":"Backlog","ABC-125":"Canceled","ABC-126":"Backlog"}' \
+    > "$TMP/linear/card.json"
+  b_approval > "$TMP/linear/attachment-ABC-126.json"
+}
+# Have the stand-in Linear answer the approval's move from its $1th call on:
+# its question, for ABC-122 in Backlog with the sub-issues $2, a JSON list
+# of move_card's, then a change to Todo for each of the $3 cards that move.
+#   approval_moves <its first call> <the sub-issues> <how many move>
+approval_moves() {
+  local n=$1 i=0
+  move_answer ABC-122 Backlog '' "$2" > "$TMP/linear/$n.json"
+  while [ "$i" -lt "$3" ]; do
+    i=$((i + 1))
+    moved_answer Todo > "$TMP/linear/$((n + i)).json"
+  done
+}
+# The metadata of the attachment the stand-in Linear keeps for the card $1,
+# as JSON, or nothing.
+held_of() { cat "$TMP/linear/attachment-$1.json" 2>/dev/null; }
+# The flags of ABC-122's approval, as task log shows them under it.
+approval_flags() { q "select coalesce(flags, '') from handoffs where card = 'ABC-122' and step = 'breakdown'"; }
+
+# Breakdown's approval on mac-a holds each open sub-issue of ABC-122 for
+# mac-a in Linear, at the approval, with no repos and an empty log, before
+# any of them moves to Todo, so that none is in Todo with no machine holding
+# it. The canceled one is not written, nor is one that another machine holds
+# already, which a note names, as the approval's flags do. ABC-122 itself is
+# held by mac-a at the approval, as at any hand-off. Before this card, a
+# sub-issue had no attachment until it started.
+case_handoff_holds_each_open_sub_issue_at_the_approval() {
+  holder_demo
+  local out card last_write first_change
+  four_slices
+  # Calls 1 to 4 read the sub-issues and their attachments and write two.
+  approval_moves 5 "[$(move_card ABC-123 Backlog),$(move_card ABC-124 Backlog),$(move_card ABC-125 Canceled),$(move_card ABC-126 Backlog)]" 4
+  out=$(hand "$APPROVE_BLOCK" 2>"$TMP/err") || fail "the approval exited non-zero: $(cat "$TMP/err")"
+  [ "$out" = "$APPROVE_BLOCK" ] || fail "did not print the block alone: $out"
+  for card in ABC-123 ABC-124; do
+    [ "$(jq -c '[.machine, .released, .step, .status, .next, .repos, .log]' <<< "$(held_of "$card")")" = \
+      '["mac-a",false,"breakdown","done","start",[],"[]"]' ] ||
+      fail "Linear does not have $card held by mac-a at the approval: $(held_of "$card")"
+  done
+  [ "$(attachments_sent | jq -r '.issueId + " " + .title + " " + .subtitle' | sed -n 1,2p)" = \
+    'ABC-123 ocnus: held by mac-a breakdown done, then start
+ABC-124 ocnus: held by mac-a breakdown done, then start' ] ||
+    fail "did not write each open sub-issue's attachment as held by mac-a at the approval: $(attachments_sent)"
+  [ -z "$(held_of ABC-125)" ] || fail "wrote the canceled sub-issue's attachment: $(held_of ABC-125)"
+  [ "$(held_of ABC-126)" = "$(b_approval)" ] || fail "changed the attachment mac-b wrote: $(held_of ABC-126)"
+  [ "$(attachments_sent | jq -r .issueId | paste -sd ' ' -)" = 'ABC-123 ABC-124 ABC-122' ] ||
+    fail "did not write the open sub-issues', then the card's, alone: $(attachments_sent)"
+  last_write=$(grep -n attachmentCreate "$TMP/curl-calls.log" | sed -n 2p | cut -d: -f1)
+  first_change=$(grep -n issueUpdate "$TMP/curl-calls.log" | head -n 1 | cut -d: -f1)
+  [ -n "$first_change" ] && [ "${last_write:-999}" -lt "$first_change" ] ||
+    fail "did not hold the sub-issues before the move: $(curl_calls)"
+  [ "$(changes_sent | grep -c '')" = 4 ] || fail "did not move the card and its three open sub-issues: $(changes_sent)"
+  [ "$(jq -c '[.machine, .released, .step, .status, .next]' <<< "$(held)")" = '["mac-a",false,"breakdown","done","start"]' ] ||
+    fail "Linear does not have ABC-122 held by mac-a at the approval: $(held)"
+  case $(cat "$TMP/err") in
+    *'note      ABC-126 was not held for mac-a in Linear: mac-b holds it there, so its attachment was left as it is'*) ;;
+    *) fail "did not note that mac-b holds ABC-126: $(cat "$TMP/err")" ;;
+  esac
+  [ "$(approval_flags)" = 'ABC-126 was not held for mac-a in Linear: mac-b holds it there, so its attachment was left as it is' ] ||
+    fail "the approval's flags do not name the sub-issue mac-b holds: $(approval_flags)"
+}
+
+# A quick card's approval, quick done with start next, holds the card for
+# mac-a in Linear, as any hand-off does, and asks Linear nothing of
+# sub-issues: a quick card has none.
+case_handoff_holds_a_quick_card_at_its_approval() {
+  holder_demo
+  local out
+  put 2026-01-01T10:00:00Z quick needs-human
+  put 2026-01-01T10:05:00Z quick answered '' 'approve'
+  out=$(hand 'step: quick
+status: done
+next: start
+summary: Approved on the quick path.' 2>"$TMP/err") || fail "the approval exited non-zero: $(cat "$TMP/err")"
+  [ "$(jq -c '[.machine, .released, .step, .status, .next]' <<< "$(held)")" = '["mac-a",false,"quick","done","start"]' ] ||
+    fail "Linear does not have ABC-122 held by mac-a at its approval: $(held)"
+  [ "$(attachments_sent | jq -r .issueId | paste -sd ' ' -)" = ABC-122 ] ||
+    fail "wrote an attachment but the card's: $(attachments_sent)"
+  ! grep -qF 'comments(' "$TMP/curl-calls.log" || fail "asked Linear for the card's sub-issues: $(curl_calls)"
+}
+
+# On a machine with no name, or no key, the approval asks Linear only what
+# its move asks, and writes no attachment, so the approval's own cases, in
+# test/handoff-approval.sh, which count every question, hold as they were.
+case_handoff_approval_holds_nothing_without_a_name_or_a_key() {
+  holder_demo
+  four_slices
+  rm -f "$HOME/.config/ocnus/machine"
+  approval_moves 1 "[$(move_card ABC-123 Backlog)]" 2
+  hand "$APPROVE_BLOCK" >/dev/null 2>"$TMP/err" || fail "the approval with no name exited non-zero: $(cat "$TMP/err")"
+  [ "$(curl_count)" = 3 ] || fail "asked Linear more than the move's questions with no name: $(curl_calls)"
+  [ -z "$(attachments_sent)" ] || fail "wrote an attachment with no name: $(attachments_sent)"
+  ! grep -qF 'comments(' "$TMP/curl-calls.log" || fail "asked Linear for the card's sub-issues with no name: $(curl_calls)"
+  machine_named mac-a
+  rm -f "$TMP/curl-calls.log"; linear_afresh
+  ( unset LINEAR_API_KEY; hand "$APPROVE_BLOCK" >/dev/null 2>&1 ) || fail "the approval with no key exited non-zero"
+  [ "$(curl_count)" = 0 ] || fail "asked Linear with no key: $(curl_calls)"
+  [ "$(q "select count(*) from handoffs where card = 'ABC-122' and step = 'breakdown'")" = 2 ] ||
+    fail "did not record each approval: $(q 'select step, status from handoffs')"
+}
+
+# When Linear cannot be asked for the card's sub-issues, the approval is
+# recorded and the cards are moved all the same, and a note says that
+# ABC-122's sub-issues were not held, as the approval's flags do. When
+# Linear refuses one sub-issue's write, the others are written, and the note
+# names that one alone. A sub-issue left so starts on any machine, as one
+# with no attachment does (test/task-chain.sh).
+case_handoff_approval_notes_each_sub_issue_it_could_not_hold() {
+  holder_demo
+  local subs
+  subs="[$(move_card ABC-123 Backlog),$(move_card ABC-124 Backlog)]"
+  sliced_card_answer ABC-122 '{"ABC-123":"Backlog","ABC-124":"Backlog"}' > "$TMP/linear/card.json"
+  echo '{"errors":[{"message":"Linear is down for maintenance"}]}' > "$TMP/linear/1.json"
+  approval_moves 2 "$subs" 3
+  hand "$APPROVE_BLOCK" >/dev/null 2>"$TMP/err" || fail "the approval exited non-zero when Linear could not be read: $(cat "$TMP/err")"
+  case $(cat "$TMP/err") in
+    *"note      ABC-122's sub-issues, if it has any, were not held for mac-a in Linear: Linear could not be asked for them: Linear answered with an error: Linear is down for maintenance"*) ;;
+    *) fail "did not note that ABC-122's sub-issues were not held: $(cat "$TMP/err")" ;;
+  esac
+  [ "$(approval_flags)" = "ABC-122's sub-issues, if it has any, were not held for mac-a in Linear: Linear could not be asked for them: Linear answered with an error: Linear is down for maintenance" ] ||
+    fail "the approval's flags do not say the sub-issues were not held: $(approval_flags)"
+  [ "$(changes_sent | grep -c '')" = 3 ] || fail "did not move the card and its sub-issues: $(changes_sent)"
+  [ -z "$(held_of ABC-123)$(held_of ABC-124)" ] || fail "held a sub-issue it could not read: $(attachments_sent)"
+  # Again, with the write of ABC-123 refused.
+  q "delete from handoffs where card = 'ABC-122'"
+  rm -f "$TMP/linear/"[0-9]*.json "$TMP/curl-calls.log"; linear_afresh
+  echo '{"errors":[{"message":"Linear refused the write"}]}' > "$TMP/linear/3.json"
+  approval_moves 5 "$subs" 3
+  hand "$APPROVE_BLOCK" >/dev/null 2>"$TMP/err" || fail "the approval exited non-zero when a write was refused: $(cat "$TMP/err")"
+  case $(cat "$TMP/err") in
+    *'note      ABC-123 was not held for mac-a in Linear: its attachment could not be written: Linear answered with an error: Linear refused the write'*) ;;
+    *) fail "did not note that ABC-123 was not held: $(cat "$TMP/err")" ;;
+  esac
+  [ "$(approval_flags)" = 'ABC-123 was not held for mac-a in Linear: its attachment could not be written: Linear answered with an error: Linear refused the write' ] ||
+    fail "the approval's flags do not name ABC-123 alone: $(approval_flags)"
+  [ -z "$(held_of ABC-123)" ] || fail "the stand-in kept a write it refused: $(held_of ABC-123)"
+  [ "$(jq -c '[.machine, .step, .next]' <<< "$(held_of ABC-124)")" = '["mac-a","breakdown","start"]' ] ||
+    fail "did not hold ABC-124 once ABC-123's write was refused: $(held_of ABC-124)"
+  [ "$(changes_sent | grep -c '')" = 3 ] || fail "did not move the card and its sub-issues: $(changes_sent)"
+  "$E" task log demo ABC-122 > "$TMP/log" 2>&1 || fail "task log exited non-zero: $(cat "$TMP/log")"
+  grep -qF 'ABC-123 was not held for mac-a in Linear' "$TMP/log" || fail "task log does not show ABC-123 was not held: $(cat "$TMP/log")"
 }
