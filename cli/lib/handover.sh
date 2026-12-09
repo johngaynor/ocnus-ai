@@ -22,7 +22,13 @@
 # as one the pr step pushed, and a ref outside refs/heads/ is none of
 # theirs. Once the pr step has pushed the branch, as once the card waits on
 # its merge, origin has its commits there, and the wip ref holds only those
-# made since. A card that has ended, one approved but not started yet, and
+# made since. Each push and delete of a wip ref skips the repo's pre-push
+# hook (wip_push, wip_drop): the ref is ocnus's own, and a hook that fails,
+# as one that runs the tests of a build that is part-done, would keep the
+# commits from origin. No wip ref outlives its task: a handover with nothing
+# to push deletes one an earlier hand-off left, a pickup deletes each, and
+# task finish and task close --task delete it once they remove the task
+# (wip_clear). A card that has ended, one approved but not started yet, and
 # a card in a stack of slices are refused.
 #
 # `task handover <space> <card>` checks everything before it changes
@@ -44,8 +50,9 @@
 # task is checked again too, as the agent may have left a change in it. Then
 # it pushes each worktree's commits that origin lacks, in its default
 # branch or in the card's branch where origin has it, to
-# refs/ocnus/wip/<branch> on origin, writes the attachment as released by
-# this machine, with each repo of the task and the card's whole log, reads
+# refs/ocnus/wip/<branch> on origin, or deletes the wip ref an earlier
+# hand-off left for a worktree with none, writes the attachment as released
+# by this machine, with each repo of the task and the card's whole log, reads
 # it back, and records a row of the card's own here, its step handover, done
 # with no next, which says where the card went. As the card's latest row, it
 # takes the card out of everything here that goes by the latest row: ocnus's
@@ -110,9 +117,16 @@
 # and made, before Linear is written, as a researched card's is, and the wip
 # refs are deleted from origin only once the card is held here and its
 # hand-offs are imported, so that a pickup that stops before then leaves
-# the work on origin. A wip ref moved or deleted by hand since is left
-# alone, and the commit handed over is taken from wherever origin still has
-# it, by its hash: only one origin has nowhere stops the pickup, saying how
+# the work on origin: each one it took a commit from, and one a repo whose
+# entry says it has none may have still, as one the handover could not
+# delete (wip_clear). For a card taken, or picked up again here after a
+# pickup stopped part way, that one goes only when the task's branch or the
+# default branch here has its commit: such a card's attachment may be
+# older than its wip ref, as when the last hand-off on the machine it came
+# from pushed but could not write Linear. A wip ref moved or deleted by
+# hand since is left alone, and the commit handed over is taken from
+# wherever origin still has it, by its hash: only one origin has nowhere
+# stops the pickup, saying how
 # to push it back from the machine the card came from, which may have it
 # still. Where the handover found no branch of the card's name
 # on origin, none is pushed under that name and none gets an upstream, so
@@ -285,7 +299,8 @@ handover_stacked() {
 # origin, else 0: commits its default branch lacks, or where origin has its
 # branch, commits that branch lacks, and in HANDOVER_WIPS, the commit
 # origin's refs/ocnus/wip/<branch> is at, as an earlier hand-off pushed it
-# (holder_sync, in linear-holder.sh), or nothing. When the card cannot be
+# (holder_sync, in linear-holder.sh), or nothing. A wip ref at a commit
+# this branch never had (wip_ours) stops the handover. When the card cannot be
 # handed over, it fails, saying why in HANDOVER_WHY, each problem of each
 # worktree named. It changes nothing, and asks origin only with ls-remote.
 #   handover_build_check <space> <the space's folder> <card ID, in upper case>
@@ -361,6 +376,11 @@ handover_build_check() {
           ! git -C "$repo" merge-base --is-ancestor "$head" "$onorigin" 2>/dev/null; then
         problems=$problems"  ${f##*/}: origin's branch $branch has commits it does not have, so its work and origin's do not travel as one: bring them in, with git pull, then run this again"$'\n'
       fi
+      # A wip ref a take left, at a commit this branch never had, holds
+      # commits nothing here does, which a push or a delete would lose.
+      if ! wip_ours "$f" "$branch" "$wip" "$head"; then
+        problems=$problems"  ${f##*/}: origin's refs/ocnus/wip/$branch is at $wip, a commit $branch here never had, as one a take left from the machine the card came from, so a handover would lose it. Look at it with: git -C $repo fetch origin refs/ocnus/wip/$branch, then git -C $repo log FETCH_HEAD. Once it holds nothing you need, delete it with: git -C $repo push --no-verify origin :refs/ocnus/wip/$branch, then run this again"$'\n'
+      fi
     fi
     HANDOVER_WTS+=("$f") HANDOVER_REPOS+=("$repo") HANDOVER_HEADS+=("$head") HANDOVER_WIPS+=("$wip")
     if [ -n "$onorigin" ]; then
@@ -394,6 +414,23 @@ handover_build_check() {
   HANDOVER_TASK=$tdir
 }
 
+# Whether origin's refs/ocnus/wip/<branch>, the branch $2, at the commit $3
+# as ls-remote found it, holds nothing but what the worktree $1 has had of
+# the branch, so that a push may go over it and a delete may drop it: there
+# is none, it is at a commit the branch's reflog here has, as each one this
+# machine pushed is, or the worktree's HEAD, $4, has its commit. One that a
+# take left, at a commit only the machine the card came from had (the
+# pickup's wip_clear), is none of these, and a push over it or a delete
+# would lose that commit.
+#   wip_ours <worktree> <branch> <origin's commit there, or ''> <the worktree's HEAD>
+wip_ours() {
+  local seen=''
+  [ -n "$3" ] || return 0
+  ! git -C "$1" merge-base --is-ancestor "$3" "$4" 2>/dev/null || return 0
+  seen=$(git -C "$1" reflog show --format=%H "refs/heads/$2" 2>/dev/null) || seen=''
+  grep -qxF "$3" <<< "$seen"
+}
+
 # Push the commit $4, the HEAD of the worktree $1 on the branch $2, to
 # refs/ocnus/wip/<branch> on origin, where it was at the commit $3, or was
 # not there when $3 is empty, as ls-remote found it. The wip ref is ocnus's
@@ -402,19 +439,88 @@ handover_build_check() {
 # since an earlier push and refuses when the ref has moved since: then it
 # fails, git saying why on stderr. task_handover pushes with it, and
 # holder_sync at each hand-off of a card in its build phase
-# (linear-holder.sh).
+# (linear-holder.sh). It skips the repo's pre-push hook, with --no-verify:
+# the hook is there for the repo's branches, and one that fails, as one
+# that runs the tests of a build that is part-done, would keep the commits
+# from origin, so that a take made the task without them. What Git LFS's
+# pre-push hook does it does first, as that hook would have (wip_lfs).
 #   wip_push <worktree> <branch> <origin's commit there, or ''> <the commit to push>
 wip_push() {
-  git -C "$1" push -q --force-with-lease="refs/ocnus/wip/$2:$3" origin "$4:refs/ocnus/wip/$2"
+  wip_lfs "$1" "$4" || return 1
+  git -C "$1" push -q --no-verify --force-with-lease="refs/ocnus/wip/$2:$3" origin "$4:refs/ocnus/wip/$2"
+}
+
+# Upload to origin's Git LFS, through the worktree $1, the objects of the
+# commit $2 and of those before it that origin lacks, with git lfs push,
+# when git-lfs is installed and the commit's tree has files in Git LFS.
+# Git LFS's pre-push hook does it at a push, and wip_push skips that hook,
+# so without it a pickup's checkout of the commit could not download them,
+# and a take from a machine that is lost would lose them. A repo with no
+# files in Git LFS, or a machine with no git-lfs, uploads nothing. It
+# fails, git-lfs saying why on stderr, when the upload fails.
+#   wip_lfs <worktree> <the commit to push>
+wip_lfs() {
+  local files=''
+  git -C "$1" lfs version >/dev/null 2>&1 || return 0
+  files=$(git -C "$1" lfs ls-files -n "$2" 2>/dev/null) || files=''
+  [ -n "$files" ] || return 0
+  git -C "$1" lfs push origin "$2"
 }
 
 # Delete refs/ocnus/wip/<branch>, the branch $2, from origin, through the
-# worktree $1, while it is still at the commit $3: a wip ref that origin's
-# branches have every commit of, as once the pr step has pushed the card's
-# branch, holds nothing of its own.
-#   wip_drop <worktree> <branch> <origin's commit there>
+# worktree or repo $1, while it is still at the commit $3: a wip ref that
+# origin's branches have every commit of, as once the pr step has pushed the
+# card's branch, holds nothing of its own, and one whose commits the task
+# here has, as once a pickup has made it, holds nothing more. It skips the
+# repo's pre-push hook, as wip_push does.
+#   wip_drop <worktree or repo> <branch> <origin's commit there>
 wip_drop() {
-  git -C "$1" push -q --force-with-lease="refs/ocnus/wip/$2:$3" origin ":refs/ocnus/wip/$2"
+  git -C "$1" push -q --no-verify --force-with-lease="refs/ocnus/wip/$2:$3" origin ":refs/ocnus/wip/$2"
+}
+
+# Delete refs/ocnus/wip/<branch>, the branch $2, from origin, through the
+# repo or worktree $1, wherever origin has it, as a hand-off of the card's
+# build phase may have left it: once task finish or task close --task has
+# removed the card's task (finish.sh), and at a pickup, for a repo whose
+# entry says it has none (task_pickup). It asks origin for it with
+# ls-remote, and deletes it at the commit found there (wip_drop), so that
+# one pushed again since is left. Given refs after the branch, it deletes it
+# only when one of them has that commit here, and otherwise leaves it,
+# saying so: one that may hold commits nothing else has is not deleted on
+# the word of a record that may be older than it. WIP_CLEARED is that commit
+# once the ref is deleted, and empty otherwise. It never fails its caller: a
+# repo with no origin has no wip ref, and what goes wrong is a note on
+# stderr (holder_note, in linear-holder.sh), which says how to delete it by
+# hand.
+#   wip_clear <repo or worktree> <branch> [<a ref that has to have its commit>...]
+WIP_CLEARED=''
+wip_clear() {
+  local dir=$1 branch=$2 out='' wip='' ref='' held=1
+  shift 2
+  WIP_CLEARED=''
+  has_origin "$dir" || return 0
+  if ! out=$(git -C "$dir" ls-remote origin "refs/ocnus/wip/$branch" 2>&1); then
+    holder_note "could not ask origin in ${dir##*/} whether it has refs/ocnus/wip/$branch, so it may be there still: $(first_sentence "$out"). Delete it yourself with: git -C $dir push --no-verify origin :refs/ocnus/wip/$branch"
+    return 0
+  fi
+  wip=$(awk -v ref="refs/ocnus/wip/$branch" '$2 == ref { print $1; exit }' <<< "$out")
+  [ -n "$wip" ] || return 0
+  if [ "$#" -gt 0 ]; then
+    held=0
+    for ref in "$@"; do
+      ! git -C "$dir" merge-base --is-ancestor "$wip" "$ref" 2>/dev/null || { held=1; break; }
+    done
+  fi
+  if [ "$held" = 0 ]; then
+    holder_note "origin's refs/ocnus/wip/$branch in ${dir##*/} is at $wip, which none of these has: $*, so it was left, as it may hold commits nothing else does. Look at them with: git -C $dir fetch origin refs/ocnus/wip/$branch, then git -C $dir log FETCH_HEAD. Delete it, once it holds nothing you need, with: git -C $dir push --no-verify origin :refs/ocnus/wip/$branch"
+    return 0
+  fi
+  if wip_drop "$dir" "$branch" "$wip"; then
+    WIP_CLEARED=$wip
+  else
+    holder_note "could not delete refs/ocnus/wip/$branch on origin in ${dir##*/} (git says why above). Delete it yourself with: git -C $dir push --no-verify origin :refs/ocnus/wip/$branch"
+  fi
+  return 0
 }
 
 # Hand a card over to another machine: check it, and that no other machine
@@ -530,6 +636,17 @@ task_handover() {
         say "  ${f##*/}: nothing to push, as its default branch has every commit of $branch"
         wip=false
       fi
+      # A wip ref an earlier hand-off left for a worktree with nothing to
+      # push holds nothing to take the card up from, and goes, as holder_repos
+      # drops it. One that cannot be deleted is left, saying so: the
+      # attachment says the repo has none, so the pickup deletes it.
+      if [ "$wip" = false ] && [ -n "${HANDOVER_WIPS[$i]}" ]; then
+        if wip_drop "$f" "$branch" "${HANDOVER_WIPS[$i]}"; then
+          say "  ${f##*/}: deleted refs/ocnus/wip/$branch on origin, which an earlier hand-off pushed, as there is nothing of it to push now"
+        else
+          say "  note      could not delete refs/ocnus/wip/$branch on origin in ${f##*/}, which an earlier hand-off pushed (git says why above): the pickup deletes it"
+        fi
+      fi
       repos=$(jq -c --arg repo "${f##*/}" --arg branch "$branch" --arg head "${HANDOVER_HEADS[$i]}" --argjson wip "$wip" \
         --argjson on "$on" '. + [{repo: $repo, branch: $branch} + (if $wip or $on then {head: $head} else {} end) + {wip: $wip}
           + (if $on then {onOrigin: true} else {} end)]' <<< "$repos") ||
@@ -584,7 +701,7 @@ task_handover() {
 task_pickup() {
   local name='' card='' take=0 a dir me meta from released took at log back n=0 held
   local kind='' task='' tdir='' folder='' tab='' repo='' repos=() sep=$'\x1f' wips='[]' branch='' i=0 got=''
-  local rname='' rbranch='' rwip='' rhead='' ron='' path='' found='' names=() wipped=() heads=() ons=() gone=() keep=() onany=0 out='' rc=0
+  local rname='' rbranch='' rwip='' rhead='' ron='' path='' found='' names=() wipped=() heads=() ons=() gone=() keep=() onany=0 out='' rc=0 base=''
   local stack='' astep='' astatus='' anext=''
   for a in "$@"; do
     case $a in
@@ -797,7 +914,7 @@ task_pickup() {
         if [ "$got" != "${heads[$i]}" ]; then
           resolves "${repos[$i]}" "${heads[$i]}" ||
             { git -C "${repos[$i]}" fetch -q origin "${heads[$i]}" 2>/dev/null && resolves "${repos[$i]}" "${heads[$i]}"; } ||
-            die "origin's refs/ocnus/wip/$branch in ${names[$i]} is not at the commit $from pushed, ${heads[$i]}, but at ${got:-no commit}, and origin has that commit nowhere else, so $card's work there is not on origin. On $from, its repo may have it still: push it back there with git push origin ${heads[$i]}:refs/ocnus/wip/$branch, then run this again. Nothing was changed."
+            die "origin's refs/ocnus/wip/$branch in ${names[$i]} is not at the commit $from pushed, ${heads[$i]}, but at ${got:-no commit}, and origin has that commit nowhere else, so $card's work there is not on origin. On $from, its repo may have it still: push it back there with git push --no-verify origin ${heads[$i]}:refs/ocnus/wip/$branch, then run this again. Nothing was changed."
           say "  note      ${names[$i]}: origin's refs/ocnus/wip/$branch is at ${got:-no commit}, not at the commit $from pushed, ${heads[$i]}, which origin still has elsewhere: $branch here starts from it, and the wip ref is left as it is"
           got=${heads[$i]} keep[$i]=1
         fi
@@ -888,16 +1005,37 @@ task_pickup() {
   fi
   say "Picked up $card from $from: its hand-offs are in task log $name $card"
   # A build card's work is in its task here now, so the wip refs go from
-  # origin. The card is held here, so no other machine pushes one again in
-  # the meantime. One that cannot be deleted is left, saying so: the work is
+  # origin: each one it took its commit from, at that commit (wip_drop), and
+  # one a repo whose entry says it has none may have still, as one the
+  # handover could not delete (wip_clear). A machine that released the card
+  # pushes nothing after its handover, so that one goes whatever it holds.
+  # But a card taken, or picked up again here after a pickup stopped part
+  # way, has an attachment that may be older than its wip ref, as when the
+  # last hand-off on the machine it came from pushed but could not write
+  # Linear: that one goes only when the task's branch or the default branch
+  # here has its commit. A wip ref moved or deleted by hand since the
+  # handover holds no handover of this card's, and is left as it is (keep).
+  # The card is held here, so no other machine pushes one again in the
+  # meantime. One that cannot be deleted is left, saying so: the work is
   # here either way.
   if [ "$kind" = build ]; then
     for ((i = 0; i < ${#repos[@]}; i++)); do
-      [ "${wipped[$i]}" = 1 ] && [ "${keep[$i]}" = 0 ] || continue
-      if git -C "${repos[$i]}" push -q origin ":refs/ocnus/wip/$branch"; then
-        say "  ${names[$i]}: deleted refs/ocnus/wip/$branch on origin, as its commits are on $branch here"
+      [ "${keep[$i]}" = 0 ] || continue
+      if [ "${wipped[$i]}" = 1 ]; then
+        if wip_drop "${repos[$i]}" "$branch" "${heads[$i]}"; then
+          say "  ${names[$i]}: deleted refs/ocnus/wip/$branch on origin, as its commits are on $branch here"
+        else
+          say "  note      could not delete refs/ocnus/wip/$branch on origin in ${names[$i]} (git says why above). Its commits are on $branch here, so delete it yourself with: git -C ${repos[$i]} push --no-verify origin :refs/ocnus/wip/$branch"
+        fi
+      elif [ "$released" = true ]; then
+        wip_clear "${repos[$i]}" "$branch"
+        [ -z "$WIP_CLEARED" ] ||
+          say "  ${names[$i]}: deleted refs/ocnus/wip/$branch on origin, which an earlier hand-off left there, as its entry says it has none"
       else
-        say "  note      could not delete refs/ocnus/wip/$branch on origin in ${names[$i]} (git says why above). Its commits are on $branch here, so delete it yourself with: git -C ${repos[$i]} push origin :refs/ocnus/wip/$branch"
+        base=$(base_ref "${repos[$i]}" 2>/dev/null) || base=''
+        wip_clear "${repos[$i]}" "$branch" "refs/heads/$branch" ${base:+"$base"}
+        [ -z "$WIP_CLEARED" ] ||
+          say "  ${names[$i]}: deleted refs/ocnus/wip/$branch on origin, which an earlier hand-off left there, as its entry says it has none"
       fi
     done
   fi

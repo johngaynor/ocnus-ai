@@ -18,6 +18,22 @@ case_build_pushes_nothing() {
     fail "sdlc-build does not say to push nothing and open no pull request"
 }
 
+# The build step pushes nothing itself, but each hand-off it records has
+# ocnus push the task's commits to the wip ref on origin, before the review
+# step, and the skill says so beside the line that says to push nothing,
+# with what it means: a commit the review step catches stays fetchable by
+# its hash, by anyone in a public repo.
+case_build_says_its_hand_offs_push_to_the_wip_ref() {
+  local skill=$REPO/skills/sdlc-build/SKILL.md line='' want
+  line=$(grep -F 'Push nothing and open no pull request. The review step' "$skill") ||
+    { fail "sdlc-build has no paragraph that says to push nothing"; return; }
+  for want in "each hand-off you record has ocnus push the task's commits to \`refs/ocnus/wip/<branch>\` on origin, before the review step" \
+      'a commit the review step catches stays fetchable on origin by its hash, even after you amend it away' \
+      'in a public repo anyone can fetch it'; do
+    [[ $line == *"$want"* ]] || fail "sdlc-build does not say, beside the line that says to push nothing: $want"
+  done
+}
+
 # A build is done only when the tests pass, and review comes after it.
 case_build_is_done_only_when_the_tests_pass() {
   local skill=$REPO/skills/sdlc-build/SKILL.md
