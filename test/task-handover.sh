@@ -475,6 +475,32 @@ case_pickup_refuses_a_card_it_cannot_take() {
   refused b 'ABC-122 has ended: its work has merged, or it was closed, so there is nothing to pick up' pickup demo ABC-122 --take
 }
 
+# With --no-focus, as the card list runs it while the Dashboard shows, the
+# pickup opens the card's tab without Herdr showing it: nothing is selected
+# or made, and the tab opens in the space's own Herdr space with focus
+# false, as `task new --no-focus` opens one. Any other option is refused,
+# with nothing changed.
+case_pickup_no_focus_keeps_the_shown_space() {
+  handover_demo
+  local dir out call
+  tab_closed
+  "$E" task handover demo ABC-122 >/dev/null 2>&1 || fail "task handover exited non-zero"
+  dir=$(cd -P "$TMP/b/spaces/demo" && pwd)
+  # As the app lists it, on several lines, which ocnus reads a line at a time.
+  jq -n --arg dir "$dir" '{spaces: [{id: "spcb", name: "demo", folder: $dir, tabs: []}], recent: []}' > "$TMP/herdr-ls.json"
+  agent_stub claude
+  refused b 'unknown option for task pickup: --focus. usage: ocnus task pickup <space> <card> [--take] [--no-focus]' \
+    pickup demo ABC-122 --focus
+  : > "$TMP/herdr-calls.log"
+  out=$(as_b task pickup demo ABC-122 --no-focus 2>&1) || fail "task pickup --no-focus exited non-zero: $out"
+  ! grep -q 'space\.\(select\|new\)' "$TMP/herdr-calls.log" ||
+    fail "selected or made a space with --no-focus: $(cat "$TMP/herdr-calls.log")"
+  call=$(grep '^do tab\.new ' "$TMP/herdr-calls.log" | tail -n 1)
+  [ "$(printf '%s' "${call#do tab.new }" | jq -c '[.name, .space, .focus, .folder]' 2>&1)" = "[\"ABC-122\",\"spcb\",false,\"$dir\"]" ] ||
+    fail "did not open ABC-122's tab in B's Herdr space with focus false: $call"
+  [ "$(jq -c '[.machine, .released]' <<< "$(kept)")" = '["mac-b",false]' ] || fail "Linear does not have the card held by mac-b: $(kept)"
+}
+
 # When the card reads back as held by another machine right after the
 # pickup wrote this one in, as when two machines pick it up at once, the
 # pickup stops: no row is added and no tab is opened.
