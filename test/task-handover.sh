@@ -2452,9 +2452,14 @@ case_handover_tell_agent_refuses_with_no_agent() {
 
 # The agent in t1 of ABC-122's write-up tab writes its turn file when it is
 # sent the message, as its turn hooks would: stop at once, for a turn that
-# starts and ends between two looks, go, then stop a second later, for
-# one that takes a while, or go alone, for one that never marks its end,
-# as a turn interrupted with Esc, or a session that exits mid-turn.
+# starts and ends between two looks, go, for one that takes a while, then
+# stop once the handover first waits 5 seconds for its turn to end, so that
+# go is always seen first and stop at a later look, or go alone, for one
+# that never marks its end, as a turn interrupted with Esc, or a session
+# that exits mid-turn. With go-stop, the stand-in for `sleep` logs the
+# seconds it was given, as stub_sleep's does, and returns at once, and the
+# stop it writes is stamped with the second that wait would end in, 5 on
+# from now, so that the turn ends in a later second than the one before.
 #   agent_turns <stop | go-stop | go>
 agent_turns() {
   local file
@@ -2466,29 +2471,51 @@ if [ "\$1" = send ] && [ "\${3:-}" != /exit ]; then
   '$TMP/bin/hc-before-turn' "\$@" || exit
   case $1 in
     stop) printf 'stop %s t1\n' "\$(date +%s)" > '$file' ;;
-    go) printf 'go %s t1\n' "\$(date +%s)" > '$file' ;;
-    go-stop)
-      printf 'go %s t1\n' "\$(date +%s)" > '$file'
-      ( sleep 1; printf 'stop %s t1\n' "\$(date +%s)" > '$file' ) > /dev/null 2>&1 &
-      ;;
+    go | go-stop) printf 'go %s t1\n' "\$(date +%s)" > '$file' ;;
   esac
   exit 0
 fi
 exec '$TMP/bin/hc-before-turn' "\$@"
 END
   chmod +x "$TMP/bin/hc"
+  [ "$1" = go-stop ] || return 0
+  cat > "$TMP/bin/sleep" <<END
+#!/usr/bin/env bash
+if [ "\$*" = 5 ] && ! grep -qx 5 '$TMP/sleep-calls.log' 2> /dev/null; then
+  printf 'stop %s t1\n' "\$((\$(date +%s) + 5))" > '$file'
+fi
+echo "\$*" >> '$TMP/sleep-calls.log'
+END
+  chmod +x "$TMP/bin/sleep"
+}
+
+# The clock held in the second this is called in: a stand-in for `date`
+# that answers `date +%s` with that second, as a run on a fast machine sees
+# a handover's quick steps all fall in one second, and runs the real one
+# for anything else, as stub_host's does.
+clock_held() {
+  printf '#!/usr/bin/env bash\nif [ "$*" = +%%s ]; then echo %s; exit 0; fi\nexec /bin/date "$@"\n' \
+    "$(/bin/date +%s)" > "$TMP/bin/date"
+  chmod +x "$TMP/bin/date"
 }
 
 # An agent that reports no status to Herdr, at rest by its turn file, is
 # told, and the handover sees it start on the message by its turn file,
 # which says go, as hc says nothing of its turn, then waits for its turn
 # file to say stop before it puts the session away and hands the card over.
+# The clock is held in one second, as a fast machine runs the handover's
+# looks, so the told turn's stop is stamped with the second its wait ends
+# in: a stop written in the same second as the one before it is the same
+# line, which the handover reads as no turn at all (turn_moved, in
+# cli/lib/turns.sh), and no real agent's turn on the message ends in the
+# second its last turn ended.
 case_handover_tell_agent_waits_on_an_agent_that_reports_no_status() {
   handover_demo
   local out
   close_term t1 claude:ABC-122:write-up
   close_term t1 claude:ABC-122:write-up after-send
   close_term t1 shell after-send.next
+  clock_held
   turn_at ABC-122 write-up stop t1
   agent_turns go-stop
   out=$("$E" task handover demo ABC-122 --tell-agent 2>&1) || fail "task handover --tell-agent exited non-zero: $out"
@@ -2496,6 +2523,7 @@ case_handover_tell_agent_waits_on_an_agent_that_reports_no_status() {
     *'agent     told t1'*'waiting for the turn in t1 to end, as its agent reports no status to Herdr'*'Handed over ABC-122'*) ;;
     *) fail "did not tell the agent, wait for its turn to end, then hand the card over: $out" ;;
   esac
+  [ "$(sleeps | tr ' ' '\n' | grep -cx 5)" = 1 ] || fail "did not wait once for the turn to end: $(sleeps)"
   message_says "$(message_sent)" write-up
   [ "$(sends | sed 's/^send t1 ocnus-handover: .*/send t1 <the message>/')" = 'send t1 <the message>
 send t1 /exit' ] || fail "did not send the message, then /exit: $(sends)"
