@@ -755,6 +755,29 @@ case_orchestrate_prompts_run_sessions_and_answer() {
   case $text in *'ocnus task restart <space> <card ID> --'*) fail "prompts/orchestrate-dashboard.md restarts a session with an option" ;; esac
 }
 
+# Each Orchestrate prompt, a space's and the Dashboard's, says that `task
+# log` says `running <subagent>` for a card whose agent has ended its turn to
+# wait on subagents it runs in the background, and that such a card is
+# working: the chat never names it as stuck, and offers nothing to unblock
+# it. It says so where it says what `task log` tells, before the list of
+# what is stuck. Before this change the prompts said nothing of it.
+case_orchestrate_prompts_say_a_delegating_card_is_working() {
+  local prompt f text said want
+  for prompt in orchestrate orchestrate-dashboard; do
+    f=$ROOT/prompts/$prompt.md
+    [ -f "$f" ] || { fail "there is no prompts/$prompt.md"; continue; }
+    text=$(tr '\n' ' ' < "$f")
+    said=${text%%'Then name each card that is stuck'*}
+    [ "$said" != "$text" ] || { fail "prompts/$prompt.md has no list of what is stuck"; continue; }
+    for want in "In place of that it says when a card's agent is stuck" \
+        "It says \`running <subagent>\` in place of it too, as \`running ocnus-defects\`" \
+        'for a card whose agent has ended its turn to wait on subagents it runs in the background' \
+        'that card is working, so never name it as stuck, and offer nothing to unblock it'; do
+      case $said in *"$want"*) ;; *) fail "prompts/$prompt.md does not say, before the list of what is stuck, '$want'" ;; esac
+    done
+  done
+}
+
 # Whenever an Orchestrate chat, a space's or the Dashboard's, names a card
 # as stuck, its prompt has it say too what it would do to unblock it, and
 # ask the human whether to do it, without their naming the action first.
