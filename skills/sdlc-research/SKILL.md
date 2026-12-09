@@ -1,6 +1,6 @@
 ---
 name: sdlc-research
-description: Answer the question a Linear card asks before it is written up, as the first step of a card started with `ocnus task new --research`, by reading the space's repos, running code such as tests in the worktrees of the card's research task, and searching the web, then writing one Research section on the card, with the question as it was taken, what was found, the material it rests on and a numbered list of things worth doing, and asking the human once which of those things to do or whether to look further, then ending the section with the approved list and handing on to define, which writes the card up from it. Use this when `ocnus task new` starts a card at the research step, and whenever asked to research or investigate such a card before it is written up, even if the request only says "research ABC-123". It runs code only in the card's research task, which is thrown away once the card is approved or closed, changes none of the space's own checkouts, makes no card, commits and pushes nothing, and opens no pull request.
+description: Answer the question a Linear card asks before it is written up, as the first step of a card started with `ocnus task new --research`, by reading the space's repos, running code such as tests in the worktrees of the card's research task, and searching the web, then writing one Research section on the card, with the question as it was taken, what was found, the material it rests on and a numbered list of things worth doing, and asking the human once which of those things to do or whether to look further, then ending the section with the approved list and handing on to define, which writes the card up from it, and again when the human sends the card back to research at the breakdown approval. Use this when `ocnus task new` starts a card at the research step, and whenever asked to research or investigate such a card before it is written up, even if the request only says "research ABC-123". It runs code only in the card's research task, which is thrown away once the card is approved or closed, changes none of the space's own checkouts, makes no card, commits and pushes nothing, and opens no pull request.
 ---
 
 # Research a card
@@ -21,7 +21,7 @@ The human reads the card, not the session. So everything they need goes in the R
 1. Get the card. If you weren't given a card ID, ask for one.
 2. Read the card with `ocnus linear read <card ID>`: its title, description, labels and comments, and any Research section already on it.
 3. Check that the card was started at research: in `ocnus task log <space> <card ID>`, its latest `new` row says `new done, then research`. If it does not, this skill is not for it: change nothing, and tell the human that a card is researched only when `ocnus task new <space> <card ID> --research` starts it. ocnus records no research hand-off for such a card, so record none.
-4. If the card has a Research section already, an earlier session began on it. Read it: go on from it, and write it again in its place, with `--replace`, as section 3 shows. When it ends with an Approved list already, the human has chosen, and `ocnus task log` shows how the step ended: go on from that hand-off.
+4. If the card has a Research section already, an earlier session began on it. Read it: go on from it, and write it again in its place, with `--replace`, as section 3 shows. When it ends with an Approved list already, the human has chosen, and `ocnus task log` shows how the step ended: go on from that hand-off. But when the card's latest hand-off is `breakdown` `answered`, with `change research`, the human sent the card back from the breakdown approval: do as section 6 says.
 5. Read the space's `SPACE.md` (the space's `CLAUDE.md` links to it), to know the space's repos and what each one owns. Find the card's research task with `ls -d tasks/<the card's ID in lower case>*` in the space's folder. With one repo, the task holds that repo's worktree, and with several, a worktree of each, named after the repo.
 
 ## 1. Look into it
@@ -170,6 +170,18 @@ EOF
 ```
 
 `merged` is where a card ends. A researched card closed here merged nothing, so `ocnus task log` shows its end as closed. Recording it moves the card to Done in Linear, its team's first completed status, with only its Research section, or with `closed: canceled` to its team's first canceled status, never to Done, and puts this session away once your turn ends: the agent ends, the card's research task is thrown away, with whatever your runs left in it, and its tab closes. So say what you have to say in the same turn, ask nothing after it, and run nothing more. When ocnus says the card could not be moved, tell the human, with why: the card stays where it is until they move it.
+
+## 6. Sent back from the approval
+
+At the breakdown approval, once they have read the card's Specification, Plan and Breakdown, the human can send a researched card back to research, with `change research`: they may see that the research missed something, or that they chose the wrong things to do. The `sdlc-breakdown` skill then runs this skill again, in the same session. The card's latest hand-off in `ocnus task log <space> <card ID>` is `breakdown` `answered`, and its answer says what they want looked into.
+
+1. Read the whole Research section, its Approved and Turned down lists too, and the Specification and Plan written from them, to see what the human is pointing at.
+2. Look into what they asked, as section 1 says. The research task is still there, since ocnus throws it away only once the card is approved or closed, so run code in it by its path, as before.
+3. Write the Research section again in its place, with `--replace`, as section 2 shows: the Question, the Findings, the Material and Worth doing, with what you found now, and without the Approved and Turned down lists, which the human's new answer replaces.
+4. Ask again, as section 3 says, and record their answer. They can ask you to look further again, any number of rounds.
+5. When they approve some of the things or all of them, end the section with the new approved list, as section 4 says, and hand off `done` with `next: define`. When they approve none, or say to cancel the card, hand off as section 5 says, which ends the card.
+
+After a `done` hand-off with `next: define`, `sdlc-breakdown` has `sdlc-define` and `sdlc-plan` rewrite their sections in place from the new Approved list, without asking whether to revise, then the session goes back to `sdlc-breakdown`, which re-checks the Breakdown and asks for approval again. So follow `next` here, though another step sent you: define and plan come before breakdown.
 
 ## The handoff block
 

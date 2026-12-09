@@ -890,6 +890,74 @@ answer: none of them' >/dev/null && hand "$block" >/dev/null 2>&1 ||
     fail "task handoff refused research done right after the human's answer"
 }
 
+# At the breakdown approval of a researched card, the human can send it back
+# to research: once breakdown has asked and recorded their answer, the
+# research step asks again, records their new answer and hands on to define,
+# and define, plan and breakdown follow as before, asking for approval again.
+case_handoff_takes_research_again_after_the_breakdown_approval() {
+  demo
+  local block out
+  research_answered
+  for block in 'step: research
+status: done
+next: define
+summary: Answered the question. The human approved 1.' 'step: define
+status: done
+next: plan
+summary: Wrote the Specification.' 'step: plan
+status: done
+next: breakdown
+summary: Wrote the Plan.' 'step: breakdown
+status: needs-human
+question: Approve ABC-122 as specified, planned and broken down, and start its build phase?
+options: approve | change breakdown | change plan | change specification | change research' 'step: breakdown
+status: answered
+answer: change research: look at the cache too' 'step: research
+status: needs-human
+question: Which of the things worth doing on ABC-122 should the card do?
+options: all of them | some of them, by number | none of them | look further' 'step: research
+status: answered
+answer: 1 and 2' 'step: research
+status: done
+next: define
+summary: Looked at the cache too. The human approved 1 and 2.' 'step: define
+status: done
+next: plan
+summary: Rewrote the Specification.' 'step: plan
+status: done
+next: breakdown
+summary: Rewrote the Plan.'; do
+    out=$(hand "$block" 2>&1) || { fail "task handoff refused a step of the card sent back to research: $out"$'\n'"$block"; return; }
+  done
+  [ "$(q "select group_concat(step || ' ' || status, ', ') from (select step, status from handoffs where card = 'ABC-122' order by id)")" = \
+    'new done, research answered, research done, define done, plan done, breakdown needs-human, breakdown answered, research needs-human, research answered, research done, define done, plan done' ] ||
+    fail "wrong rows: $(q "select step, status from handoffs where card = 'ABC-122' order by id")"
+}
+
+# A card task new started at define has no research to go back to: after its
+# breakdown approval's answer, a research block is refused, saying how a card
+# is researched, with nothing recorded.
+case_handoff_refuses_research_after_the_approval_of_a_card_not_researched() {
+  demo
+  local n step next status at
+  researched ABC-121
+  at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  q "insert into handoffs (at, space, card, step, status, next) values ('$at', 'demo', 'ABC-122', 'new', 'done', 'define');"
+  for step in 'define done plan' 'plan done breakdown' 'breakdown needs-human -' 'breakdown answered -'; do
+    read -r step status next <<<"$step"
+    [ "$next" != - ] || next=''
+    q "insert into handoffs (at, space, card, step, status, next) values ('$at', 'demo', 'ABC-122', '$step', '$status', nullif('$next', ''));"
+  done
+  n=$(rows)
+  out=$(hand 'step: research
+status: needs-human
+question: Which of the things worth doing on ABC-122 should the card do?
+options: all of them | some of them, by number | none of them | look further' 2>&1) &&
+    fail "took a research block after the approval of a card started at define: $out"
+  case $out in *'ABC-122 was not started at the research step'*'--research'*) ;; *) fail "did not say how a card is researched: $out" ;; esac
+  [ "$(rows)" = "$n" ] || fail "recorded a research block: $(rows) rows, not $n"
+}
+
 # The line that names the step was called phase. A block that still has one,
 # from an agent that started before the rename, is refused with what to write
 # instead, even when it has a step: line too.

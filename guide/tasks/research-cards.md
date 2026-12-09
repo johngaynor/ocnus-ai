@@ -46,6 +46,14 @@ ocnus task new <space> <card> --research
   The same session goes straight on to define, which writes the Specification from the Approved list alone, names a thing turned down in Out of scope when a reader would expect it, and puts `feat`, `fix` or `chore` in place of the `research` type.
   Plan reads the whole Research section and plans the Approved list alone, and breakdown and the approval are as for any card (see [Tasks: the approval](approving.md)).
   No step hands a card on to research, so a card is researched only when `task new` starts it so.
+- **At the approval, you can send the card back to research**, with `change research`, which only a researched card's approval offers.
+  It is for when the Specification, the Plan or the Breakdown shows that the research missed something, or that you chose the wrong things to do.
+  The same session runs the research step again: it looks into what your answer asks, writes the Research section again in its place, with `--replace`, and asks you again which things to do.
+  The research task is still there for it, since it is thrown away only at the approval.
+  Once you have chosen, define and plan rewrite their sections in place from the new Approved list, without asking, and breakdown asks you to approve the card again.
+  When you approve none of the things then, the card ends at research, as below.
+  Your answer sends the card back, not a step's `next`, so `task handoff` takes the research step's hand-offs again only for a card `task new` started at research.
+  A card that was not researched offers no way back, since research is chosen before a card's run starts.
 - **The card ends at research when you approve none of the things, or close it, or tell the agent to cancel it.**
   The agent records `research` `done` with `merged` next, and `closed: done`, or `closed: canceled` for a cancel.
   Recording it moves the card to its team's first completed status (Done), as a merge does, or for a cancel to its team's first canceled status, never to Done (see [Hand-offs: cards closed before they are built](../../herdr/guide/hand-offs/closed-cards.md)).
