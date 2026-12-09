@@ -127,7 +127,7 @@ It shows the cards of the space that is showing in three views, so that you can 
   | `built on LAB-9` | The slice was started on LAB-9's branch, and LAB-9 has not merged. |
   | `in a stack on GitHub` | Its pull request is in a stack on GitHub with the one below it. |
   | `not in a stack on GitHub` | GitHub would not stack its pull request, as where stacks are not turned on for the repo, so it goes into the slice below's branch as it is. |
-  | `a change on its way up` | A change pushed to the slice below's branch, the slice below's merge, or the slice below's first change in a repo the slice started on the default branch, has not reached the slice's branch yet, which ocnus's watch brings there once its agent is not at work. |
+  | `a change on its way up` | A change pushed to the branch of a slice a repo of the slice sits on, the slice below's or one further down's, that slice's merge, or the first change of a slice below in a repo the slice started on the default branch, has not reached the slice's branch yet, which ocnus's watch brings there once its agent is not at work. |
   | `can be merged now` | Its pull request is the lowest open one of its stack, as ocnus's watch last saw it, waits on you to merge it and goes into the default branch, and the line is green. |
 
   So a stack shows from its parent's rows: the slice at the bottom, which is built on no slice, says it can be merged now once its pull request is open and waits on you, and each slice above it says which slice it is built on.

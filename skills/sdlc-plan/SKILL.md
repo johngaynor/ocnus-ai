@@ -27,7 +27,7 @@ Then read until you could explain the change to someone who knows the codebase:
 - **The guidance above the code you expect to touch.** Read the `CLAUDE.md`, `AGENTS.md` or `.ai/` files on the path down to those files. They hold conventions you can't infer from one file.
 - **Where similar work already lives.** Find the closest existing feature and read it end to end. The best plan is usually "built like that one".
 - **What you can reuse.** Look for shared helpers, components and test utilities before planning a new one.
-- **How it is tested.** Find the tests for the closest feature, and note the level they work at and how they are set up.
+- **How it is tested.** Find the tests for the closest feature, and note the level they work at and how they are set up. Read the cases in the file a new case would go in, so that you know what they check already.
 
 The repo clones linked into the space are shared reference copies. Don't switch branches or edit anything in them. Fetch first, and if a clone isn't on an up-to-date base branch, read from the remote base branch with git instead of from the working files.
 
@@ -64,6 +64,8 @@ One line for each Done when item, in the same order, saying how it will be shown
 - Every Done when item gets a line. An item with no line is an item nobody will check.
 - For a fix, the first test reproduces the bug and fails before the change.
 - For a change that shouldn't alter behaviour, name the existing tests that cover it. No new ones are needed.
+- Cases that take the same path and differ only in an input, such as a step name, a command or a bad value, are one table-driven case with a row for each input, not a case for each. Where a case already takes that path, they are new rows of that case.
+- Each new case says, after its file, what it checks that no case already in the repo checks. A case that would check nothing new is left out.
 
 ## 3. Stay inside the Specification
 
@@ -195,10 +197,10 @@ ocnus linear section ABC-122 Plan <<'EOF'
 - `shop/web/src/api/orders.ts`: `downloadOrdersCsv(filters)`
 
 **Tests:**
-1. Button shows for a manager: component test in `OrdersPage.test.tsx`
-2. Columns, and one row per order: API test in `test_orders_export.py`
-3. Same filters and range as on screen: API test with a filtered request, and a component test that the filters are passed
-4. Empty range gives the header only: API test in `test_orders_export.py`
-5. A non-manager can't see or fetch it: component test for the button, API test for a 403
+1. Button shows for a manager: component test in `OrdersPage.test.tsx`, the first there that renders the page as a manager
+2. Columns, and one row per order: API test in `test_orders_export.py` (new), the first that reads a CSV body
+3. Same filters and range as on screen: API test with a filtered request, which no case sends with `format=csv`, and a component test that the filters are passed, which no case checks of a download
+4. Empty range gives the header only: API test in `test_orders_export.py`, the only one with no orders in range
+5. A non-manager can't see or fetch it: component test that the button is hidden, and one table-driven API case in `test_orders_export.py` with a row for each role that is not manager, each fetching the file and getting a 403
 EOF
 ```

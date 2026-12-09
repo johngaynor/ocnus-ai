@@ -1201,6 +1201,29 @@ case_log_says_when_nothing_watches_the_pull_requests() {
   pr_is 'no hc' .agent.tab null
 }
 
+# A pull request behind its default branch that GitHub would not bring up
+# to date, as ocnus's watch saw it within the last minutes: the log names
+# the pull request, says so with GitHub's words, and the JSON gives its URL,
+# whatever the agent in the tab is doing, as for nothing watching, unless it
+# is blocked. A refusal seen long ago shows as today.
+case_log_says_a_pull_request_was_not_brought_up_to_date() {
+  pr_waits
+  merges_alive 10
+  local tab
+  for tab in closed idle; do
+    pr_tab "$tab"
+    merges_file demo ABC-122 10 "behind $API7 Resource not accessible by integration"
+    says_of_pr behind 'acme/api#7 behind its default branch, not brought up to date: Resource not accessible by integration' \
+      "tab $tab, refused"
+    pr_is "tab $tab, refused" '.agent.pulls | join(" ")' "$API7"
+  done
+  merges_file demo ABC-122 600 "behind $API7 Resource not accessible by integration"
+  pr_as_today 'the watch saw the refusal long ago'
+  merges_file demo ABC-122 10 "behind $API7 Resource not accessible by integration"
+  pr_tab blocked permission
+  says_of_pr blocked 'agent waiting on a permission prompt' 'blocked, refused'
+}
+
 # While ocnus's watch watches the card and saw no pull request closed or
 # in conflict, the card shows as today, unless its agent is blocked or hit an
 # error. A process that runs `ocnus task watch` for the card, as one
