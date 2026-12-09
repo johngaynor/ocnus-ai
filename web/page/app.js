@@ -5,12 +5,15 @@
 // in the page's title (view.js's pageTitle), so that pages from two
 // machines are not taken for each other.
 //
-// Under the name, the machine's strip: one line of its test runs, from
-// /api/host, which a tap opens to a row for each run and a second tap folds
+// Under the name, the machine's strip, from /api/host: its CPU and memory,
+// which view.js writes with the CPU and Memory mods' reading.js, served as
+// /cpu.js and /memory.js, as Herdr writes them, and one line of its test
+// runs, which a tap opens to a row for each run and a second tap folds
 // (view.js's hostStrip). It is read every HOST_MS from when the last read
 // started, as the questions are, and at once when the page shows again, and
 // what was opened stays open across the reads. A read that fails says so in
-// the strip's place, and leaves the rest of the page alone.
+// the strip's place, for the CPU, the memory and the test runs alike, and
+// leaves the rest of the page alone.
 //
 // It shows this machine's work alone: the questions and the cards of a card
 // that another machine holds in Linear, or has released there, as
@@ -66,6 +69,8 @@
 // or could not do it, the row shows what it said, with its button back. The
 // log and the cards are read again as soon as one has ended.
 import * as order from "./order.js";
+import * as cpu from "./cpu.js";
+import * as memory from "./memory.js";
 import { ASKS_MS, CARDS_MS, gone, heading, list, titlesOf } from "./view.js";
 import { LOG_MS, cardList, cardView, cardsBySpace, hashOf, targetOf } from "./view.js";
 import { ACTS, actKey, goneActs } from "./view.js";
@@ -184,13 +189,15 @@ async function readMachine() {
 }
 
 // The machine's strip, once a read of it has ended: what /api/host gave, or
-// when the last read failed, that the test runs could not be read, and why.
+// when the last read failed, that the CPU, the memory and the test runs
+// could not be read, and why.
 // It is put in the page only when it has changed, so that a tap is not lost
 // to a redraw.
 function drawHost() {
   if (!host && !hostProblem) return;
-  const reading = hostProblem ? { machine: host?.machine ?? null, tests: { error: hostProblem } } : host;
-  const html = hostStrip(reading, machine, hostOpen);
+  const failed = { error: hostProblem };
+  const reading = hostProblem ? { machine: host?.machine ?? null, cpu: failed, memory: failed, tests: failed } : host;
+  const html = hostStrip(reading, machine, hostOpen, cpu, memory);
   const el = document.getElementById("host");
   if (html !== hostShown) {
     el.innerHTML = html;

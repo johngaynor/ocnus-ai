@@ -92,6 +92,49 @@ body {
   font-weight: 600;
 }
 
+/* The machine's CPU and memory, above the tests line: figures that wrap
+   onto another line between each other, but never inside one, so that a
+   phone held upright shows each whole. A label is muted, and MEM's value is
+   coloured by macOS's memory pressure, as Herdr colours it: green for
+   normal, yellow for warning, red for critical, and muted for a pressure it
+   cannot name. A part that could not be read, and why, wraps as text. */
+.host-figures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  font-size: 15px;
+}
+
+.figure {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.figure .what {
+  color: var(--muted);
+}
+
+.pressure-normal {
+  color: var(--done);
+}
+
+.pressure-warning {
+  color: var(--blocked);
+}
+
+.pressure-critical {
+  color: var(--problem);
+}
+
+.pressure-unknown {
+  color: var(--muted);
+}
+
+.figure-problem {
+  font-size: 14px;
+  color: var(--problem);
+}
+
 .tests-line {
   font: inherit;
   font-size: 16px;

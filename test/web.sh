@@ -23,8 +23,9 @@ WEB_PIDS=''
 SERVER_PORT=''
 
 # web_repo: the case's repo with web/, the card list's order.js, which the
-# server serves as /order.js, and the repo's package.json, as a clone has
-# them, so that node reads the server as it does there, the real node on
+# server serves as /order.js, the CPU and Memory mods' reading.js, which it
+# serves as /cpu.js and /memory.js and works this machine's readings out
+# with, and the repo's package.json, as a clone has them, so that node reads the server as it does there, the real node on
 # the case's PATH, the case's machine named mac-a, as `ocnus install` names
 # it, which ocnus web needs, and OCNUS_TAILSCALE_APP at a place in the
 # case's folder with nothing there, so that no case finds the Tailscale app
@@ -35,8 +36,10 @@ web_repo() {
     { fail "there is no node on the PATH the tests started with, and it takes one to run ocnus web's server"; return 1; }
   machine_named mac-a
   cp -R "$WEB" "$REPO/web"
-  mkdir -p "$REPO/herdr/mods/card-list"
+  mkdir -p "$REPO/herdr/mods/card-list" "$REPO/herdr/mods/cpu" "$REPO/herdr/mods/memory"
   cp "$ROOT/herdr/mods/card-list/order.js" "$REPO/herdr/mods/card-list/order.js"
+  cp "$ROOT/herdr/mods/cpu/reading.js" "$REPO/herdr/mods/cpu/reading.js"
+  cp "$ROOT/herdr/mods/memory/reading.js" "$REPO/herdr/mods/memory/reading.js"
   cp "$ROOT/package.json" "$REPO/package.json"
   ln -s "$NODE" "$TMP/bin/node"
   export OCNUS_TAILSCALE_APP=$TMP/no-app/Tailscale
@@ -347,6 +350,33 @@ view_order_js() {
   at=$(jq -rn --arg p "$TMP/order.mjs" '$p | @json')
   view_js "const order = await import((await import(\"node:url\")).pathToFileURL($at).href);
 $1"
+}
+
+# view_host_js <checks>: what view_js prints for the checks, with cpu and
+# memory the CPU and Memory mods' reading.js, as app.js imports them, served
+# as /cpu.js and /memory.js, and gives them to view.js. Each is imported as
+# a copy that ends in .mjs, as view_order_js imports order.js.
+view_host_js() {
+  local mod at
+  for mod in cpu memory; do
+    cp "$ROOT/herdr/mods/$mod/reading.js" "$TMP/$mod.mjs" || { echo "there is no herdr/mods/$mod/reading.js"; return 1; }
+  done
+  at=$(jq -rn --arg c "$TMP/cpu.mjs" --arg m "$TMP/memory.mjs" '[$c, $m] | @json')
+  view_js "const [cpu, memory] = await Promise.all($at.map(async (p) => import((await import(\"node:url\")).pathToFileURL(p).href)));
+$1"
+}
+
+# page_code: a copy of the page's code in $TMP/page, for a case that runs
+# app.js in node, with what it imports: view.js, the card list's order.js,
+# and the CPU and Memory mods' reading.js, which the server serves as
+# /cpu.js and /memory.js. node reads them as the browser does, as modules,
+# with no warning that the repo's package.json says no type.
+page_code() {
+  mkdir -p "$TMP/page"
+  cp "$WEB/page/app.js" "$WEB/page/view.js" "$ROOT/herdr/mods/card-list/order.js" "$TMP/page/"
+  cp "$ROOT/herdr/mods/cpu/reading.js" "$TMP/page/cpu.js"
+  cp "$ROOT/herdr/mods/memory/reading.js" "$TMP/page/memory.js"
+  printf '{"type": "module"}\n' > "$TMP/page/package.json"
 }
 
 # What `task log --all --json` gives for two spaces, and `task ls --all
@@ -1026,7 +1056,7 @@ case_web_server_runs_ocnus_for_the_page_alone() {
   case $(answer_headers "$(web_ask GET "$SERVER_PORT" /view.js)") in
     *'"text/javascript'*) ;; *) fail "view.js is not served as JavaScript" ;;
   esac
-  for path in /server.mjs /server.js /../server.mjs /%2e%2e/server.mjs /page/view.js /web/server.mjs /..%2fserver.js /Index.html /.hidden.js; do
+  for path in /server.mjs /server.js /host.mjs /host.js /../server.mjs /%2e%2e/server.mjs /page/view.js /web/server.mjs /..%2fserver.js /Index.html /.hidden.js; do
     out=$(web_ask GET "$SERVER_PORT" "$path")
     [ "$(answer_status "$out")" = 404 ] || fail "$path did not get 404: $out"
   done
@@ -1080,12 +1110,16 @@ case_web_server_gives_its_machines_name() {
 }
 
 # GET /api/host gives the machine's readings for the strip under its name:
-# {"machine", "tests"}, the name ocnus web gave the server, and what `ocnus
-# tests ls --json` printed, as it is. When tests ls fails, or does not answer
-# with JSON, it still answers 200, with what was wrong as tests's error, as
-# /api/card gives a part that failed, so that the page shows the rest. Like
-# every /api/ route, it is refused without the page's header, and for any
-# method but GET, running nothing.
+# {"machine", "cpu", "memory", "tests"}, the name ocnus web gave the server,
+# its CPU and its memory, each a reading or {"error"}, as web/host.mjs reads
+# them from macOS's tools, which the page reads again every 5 seconds, and
+# what `ocnus tests ls --json` printed, as it is. It runs the real tools, so
+# on a machine that is not a Mac each part is an error, and the page still
+# shows the rest. When tests ls fails, or does not answer with JSON, it
+# still answers 200, with what was wrong as tests's error, as /api/card
+# gives a part that failed, so that the page shows the rest. Like every
+# /api/ route, it is refused without the page's header, and for any method
+# but GET, running nothing.
 case_web_server_reads_the_host() {
   local out want='{"file":"/u/settings.json","tests":"queue","cpus":10,"note":null,"runs":[{"number":1,"pid":101,"name":"LAB-248","card":"LAB-248","folder":"/t/lab-248","state":"turn","doing":"its turn","mark":null,"tip":null,"age":"4m 10s","slots":10,"holds":"10/10"}]}'
   web_repo || return
@@ -1097,6 +1131,13 @@ case_web_server_reads_the_host() {
   [ "$(answer_status "$out")" = 200 ] || fail "/api/host did not answer 200: $out"
   [ "$(answer_body "$out" | jq -r .machine)" = mac-a ] || fail "/api/host did not give the machine's name: $out"
   [ "$(answer_body "$out" | jq -c .tests)" = "$want" ] || fail "/api/host did not give what tests ls --json printed, as it is: $out"
+  [ "$(answer_body "$out" | jq -c keys_unsorted)" = '["machine","cpu","memory","tests"]' ] ||
+    fail "/api/host does not give the machine, its CPU, its memory and its test runs: $out"
+  [ "$(answer_body "$out" | jq '
+    def problem: (keys == ["error"]) and (.error | type == "string" and length > 0);
+    (.cpu | problem or ((keys == ["sys", "user"]) and (.user | type == "number") and (.sys | type == "number"))) and
+    (.memory | problem or ((.total | type == "number") and .total > 0 and (.used | type == "number")))')" = true ] ||
+    fail "/api/host does not give the CPU and the memory each as a reading or as why it could not be read: $out"
   [ "$(ocnus_args)" = '[tests][ls][--json]' ] || fail "/api/host did not run tests ls --json: $(ocnus_args)"
   case $(answer_headers "$out") in *'"application/json'*) ;; *) fail "/api/host is not JSON: $out" ;; esac
 
@@ -1110,7 +1151,7 @@ case_web_server_reads_the_host() {
   printf 'ocnus: cannot read the test runs going in /x: check its owner and permissions.\n' > "$TMP/ocnus-fails.tests-ls"
   out=$(web_ask GET "$SERVER_PORT" /api/host 'X-Ocnus-Web: 1')
   [ "$(answer_status "$out")" = 200 ] &&
-    [ "$(answer_body "$out" | jq -c .)" = '{"machine":"mac-a","tests":{"error":"cannot read the test runs going in /x: check its owner and permissions."}}' ] ||
+    [ "$(answer_body "$out" | jq -c '{machine, tests}')" = '{"machine":"mac-a","tests":{"error":"cannot read the test runs going in /x: check its owner and permissions."}}' ] ||
     fail "a tests ls that failed does not give the machine, with what ocnus said as the test runs' error: $out"
   rm -f "$TMP/ocnus-fails.tests-ls"
   printf 'not JSON\n' > "$TMP/ocnus-says.tests-ls"
@@ -1120,6 +1161,79 @@ case_web_server_reads_the_host() {
     fail "a tests ls that did not answer with JSON does not say so as the test runs' error: $out"
   [ ! -s "$TMP/server.err" ] || fail "the server printed on stderr: $(cat "$TMP/server.err")"
   web_cleanup
+}
+
+# web/host.mjs reads this machine's CPU and memory as Herdr's CPU and Memory
+# sections do: it runs the tools their main.js runs, by the same full paths,
+# with the same arguments, each with a 10 s timeout, and perl only for the
+# claude pids ps lists, and works the reading out with their own reading.js.
+# So, given the same output, it gives what cpuUsage and reading() give for
+# it. A tool it cannot run counts as one that printed nothing, as in the
+# Memory mod, but top, which counts as the CPU mod counts it. A part that
+# gives no reading is {error} with why, and the other part is still read. It
+# does not read fseventsd.
+case_web_host_reads_as_the_cpu_and_memory_mods_do() {
+  local out mod want ps
+  [ -n "$NODE" ] || { fail "there is no node on the PATH the tests started with, and it takes one to run web/host.mjs"; return; }
+  [ -f "$WEB/host.mjs" ] || { fail "there is no web/host.mjs"; return; }
+  for mod in cpu memory; do cp "$ROOT/herdr/mods/$mod/reading.js" "$TMP/$mod.mjs"; done
+  ps=$(printf '    1 launchd\n  501 claude\n  505 node\n  506 claude\n  507 fseventsd')
+  out=$(HOST_TOP=$(printf 'Processes: 512 total\nCPU usage: 5.0%% user, 3.0%% sys, 92.0%% idle\nProcesses: 512 total\nCPU usage: 12.5%% user, 8.25%% sys, 79.25%% idle') \
+    HOST_SYSCTL=$(printf 'hw.memsize: 17179869184\nkern.memorystatus_vm_pressure_level: 2\nvm.swapusage: total = 2048.00M  used = 1536.00M  free = 512.00M  (encrypted)') \
+    HOST_VM=$(vm_stat_out 100000 4000 50000 10048 1012 503) HOST_PS=$ps HOST_FOOT=$(printf '501 734003200\n506 943718400') \
+    "$NODE" --input-type=module -e '
+    import { pathToFileURL } from "node:url";
+    const [readHost, cpu, memory] = await Promise.all(process.argv.slice(1).map((p) => import(pathToFileURL(p).href)))
+      .then(([h, c, m]) => [h.readHost, c, m]);
+    const e = process.env;
+    const said = { "/usr/bin/top": e.HOST_TOP, "/usr/sbin/sysctl": e.HOST_SYSCTL, "/usr/bin/vm_stat": e.HOST_VM, "/bin/ps": e.HOST_PS, "/usr/bin/perl": e.HOST_FOOT };
+    let calls = [];
+    const runner = (over = {}) => async (path, args, opts) => {
+      calls.push([path, args, opts]);
+      const v = path in over ? over[path] : said[path];
+      if (v instanceof Error) throw v;
+      return v;
+    };
+    const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    let h = await readHost(runner());
+    console.log(same(h.cpu, cpu.cpuUsage(e.HOST_TOP)), same(h.memory, memory.reading(e.HOST_SYSCTL, e.HOST_VM, e.HOST_PS, e.HOST_FOOT)));
+    console.log(JSON.stringify(h));
+    console.log(calls.map(([p]) => p).sort().join(" "), calls.every(([, , o]) => o?.timeout === 10000));
+    const perl = calls.find(([p]) => p === "/usr/bin/perl");
+    console.log(same(perl?.[1], ["-e", memory.FOOTPRINT, "501", "506"]));
+    calls = [];
+    h = await readHost(runner({ "/bin/ps": "    1 launchd\n  505 node", "/usr/bin/perl": new Error("perl ran") }));
+    console.log(calls.some(([p]) => p === "/usr/bin/perl"), h.memory.claude);
+    h = await readHost(runner({ "/usr/sbin/sysctl": "" }));
+    console.log(JSON.stringify(h.memory), same(h.cpu, { user: 12.5, sys: 8.25 }));
+    h = await readHost(runner({ "/usr/sbin/sysctl": new Error("there is no /usr/sbin/sysctl"), "/usr/bin/top": "" }));
+    console.log(JSON.stringify(h));
+    h = await readHost(runner({ "/usr/bin/top": new Error("/usr/bin/top did not answer within 10s") }));
+    console.log(JSON.stringify(h.cpu), typeof h.memory.used);' "$WEB/host.mjs" "$TMP/cpu.mjs" "$TMP/memory.mjs" 2>&1) ||
+    { fail "web/host.mjs did not run: $out"; return; }
+  [ "$(sed -n 1p <<< "$out")" = 'true true' ] || fail "readHost does not give what the CPU and Memory mods' reading.js give for the same output: $out"
+  [ "$(sed -n 2p <<< "$out")" = '{"cpu":{"user":12.5,"sys":8.25},"memory":{"total":17179869184,"used":2556690432,"pressure":"warning","swap":1610612736,"claude":1677721600}}' ] ||
+    fail "readHost does not read the CPU from top's last line, and the memory from sysctl, vm_stat, ps and perl: $(sed -n 2p <<< "$out")"
+  [ "$(sed -n 3p <<< "$out")" = '/bin/ps /usr/bin/perl /usr/bin/top /usr/bin/vm_stat /usr/sbin/sysctl true' ] ||
+    fail "readHost does not run top, sysctl, vm_stat, ps and perl once each, with a 10 s timeout: $(sed -n 3p <<< "$out")"
+  [ "$(sed -n 4p <<< "$out")" = true ] || fail "readHost does not run the Memory mod's perl for the claude pids alone: $out"
+  [ "$(sed -n 5p <<< "$out")" = 'false 0' ] || fail "readHost runs perl with no claude process, or does not count none as 0: $(sed -n 5p <<< "$out")"
+  [ "$(sed -n 6p <<< "$out")" = '{"error":"no reading from sysctl"} true' ] ||
+    fail "a sysctl that printed nothing does not give the memory as an error, with the CPU still read: $(sed -n 6p <<< "$out")"
+  [ "$(sed -n 7p <<< "$out")" = '{"cpu":{"error":"no CPU reading from top"},"memory":{"error":"no reading from sysctl"}}' ] ||
+    fail "a sysctl that could not be run, and a top that printed no CPU line, do not say so as the CPU mod and the Memory mod say it: $(sed -n 7p <<< "$out")"
+  [ "$(sed -n 8p <<< "$out")" = '{"error":"/usr/bin/top did not answer within 10s"} number' ] ||
+    fail "a top that could not be run does not give the CPU as what it said, with the memory still read: $(sed -n 8p <<< "$out")"
+  # The same tools, paths and arguments as the mods' main.js, but the top
+  # that reads fseventsd.
+  for mod in cpu memory; do
+    while IFS= read -r want; do
+      case $want in ''|*'"-pid"'*) continue ;; esac
+      grep -qF -- "run(${want#exec(}" "$WEB/host.mjs" || fail "web/host.mjs does not run, as herdr/mods/$mod/main.js does: $want"
+    done <<< "$(grep -o 'exec("[^"]*", \[[^]]*\]' "$ROOT/herdr/mods/$mod/main.js")"
+  done
+  [ "$(grep -o 'run("[^"]*"' "$WEB/host.mjs" | LC_ALL=C sort | tr '\n' ' ')" = 'run("/bin/ps" run("/usr/bin/perl" run("/usr/bin/top" run("/usr/bin/vm_stat" run("/usr/sbin/sysctl" ' ] ||
+    fail "web/host.mjs runs other tools than top, sysctl, vm_stat, ps and perl, once each: $(grep -o 'run("[^"]*"' "$WEB/host.mjs")"
 }
 
 # POST /api/answer runs `ocnus task answer <space> <card> <question>
@@ -1385,8 +1499,9 @@ case_web_server_says_which_machine_holds_a_card_it_was_refused() {
 # what it printed, or 502 with what ocnus said. A command that exits
 # non-zero with its answer on stdout as JSON, as task brief --json does with
 # why there is no brief, gave that answer, which is passed through as it is,
-# not taken for what went wrong. /order.js is the card list's order.js, as
-# JavaScript, and no other file of herdr/ is served.
+# not taken for what went wrong. /order.js is the card list's order.js, and
+# /cpu.js and /memory.js the CPU and Memory mods' reading.js, byte for byte,
+# as JavaScript, and no other file of herdr/ is served.
 case_web_server_reads_the_cards_and_a_card() {
   local out item path
   web_repo || return
@@ -1453,11 +1568,13 @@ case_web_server_reads_the_cards_and_a_card() {
     fail "a command that failed with what is not JSON on stdout does not say what it printed: $out"
   rm -f "$TMP/ocnus-exits.task-log"
 
-  out=$(web_ask GET "$SERVER_PORT" /order.js)
-  [ "$(answer_status "$out")" = 200 ] && [ "$(answer_body "$out")" = "$(cat "$ROOT/herdr/mods/card-list/order.js")" ] ||
-    fail "/order.js is not the card list's order.js: $(answer_status "$out")"
-  case $(answer_headers "$out") in *'"text/javascript'*) ;; *) fail "/order.js is not served as JavaScript: $out" ;; esac
-  for path in /main.js /show.js /herdr/mods/card-list/order.js /card-list/order.js /order.json /Order.js; do
+  for path in /order.js:card-list/order.js /cpu.js:cpu/reading.js /memory.js:memory/reading.js; do
+    out=$(web_ask GET "$SERVER_PORT" "${path%%:*}")
+    [ "$(answer_status "$out")" = 200 ] && [ "$(answer_body "$out")" = "$(cat "$ROOT/herdr/mods/${path#*:}")" ] ||
+      fail "${path%%:*} is not herdr/mods/${path#*:}: $(answer_status "$out")"
+    case $(answer_headers "$out") in *'"text/javascript'*) ;; *) fail "${path%%:*} is not served as JavaScript: $out" ;; esac
+  done
+  for path in /main.js /show.js /herdr/mods/card-list/order.js /card-list/order.js /order.json /Order.js /reading.js /cpu/reading.js /herdr/mods/memory/reading.js; do
     out=$(web_ask GET "$SERVER_PORT" "$path")
     [ "$(answer_status "$out")" = 404 ] || fail "$path did not get 404: $out"
   done
@@ -1945,9 +2062,7 @@ case_web_page_names_its_machine() {
     *) fail "a long machine name does not wrap" ;;
   esac
   [ -n "$NODE" ] || { fail "there is no node on the PATH the tests started with, and it takes one to run app.js"; return; }
-  mkdir -p "$TMP/page"
-  cp "$WEB/page/app.js" "$WEB/page/view.js" "$ROOT/herdr/mods/card-list/order.js" "$TMP/page/"
-  printf '{"type": "module"}\n' > "$TMP/page/package.json"
+  page_code
   out=$("$NODE" --input-type=module -e '
     import { pathToFileURL } from "node:url";
     const reads = [];
@@ -2141,12 +2256,7 @@ case_web_page_confirms_a_merge_and_allow_from_now_on() {
 case_web_page_sends_merge_and_allow_from_now_on_only_once_confirmed() {
   local out
   [ -n "$NODE" ] || { fail "there is no node on the PATH the tests started with, and it takes one to run app.js"; return; }
-  # A copy of the page's code, with the card list's order.js, which it
-  # imports, which node reads as the browser does, as modules, with no
-  # warning that the repo's package.json says no type.
-  mkdir -p "$TMP/page"
-  cp "$WEB/page/app.js" "$WEB/page/view.js" "$ROOT/herdr/mods/card-list/order.js" "$TMP/page/"
-  printf '{"type": "module"}\n' > "$TMP/page/package.json"
+  page_code
   out=$("$NODE" --input-type=module -e '
     import { pathToFileURL } from "node:url";
     const pulls = ["https://github.com/acme/api/pull/7", "https://github.com/acme/web/pull/3"];
@@ -2378,6 +2488,16 @@ case_web_page_fits_a_phone() {
   case $rule in
     *'flex-wrap: wrap;'*'overflow-wrap: anywhere;'*) ;;
     *) fail "a test run's row does not wrap: $rule" ;;
+  esac
+  rule=$(awk '/^\.host-figures \{/,/^\}/' "$WEB/page/style.css")
+  case $rule in
+    *'flex-wrap: wrap;'*) ;;
+    *) fail "the CPU and memory figures do not wrap between each other: $rule" ;;
+  esac
+  rule=$(awk '/^\.figure \{/,/^\}/' "$WEB/page/style.css")
+  case $rule in
+    *'white-space: nowrap;'*) ;;
+    *) fail "a CPU or memory figure may wrap inside itself: $rule" ;;
   esac
   css=$(grep -nE '(^|[^-])(min-)?width: *[1-9]' "$WEB/page/style.css")
   [ -z "$css" ] || fail "style.css gives something a width: $css"
@@ -2695,9 +2815,7 @@ case_web_page_reads_the_cards_every_5_seconds() {
 case_web_page_opens_a_card_and_goes_back() {
   local out
   [ -n "$NODE" ] || { fail "there is no node on the PATH the tests started with, and it takes one to run app.js"; return; }
-  mkdir -p "$TMP/page"
-  cp "$WEB/page/app.js" "$WEB/page/view.js" "$ROOT/herdr/mods/card-list/order.js" "$TMP/page/"
-  printf '{"type": "module"}\n' > "$TMP/page/package.json"
+  page_code
   out=$("$NODE" --input-type=module -e "$CARDS_SAMPLE$CARD_SAMPLE"'
     import { pathToFileURL } from "node:url";
     const reads = [];
@@ -2990,9 +3108,7 @@ case_web_page_says_which_machine_holds_a_card_it_was_refused() {
 case_web_page_starts_a_card_one_at_a_time_and_reads_again() {
   local out
   [ -n "$NODE" ] || { fail "there is no node on the PATH the tests started with, and it takes one to run app.js"; return; }
-  mkdir -p "$TMP/page"
-  cp "$WEB/page/app.js" "$WEB/page/view.js" "$ROOT/herdr/mods/card-list/order.js" "$TMP/page/"
-  printf '{"type": "module"}\n' > "$TMP/page/package.json"
+  page_code
   out=$("$NODE" --input-type=module -e "$ACTS_SAMPLE"'
     import { pathToFileURL } from "node:url";
     const reads = [];
@@ -3080,9 +3196,7 @@ case_web_page_starts_a_card_one_at_a_time_and_reads_again() {
 case_web_page_keeps_what_ocnus_said_of_a_card_another_machine_took() {
   local out
   [ -n "$NODE" ] || { fail "there is no node on the PATH the tests started with, and it takes one to run app.js"; return; }
-  mkdir -p "$TMP/page"
-  cp "$WEB/page/app.js" "$WEB/page/view.js" "$ROOT/herdr/mods/card-list/order.js" "$TMP/page/"
-  printf '{"type": "module"}\n' > "$TMP/page/package.json"
+  page_code
   out=$("$NODE" --input-type=module -e "$HOLDER_SAMPLE"'
     import { pathToFileURL } from "node:url";
     const took = "H-1 was taken by mac-b at 2026-12-08T10:00:00Z, and Linear has it held by mac-b now.";
@@ -3225,23 +3339,94 @@ case_web_page_shows_the_test_runs() {
   esac
 }
 
+# Above the tests line, the strip gives this machine's CPU in use and its
+# memory, as figures, with no history, in the words Herdr's CPU and Memory
+# sections say them in, from their own reading.js, which app.js gives
+# view.js: CPU and the share in use, MEM and memory used out of the Mac's
+# total, claude and what the claude processes hold, and swap and the swap in
+# use, each in GB to one decimal. MEM is coloured by macOS's memory
+# pressure, as Herdr colours it: green, yellow and red for normal, warning
+# and critical, and muted for a pressure it cannot name. A part that could
+# not be read says so, and why, in its place, once for both when the two
+# could not be read for the same reason, and the other part and the tests
+# line still show. A reading with neither part, as slice 1's server gave,
+# shows no figures.
+case_web_page_shows_the_hosts_cpu_and_memory() {
+  local out pressure rule
+  out=$(view_host_js "$HOST_SAMPLE"'
+    const GB = 1024 ** 3;
+    const read = { cpu: { user: 15.2, sys: 7.6 },
+      memory: { total: 16 * GB, used: 9.4 * GB, pressure: "normal", swap: 0, claude: 3.3 * GB } };
+    const strip = (more, machine = "mac-a") => hostStrip({ ...host, ...read, ...more }, machine, false, cpu, memory);
+    const figures = (html) => { const at = html.indexOf("<p class=\"host-figures\">"); return at < 0 ? "-" : html.slice(at, html.indexOf("</p>", at) + 4); };
+    console.log(strip({}));
+    for (const [pressure, swap, claude] of [["warning", 1.5 * GB, 4.2 * GB], ["critical", 6 * GB, null], [null, null, 0], ["high", 0, 0]])
+      console.log(figures(strip({ memory: { ...read.memory, pressure, swap, claude } })));
+    console.log(strip({ machine: "mac-b" }).split("<button")[0]);
+    console.log(figures(strip({ cpu: { error: "no CPU reading from top" } })));
+    console.log(figures(strip({ memory: { error: "no reading from <vm_stat>" } })));
+    console.log(figures(strip({ cpu: { error: "could not reach it." }, memory: { error: "could not reach it." } })));
+    console.log(figures(strip({ cpu: null })));
+    console.log(figures(strip({ memory: { pressure: "normal" } })));
+    console.log(strip({ cpu: { error: "x" }, memory: { error: "y" } }).includes("Tests: 1 going, 2 waiting · queue</button>"));
+    console.log(figures(hostStrip(host, "mac-a", false, cpu, memory)));') || { fail "$out"; return; }
+  local cpu='<span class="figure"><span class="what">CPU</span> 23%</span>'
+  local mem='<span class="figure pressure-normal"><span class="what">MEM</span> 9.4 / 16 GB</span>'
+  local rest='<span class="figure"><span class="what">claude</span> 3.3</span> <span class="figure"><span class="what">swap</span> 0</span>'
+  [ "$(sed -n 1p <<< "$out")" = "<p class=\"host-figures\">$cpu $mem $rest</p><button type=\"button\" class=\"tests-line\" data-tests=\"\" aria-expanded=\"false\">Tests: 1 going, 2 waiting · queue</button>" ] ||
+    fail "the strip does not give the CPU in use, memory used out of the total, claude and swap, above the tests line: $(sed -n 1p <<< "$out")"
+  [ "$(sed -n 2p <<< "$out")" = "<p class=\"host-figures\">$cpu <span class=\"figure pressure-warning\"><span class=\"what\">MEM</span> 9.4 / 16 GB</span> <span class=\"figure\"><span class=\"what\">claude</span> 4.2</span> <span class=\"figure\"><span class=\"what\">swap</span> 1.5</span></p>" ] ||
+    fail "memory at warning pressure, with swap in use, does not read so: $(sed -n 2p <<< "$out")"
+  [ "$(sed -n 3p <<< "$out")" = "<p class=\"host-figures\">$cpu <span class=\"figure pressure-critical\"><span class=\"what\">MEM</span> 9.4 / 16 GB</span> <span class=\"figure\"><span class=\"what\">claude</span> –</span> <span class=\"figure\"><span class=\"what\">swap</span> 6.0</span></p>" ] ||
+    fail "memory at critical pressure, with what claude holds not known, does not read so: $(sed -n 3p <<< "$out")"
+  for pressure in 4 5; do
+    case $(sed -n "${pressure}p" <<< "$out") in
+      *'<span class="figure pressure-unknown"><span class="what">MEM</span> 9.4 / 16 GB</span>'*) ;;
+      *) fail "a pressure Herdr cannot name is not muted: $(sed -n "${pressure}p" <<< "$out")" ;;
+    esac
+  done
+  [ "$(sed -n 6p <<< "$out")" = "<p class=\"host-name\">mac-b</p><p class=\"host-figures\">$cpu $mem $rest</p>" ] ||
+    fail "the strip of another machine does not name it above its figures: $(sed -n 6p <<< "$out")"
+  [ "$(sed -n 7p <<< "$out")" = "<p class=\"host-figures\"><span class=\"figure-problem\">Could not read the CPU: no CPU reading from top</span> $mem $rest</p>" ] ||
+    fail "a CPU that could not be read does not say so, and why, with the memory still shown: $(sed -n 7p <<< "$out")"
+  [ "$(sed -n 8p <<< "$out")" = "<p class=\"host-figures\">$cpu <span class=\"figure-problem\">Could not read the memory: no reading from &#60;vm_stat&#62;</span></p>" ] ||
+    fail "memory that could not be read does not say so, and why, with the CPU still shown: $(sed -n 8p <<< "$out")"
+  [ "$(sed -n 9p <<< "$out")" = '<p class="host-figures"><span class="figure-problem">Could not read the CPU or the memory: could not reach it.</span></p>' ] ||
+    fail "a CPU and memory that could not be read for one reason do not say so once: $(sed -n 9p <<< "$out")"
+  [ "$(sed -n 10p <<< "$out")" = "<p class=\"host-figures\"><span class=\"figure-problem\">Could not read the CPU: the page&#39;s server did not give it.</span> $mem $rest</p>" ] ||
+    fail "a CPU part that is no reading does not say it could not be read: $(sed -n 10p <<< "$out")"
+  [ "$(sed -n 11p <<< "$out")" = "<p class=\"host-figures\">$cpu <span class=\"figure-problem\">Could not read the memory: the page&#39;s server did not give it.</span></p>" ] ||
+    fail "a memory part that is no reading does not say it could not be read: $(sed -n 11p <<< "$out")"
+  [ "$(sed -n 12p <<< "$out")" = true ] || fail "the tests line does not show while the CPU and memory cannot be read: $out"
+  [ "$(sed -n 13p <<< "$out")" = - ] || fail "a reading with no CPU or memory part shows figures: $(sed -n 13p <<< "$out")"
+  for pressure in normal:done warning:blocked critical:problem unknown:muted; do
+    rule=$(awk "/^\\.pressure-${pressure%%:*} \\{/,/^\\}/" "$WEB/page/style.css")
+    case $rule in
+      *"color: var(--${pressure#*:});"*) ;;
+      *) fail "memory at ${pressure%%:*} pressure is not coloured --${pressure#*:}: $rule" ;;
+    esac
+  done
+}
+
 # The page's app.js, run in node on a stand-in page and server: it reads
-# /api/host with the page, and shows the strip once it has. A tap on the
-# tests line opens a row for each run, and a second tap folds them. It reads
-# /api/host again within 5 seconds of the last read's start, and at once when
-# the page shows again: a run that starts or ends shows or goes at that read,
-# and rows that were opened stay open. A read that fails shows that the test
-# runs could not be read, and why, and the questions still show.
+# /api/host with the page, and shows the strip once it has, the CPU and
+# memory figures with it. A tap on the tests line opens a row for each run,
+# and a second tap folds them. It reads /api/host again within 5 seconds of
+# the last read's start, and at once when the page shows again: the figures
+# it gives then show, a run that starts or ends shows or goes at that read,
+# and rows that were opened stay open. A read that fails shows that the CPU,
+# the memory and the test runs could not be read, and why, and the
+# questions still show.
 case_web_page_opens_and_folds_the_test_runs() {
   local out
   [ -n "$NODE" ] || { fail "there is no node on the PATH the tests started with, and it takes one to run app.js"; return; }
-  mkdir -p "$TMP/page"
-  cp "$WEB/page/app.js" "$WEB/page/view.js" "$ROOT/herdr/mods/card-list/order.js" "$TMP/page/"
-  printf '{"type": "module"}\n' > "$TMP/page/package.json"
+  page_code
   out=$("$NODE" --input-type=module -e "$HOST_SAMPLE"'
     import { pathToFileURL } from "node:url";
     const reads = [];
-    let shown = host;
+    const GB = 1024 ** 3;
+    let shown = { ...host, cpu: { user: 15.2, sys: 7.6 },
+      memory: { total: 16 * GB, used: 9.4 * GB, pressure: "normal", swap: 0, claude: 3.3 * GB } };
     let down = false;
     const asks = { spaces: [{ space: "shop", questions: [{ id: "1", card: "ABC-1", kind: "choice", seconds: 5, text: "Which?", options: ["a"] }] }] };
     globalThis.fetch = async (path) => {
@@ -3274,18 +3459,23 @@ case_web_page_opens_and_folds_the_test_runs() {
     };
     const strip = () => els.host.innerHTML;
     const names = () => [...strip().matchAll(/<span class="name">([^<]*)<\/span>/g)].map((m) => m[1]).join(",") || "-";
+    const figures = () => [...strip().matchAll(/<span class="figure[^"]*"><span class="what">([^<]*)<\/span> ([^<]*)<\/span>/g)]
+      .map((m) => `${m[1]} ${m[2]}`).join(",") || "-";
     const line = () => (strip().match(/data-tests="" aria-expanded="(true|false)"[^>]*>([^<]*)</) ?? []).slice(1).join(" ");
     await import(pathToFileURL(process.argv[1]).href);
     await settle();
     console.log(reads.includes("/api/host"), els.host.hidden, line(), names());
+    const shownFirst = figures();
     await tap();
     console.log(line(), names());
     const again = timers.filter(([f]) => f.name === "readHost");
     console.log(again.length, again.every(([, ms]) => ms <= 5000));
     const [first, , last] = host.tests.runs;
-    shown = { ...host, tests: { ...host.tests, runs: [first, last, { ...first, number: 4, pid: 104, name: "LAB-9" }] } };
+    shown = { ...shown, cpu: { user: 40, sys: 10.4 }, memory: { ...shown.memory, used: 12.4 * GB, pressure: "warning" },
+      tests: { ...host.tests, runs: [first, last, { ...first, number: 4, pid: 104, name: "LAB-9" }] } };
     await again[0][0]();
     await settle();
+    const shownNext = figures();
     console.log(line(), names());
     await tap();
     console.log(line(), names());
@@ -3297,7 +3487,9 @@ case_web_page_opens_and_folds_the_test_runs() {
     await timers.filter(([f]) => f.name === "readHost").pop()[0]();
     await settle();
     console.log(strip());
-    console.log(els.list.innerHTML.includes("data-card=\"ABC-1\""), els.heading.textContent);' "$TMP/page/app.js" 2>&1) ||
+    console.log(els.list.innerHTML.includes("data-card=\"ABC-1\""), els.heading.textContent);
+    console.log(shownFirst);
+    console.log(shownNext);' "$TMP/page/app.js" 2>&1) ||
     { fail "app.js did not run: $out"; return; }
   [ "$(sed -n 1p <<< "$out")" = 'true false false Tests: 1 going, 2 waiting · queue -' ] ||
     fail "the page does not read /api/host and show its tests line, folded: $out"
@@ -3308,9 +3500,12 @@ case_web_page_opens_and_folds_the_test_runs() {
     fail "a read again does not show a run that started, or still shows one that ended, or does not keep the rows open: $out"
   [ "$(sed -n 5p <<< "$out")" = 'false Tests: 2 going, 1 waiting · queue -' ] || fail "a second tap does not fold the rows away: $out"
   [ "$(sed -n 6p <<< "$out")" = 1 ] || fail "the page does not read /api/host at once when it shows again: $out"
-  [ "$(sed -n 7p <<< "$out")" = '<p class="tests-problem">Could not read the test runs: could not reach the page&#39;s server: Load failed</p>' ] ||
-    fail "a read of /api/host that failed does not say the test runs could not be read, and why: $out"
+  [ "$(sed -n 7p <<< "$out")" = '<p class="host-figures"><span class="figure-problem">Could not read the CPU or the memory: could not reach the page&#39;s server: Load failed</span></p><p class="tests-problem">Could not read the test runs: could not reach the page&#39;s server: Load failed</p>' ] ||
+    fail "a read of /api/host that failed does not say the CPU, the memory and the test runs could not be read, and why: $out"
   [ "$(sed -n 8p <<< "$out")" = 'true 1 question waits on you' ] || fail "the questions do not show while the test runs cannot be read: $out"
+  [ "$(sed -n 9p <<< "$out")" = 'CPU 23%,MEM 9.4 / 16 GB,claude 3.3,swap 0' ] || fail "the page does not show the CPU and memory /api/host gave: $out"
+  [ "$(sed -n 10p <<< "$out")" = 'CPU 50%,MEM 12.4 / 16 GB,claude 3.3,swap 0' ] ||
+    fail "a read again does not show the CPU and memory it gave: $out"
 }
 
 # The npm package has web/, which ocnus web serves from on an install from

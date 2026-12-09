@@ -21,11 +21,13 @@
 // What it answers:
 //   - GET /api/machine: {"machine": "<name>"}, the name --machine gave, for
 //     the page to show at its top and in its title. It runs no ocnus.
-//   - GET /api/host: {"machine", "tests"}, this machine's readings for the
-//     strip under its name: the name --machine gave, and what `ocnus tests ls
-//     --json` prints, as it is, or {"error": "<what it said>"} when it fails,
-//     which still answers 200, as /api/card does with a part that failed, so
-//     that the page shows the rest.
+//   - GET /api/host: {"machine", "cpu", "memory", "tests"}, this machine's
+//     readings for the strip under its name: the name --machine gave, its CPU
+//     and its memory, as host.mjs reads them from macOS's tools, as Herdr's
+//     CPU and Memory sections do, and what `ocnus tests ls --json` prints, as
+//     it is. A part that could not be read is {"error": "<why>"}, which
+//     still answers 200, as /api/card does with a part that failed, so that
+//     the page shows the rest.
 //     One run answers every request for it that comes while it runs.
 //   - GET /api/asks: what `ocnus task asks --all --json` prints, as it is.
 //   - GET /api/cards: what `ocnus task ls --all --json` prints, for the
@@ -98,7 +100,10 @@
 //   - GET /, and /<name>.html, .js or .css: that file of web/page/, and no
 //     file anywhere else, but for /order.js: the card list's order.js, in
 //     herdr/mods/card-list/, so that the page orders the running and parked
-//     cards as the card list does, with the same code.
+//     cards as the card list does, with the same code; and /cpu.js and
+//     /memory.js: the CPU and Memory mods' reading.js, in herdr/mods/cpu/
+//     and herdr/mods/memory/, so that the page writes this machine's figures
+//     as Herdr writes them, with the same code.
 //
 // The tailnet is the only gate, so the server keeps any other site out:
 //   - Every /api/ request has to carry the header X-Ocnus-Web: 1, and the
@@ -119,6 +124,7 @@ import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { CPU_FILE, MEMORY_FILE, readHost, runTool } from "./host.mjs";
 
 const HOST = "127.0.0.1";
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -126,6 +132,13 @@ const PAGE = join(HERE, "page");
 // The card list's order.js, which the page imports as /order.js.
 const ORDER = "/order.js";
 const ORDER_FILE = join(HERE, "..", "herdr", "mods", "card-list", "order.js");
+// The files of herdr/ the page imports, by the path it imports each at: the
+// card list's order.js, and the CPU and Memory mods' reading.js.
+const MOD_FILES = new Map([
+  [ORDER, ORDER_FILE],
+  ["/cpu.js", CPU_FILE],
+  ["/memory.js", MEMORY_FILE],
+]);
 // A file of the page: a name of plain letters, digits and dashes, so that
 // nothing outside web/page/ can be named.
 const FILE = /^\/([a-z0-9-]+)\.(html|js|css)$/;
@@ -297,7 +310,7 @@ async function handle(req, res, port, running) {
   if (req.method !== "GET" && req.method !== "HEAD") return json(res, 405, { error: `${path} answers GET alone.` }, { Allow: "GET, HEAD" });
   let at = null;
   let type = null;
-  if (path === ORDER) [at, type] = [ORDER_FILE, "js"];
+  if (MOD_FILES.has(path)) [at, type] = [MOD_FILES.get(path), "js"];
   else {
     const file = FILE.exec(path === "/" ? "/index.html" : path);
     if (file) [at, type] = [join(PAGE, `${file[1]}.${file[2]}`), file[2]];
@@ -529,11 +542,18 @@ async function unknownSpace(space, after = "") {
   return null;
 }
 
-// GET /api/host's answer, as {status, body}: 200, with the machine's name
-// and what `tests ls --json` printed, or what it said when it failed.
+// GET /api/host's answer, as {status, body}: 200, with the machine's name,
+// its CPU and its memory, as host.mjs reads them, each with why in place of
+// a reading it could not give, and what `tests ls --json` printed, or what
+// it said when it failed. The readings and tests ls run side by side.
 function readings() {
-  return run(["tests", "ls", "--json"], RUN_TIMEOUT_MS).then((r) => ({
-    status: 200, body: `{"machine":${JSON.stringify(MACHINE)},"tests":${jsonOf(r).body.trim()}}\n`,
+  const host = readHost(runTool).catch((e) => {
+    const error = `the readings failed: ${e?.message ?? e}`;
+    return { cpu: { error }, memory: { error } };
+  });
+  return Promise.all([host, run(["tests", "ls", "--json"], RUN_TIMEOUT_MS)]).then(([h, r]) => ({
+    status: 200,
+    body: `{"machine":${JSON.stringify(MACHINE)},"cpu":${JSON.stringify(h.cpu)},"memory":${JSON.stringify(h.memory)},"tests":${jsonOf(r).body.trim()}}\n`,
   }));
 }
 
