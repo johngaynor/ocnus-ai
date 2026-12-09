@@ -45,7 +45,7 @@ In the card list and Needs you, only a click that opens a card's agent leaves th
   A card whose agent is stuck or has stopped has its mark, from `ocnus task log --all --json`.
 - **The Steps panel** has each space's cards that have hand-offs and where each stands, from `ocnus task log --all --json`, and leaves out a space that has none (see [The `steps` mod](mods/steps.md)).
   A click on a card shows its steps, read from its own space, and `‹ All cards` goes back to the list.
-- **The Step counts section** has each space's name over its eight steps, with their dots and counts (see [The `step-counts` mod](mods/step-counts.md)).
+- **The Step counts section** has each space's name over its nine steps, with their dots and counts (see [The `step-counts` mod](mods/step-counts.md)).
   The layouts give the section room for one space, so on the Dashboard it scrolls.
 - **The card list**, on `vibe` and `showcase`, has each space's cards under its name, as that space's own card list has them (see [The `card-list` mod](mods/card-list.md)).
   Agents has the cards running or parked in each space, and leaves out a space with none; Linear has each space's open cards, or why they could not be listed, in the words of `task ls`.
@@ -54,7 +54,7 @@ In the card list and Needs you, only a click that opens a card's agent leaves th
   A click on a running card's row shows the card's space with its agent opened, and a click on a parked card's row resumes its agent first.
 - **Needs you**, on `vibe` and `showcase`, has the questions that wait on you in every space, from `ocnus task asks --all --json`, each space's under its name, as that space's own Needs you has them, and leaves out a space with none (see [The `needs-you` mod](mods/needs-you.md)).
   A click on an option answers the question in its own space and shows `✓ Sent:` as it does there.
-  `Brief me & open →` and Something else show the card's space with its agent opened, a parked card's resumed first.
+  `Brief me & open →`, and Something else on the question ocnus's watch asks, show the card's space with its agent opened, a parked card's resumed first.
   The heading counts every space's questions.
 - **Brainstorm**, on `vibe`, has the Dashboard's own Brainstorm chats in its row of tabs, which are no space's, with `+` and × as in a space, from `ocnus brainstorm --dashboard --json` (see [The Dashboard's chats](../../guide/tasks/the-brainstorm-chat.md#the-dashboards-chats)).
   It has the same two pills as in a space, `Brainstorm` and `Orchestrate`, and the `Orchestrate` pill has the Dashboard's own Orchestrate chats, from `ocnus orchestrate --dashboard --json`, which say what is stuck in every space (see [The Dashboard's Orchestrate chats](../../guide/tasks/the-orchestrate-chat.md#the-dashboards-orchestrate-chats)).
@@ -67,7 +67,7 @@ In the card list and Needs you, three clicks leave the Dashboard for a card's ow
 
 - **A click on a running or parked card's row in the card list**, on `vibe` and `showcase`, or on the row of a parent card that is running or parked.
 - **`Brief me & open →`** on a question in Needs you.
-- **Something else** on a question in Needs you.
+- **Something else** on the question ocnus's watch asks about a card a canceled card holds, in Needs you, which has no `Something else / dismiss`.
 
 Each sets the card as the one whose agent is open, then shows its space the way a click on that space in the Ocnus spaces panel does, so on `vibe` the Brainstorm chat's block is hidden first and the space stays (see [The `ocnus-spaces` mod](mods/ocnus-spaces.md)).
 For a parked card, which waits on you with no agent running, each first runs `ocnus task resume <space> <card> --no-focus`, which opens the card's tab without Herdr showing it, and leaves the Dashboard only once that is done; when ocnus cannot resume it, the Dashboard stays, with what ocnus said.
@@ -76,6 +76,7 @@ A space that is not open in Herdr is opened first, with `ocnus space open`, and 
 When it cannot be opened, a notification says what ocnus said, and the Dashboard stays.
 
 Every other click in the card list and Needs you stays on the Dashboard: an option that answers a question, Start, Close, Open PR and the toggle between Agents and Linear.
+`Something else / dismiss` answers its question as any option does, so it stays on the Dashboard too.
 To come back to the Dashboard, click the Dashboard button.
 
 ## A space that cannot be read

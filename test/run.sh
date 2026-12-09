@@ -74,6 +74,23 @@
 # cases it has going keep their slots until they end, and an entry whose
 # process has gone is removed by whoever finds it. A run that cannot write to
 # the pool says so, and runs as it would alone.
+#
+# Every folder a run and its cases make is in one folder of the run's own,
+# ocnus-test-run.<the run's pid>.XXXXXX in TMPDIR, or in /tmp where that is
+# not set: out, where each case's output waits its turn to be shown, and each
+# case's own, case.XXXXXX, which setup in helpers/case.sh makes there, since
+# the run names its folder to its cases in OCNUS_TEST_RUN_DIR. So a case that
+# is killed, or a process a case leaves going that writes into the case's
+# folder after the case has removed it, leaves nothing but inside the run's
+# folder, which goes however the run ends. A run that ends, or is stopped
+# with Ctrl-C or TERM, removes it as it exits, unless a case of its own is
+# still going, as after Ctrl-C, when the cases it had going run to their end:
+# then the last of those cases' workers removes it as the case ends. Which of
+# its cases are going is noted in the run's folder itself, so that this holds
+# for a run that cannot write to the pool too. A run killed with kill -9
+# removes nothing, so a run that starts removes the folder of each run whose
+# process has gone and none of whose cases is going, and touches nothing else
+# in TMPDIR.
 set -uo pipefail
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -185,6 +202,47 @@ take_slot() {
   done
 }
 
+# --- the run's folder -------------------------------------------------------
+
+# Whether a run is still going, and whether it has cases going, are read from
+# its folder alone, never from the pool, which a run may not be able to write
+# to, and where its cases then hold no slots. While the run's main process
+# goes, its folder holds the file going, which the run removes as it ends
+# before it looks for cases going. A worker notes itself in the folder's
+# workers/, a file named by its pid, before it starts its case, then starts
+# the case only if the run is still going, and takes its note away as it
+# ends, before it looks for other cases going. Of a run that ends as a worker
+# starts or ends a case, at least one of the two sees the other: a case never
+# starts in a folder the run has removed, nor has its folder removed while it
+# runs.
+
+# run_going <run's folder> <run's pid>: succeed if the run is still going:
+# its process is, and it has not begun to end.
+run_going() { [ -e "$1/going" ] && kill -0 "$2" 2>/dev/null; }
+
+# cases_going <run's folder>: succeed if a worker noted in the folder's
+# workers/ is still going.
+cases_going() {
+  local f pid
+  for f in "$1"/workers/*; do
+    pid=${f##*/}
+    case $pid in '' | *[!0-9]*) continue ;; esac
+    if [ -e "$f" ] && kill -0 "$pid" 2>/dev/null; then return 0; fi
+  done
+  return 1
+}
+
+# remove_run_folder <folder>: remove a run's folder, and all that is in it,
+# but nothing whose name is not ocnus-test-run.<…>. A process a case left
+# going can write into it while rm goes through it, which leaves it there, so
+# a removal that fails is tried once more after a moment.
+remove_run_folder() {
+  case ${1##*/} in ocnus-test-run.?*) ;; *) return 0 ;; esac
+  rm -rf "$1" 2>/dev/null && return 0
+  sleep 0.2
+  rm -rf "$1" 2>/dev/null
+}
+
 # --- what a run starts for each case ----------------------------------------
 
 # run.sh --worker <folder> <run's pid> <processors, or 0> <number> <area>
@@ -192,16 +250,37 @@ take_slot() {
 # slot back when it ends, as it does when it is told to stop with TERM. It
 # keeps everything the case prints in one file, this shell's own word on a
 # case that was killed included, and marks the case as over. A worker whose
-# run has gone starts no case. Otherwise it exits zero, so that xargs carries
-# on whatever happens to the case. Ctrl-C does not reach a worker: xargs and
-# all it starts ignore it, as a command started in the background does. So
-# when a run is stopped, the cases it has going run to their end.
+# run has gone starts no case, and writes nothing. Otherwise it exits zero, so
+# that xargs carries on whatever happens to the case. Ctrl-C does not reach a
+# worker: xargs and all it starts ignore it, as a command started in the
+# background does. So when a run is stopped, the cases it has going run to
+# their end.
+#
+# Once it has its slot, it notes itself in the run's folder, the one <folder>
+# is in, and starts its case only if the run is still going. As it ends, it
+# takes its note away, and when the run has gone, as after Ctrl-C or kill -9,
+# and no other case of its is going, this worker's case was the run's last,
+# so it removes the run's folder. A worker that cannot note itself, since the
+# folder has gone, starts no case.
 if [ "${1:-}" = --worker ]; then
+  kill -0 "$3" 2>/dev/null || exit 0
   exec > "$2/$5.out" 2>&1
-  SLOT=
-  trap '[ -z "$SLOT" ] || rm -f "$SLOT"' EXIT
+  SLOT= NOTE= RUN_PID=$3 RUN_DIR=${2%/*}
+  # A signal that comes as it ends would otherwise stop it part-way.
+  give_back() {
+    trap '' HUP INT TERM
+    [ -z "$SLOT" ] || rm -f "$SLOT"
+    [ -n "$NOTE" ] || return 0
+    rm -f "$NOTE"
+    if run_going "$RUN_DIR" "$RUN_PID" || cases_going "$RUN_DIR"; then return 0; fi
+    remove_run_folder "$RUN_DIR"
+  }
+  trap give_back EXIT
   trap 'exit 143' TERM
   take_slot "$3" "$4" || exit 0
+  NOTE=$RUN_DIR/workers/$$
+  { : > "$NOTE"; } 2>/dev/null || { NOTE=; exit 0; }
+  run_going "$RUN_DIR" "$RUN_PID" || exit 0
   # The case runs in a function, called with the worker's own arguments, so
   # that what the shell says of a case that was killed goes with what the case
   # printed, and says the same, whether the case is timed or not. Timed, the
@@ -265,16 +344,53 @@ if [ -f "$SETTINGS" ] && command -v jq >/dev/null 2>&1 &&
   QUEUE=1
 fi
 
-# Where each case's output waits until it is its turn to be shown.
-OUT=$(mktemp -d)
+# The folder where this run's folders go, TMPDIR or /tmp. It is named in the
+# template mktemp is given, since macOS's mktemp makes a folder given no
+# template in a folder of its own choosing, whatever TMPDIR says.
+BASE=${TMPDIR:-/tmp}
+BASE=${BASE%/}
+
+# sweep: remove the folder of each run that has gone without removing it, as
+# a run killed with kill -9 has: each of this user's folders in BASE named
+# ocnus-test-run.<pid>.<…>, whose process <pid> has gone, and none of whose
+# cases is going, as the cases of a run whose main process alone was killed
+# can be, read from the folder itself, whatever pool that run shared, if any.
+# Nothing else in BASE is touched.
+sweep() {
+  local d pid
+  for d in "$BASE"/ocnus-test-run.*; do
+    if [ ! -d "$d" ] || [ -L "$d" ] || [ ! -O "$d" ]; then continue; fi
+    pid=${d##*/ocnus-test-run.}
+    pid=${pid%%.*}
+    case $pid in '' | *[!0-9]*) continue ;; esac
+    if kill -0 "$pid" 2>/dev/null || cases_going "$d"; then continue; fi
+    remove_run_folder "$d"
+  done
+}
+sweep
+
+# This run's folder, which holds all that it and its cases make: going, while
+# the run goes, workers/, where each worker notes itself while it runs a
+# case, and OUT, where each case's output waits until it is its turn to be
+# shown. The run removes its folder as it exits, unless a case of its own is
+# still going, whose worker then removes it, the last of them.
+RUN_DIR=$(mktemp -d "$BASE/ocnus-test-run.$$.XXXXXX" 2>/dev/null) && [ -d "$RUN_DIR" ] || {
+  echo "could not make a folder for this run in ${BASE:-/}" >&2
+  exit 1
+}
+OUT=$RUN_DIR/out
 xpid= ENTRY=
 # shellcheck disable=SC2317
 finish() {
+  trap '' HUP INT TERM
   [ -z "$xpid" ] || kill "$xpid" 2>/dev/null
   [ -z "$ENTRY" ] || rm -f "$ENTRY"
-  rm -rf "$OUT"
+  rm -f "$RUN_DIR/going"
+  cases_going "$RUN_DIR" || remove_run_folder "$RUN_DIR"
 }
 trap finish EXIT
+{ : > "$RUN_DIR/going" && mkdir "$RUN_DIR/workers" "$OUT"; } || exit 1
+export OCNUS_TEST_RUN_DIR=$RUN_DIR
 # Stopped with Ctrl-C, say which case the run was waiting for, and how many
 # cases had passed and failed before it, since nothing else shows how far it got.
 stopped() {

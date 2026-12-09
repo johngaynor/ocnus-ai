@@ -55,7 +55,10 @@ EOF
 #                    by moving $TMP/hc-get-<t>.after-send.json, or
 #                    .after-wait.json, over $TMP/hc-get-<t>.json when it is
 #                    there: what hc shows once the agent has exited, or once
-#                    its turn has ended. A send fails, as hc refusing it,
+#                    its turn has ended. A send ends first, with TERM, the
+#                    process whose pid $TMP/hc-send-ends-<t> holds, when it
+#                    is there, as the agent exits on /exit and leaves what it
+#                    started running. A send fails, as hc refusing it,
 #                    with hc's reason, while $TMP/hc-send-fails exists.
 #                    Otherwise it prints hc's result, whose started, whether
 #                    the agent began a turn on the text, is true while
@@ -139,6 +142,7 @@ case $1 in
       echo '{"error":{"kind":"busy","message":"the terminal did not take the text"}}' >&2
       exit 1
     fi
+    [ "$1" != send ] || [ ! -f "$T/hc-send-ends-${2:-}" ] || kill "$(cat "$T/hc-send-ends-$2")" 2>/dev/null
     [ ! -f "$T/hc-get-${2:-}.after-$1.json" ] || mv "$T/hc-get-$2.after-$1.json" "$T/hc-get-$2.json"
     if [ "$1" = send ]; then
       started=false
@@ -246,11 +250,14 @@ core_terminals() {
 # is in its foreground: agent, a program other than its shell (the default),
 # or shell, its own shell, as when the agent has exited or never started. A
 # status changed $5 seconds ago, or 125 when it is not given. Its labels are
-# the ones core_terminals gave it, or none.
+# the ones core_terminals gave it, or none. Its pids are ones no machine
+# gives, above the highest of macOS, 99999, and of Linux, 4194304, since
+# `task close` lists what runs under the agent's pid with the real ps
+# (close_procs, in close.sh), and stops what it left running.
 #   hc_term <terminal> <status> [<kind>] [<foreground>] [<seconds ago>]
 hc_term() {
-  local t=$1 state=$2 kind=${3:-} fg=${4:-agent} ago=${5:-125} status=null ms=null fgpid=4201 labels='{}'
-  [ "$fg" = agent ] || fgpid=4200
+  local t=$1 state=$2 kind=${3:-} fg=${4:-agent} ago=${5:-125} status=null ms=null fgpid=9904201 labels='{}'
+  [ "$fg" = agent ] || fgpid=9904200
   if [ "$state" != none ]; then
     status=$(jq -cn --arg s "$state" --arg k "$kind" \
       '{app: "claude-code", state: $s} + (if $k == "" then {} else {kind: $k} end)')
@@ -258,7 +265,7 @@ hc_term() {
   fi
   [ ! -f "$TMP/hc-ls.json" ] ||
     labels=$(jq -c --arg t "$t" 'first(.terminals[]? | select(.address == $t) | .labels) // {}' "$TMP/hc-ls.json")
-  printf '{"address":"%s","pid":4200,"state":"live","argv":["/bin/zsh","-l"],"labels":%s,"foreground":{"pid":%s,"name":"2.1.332"},"status":%s,"status_ms":%s,"reported":%s}\n' \
+  printf '{"address":"%s","pid":9904200,"state":"live","argv":["/bin/zsh","-l"],"labels":%s,"foreground":{"pid":%s,"name":"2.1.332"},"status":%s,"status_ms":%s,"reported":%s}\n' \
     "$t" "$labels" "$fgpid" "$status" "$ms" "$([ "$state" = none ] && echo false || echo true)" > "$TMP/hc-get-$t.json"
 }
 

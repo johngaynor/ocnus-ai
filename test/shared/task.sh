@@ -29,19 +29,40 @@ usage_line() {
 # The --settings= claude is given on the subscription while the host is not
 # recorded, for the card $2 of the space $1 in the phase $3: the hook behind
 # its permission prompts, `task hold` for that card (asks.sh), the rules
-# hook, rules_line's (rules.sh), and the statusLine, whose command is
-# usage_line's for the same words and the account $4. Each runs the case's
-# copy of ocnus, or of cli/agent-rules, told where the case's ocnus folder is.
+# hook, rules_line's (rules.sh), with the turn hooks' PreToolUse after it,
+# the rest of the turn hooks, turn_line's for the same card (turns.sh), and
+# the statusLine, whose command is usage_line's for the same words and the
+# account $4. Each runs the case's copy of ocnus, cli/agent-rules or
+# cli/turn-mark, told where the case's ocnus folder is.
 #   usage_settings <space> <card> <phase> <account>
 usage_settings() {
-  printf -- '--settings={"hooks":{"PermissionRequest":[{"matcher":"*","hooks":[{"type":"command","command":"OCNUS_HOME=%s %s task hold %s %s","timeout":604800}]}],"PreToolUse":[{"matcher":"*","hooks":[{"type":"command","command":"%s"}]}]},"statusLine":{"type":"command","command":"%s"}}' \
-    "'$HOME/.config/ocnus'" "'$REPO/cli/ocnus'" "$1" "$2" "$(rules_line)" "$(usage_line "$@")"
+  local go stop
+  go=$(turn_line go "$1" "$2" "$3") stop=$(turn_line stop "$1" "$2" "$3")
+  printf -- '--settings={"hooks":{"PermissionRequest":[{"matcher":"*","hooks":[{"type":"command","command":"OCNUS_HOME=%s %s task hold %s %s","timeout":604800}]}],"PreToolUse":[{"matcher":"*","hooks":[{"type":"command","command":"%s"}]},{"matcher":"*","hooks":[{"type":"command","command":"%s"}]}],"SessionStart":[{"hooks":[{"type":"command","command":"%s"}]}],"UserPromptSubmit":[{"hooks":[{"type":"command","command":"%s"}]}],"Stop":[{"hooks":[{"type":"command","command":"%s"}]}],"StopFailure":[{"hooks":[{"type":"command","command":"%s"}]}]},"statusLine":{"type":"command","command":"%s"}}' \
+    "'$HOME/.config/ocnus'" "'$REPO/cli/ocnus'" "$1" "$2" "$(rules_line)" "$go" "$go" "$go" "$stop" "$stop" "$(usage_line "$@")"
 }
 # The command of the rules hook every agent is given (rules.sh): the case's
 # copy of cli/agent-rules, told where the case's ocnus env file is.
 rules_line() { printf "'%s' '%s'" "$REPO/cli/agent-rules" "$HOME/.config/ocnus/.env"; }
 # The same, as a string in JSON.
 usage_settings_json() { printf '"%s"' "$(usage_settings "$@" | sed 's/"/\\"/g')"; }
+# The command of a turn hook every agent is given (turns.sh): the case's copy
+# of cli/turn-mark with the mark $1, go or stop, and the turn file of the
+# card $3 of the space $2 in the phase $4.
+#   turn_line <go | stop> <space> <card> <phase>
+turn_line() { printf "'%s' %s '%s'" "$REPO/cli/turn-mark" "$1" "$(turn_file "$2" "$3" "$4")"; }
+# The turn file of the card $2 of the space $1 in the phase $3, which the
+# turn hooks write and `task close` reads (turns.sh).
+#   turn_file <space> <card> <phase>
+turn_file() { printf '%s' "$HOME/.config/ocnus/turns/$1/$2.$3"; }
+# Write the turn file of the card $1 of demo in the phase $2 as cli/turn-mark
+# writes it from the terminal $4, with the mark $3, go or stop, made $5
+# seconds before now, or now when it is not given.
+#   turn_at <card> <phase> <go | stop> <terminal> [<seconds ago>]
+turn_at() {
+  mkdir -p "$HOME/.config/ocnus/turns/demo"
+  printf '%s %s %s\n' "$3" "$(($(date +%s) - ${5:-0}))" "$4" > "$(turn_file demo "$1" "$2")"
+}
 
 # --- tasks: writing a card up with the Herdr app closed ---------------------
 
@@ -168,17 +189,24 @@ hooks_in() {
 }
 # The hooks an agent starts with while recording is on, as hooks_in prints
 # them: the ones that mark its time in the marks file $1; beside the one that
-# marks a tool call's start, the rules hook (rules.sh); and beside the one
-# that marks a permission prompt, the hook behind the prompt, `task hold` for
-# the card the marks file is named after (asks.sh).
+# marks a tool call's start, the rules hook (rules.sh); beside the one that
+# marks a permission prompt, the hook behind the prompt, `task hold` for
+# the card the marks file is named after (asks.sh); and after the ones that
+# mark a start, a prompt, a tool call's start and a stop, the turn hook of
+# the same event, for the card and the phase the marks file is named after
+# (turns.sh).
 want_hooks() {
-  local m="'$REPO/cli/host-mark'" f="'$1'" card=${1##*/}
+  local m="'$REPO/cli/host-mark'" f="'$1'" card=${1##*/} phase=${1##*.} go stop
   card=${card%.*}
-  printf '%s\n' "SessionStart startup|resume command $m start $f" "UserPromptSubmit - command $m prompt $f" \
-    "PreToolUse * command $m pre $f" "PreToolUse * command $(rules_line)" "PostToolUse * command $m post $f" "PostToolUseFailure * command $m post $f" \
+  go=$(turn_line go demo "$card" "$phase") stop=$(turn_line stop demo "$card" "$phase")
+  printf '%s\n' "SessionStart startup|resume command $m start $f" "SessionStart - command $go" \
+    "UserPromptSubmit - command $m prompt $f" "UserPromptSubmit - command $go" \
+    "PreToolUse * command $m pre $f" "PreToolUse * command $(rules_line)" "PreToolUse * command $go" \
+    "PostToolUse * command $m post $f" "PostToolUseFailure * command $m post $f" \
     "PermissionRequest * command $m ask $f" \
     "PermissionRequest * command OCNUS_HOME='$HOME/.config/ocnus' '$REPO/cli/ocnus' task hold demo $card" \
-    "Stop - command $m stop $f" "StopFailure - command $m stop $f" "SessionEnd - command $m stop $f"
+    "Stop - command $m stop $f" "Stop - command $stop" "StopFailure - command $m stop $f" "StopFailure - command $stop" \
+    "SessionEnd - command $m stop $f"
 }
 # The marks file of the card $1 of the space demo, in the phase $2.
 marks_file() { printf '%s' "$HOME/.config/ocnus/host/marks/demo/$1.$2"; }
@@ -365,18 +393,68 @@ finish_demo() {
 # its own shell back in the foreground with no status, as once the agent has
 # exited, or program for another program that reports none. With $3,
 # after-wait or after-send, it is what hc says once `hc wait` or `hc send`
-# has been run for the terminal (stub_core).
+# has been run for the terminal (stub_core). Its pids are ones no machine
+# gives, as hc_term's are, so that `task close` finds no process under the
+# agent (close_procs), and stops nothing on the machine running the tests.
 close_term() {
-  local t=$1 state=$2 file=$TMP/hc-get-$1.json status=null fgpid=4201 labels
+  local t=$1 state=$2 file=$TMP/hc-get-$1.json status=null fgpid=9904201 labels
   [ -z "${3:-}" ] || file=$TMP/hc-get-$1.$3.json
   case $state in
-    shell) fgpid=4200 ;;
+    shell) fgpid=9904200 ;;
     program) ;;
     *) status="{\"app\":\"claude-code\",\"state\":\"$state\"}" ;;
   esac
   labels=$(jq -c --arg t "$t" 'first(.terminals[]? | select(.address == $t) | .labels) // {}' "$TMP/hc-ls.json")
-  printf '{"address":"%s","pid":4200,"state":"live","argv":["/bin/zsh","-lic","\\"$@\\"; exec \\"$0\\" -li"],"labels":%s,"foreground":{"pid":%s,"name":"2.1.332"},"status":%s,"status_ms":null}\n' \
+  printf '{"address":"%s","pid":9904200,"state":"live","argv":["/bin/zsh","-lic","\\"$@\\"; exec \\"$0\\" -li"],"labels":%s,"foreground":{"pid":%s,"name":"2.1.332"},"status":%s,"status_ms":null}\n' \
     "$t" "$labels" "$fgpid" "$status" > "$file"
+}
+
+# A real process tree for a terminal of a card's tab, made in the case's
+# folder: the terminal's own shell, which runs the agent, a shell whose
+# background job is a sleep, as the background shell a Claude Code session
+# starts. Their pids go in TERM_PID, AGENT_PID and SHELL_PID. The sleep ends
+# by itself after 5 minutes, so that a case that is stopped leaves nothing
+# running for long. With $1, the agent runs those lines of sh in place of
+# the sleep, with the case's folder as $1, and they write the pid of the
+# process that goes in SHELL_PID into $1/shell.pid themselves.
+#   agent_tree [<the lines the agent runs>]
+agent_tree() {
+  local n=0 job='/bin/sleep 300 &
+echo $! > "$1/shell.pid"'
+  printf '%s\n' 'echo $$ > "$1/agent.pid"' "${1:-$job}" wait > "$TMP/agent.sh"
+  printf '%s\n' 'echo $$ > "$1/term.pid"' '/bin/sh "$1/agent.sh" "$1" &' wait > "$TMP/term.sh"
+  # Started from a subshell, so that it is no job of the case's shell, which
+  # would say so when it is ended.
+  (/bin/sh "$TMP/term.sh" "$TMP" </dev/null >/dev/null 2>&1 &)
+  while [ ! -s "$TMP/shell.pid" ] && [ "$n" -lt 100 ]; do /bin/sleep 0.05; n=$((n + 1)); done
+  TERM_PID=$(cat "$TMP/term.pid" 2>/dev/null) AGENT_PID=$(cat "$TMP/agent.pid" 2>/dev/null)
+  SHELL_PID=$(cat "$TMP/shell.pid" 2>/dev/null)
+}
+TERM_PID='' AGENT_PID='' SHELL_PID=''
+
+# Make what hc says of a terminal, in the file $1 that close_term or hc_term
+# wrote, name the process $2 as the terminal's own, and $3 as the one in its
+# foreground.
+#   term_pids <file> <pid> <foreground pid>
+term_pids() {
+  jq -c --argjson pid "$2" --argjson fg "$3" '.pid = $pid | .foreground.pid = $fg' "$1" > "$1.new" && mv "$1.new" "$1"
+}
+
+# Succeed while the process $1 runs: ps shows it, and not as a zombie.
+proc_runs() {
+  local st=''
+  st=$(ps -o stat= -p "$1" 2>/dev/null | tr -d ' ') || st=''
+  case $st in '' | Z*) return 1 ;; *) return 0 ;; esac
+}
+
+# Succeed once the process $1 no longer runs, within 5 seconds.
+proc_ends() {
+  local n=0
+  while proc_runs "$1"; do
+    [ "$n" -lt 100 ] || return 1
+    /bin/sleep 0.05
+    n=$((n + 1))
+  done
 }
 
 # The herdr-app that setup makes, but each call also goes on a line of

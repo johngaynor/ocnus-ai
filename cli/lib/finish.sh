@@ -56,8 +56,9 @@ gpui_shells() {
 #           uninstall_worktrees (uninstall.sh), with no card, which finds
 #           the worktrees in every task that uninstall --purge removes.
 #   any     anything there, a plain file or a link that leads nowhere too:
-#           task new's check on a research card (task.sh), which makes its
-#           task at one of those names, so nothing there may be in the way.
+#           task new's check on a researched card (task.sh), which makes
+#           its research task at one of those names, so nothing there may be
+#           in the way.
 # An array, so that a name with any character in it stays whole.
 #   task_folders <the space's folder> <card ID, or ''> <folder|real|any>
 TASK_FOLDERS=()
@@ -252,8 +253,10 @@ task_to_throw_away() {
   done
 }
 
-# Throw a research card's task away, once the card has ended (`task close`,
-# in close.sh): remove each of its worktrees with --force, though the
+# Throw a researched card's research task away, once the card is approved
+# (`task handoff`, in handoff.sh), once it has been closed before then
+# (`task close`, in close.sh), or once it is handed over (handover.sh):
+# remove each of its worktrees with --force, though the
 # agent's runs left files in it, changed, untracked or ignored, then the
 # folder, with the links to the space's doc and anything else the runs left
 # there. Its worktrees are detached, as `task new` made them, so there is no
@@ -262,8 +265,7 @@ task_to_throw_away() {
 # removed through a link. A card with none has nothing to throw away.
 #
 # Unlike `task finish`, it throws away what is not committed, since a
-# research card's task is the agent's to run code in, and nothing in it is
-# kept. But it checks each worktree before it removes anything, and removes
+# research task is the agent's to run code in, and nothing in it is kept. But it checks each worktree before it removes anything, and removes
 # nothing when one is not as `task new` made it: on a branch, which may hold
 # work and would be left behind, locked, or one git cannot read. Then it says
 # why, and fails, leaving the task as it was.
@@ -308,6 +310,23 @@ throw_task_away() {
     return 1
   fi
   say "  folder    ${tdir#"$dir"/} removed"
+}
+
+# Whether the folder $3, where `task start` would make the card's task, is
+# the card's research task, left behind when it should have been thrown
+# away at the card's approval: the one task task_to_throw_away finds for the
+# card, holding at least one worktree, each one git can read and detached,
+# as `task new` made them. A researched card's research task has the name
+# its task takes, so `task start` asks it to say what is in the way.
+#   research_task_left <the space's folder> <card ID, in upper case> <the folder>
+research_task_left() {
+  local dir=$1 card=$2 tdir=$3 i
+  task_to_throw_away "$dir" "$card" >/dev/null || return 1
+  [ -n "$THROW_DIR" ] && [ "$THROW_DIR" = "$tdir" ] && [ "${#THROW_WTS[@]}" -gt 0 ] || return 1
+  for ((i = 0; i < ${#THROW_WTS[@]}; i++)); do
+    [ -z "${THROW_PROBLEMS[$i]}" ] || return 1
+    ! grep -q '^branch ' <<< "${THROW_RECORDS[$i]}" || return 1
+  done
 }
 
 # Throw away the task of a quick card whose build step handed it back for

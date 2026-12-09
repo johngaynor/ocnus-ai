@@ -13,7 +13,8 @@
 # its text.
 counts() { printf '%s' "$out" | jq -r '.counts[]? | "\(.step) \(.count) [\(.marks | join(","))] \(.text)"'; }
 # What they are with no card on any step.
-NO_COUNTS='define 0 [] 0
+NO_COUNTS='research 0 [] 0
+define 0 [] 0
 plan 0 [] 0
 breakdown 0 [] 0
 start 0 [] 0 held
@@ -25,8 +26,8 @@ pr 0 [] 0'
 # the steps $2 and no other with a card on it: each as `<step> <count>
 # [<marks>]`, the marks with a comma between, with `; ` between two steps, in
 # the order of the steps, or nothing when no step has a card. The counts must
-# also name the eight steps in order, each with its count as its text, and
-# start with how many are held. $1 says what the case is.
+# also name the nine steps in order, research first, each with its count as
+# its text, and start with how many are held. $1 says what the case is.
 counts_are() {
   local what=$1 got
   out=$("$E" task log demo --json) || { fail "$what: task log --json exited non-zero: $out"; return; }
@@ -34,15 +35,16 @@ counts_are() {
     jq -r '[.counts[]? | select(.count > 0) | "\(.step) \(.count) [\(.marks | join(","))]"] | join("; ")')
   [ "$got" = "$2" ] || fail "$what: the counts are '$got', not '$2'"
   got=$(printf '%s' "$out" | jq -r '[.counts[]? | .step] | join(" ")')
-  [ "$got" = 'define plan breakdown start refresh build review pr' ] || fail "$what: the counts name the steps '$got'"
+  [ "$got" = 'research define plan breakdown start refresh build review pr' ] || fail "$what: the counts name the steps '$got'"
   printf '%s' "$out" | jq -e '[.counts[]? | .text == (if .step == "start" then "\(.count) held" else "\(.count)" end)] | all' >/dev/null ||
     fail "$what: a step's text is not its count: $(counts)"
 }
 
 # The list's JSON counts the cards at each step, for the Step counts section:
-# counts names the eight steps in order, each with how many cards are on it,
-# a mark for each card and its text. With no store, with only another space's
-# cards and with only merged ones, every step has 0 and no marks. A card
+# counts names the nine steps in order, research first, in front of define,
+# each with how many cards are on it, a mark for each card and its text.
+# With no store, with only another space's cards and with only merged ones,
+# every step has 0 and no marks. A card
 # stands on the step that comes next after one that is done, or on the step
 # of its question, its answer or its failure, and is counted once: it moves
 # from define to pr as its hand-offs are recorded, and is on no step once its
@@ -53,7 +55,7 @@ case_log_counts_the_cards_at_each_step() {
   demo
   out=$("$E" task log demo --json) || fail "task log --json exited non-zero with no store"
   [ "$(counts)" = "$NO_COUNTS" ] || fail "with no store, the counts are: $(counts)"
-  j_is '.counts | length' 8; j_is '.cards | length' 0
+  j_is '.counts | length' 9; j_is '.cards | length' 0
   "$E" space new other >/dev/null
   printf '%s\n' "$DONE_BLOCK" | "$E" task handoff other ABC-1 >/dev/null
   out=$("$E" task log demo --json) || fail "task log --json exited non-zero"
@@ -441,6 +443,40 @@ case_log_gives_the_step_each_card_stands_on() {
   log_has '^ABC-122 +breakdown done, then setup +for [0-9]+d [0-9]{2}h, tokens not recorded$'
 }
 
+# A card at its research step stands on research, the first of the nine
+# steps, in front of define, and is counted there with its mark, as a card at
+# define is: once task new has recorded research as the step that comes
+# next, while research asks, once it is answered, and when it fails. Its own
+# JSON's Trace has research now and the eight steps after it not reached.
+# Once research hands on to define, the card stands on define, and research
+# is done in its Trace. A research card's end, research done with merged
+# next, stands it on no step. Before this change a card at research stood on
+# a step that the counts, the card list and the Trace did not have.
+case_log_counts_a_card_at_its_research_step() {
+  demo; make_store
+  q 'delete from handoffs'
+  put 2026-01-01T10:00:00Z new done research;            stands_on 'started at research' research
+  counts_are 'started at research' 'research 1 [working]'
+  out=$("$E" task log demo ABC-122 --json) || fail "task log --json for the card exited non-zero: $out"
+  j_is .stand research
+  j_is '[.trace.steps[] | "\(.step) \(.state)"] | join(", ")' \
+    'research now, define not reached, plan not reached, breakdown not reached, start not reached, refresh not reached, build not reached, review not reached, pr not reached'
+  put 2026-01-01T10:01:00Z research needs-human;         stands_on 'a question at research' research
+  counts_are 'a question at research' 'research 1 [needs-human]'
+  put 2026-01-01T10:02:00Z research answered '' 'make all of them'
+  counts_are 'an answer at research' 'research 1 [working]'
+  put 2026-01-01T10:03:00Z research failed;              stands_on 'research failed' research
+  counts_are 'research failed' 'research 1 [stuck]'
+  put 2026-01-01T10:04:00Z research done define;         stands_on 'research done' define
+  counts_are 'research done' 'define 1 [working]'
+  out=$("$E" task log demo ABC-122 --json) || fail "task log --json for the card exited non-zero: $out"
+  j_is '[.trace.steps[0:3][] | "\(.step) \(.state)"] | join(", ")' 'research done, define now, plan not reached'
+  q 'delete from handoffs'
+  put 2026-01-01T10:00:00Z new done research
+  put 2026-01-01T10:05:00Z research done merged;         stands_on 'a research card that has ended' null
+  counts_are 'a research card that has ended' ''
+}
+
 # A card is running while a tab ocnus opened for it is open for the phase
 # that is going on, whatever its agent is doing there: its write-up tab until
 # the card is approved, and at start while its write-up agent still works, is
@@ -558,6 +594,37 @@ case_log_gives_each_card_its_word() {
   word_is 'failed, its agent idle' 'Stuck stuck 0'
   hc_term t1 blocked permission; word_is 'failed, its agent on a permission prompt' 'Stuck stuck 0'
   herdr_tabs 1:t5;               word_is 'failed, its tab closed' 'Stuck stuck 0'
+}
+
+# A card whose question the human dismissed, with Something else / dismiss
+# in Needs you, waits on them in its agent's chat: its agent's state is
+# dismissed, so it is Stuck, marked stuck, first in the order of need, and
+# stuck on its step in the counts, with Close, as any Stuck card has. Once
+# the human types there, it shows what its agent does: Working while it
+# works, and Asking when it asks again. An agent that stops after recording
+# the human's words as another answer has stopped without handing off.
+# Before this change the card showed as one whose agent stopped.
+case_log_shows_a_card_whose_question_was_dismissed_as_stuck() {
+  planning
+  stub_hc_status
+  herdr_tabs ABC-122:t1
+  asks_at 2026-01-01T10:02:00Z plan 'show them | hide them'
+  put 2026-01-01T10:03:00Z plan answered '' 'Something else / dismiss'
+  hc_term t1 idle
+  word_is 'its question dismissed' 'Stuck stuck 0'
+  j_is "$CARD | .agent.state" dismissed
+  counts_are 'its question dismissed' 'plan 1 [stuck]'
+  can_close 'its question dismissed' true
+  hc_term t1 working
+  word_is 'the human typed in its chat, its agent working' 'Working working 3'
+  counts_are 'the human typed in its chat, its agent working' 'plan 1 [working]'
+  put 2026-01-01T10:04:00Z plan answered '' 'show them to managers alone'
+  hc_term t1 idle
+  word_is "its agent stopped after the human's words" 'Stuck stuck 0'
+  j_is "$CARD | .agent.state" stopped
+  asks_at 2026-01-01T10:05:00Z plan 'managers | everyone'
+  word_is 'its agent asks again' 'Asking needs-human 1'
+  counts_are 'its agent asks again' 'plan 1 [needs-human]'
 }
 
 # A card still waiting on its agent's question, whose tab has read as
@@ -766,6 +833,34 @@ case_log_words_a_parked_cards_pull_requests_that_wait_on_the_human() {
   shows_are 'closed, its transcript gone' ABC-122 'pr false Stuck stuck 0'
 }
 
+# A stacked slice whose pr step waits for the pull request below to open, as
+# pr waiting, asks the human nothing, so the card list never says Asking
+# for it. With its tab closed, or holding only its own shell, and a session
+# ocnus can continue, it is parked, as a wait parks it, with no word, mark
+# or need, and no agent state, as a card that is not running has none. With
+# its agent idle in its tab, it is running and Working, as any card whose
+# agent's tab is open with no question is, and not parked.
+case_log_gives_a_wait_for_the_pull_request_below_no_asking_word() {
+  pr_waits
+  "$E" install >/dev/null || fail "install exited non-zero"
+  stub claude
+  q "delete from handoffs where card = 'ABC-122' and step = 'pr';
+    insert into handoffs (at, space, card, step, status, summary)
+      values ('2026-01-01T11:26:30Z', 'demo', 'ABC-122', 'pr', 'waiting', 'The pull request below is not open yet.');"
+  mkdir -p "$P/demo/tasks/abc-122-fix-it"
+  session_at ABC-122 build "$PARKED_BUILD" 11:00:00
+  write_transcript "$PARKED_BUILD" "$P/demo/tasks/abc-122-fix-it" >/dev/null
+  local tab
+  for tab in closed shell; do
+    pr_tab "$tab"
+    parked_is "waiting, tab $tab" 'true null false'
+    shows_are "waiting, tab $tab" ABC-122 'pr false null null null'
+  done
+  pr_tab idle
+  parked_is 'waiting, its agent idle in its tab' 'false null true'
+  shows_are 'waiting, its agent idle in its tab' ABC-122 'pr true Working working 3'
+}
+
 # Read demo's list again, into $out, and fail unless ABC-122's closing and
 # close are $2, a space between. $1 says what the case is.
 closes_are() {
@@ -778,7 +873,7 @@ closes_are() {
 can_close() { closes_are "$1" "false $2"; }
 
 # The card list offers Close on the row of a card while it is running, in its
-# write-up phase, for research or in its build phase, when the card is Stuck,
+# write-up phase, at research or in its build phase, when the card is Stuck,
 # or its agent's turn has ended: its agent idle or done, or none running in
 # its tab, as while its pull requests wait on the human to merge them. A row
 # that is not Stuck has none while its agent works or is blocked on a prompt
@@ -987,18 +1082,16 @@ case_log_marks_a_card_whose_agent_is_out_of_date() {
 }
 
 # Which session and which profile count go by the phase the card is in: its
-# write-up session and the write-up profile until the work starts, or the
-# research profile for a research card, then its build session and the
-# build profile. A build phase with no build session recorded is not out of
-# date, however old its write-up session's profile, and nor is one whose
-# newest build session has no profile, as a row recorded before profiles
-# were, or by another harness, has none. A card in its build phase, and a
-# research card, have their task.
+# write-up session and the write-up profile until the work starts, a
+# researched card's too, then its build session and the build profile. A
+# build phase with no build session recorded is not out of date, however
+# old its write-up session's profile, and nor is one whose newest build
+# session has no profile, as a row recorded before profiles were, or by
+# another harness, has none. A card in its build phase has its task.
 case_log_marks_out_of_date_by_the_phase_the_card_is_in() {
   outdated_demo
   profile_is ocnus-write-up 'The write-up profile.'
   profile_is ocnus-build 'The build profile.'
-  profile_is ocnus-research 'The research profile.'
   session_at ABC-122 write-up sess-1 10:00:00 "$(profile_sum ocnus-write-up)"
   profile_is ocnus-write-up 'The write-up profile, changed.'
   herdr_tabs ABC-122:t1
@@ -1016,18 +1109,19 @@ case_log_marks_out_of_date_by_the_phase_the_card_is_in() {
   marked_in_log 'its build phase, on the build profile as it was' ABC-122 ocnus-build
   session_at ABC-122 build '' 12:00:00
   outdated_is 'its newest build session with no profile' ABC-122 false
-  # A research card, on the research profile, which a change to the
-  # write-up profile leaves as it was.
+  # A researched card, on the write-up profile, at research and at define,
+  # which a change to the build profile leaves as it was.
   put_for ABC-2 2026-01-01T10:00:00Z new done research
-  mkdir -p "$P/demo/tasks/abc-2-how-are-orders-exported"
   herdr_tabs abc-122-fix-it:t2 ABC-2:t3
   hc_term t3 working
-  session_at ABC-2 write-up sess-3 10:00:00 "$(profile_sum ocnus-research)"
+  session_at ABC-2 write-up sess-3 10:00:00 "$(profile_sum ocnus-write-up)"
+  profile_is ocnus-build 'The build profile, changed again.'
+  outdated_is 'a researched card on the write-up profile as it is' ABC-2 false
+  put_for ABC-2 2026-01-01T10:30:00Z research done define
+  outdated_is 'a researched card at define on the write-up profile as it is' ABC-2 false
   profile_is ocnus-write-up 'The write-up profile, changed again.'
-  outdated_is 'a research card on the research profile as it is' ABC-2 false
-  profile_is ocnus-research 'The research profile, changed.'
-  outdated_is 'a research card on the research profile as it was' ABC-2 true
-  marked_in_log 'a research card on the research profile as it was' ABC-2 ocnus-research
+  outdated_is 'a researched card on the write-up profile as it was' ABC-2 true
+  marked_in_log 'a researched card on the write-up profile as it was' ABC-2 ocnus-write-up
 }
 
 # A card is marked out of date only when `task restart`, which the mark
@@ -1145,8 +1239,9 @@ case_log_marks_nothing_in_a_store_made_before_profiles() {
 # the README gives it: red for stuck, amber for needs-human, green for ready
 # and blue for working. In place of the rows it has a line for a space that
 # is not an ocnus space, and one for an ocnus too old to give the counts. The
-# sample holds every mark, a row with more dots than fit, and a held count.
-# While the Dashboard shows, which it tells by the folder `space ls --json`
+# sample holds every mark, a row with more dots than fit, a held count, and a
+# row for each of the nine steps, research among them, which it draws in two
+# columns, of five and four. While the Dashboard shows, which it tells by the folder `space ls --json`
 # gives under the key dashboard, it reads every space's counts from `task log
 # --all --json`, and draws each space's name over its rows, in a list that
 # scrolls; its sample is the Dashboard, with two spaces and one that could
@@ -1168,7 +1263,7 @@ case_step_counts_mod_asks_ocnus() {
   grep -qE '^const REREAD_MS = 6000;' "$f" || fail "main.js does not read again every 6 seconds"
   # Its code, without comments or the sample `herdr-app check` draws.
   code=$(awk '/^const SAMPLE = /{ skip = 1 } !skip && !/^ *\/\//{ print } skip && /^};/{ skip = 0 }' "$f")
-  for want in '"define"' '"plan"' '"breakdown"' '"start"' '"build"' '"review"' '"pr"' '"merged"' '"setup"' \
+  for want in '"research"' '"define"' '"plan"' '"breakdown"' '"start"' '"build"' '"review"' '"pr"' '"merged"' '"setup"' \
     held '"done"' '"failed"' '"answered"' '"blocked"' '"error"' '"stopped"' '"not running"' '"unwatched"' \
     '"conflict"' '"closed"' '.cards' '.agent' '.next' ocnus.db readTextFile writeTextFile watchFolder; do
     case $code in *"$want"*) fail "main.js names $want outside its sample: that is ocnus's to say" ;; esac
@@ -1194,9 +1289,16 @@ case_step_counts_mod_asks_ocnus() {
     'space: "demo"' 'space: "other"' 'error: "'; do
     case $sample in *"$want"*) ;; *) fail "main.js's sample does not have: $want" ;; esac
   done
-  for want in define plan breakdown start build review pr; do
+  for want in research define plan breakdown start refresh build review pr; do
     case $sample in *"step: \"$want\""*) ;; *) fail "main.js's sample has no row for $want" ;; esac
   done
+  # Its rows are in two columns, of five and four: research to start, then
+  # refresh to pr.
+  grep -qE '^const LEFT = 5;' "$f" || fail "main.js does not put five rows in the left column"
+  case $(mod_method "$code" 'render()') in
+    *'.child(column(counts ?? [], 0, LEFT, at))'*'.child(column(counts ?? [], LEFT, (counts ?? []).length, at))'*) ;;
+    *) fail "render() does not split the rows at LEFT" ;;
+  esac
 }
 
 # The card list. The order of Agents' rows, and how far in each starts, is
@@ -1696,6 +1798,37 @@ case_card_list_mod_asks_ocnus() {
   case $rest in *NOT_STARTED*) fail "linearRow()'s held row tells whether its card is approved by its status: $rest" ;; esac
   part=$(mod_method "$code" 'startButton(')
   case $part in *'"Starting…"'*) ;; *) fail "startButton() does not say Starting…" ;; esac
+  # Pick up and Take: a card another machine has in Linear, as task ls's
+  # holder and machine say, has one of them in Start's place, before Held,
+  # whatever its status. task pickup runs in pickUp() alone, one card at a
+  # time, with --no-focus on the Dashboard and --take for a card another
+  # machine holds, and only from pickClick(), where Take's first click asks
+  # and only a second within TAKE_MS takes the card.
+  part=$(printf '%s\n' "$code" | awk '/^function linearRow\(/{ on = 1 } on { print } on && /^}$/{ exit }')
+  case $part in
+    *'if (h && typeof h.machine === "string" && h.machine !== me) return awayRow(row, h, steps);'*'if (k.held === true) {'*) ;;
+    *) fail "linearRow() does not give a card another machine has its row before Held: $part" ;;
+  esac
+  part=$(mod_method "$code" 'pickUp(space, id, take, cx)')
+  for want in 'if (this.picking) return;' 'this.picking = cardKey(space, id);' \
+    'const stay = this.onDashboard() ? ["--no-focus"] : [];' '["task", "pickup", space, id, ...(take ? ["--take"] : []), ...stay]' \
+    'if (r.code !== 0) failed = said(r)' 'notify({' 'this.picking = null;' 'this.logAgain = true;'; do
+    case $part in *"$want"*) ;; *) fail "pickUp() does not have: $want" ;; esac
+  done
+  case $part in *fallback*) fail "pickUp() runs task pickup with a fallback: $part" ;; esac
+  [ "$(printf '%s\n' "$code" | grep -cF '"pickup"')" = 1 ] && [ "$(printf '%s\n' "$code" | grep -cF '"--take"')" = 1 ] ||
+    fail "main.js runs task pickup other than in pickUp(): $(printf '%s\n' "$code" | grep -F -e '"pickup"' -e '"--take"')"
+  [ "$(printf '%s\n' "$code" | grep -cF 'this.pickUp(')" = 1 ] ||
+    fail "main.js picks a card up other than from pickClick(): $(printf '%s\n' "$code" | grep -F 'pickUp(')"
+  part=$(mod_method "$code" 'pickClick(space, r, cx)')
+  for want in 'if (!r.pick.released && (this.taking !== key || Date.now() - this.takingAt >= TAKE_MS)) {' \
+    'cx.timer.after(TAKE_MS, ' 'this.pickUp(space, r.id, !r.pick.released, cx);'; do
+    case $part in *"$want"*) ;; *) fail "pickClick() does not have: $want" ;; esac
+  done
+  part=$(mod_method "$code" 'pickButton(')
+  for want in '"Picking up…"' '"Taking…"' '"Pick up"' '`Take from ${p.machine}?`' '"Take"'; do
+    case $part in *"$want"*) ;; *) fail "pickButton() does not have: $want" ;; esac
+  done
   # Close: on a row of Agents alone, drawn only from the log's close, and
   # task close --detach in closeCard() alone, one card at a time, with a
   # notification in ocnus's words when it fails, and once more when a close
@@ -1776,7 +1909,9 @@ case_card_list_mod_asks_ocnus() {
   sample=$(awk '/^const (SAMPLE[A-Z_]*|sampleCard) = /{ on = 1 } on { print } on && /;$/{ on = 0 }' "$f")
   for want in '"Working"' '"Stuck"' '"Permission"' '"Approve?"' '"Asking"' '"Merge?"' '"working"' '"stuck"' \
     '"needs-human"' '"ready"' 'running: false' 'held: true' 'waits: true' 'tokens: null' 'tokens: { total: 0' 'tokens: null, outdated: true' \
-    'const SAMPLE_STARTING = ' 'type: "backlog"' 'type: "unstarted"' 'SAMPLE_OTHER' 'SAMPLE_LINES' \
+    'const SAMPLE_STARTING = ' 'const SAMPLE_TAKING = ' 'const SAMPLE_PICKS = ' 'machine: "mac-a",' \
+    'sampleHolder("mac-b", true, ' 'sampleHolder("mac-b", false, ' 'sampleHolder("mac-c", false, ' 'sampleHolder("mac-a", false, ' \
+    'type: "backlog"' 'type: "unstarted"' 'SAMPLE_OTHER' 'SAMPLE_LINES' \
     'close: true, closing: false' 'close: true, closing: true' 'const SAMPLE_BOARD = ' \
     'stack: { below: null, inGitHubStack: true, changeComing: false, canMerge: true }' \
     'stack: { below: "ABC-9", inGitHubStack: null, changeComing: true, canMerge: false }' \

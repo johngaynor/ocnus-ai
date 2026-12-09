@@ -22,6 +22,7 @@ web        acme/web, default branch main, stacked on feat/abc-121-orders: https:
 
 It says whether the code host can be asked, with its tool signed in, then gives a line for each worktree of the card's task, by its folder: its repo on the code host and that repo's default branch there.
 A repo whose branch was cut from the slice below's branch, as `ocnus task stack` says, also gets the newest pull request from that branch, the slice below's, or `no pull request yet`.
+Where the slice below has no commits of its own on that branch, and so opens no pull request from it, the line says `no pull request to wait for` instead, without asking the code host.
 It stops at the first thing that fails and exits 1, saying what to run: `gh auth login` when `gh` is signed out, where to get `gh` when it is not installed, and for a worktree, how to give it an `origin`, or what `gh` said when GitHub does not know its repo.
 `sdlc-pr` runs it before it pushes anything.
 

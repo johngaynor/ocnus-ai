@@ -28,8 +28,9 @@ case_approval_starts_the_build() {
     fail "the approval's question does not ask to approve the card and start its build phase"
   grep -qxF 'options: approve | change breakdown | change plan | change specification' "$skill" ||
     fail "sdlc-breakdown does not offer approve, change breakdown, change plan and change specification alone"
-  [ "$(grep -c '^options: approve' "$skill")" = 1 ] ||
-    fail "sdlc-breakdown has another approval options line: $(grep '^options: approve' "$skill")"
+  [ "$(grep '^options: approve' "$skill")" = 'options: approve | change breakdown | change plan | change specification
+options: approve | change breakdown | change plan | change specification | change research' ] ||
+    fail "sdlc-breakdown has other approval options lines than the plain one and a researched card's: $(grep '^options: approve' "$skill")"
   for want in 'Go by what they mean, not by the exact words' 'An approval always starts the build phase' \
       'tell them that approving starts it, and ask again' 'stays unapproved, in Backlog' \
       '`task start` holds it by itself until every card that blocks it, or the card it was sliced from, is done'; do
@@ -164,6 +165,26 @@ case_breakdown_starts_every_slice_that_needs_no_other() {
       fail "${want##*/} does not say to run task start once for each slice that needs no other"
     ! grep -qF "takes a sub-issue's ID in place of {card}" "$want" || fail "${want##*/} still starts one sub-issue alone"
   done
+}
+
+# At the approval of a researched card, which task new started at research,
+# breakdown offers change research too, and on that answer runs sdlc-research
+# again, then sdlc-define and sdlc-plan, each rewriting its section in place
+# without asking, then re-checks the Breakdown and asks again. A card that was
+# not researched is asked with the plain options, with no way back to
+# research.
+case_breakdown_sends_a_researched_card_back_to_research() {
+  section_says 'Ask the human to approve' "$(breakdown_section '### Ask the human to approve')" \
+    'in `ocnus task log <space> <card ID>`, its latest `new` row, the one this run started with, says `done, then research`' \
+    'options: approve | change breakdown | change plan | change specification | change research' \
+    'Ask any other card with the plain options above: research is chosen before a card' \
+    'a card that was not researched has no research to go back to' \
+    '| Change the research, on a researched card |' \
+    'run the `sdlc-research` skill again, as its Sent back from the approval section says' \
+    'run `sdlc-define`, then `sdlc-plan`, each rewriting its section in place, with `--replace`, from the new Approved list, without asking whether to revise' \
+    're-check the Breakdown against the new Plan' \
+    'The research task is still there' \
+    '| Change the research, on a card that was not researched |'
 }
 
 # A section of sdlc-breakdown: from the heading given, a whole line, to the

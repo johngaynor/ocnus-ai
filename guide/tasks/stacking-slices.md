@@ -29,6 +29,16 @@ It never does so while the slice's agent is at work, or in a worktree with chang
 A change below wakes the slice's agent only when the rebase conflicts with the slice's work: the watch leaves the worktree as it was and wakes the agent once, to settle it with `task restack`, and the agent asks you when settling it would change a Done when item.
 When the slice's own branch has moved on GitHub since this machine last saw it, GitHub refuses the push, and the watch leaves the branch as it was, there and here.
 
+A slice starts once the slice below has passed its review step, not once it has opened its pull request, so the slice's pr step may come first.
+`sdlc-pr` then reads the slice below's pull request from `ocnus pr check`, and while it is not open, it pushes nothing, opens no pull request and records a wait, `pr` `waiting`, which asks you nothing: `task asks` does not list it, Needs you does not show it, and the card list does not say Asking for it.
+A repo where the slice below has no commits of its own counts for nothing in the wait, since the slice below opens no pull request there, and `ocnus pr check` says `no pull request to wait for` for it.
+The slice's session is put away then, as a parked card's is, and its task stays as it is.
+Once the pull request below shows open, the watch's next pass resumes the slice, once, or tells its agent when it is idle in its tab, and its pr step runs from the top: `task restack`, the push, and a pull request into the slice below's branch that links the one below.
+Once the merge below is recorded, the wait is over too, and the watch runs on until it has woken the slice for it, though no stack is open any more.
+A waiting slice that another machine has taken since, or holds in Linear, is that machine's: the watch asks Linear who holds it at each pass, with the cards that wait on their merge, and here it brings no change below into the slice, and neither resumes nor tells it anything, as [the machine a card was taken from](task-handover.md#the-machine-a-card-was-taken-from) says.
+While the slice waits, a pull request below closed without merging gets you the question below, whether to rebuild the slice or to cancel it, the watch resuming the slice to ask it.
+When the slice below has failed, as its latest hand-off says, or has no task on this machine, its pull request may never open, so the slice asks you what to do instead of waiting: `task handoff` refuses the wait then, and the watch resumes a slice that waits already, once, to ask you.
+
 Once the pull request below has merged and the watch has recorded its merge, the watch rebases each stacked branch above it onto the default branch, pushes it with lease, and moves its pull request into the default branch with `gh pr edit --base`, at that pass or the next, but for one in a stack on GitHub, as below.
 So a stack of any height merges from the bottom up, without your moving or updating a pull request.
 The watch never does so while the slice's agent is at work, or in a worktree with changes not committed: it waits for a later pass.
@@ -61,6 +71,7 @@ What a stack on GitHub gives is not there:
 Closing a slice's pull request without merging it keeps its branch, on GitHub and in its task: ocnus deletes neither.
 At each pass, the watch's one call to GitHub also asks about the branch below each slice whose stack is open, and the branches below that one, so it sees the closed pull request whatever the closed slice's own agent is doing.
 It then tells the agent of each slice above the closed one, once for that pull request and only while the agent is not at work, to stop where it is, in whatever step, and ask you whether to rebuild its slice or to cancel it.
+A slice whose pr step waits for that pull request to open is resumed to ask you, though its tab is closed; any other slice whose tab is closed is told once its tab is open.
 Nothing of the slice is rebased, pushed or moved before you answer.
 When you answer rebuild for the slice right above the closed one, its agent runs `ocnus task restack <space> <card> --onto-default`, which rebuilds the slice on its default branch without the closed slice's work.
 It takes the slice's pull request off its stack on GitHub, where it is in one, rebases the slice's own commits onto the default branch, pushes a branch GitHub has with the same `--force-with-lease`, to the slice's own branch alone, moves its pull request into the default branch with `gh pr edit --base`, and drops its stack record, so that `task stack` says the slice is not stacked.

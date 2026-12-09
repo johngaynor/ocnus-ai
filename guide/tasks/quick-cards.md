@@ -41,7 +41,7 @@ No step hands a card on to the quick step, and none sets, changes or removes a c
 
 A card that fails a quick test gets the full write-up straight away, in the same tab, as `task new` without `--quick` gives it, and the agent's hand-off says which test failed and why.
 The full write-up follows its own rules from there, so with the breakdown approval off, the setting can approve such a card at breakdown (see [Tasks: the approval](approving.md)).
-`--quick` is refused on a card typed `research`, which asks a question and has no write-up (see [Tasks: research cards](research-cards.md)).
+`--quick` on a card typed `research` takes the quick path, whose step gives the card a type of its own, and `--quick` with `--research` is refused, since the research step comes before the full write-up, whose place the quick path takes (see [Tasks: research before the write-up](research-cards.md)).
 
 The build step never grows a quick card's change on its own.
 It tells a quick card by its log, where the card's latest `done, then start` row is the quick step's.
@@ -78,8 +78,8 @@ The card's `new` row says so, with `Put the quick label of the Flow group on the
 - **A card its build step handed back for the full write-up** is written up in full by the `task new` that follows, whatever its label says.
   So is it by each `task new` run again before you approve that write-up, as when its tab was closed: only the task your approval starts ends the hand-back.
 - **A card that has a Specification, a Plan or a Breakdown already** is refused by the quick step, which changes nothing and says to start it again with `task new` without `--quick`, which writes it up in full, as below.
-- **A card typed `research`** with the label is refused, as `--quick` is on it, before anything is made: `task new` names the label and says to take it off in Linear, and changes nothing.
-  Once the quick path has been taken for the card, as when it was retyped `research` after its quick step, the label is set aside, and it gets the research agent.
+- **A card typed `research`** with the label is refused by a plain `task new` before anything is made, since the type and the label ask for different paths: `task new` names the label, says to run it with `--research` or with `--quick`, and changes nothing.
+  Once the quick path has been taken for the card, as when it was retyped `research` after its quick step, the label is set aside, and a plain `task new` starts it at the research step.
 - **A card that fails a quick test** gets the full write-up, as any card does, and keeps its label.
   So does one you take to the full write-up instead of approving it on the quick path.
 - **Once the quick path has been taken for a card**, its label is set aside until the approval at the end of its write-up starts its task: each `task new` without `--quick`, as when its tab was closed, writes it up in full, whatever its label says.

@@ -21,12 +21,18 @@
 #   step, status, next
 #             the card's newest hand-off, which the subtitle says too
 #   repos     the repos the card's work is in, none for a card that has no
-#             branch, such as a write-up or research card: for a card
+#             branch, such as a write-up or researched card: for a card
 #             handed over in its build phase, one for each worktree of its
 #             task, as {repo, branch, head, wip: true} for one whose commits
 #             the handover pushed to refs/ocnus/wip/<branch> on origin,
 #             head being the commit pushed, or {repo, branch, wip: false}
 #             for one with nothing its default branch lacks (handover.sh)
+#   stack     for a card in its build phase in a stack of slices, stacked
+#             on the slice below or the slice below another, why task
+#             handover refuses it, as handover_stacked says it (handover.sh),
+#             which task pickup refuses it with too: written at each
+#             hand-off while the card is in one, and dropped once it is in
+#             none. A handover, which refuses such a card, writes none
 #   log       the card's hand-offs, oldest first, as one string of JSON
 #             (log_export), so that Linear keeps it as it was given
 #   from      the machine the holder picked the card up from, or took it
@@ -213,18 +219,24 @@ log_import() {
 # handed over, with its task left as it is. A machine that never held the
 # card in Linear leaves a card another machine holds alone too, but records
 # nothing of it (holder_elsewhere), and a run of the card that has ended
-# holds it for no machine (holder_ended). None of them ever fails what
-# called it, but holder_check, which stops it: what went wrong is a note on
-# stderr, and a machine with no name, or no Linear key, asks Linear nothing.
+# holds it for no machine (holder_ended). The approval at breakdown holds
+# each open sub-issue of the card for this machine too, before they move to
+# Todo (holder_approve), since a sub-issue has no row of its own until it
+# starts: so another machine's watch and its task start leave the card's
+# slices alone, as they leave the card, from its approval on. None of them
+# ever fails what called it, but holder_check, which stops it: what went
+# wrong is a note on stderr, and a machine with no name, or no Linear key,
+# asks Linear nothing.
 
 # How many cards ocnus's watch asks Linear about in one question
 # (holder_read_many).
 HOLDER_CARDS=20
 
 # The question that reads the attachments of several cards at once, by each
-# card's team and number, as stack_needs asks for them (stack.sh), and the
-# attachment by its URL among each card's. A card has one at its URL at
-# most, so one is asked for.
+# card's team and number, in a filter that names those cards alone
+# (CARDS_NAMED_DEF, in linear.sh), as stack_needs asks for them (stack.sh),
+# and the attachment by its URL among each card's. A card has one at its URL
+# at most, so one is asked for.
 HOLDER_READ_MANY='query($filter: IssueFilter, $first: Int, $urls: [String!]) {
   issues(first: $first, includeArchived: true, filter: $filter) {
     nodes { identifier attachments(first: 1, filter: {url: {in: $urls}}) { nodes { url metadata } } }
@@ -278,14 +290,23 @@ holder_took() {
 # released there, and that took nothing from this one (holder_took), as
 # HOLDER_WHY, from the attachment's metadata $3. This machine never held the
 # card there, so nothing of it is recorded here as handed over, and the
-# card goes on here only once it is picked up here.
+# card goes on here only once it is picked up here. A card that machine
+# approved and has not started (approved_unstarted, in handover.sh), as its
+# approval holds it (holder_sync, and holder_approve for a sub-issue), is
+# that machine's to start once it is ready. Task handover refuses such a
+# card, so the only way to go on with it here is to take it, should that
+# machine be lost: the take holds it here and opens no tab, for task start
+# or the chain here to start it (task_pickup).
 #   holder_elsewhere <space> <card ID, in upper case> <the attachment's metadata>
 holder_elsewhere() {
-  local name=$1 card=$2 holder
+  local name=$1 card=$2 holder step='' status='' next=''
   holder=$(jq -r '.machine // ""' <<< "$3" 2>/dev/null) || holder=''
   machine_valid "$holder" || holder='another machine'
   if [ "$(jq -r '.released' <<< "$3" 2>/dev/null)" = true ]; then
     HOLDER_WHY="$card is released by $holder in Linear, and this machine never held it there, so this machine leaves it alone. To go on with it here, pick it up with: ocnus task pickup $name $card."
+  elif IFS=$'\x1f' read -r step status next <<< "$(jq -r '[.step, .status, .next] | map(. // "" | tostring) | join("\u001f")' \
+        <<< "$3" 2>/dev/null)" && approved_unstarted "$step" "$status" "$next"; then
+    HOLDER_WHY="$card is held by $holder in Linear, which approved it and starts it once it is ready, and this machine never held it there, so this machine leaves it alone. Should $holder be lost, take it here with: ocnus task pickup $name $card --take."
   else
     HOLDER_WHY="$card is held by $holder in Linear, which has not released it, and this machine never held it there, so this machine leaves it alone. To go on with it here, hand it over on $holder with: ocnus task handover <space> $card, then pick it up here with: ocnus task pickup $name $card."
   fi
@@ -309,7 +330,9 @@ HOLDER_TAKE_OVER='def take_over($machine):
 # Bring the card's attachment up to date once a row of it is recorded here:
 # held by this machine, at the card's latest hand-off, with its whole log
 # (log_export), and in the build phase with each repo of its task, its
-# commits that origin lacks pushed to the wip ref first (holder_repos). It
+# commits that origin lacks pushed to the wip ref first (holder_repos), and
+# while the card is in a stack of slices, why in its stack
+# (handover_stacked, in handover.sh), which a take refuses it with. It
 # reads the attachment first, and writes nothing when another machine is
 # named there, held or released: when that machine took the card from here
 # (holder_took), the card is recorded as handed over here (holder_moved),
@@ -336,7 +359,7 @@ HOLDER_TAKE_OVER='def take_over($machine):
 #   holder_sync <space> <card ID, in upper case> [--new]
 holder_sync() {
   local name=$1 card=$2 new=0 me old='' holder='' released='' n row step='' status='' next='' log at meta said
-  local repos='[]' kind sep=$'\x1f' claim=false
+  local repos='[]' kind sep=$'\x1f' claim=false stack=''
   [ "${3:-}" != --new ] || new=1
   me=$(holder_on) || return 0
   ! handed_over "$name" "$card" || return 0
@@ -380,7 +403,7 @@ holder_sync() {
   fi
   # A build card's repos, once its task is made: each with its commits on
   # origin, which a take makes the task again from. A card in its write-up
-  # phase, a research card among them, has none, and a card that has ended
+  # phase, a researched card among them, has none, and a card that has ended
   # keeps those its attachment named, since its task is gone.
   kind=$(close_kind "$name" "$card")
   if [ "$kind" = build ]; then
@@ -393,20 +416,99 @@ holder_sync() {
         holder_note "$HOLDER_WHY, so $card's attachment in Linear names the commits of its task that an earlier hand-off pushed, or none."
       fi
     fi
+    # A slice in a stack of slices, which task handover refuses: a take
+    # refuses it too, since the machine that took it would have no record of
+    # the stack. The field goes once the card is in none.
+    ! handover_stacked "$name" "$card" || stack=$HANDOVER_WHY
   fi
   at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
   # A run that took the card over from one that ended (HOLDER_TAKE_OVER).
   if ! meta=$(jq -cn --argjson old "${old:-null}" --arg machine "$me" --arg at "$at" --arg step "$step" \
-      --arg status "$status" --arg next "$next" --argjson repos "$repos" --arg log "$log" --argjson claim "$claim" '
+      --arg status "$status" --arg next "$next" --argjson repos "$repos" --arg log "$log" --argjson claim "$claim" \
+      --arg stack "$stack" '
       '"$HOLDER_TAKE_OVER"'
-      ($old // {} | if $claim then take_over($machine) else . end) + {machine: $machine, released: false, at: $at, step: $step, status: $status,
-        next: (if $next == "" then null else $next end), repos: $repos, log: $log}' 2>/dev/null); then
+      ($old // {} | if $claim then take_over($machine) else . end | del(.stack)) + {machine: $machine, released: false, at: $at,
+        step: $step, status: $status, next: (if $next == "" then null else $next end), repos: $repos}
+        + (if $stack == "" then {} else {stack: $stack} end) + {log: $log}' 2>/dev/null); then
     holder_note "could not put $card's attachment together, so it was not brought up to date in Linear."
     return 0
   fi
   said=$(holder_write "$card" "$meta" 2>&1) ||
     holder_note "could not write $card's attachment in Linear, so it holds the card as an earlier hand-off left it: $(first_sentence "$said")."
   return 0
+}
+
+# Hold each of the card's sub-issues for this machine in Linear, at
+# breakdown's approval and before the approval moves them to Todo
+# (task_handoff, in handoff.sh), as each hand-off holds the card itself
+# (holder_sync): so that another machine's watch, at a merge and at its
+# catch-up, and its task start leave each of them alone (holder_check), as
+# they leave any card another machine holds, and this machine starts them
+# as it starts any card it holds. A sub-issue has no row of its own until it
+# starts, so its attachment is the approval's, breakdown done with start
+# next, with no repos and an empty log, which its start here makes whole
+# (holder_sync --new). One question reads the card's sub-issues
+# (linear_read), one their attachments (holder_read_many), and one more
+# writes each that is open, neither completed nor canceled, and has none
+# (holder_write). One with an attachment, this machine's or another's, is
+# left as it is. Each sub-issue left without this machine's hold, as when
+# Linear cannot be asked or refuses the write, or when another machine
+# holds it or released it there, is a note on stderr and a part of
+# HOLDER_UNHELD, `; ` between them, for the row's flags. It never fails, and
+# a machine with no name or no key (holder_on) asks Linear nothing.
+#   holder_approve <card ID, in upper case>
+HOLDER_UNHELD=''
+holder_approve() {
+  local card=$1 me read='' ids='' metas='' meta='' sub='' holder='' at='' said=''
+  HOLDER_UNHELD=''
+  me=$(holder_on) || return 0
+  if ! read=$(linear_read "$card" --json 2>&1); then
+    holder_unheld "$card's sub-issues, if it has any, were not held for $me in Linear: Linear could not be asked for them: $(first_sentence "$read")"
+    return 0
+  fi
+  ids=$(jq -c '[.subIssues[] | select(.status.type != "completed" and .status.type != "canceled") | .id]' \
+    <<< "$read" 2>/dev/null) || ids=''
+  if [ -z "$ids" ]; then
+    holder_unheld "$card's sub-issues, if it has any, were not held for $me in Linear: Linear's answer about them was not one ocnus can read"
+    return 0
+  fi
+  [ "$ids" != '[]' ] || return 0
+  if ! metas=$(holder_read_many "$ids" 2>&1); then
+    for sub in $(jq -r '.[]' <<< "$ids"); do
+      holder_unheld "$sub was not held for $me in Linear: Linear could not be asked who holds it: $(first_sentence "$metas")"
+    done
+    return 0
+  fi
+  for sub in $(jq -r '.[]' <<< "$ids"); do
+    [[ $sub =~ $CARD_RE ]] || continue
+    meta=$(jq -c --arg c "$sub" '.[$c] // empty' <<< "$metas" 2>/dev/null) || meta=''
+    if [ -n "$meta" ]; then
+      holder=$(jq -r '.machine // ""' <<< "$meta" 2>/dev/null) || holder=''
+      [ "$holder" != "$me" ] || continue
+      machine_valid "$holder" || holder='another machine'
+      if [ "$(jq -r '.released' <<< "$meta" 2>/dev/null)" = true ]; then
+        holder_unheld "$sub was not held for $me in Linear: $holder released it there, so its attachment was left as it is"
+      else
+        holder_unheld "$sub was not held for $me in Linear: $holder holds it there, so its attachment was left as it is"
+      fi
+      continue
+    fi
+    at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+    meta=$(jq -cn --arg machine "$me" --arg at "$at" '{machine: $machine, released: false, at: $at,
+      step: "breakdown", status: "done", next: "start", repos: [], log: "[]"}')
+    said=$(holder_write "$sub" "$meta" 2>&1) ||
+      holder_unheld "$sub was not held for $me in Linear: its attachment could not be written: $(first_sentence "$said")"
+  done
+  return 0
+}
+# Note that a sub-issue was left without this machine's hold at its
+# approval, as holder_approve says why: on stderr, and in HOLDER_UNHELD.
+#   holder_unheld <why>
+holder_unheld() {
+  local why
+  why=$(plain_note "$1")
+  holder_note "$why"
+  HOLDER_UNHELD=${HOLDER_UNHELD:+$HOLDER_UNHELD; }$why
 }
 
 # The repos of the card's task here, for its attachment, as task_handover
@@ -602,11 +704,8 @@ holder_read_many() {
   key=$(linear_saved_key) || exit 1
   n=$(jq length <<< "$ids" 2>/dev/null) || die "could not put the question about the cards' attachments together."
   while [ "$at" -lt "$n" ]; do
-    vars=$(jq -c --argjson at "$at" --argjson first "$HOLDER_CARDS" --arg url "$HOLDER_URL" '
-      .[$at:($at + $first)] | {first: length, urls: map($url + .),
-        filter: {or: (group_by(sub("-[0-9]+$"; ""))
-          | map({team: {key: {eq: (.[0] | sub("-[0-9]+$"; ""))}},
-                 number: {in: map(sub("^.*-"; "") | tonumber)}}))}}' <<< "$ids" 2>/dev/null) ||
+    vars=$(jq -c --argjson at "$at" --argjson first "$HOLDER_CARDS" --arg url "$HOLDER_URL" "$CARDS_NAMED_DEF"'
+      .[$at:($at + $first)] | {first: length, urls: map($url + .), filter: cards_named}' <<< "$ids" 2>/dev/null) ||
       die "could not put the question about the cards' attachments together."
     data=$(linear_ask "$key" "$HOLDER_READ_MANY" "$vars") || exit 1
     out=$(printf '%s' "$data" | jq -c --arg url "$HOLDER_URL" '

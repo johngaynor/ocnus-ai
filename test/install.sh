@@ -143,11 +143,11 @@ case_update_swaps_the_projects_mod_for_ocnus_spaces() {
 # the sidebar, in place of Herdr's own list of spaces, the spaces mod, and
 # only a layout places it; the Layout dropdown, Cards, Steps, the step
 # counts, Usage, Memory and CPU in the sidebar, with the step counts right
-# above Usage, in a block of 72px, a line taller, Usage right above Memory
-# and Memory right above CPU, all three as small, 64px, and the step counts,
-# Usage and Memory placed by the layouts alone; and the settings button at
-# the end of the tab bar, with only the names mod, which draws nothing, after
-# it. Herdr's Agents section, the agents mod, is on it nowhere.
+# above Usage, in a block of 86px, room for its five rows, Usage right
+# above Memory and Memory right above CPU, all three as small, 64px, and the
+# step counts, Usage and Memory placed by the layouts alone; and the settings
+# button at the end of the tab bar, with only the names mod, which draws
+# nothing, after it. Herdr's Agents section, the agents mod, is on it nowhere.
 case_default_layout_places_ocnus_panels() {
   local layout=$ROOT/herdr/layouts/default.json
   jq -e '
@@ -177,14 +177,14 @@ case_default_layout_places_ocnus_panels() {
     "$layout" >/dev/null ||
     fail "default.json does not place the usage mod in a block of 64px, as small as Memory, right above it in the sidebar"
   # The step counts are the sidebar's own child right before Usage, so they
-  # show right above it, in a block of 72px.
+  # show right above it, in a block of 86px, which five rows of 11px text fit.
   jq -e '
     [.. | objects | select(.id? == "sidebar")][0].children as $side
     | ([$side[].id] | index("usage")) as $usage
     | $usage != null and $usage > 0 and $side[$usage - 1].id == "step-counts" and $side[$usage - 1].type == "block"
-      and $side[$usage - 1].content.mod == "step-counts" and $side[$usage - 1].size == {px: 72}' \
+      and $side[$usage - 1].content.mod == "step-counts" and $side[$usage - 1].size == {px: 86}' \
     "$layout" >/dev/null ||
-    fail "default.json does not place the step-counts mod in a block of 72px right above Usage in the sidebar"
+    fail "default.json does not place the step-counts mod in a block of 86px right above Usage in the sidebar"
   jq -e '.place == "none" and .title == "Step counts"' "$ROOT/herdr/mods/step-counts/mod.json" >/dev/null 2>&1 ||
     fail "herdr/mods/step-counts/mod.json is not titled Step counts and placed by the layouts alone: $(cat "$ROOT/herdr/mods/step-counts/mod.json" 2>&1)"
   [ "$(jq '[.. | objects | select(.content.mod? == "agents" or .id? == "agents")] | length' "$layout")" = 0 ] ||
@@ -2006,14 +2006,21 @@ case_honors_claude_config_dir() {
 
 # --- agent profiles ---------------------------------------------------------
 
+# A researched card runs on the write-up profile, so there is no research
+# profile to link, and update removes the link an older install made to it.
 case_install_links_the_profiles() {
   "$E" install >/dev/null || fail "install exited non-zero"
-  for a in ocnus-write-up.md ocnus-build.md ocnus-research.md ocnus-defects.md; do
+  for a in ocnus-write-up.md ocnus-build.md ocnus-defects.md; do
     is_link_to "$AG/$a" "$REPO/agents/$a" || fail "$a not linked into $AG"
     [ -f "$AG/$a" ] || fail "$a cannot be read through the link"
   done
   # The MCP config is handed to the agent by its path in the repo, not linked.
   [ ! -e "$AG/linear-mcp.json" ] && [ ! -L "$AG/linear-mcp.json" ] || fail "linked linear-mcp.json"
+  [ ! -e "$AG/ocnus-research.md" ] && [ ! -L "$AG/ocnus-research.md" ] || fail "linked a research profile"
+  ln -s "$REPO/agents/ocnus-research.md" "$AG/ocnus-research.md"
+  out=$("$E" update --no-pull) || fail "update exited non-zero: $out"
+  [ ! -L "$AG/ocnus-research.md" ] || fail "left an older install's link to the research profile"
+  case $out in *"removed  agents/ocnus-research.md (no longer in the repo)"*) ;; *) fail "did not say the research profile's link was removed: $out" ;; esac
 }
 
 case_status_lists_the_profiles() {
@@ -2059,9 +2066,9 @@ case_someone_elses_agents_are_left_alone() {
 settings_are_the_defaults() {
   local f=$HOME/.config/ocnus/settings.json p
   [ -f "$f" ] || { fail "there is no $f"; return; }
-  [ "$(jq -r '.profiles | keys | join(" ")' "$f" 2>&1)" = "build research reviewer verifier write-up" ] ||
-    fail "the file does not name the five profiles: $(cat "$f")"
-  for p in write-up build research reviewer verifier; do
+  [ "$(jq -r '.profiles | keys | join(" ")' "$f" 2>&1)" = "build reviewer verifier write-up" ] ||
+    fail "the file does not name the four profiles: $(cat "$f")"
+  for p in write-up build reviewer verifier; do
     [ "$(jq -r --arg p "$p" '.profiles[$p] | "\(.model) \(.effort)"' "$f" 2>&1)" = "opus xhigh" ] ||
       fail "$p is not on opus at xhigh: $(cat "$f")"
   done
@@ -2165,7 +2172,7 @@ case_a_persons_reviewer_file_is_left_alone() {
   out=$("$E" install) || fail "install exited non-zero: $out"
   "$E" update --no-pull >/dev/null || fail "update exited non-zero"
   "$E" profile set reviewer effort low >/dev/null || fail "profile set exited non-zero"
-  [ "$(machine_snapshot | grep '/\.claude/agents/' | grep -v 'ocnus-build\|ocnus-defects\|ocnus-research\|ocnus-write-up')" = "$before" ] ||
+  [ "$(machine_snapshot | grep '/\.claude/agents/' | grep -v 'ocnus-build\|ocnus-defects\|ocnus-write-up')" = "$before" ] ||
     fail "a person's file was changed: $(machine_snapshot | grep '/\.claude/agents/')"
   case $out in *"skipped  agents/ocnus-reviewer.md (a file of your own is there"*) ;; *) fail "did not say the reviewer was skipped: $out" ;; esac
   case $out in *"skipped  agents/ocnus-verifier.md (a file of your own is there"*) ;; *) fail "did not say the verifier was skipped: $out" ;; esac
