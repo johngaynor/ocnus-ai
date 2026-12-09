@@ -100,6 +100,10 @@
 #       - unwatched: nothing can watch them: hc is not installed, herdr-core
 #         is not running, ocnus's watch is not running, or gh could not
 #         ask GitHub. That holds whatever the agent in the tab is doing.
+#       - behind: ocnus's watch is running and saw one behind its default
+#         branch that GitHub would not bring up to date (behind.sh), with
+#         GitHub's words. That holds whatever the agent in the tab is
+#         doing too.
 #     Otherwise, with ocnus's watch watching, the card shows as it does
 #     with no agent state. Such a card is noted as ready to merge when the
 #     watch's last pass saw every pull request of the card open and ready
@@ -404,13 +408,13 @@ card_seen() {
 # Work out a card's agent from its latest hand-off, as AGENT_JSON: null when
 # there is nothing to say, or one line of JSON, {state, kind, tab, label,
 # for, seconds, pulls}. state is blocked, error, stopped, dismissed, not
-# running, unread, busy, closed, conflict, unwatched, asked, delegating or
-# overdue; kind is permission, question, auth or null; tab is the tab's name,
+# running, unread, busy, closed, conflict, unwatched, behind, asked,
+# delegating or overdue; kind is permission, question, auth or null; tab is the tab's name,
 # or null when it is closed or there is no agent; pulls are the URLs of the
 # pull requests the label names, a list that is empty for any state but
-# closed and conflict. for and seconds count from when hc says the status
+# closed, conflict and behind. for and seconds count from when hc says the status
 # last changed, or from the hand-off when it gives no time, and always from
-# the hand-off for closed, conflict and unwatched, which are about the pull
+# the hand-off for closed, conflict, unwatched and behind, which are about the pull
 # requests, for busy, which is about the question, and for asked, the
 # watch's question. For delegating they count from when the first of the
 # subagents it waits on started, which its label names, as "running
@@ -536,13 +540,13 @@ card_agent() {
   if [ -z "$state" ] && [ "$waits" = 1 ]; then
     merges_seen "$space" "$card"
     case $MERGES_SEEN in
-      unwatched) state=unwatched ms='' ;;
+      unwatched | behind) state=$MERGES_SEEN ms='' ;;
       closed | conflict)
         case $seen in none | closed) state=$MERGES_SEEN ms='' ;; esac
         ;;
     esac
     case $state in
-      closed | conflict)
+      closed | conflict | behind)
         read -r -a pulls <<< "$MERGES_PULLS"
         for u in ${pulls[@]+"${pulls[@]}"}; do
           pull_name "$u"
@@ -581,6 +585,7 @@ card_agent() {
     closed) kind='' label="$names closed without merging, no agent running" ;;
     conflict) kind='' label="$names in conflict, no agent running" ;;
     unwatched) kind='' label="nothing watching its pull requests: $MERGES_WHY" ;;
+    behind) kind='' label="$names behind its default branch, not brought up to date: $MERGES_WHY" ;;
     delegating) kind='' label="running $SUBAGENTS_TYPES" ;;
     overdue) kind='' label="subagent running for over $((AGENT_DELEGATE_LIMIT / 60)) minutes: $SUBAGENTS_TYPES" ;;
     *) return 0 ;;
