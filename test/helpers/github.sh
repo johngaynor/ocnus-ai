@@ -136,13 +136,14 @@
 #
 # A query that asks for squashMergeAllowed, or for viewerDefaultMergeMethod
 # as `task answer` asked before LAB-578, is the one `task answer` makes
-# before it merges. It is answered the same way, and logged as graphql
-# mergeable, then its repos. Each pull request then has an id,
-# PR_<repo>_<number>, from its URL; its mergeStateStatus, the answer's own
-# (pr_merge_state), else DIRTY for one in conflict and CLEAN for any other;
-# and its headRefOid, the answer's own, else head-of-<id>; and, when the
-# query asks for it, its baseRefName, the answer's own (pr_base), else the
-# repo's default branch. Each repo has its
+# before it merges, as ocnus's watch does in a space with auto merge on. It
+# is answered the same way, and logged as graphql mergeable, then its repos.
+# Each pull request then has an id, PR_<repo>_<number>, from its URL; its
+# mergeStateStatus, the answer's own (pr_merge_state), else DIRTY for one in
+# conflict and CLEAN for any other; and its headRefOid, the answer's own,
+# else head-of-<id>; and, when the query asks for them, its baseRefName, the
+# answer's own (pr_base), else the repo's default branch, and what its checks
+# came to, as for the watch's query above. Each repo has its
 # viewerDefaultMergeMethod, when the query asks for it: what
 # $TMP/gh/<repo>/method says (gh_method), or MERGE; and its squashMergeAllowed,
 # when the query asks for it: false with $TMP/gh/<repo>/no-squash
@@ -724,7 +725,11 @@ for ((i = 0; i < ${#aliases[@]}; i++)); do
                 | {id: $id, url, state,
                    mergeStateStatus: (.mergeStateStatus // (if .mergeable == "CONFLICTING" then "DIRTY" else "CLEAN" end)),
                    headRefOid: (.headRefOid // ("head-of-" + $id))}
-                + (if $bases then {baseRefName: (.baseRefName // $default)} else {} end)
+                + (if $bases | not then {} else {baseRefName: (.baseRefName // $default)} end)
+                + (if $rollup | not then {}
+                   elif has("checksError") then {statusCheckRollup: null}
+                   elif has("statusCheckRollup") then {statusCheckRollup}
+                   else {statusCheckRollup: {state: "PENDING"}} end)
               end))}}
           + (if $asks_method then {viewerDefaultMergeMethod: $method} else {} end)
           + (if $asks_squash then {squashMergeAllowed: $squash} else {} end)
