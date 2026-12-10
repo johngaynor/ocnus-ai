@@ -18,6 +18,7 @@ When the run cannot make that copy, its cases copy the trees into their own fold
 A case that changes one of them calls `own_copy <path>` first, for a copy of its own, or the run fails as it ends, naming what changed.
 A case writes each program it puts in its folder, such as a stand-in in its `bin` folder, with `stand_in <path>`, which in a run links it to the run's one copy of that program, read-only, so that macOS checks it once a run rather than once a case.
 A case that changes such a program for itself writes it again with `stand_in`, since writing over it the old way fails, with Permission denied.
+A case that makes a file in its folder a program with `chmod`, as `chmod +x` did, fails in a run, naming the file and `stand_in`, since `chmod` in a case's shell is a function of `test/helpers/programs.sh` that checks what the real one did.
 Test runs going at the same time on one machine share its processors, through `test-runs` in ocnus's folder: together they run one case per processor, and a run alone runs one per processor.
 `OCNUS_TEST_JOBS` still sets how many cases a run runs at a time, however many others are going.
 To run one case at a time, set `OCNUS_TEST_JOBS=1`.

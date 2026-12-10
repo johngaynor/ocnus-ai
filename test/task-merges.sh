@@ -310,13 +310,12 @@ case_task_merges_leaves_a_task_it_cannot_finish() {
   merges_reset
   hc_term t1 idle
   mv "$TMP/bin/curl" "$TMP/bin/curl-stub"
-  cat > "$TMP/bin/curl" <<EOF
+  stand_in "$TMP/bin/curl" <<EOF
 #!/usr/bin/env bash
 sed 's/"state":"idle"/"state":"working"/' "$TMP/hc-get-t1.json" > "$TMP/hc-get-t1.busy"
 mv "$TMP/hc-get-t1.busy" "$TMP/hc-get-t1.json"
 exec "$TMP/bin/curl-stub" "\$@"
 EOF
-  chmod +x "$TMP/bin/curl"
   : > "$TMP/sleep-calls.log"
   both_merged
   merges --once
@@ -667,12 +666,11 @@ case_task_merges_leaves_a_card_the_agent_has_answered_for() {
   store_q "delete from handoffs where card = 'ABC-1' and status = 'answered'" >/dev/null
   merges_reset
   mv "$TMP/bin/gh" "$TMP/bin/gh-stub"
-  cat > "$TMP/bin/gh" <<EOF
+  stand_in "$TMP/bin/gh" <<EOF
 #!/usr/bin/env bash
 printf '%s\n' "\$AGENT_ANSWER" | "$E" task handoff demo ABC-1 >/dev/null
 exec "$TMP/bin/gh-stub" "\$@"
 EOF
-  chmod +x "$TMP/bin/gh"
   both_merged
   AGENT_ANSWER=$AGENT_ANSWER merges --once
   [ "$MERGES_CODE" = 0 ] || fail "with the agent answering meanwhile, exited $MERGES_CODE: $MERGES_OUT"

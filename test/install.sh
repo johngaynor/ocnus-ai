@@ -1568,8 +1568,7 @@ case_install_links_mods_with_the_app_closed() {
 
 # A stand-in for scutil, which gives the Mac's own name as $1.
 mac_named() {
-  printf '#!/usr/bin/env bash\n[ "$*" = "--get ComputerName" ] || exit 1\nprintf "%%s\\n" %q\n' "$1" > "$TMP/bin/scutil"
-  chmod +x "$TMP/bin/scutil"
+  printf '#!/usr/bin/env bash\n[ "$*" = "--get ComputerName" ] || exit 1\nprintf "%%s\\n" %q\n' "$1" | stand_in "$TMP/bin/scutil"
 }
 
 # Run install in a terminal, typing the line $1 into it once it asks for the

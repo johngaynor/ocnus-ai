@@ -42,7 +42,7 @@ times_files() {
 # in $TMP/artifacts/<id> into <dir>, as gh puts each artifact a pattern
 # matches in a folder of its own. Every call is logged.
 stub_gh_runs() {
-  cat > "$TMP/bin/gh" <<EOF
+  stand_in "$TMP/bin/gh" <<EOF
 #!/usr/bin/env bash
 echo "\$*" >> "$TMP/gh-calls.log"
 case "\$1 \$2" in
@@ -59,7 +59,6 @@ case "\$1 \$2" in
   *) exit 2 ;;
 esac
 EOF
-  chmod +x "$TMP/bin/gh"
 }
 
 # Run the clone's script with the arguments given. What it prints goes in

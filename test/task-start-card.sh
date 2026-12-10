@@ -114,13 +114,12 @@ case_task_start_stops_when_linear_is_out_of_reach() {
 # been asked for by then.
 tabs_at_each_call() {
   mv "$TMP/bin/curl" "$TMP/bin/curl-stub"
-  cat > "$TMP/bin/curl" <<EOF
+  stand_in "$TMP/bin/curl" <<EOF
 #!/usr/bin/env bash
 n=\$(grep -c '^do tab\.new ' "$TMP/herdr-calls.log" 2>/dev/null) || true
 echo "\${n:-0}" >> "$TMP/tabs-at-call.log"
 exec "$TMP/bin/curl-stub" "\$@"
 EOF
-  chmod +x "$TMP/bin/curl"
 }
 
 # Once the task is made and its tab open, the card moves to the started
@@ -340,8 +339,7 @@ case_task_start_takes_a_title_quoted_for_the_shell() {
   task_demo api
   unset LINEAR_API_KEY
   # Should the backticks run, this is what they would start.
-  printf '#!/usr/bin/env bash\n: > "%s"\n' "$TMP/title-ran" > "$TMP/bin/task"
-  chmod +x "$TMP/bin/task"
+  printf '#!/usr/bin/env bash\n: > "%s"\n' "$TMP/title-ran" | stand_in "$TMP/bin/task"
   cat > "$TMP/start.sh" <<'EOF'
 "$E" task start demo ABC-1 --type feat --title 'Ada'\''s `task start` $HOME'
 EOF

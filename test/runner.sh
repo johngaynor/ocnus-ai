@@ -1352,7 +1352,7 @@ case_runner_gives_a_case_with_no_time_a_shard() {
 # the input's, where macOS's xargs runs nothing. With input, it is the real
 # xargs.
 stub_gnu_xargs() {
-  cat > "$TMP/bin/xargs" <<'EOF'
+  stand_in "$TMP/bin/xargs" <<'EOF'
 #!/usr/bin/env bash
 input=$(cat)
 if [ -n "$input" ]; then exec /usr/bin/xargs "$@" <<<"$input"; fi
@@ -1361,7 +1361,6 @@ while [ "$#" -gt 0 ]; do
 done
 exec "$@"
 EOF
-  chmod +x "$TMP/bin/xargs"
 }
 
 # A shard with no cases runs nothing and passes, saying only that none
@@ -1520,10 +1519,11 @@ case_runner_says_the_case_making_the_shared_copy_went_away() {
 
 # Each stand-in program that setup or a helper writes is written once a run,
 # with no case's folder in it, and each case that writes the same one runs
-# the same file: hc from stub_core, a tool from stub, and the herdr-app and
-# launchctl setup gives every case. Each case notes the inode of each, and
-# the second looks for both cases' folders in the run's programs/. Before
-# this, each case wrote its own, with its folder in it.
+# the same file: hc from stub_core, a tool from stub, the herdr-app and
+# launchctl setup gives every case, and loop, a program outside bin that the
+# case writes itself with stand_in, as an area file does. Each case notes the
+# inode of each, and the second looks for both cases' folders in the run's
+# programs/. Before this, each case wrote its own, with its folder in it.
 case_cases_of_a_run_share_each_stand_in() {
   fake_suite
   cat > "$R/test/install.sh" <<'CASES'
@@ -1531,9 +1531,15 @@ inodes() {
   local p
   stub_core
   stub x 3
-  for p in hc x herdr-app launchctl; do ls -i "$TMP/bin/$p" | awk '{print $1}'; done > "$FAKE/inodes.$1"
+  stand_in "$TMP/loop" <<LOOP
+#!/usr/bin/env bash
+echo "\$*" >> "$TMP/loop-calls.log"
+LOOP
+  for p in bin/hc bin/x bin/herdr-app bin/launchctl loop; do ls -i "$TMP/$p" | awk '{print $1}'; done > "$FAKE/inodes.$1"
   echo "$TMP" >> "$FAKE/folders"
   "$TMP/bin/x"; [ "$?" = 3 ] || fail "x did not exit 3"
+  "$TMP/loop" round
+  grep -qx round "$TMP/loop-calls.log" || fail "loop did not log to the case's folder"
   "$TMP/bin/hc" ls --json > /dev/null 2>&1
   grep -qx 'ls --json' "$TMP/hc-calls.log" || fail "hc did not log to the case's folder"
 }
@@ -1609,6 +1615,45 @@ CASES
   [ "$(cat "$TMP/alone.count" 2>/dev/null)" = 0 ] || fail "the case failed alone: $out"
   # It copies the trees by design, with no run's copy, and says nothing of one.
   case $out in *'shared copy'*) fail "run.sh --case spoke of a shared copy: $out" ;; esac
+}
+
+# A case that writes a program into its own folder the old way, a fresh file
+# made executable with chmod, fails the run, naming the case, the file and
+# stand_in, in bin or out of it, and with a mode in letters or in digits. A
+# chmod that leaves no new program, as on a folder of the case's own or on a
+# file it only makes read-only, passes, and so does the program a case run
+# alone, with run.sh --case, writes the old way.
+case_a_program_written_the_old_way_fails_its_case() {
+  local c
+  fake_suite
+  cat > "$R/test/install.sh" <<'CASES'
+case_1_bin() {
+  printf '#!/usr/bin/env bash\nexit 0\n' > "$TMP/bin/foo"
+  chmod a+x "$TMP/bin/foo"
+}
+case_2_outside() {
+  cd "$TMP" && printf '#!/usr/bin/env bash\nexit 0\n' > foo
+  chmod 755 foo
+}
+case_3_folder() {
+  mkdir "$TMP/d" && printf 'x\n' > "$TMP/d/f"
+  chmod 700 "$TMP/d"
+  chmod 444 "$TMP/d/f"
+}
+CASES
+  export OCNUS_TEST_JOBS=1
+  run_suite install
+  [ "$code" = 1 ] || fail "exited $code, not 1: $out"
+  case $out in
+    "FAIL: case_1_bin: made "*"/bin/foo a program of the case's own with chmod, which macOS checks again in every case: write it with stand_in "*"/bin/foo, which links it to the run's one copy
+FAIL: case_2_outside: made "*"/foo a program of the case's own with chmod, which macOS checks again in every case: write it with stand_in "*"/foo, which links it to the run's one copy
+1 passed, 2 failed") ;;
+    *) fail "wrong output: $out" ;;
+  esac
+  for c in case_1_bin case_2_outside; do
+    out=$("$R/test/run.sh" --case install "$c" "$TMP/$c.count" 2>&1) || fail "run.sh --case $c exited non-zero: $out"
+    [ "$(cat "$TMP/$c.count" 2>/dev/null)" = 0 ] || fail "$c failed alone: $out"
+  done
 }
 
 # A copy of the runner, as fake_suite makes, whose trees are copies of the

@@ -40,11 +40,10 @@ dashboard_open() {
 # by writing another boot there (restart).
 chat_boot() {
   echo boot-1 > "$TMP/boot"
-  { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'EOF'; } > "$TMP/bin/sysctl"
+  { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'EOF'; } | stand_in "$TMP/bin/sysctl"
 printf '%s\n' "$*" >> "$T/sysctl-calls.log"
 cat "$T/boot"
 EOF
-  chmod +x "$TMP/bin/sysctl"
 }
 
 # The machine restarts: its boot is the next one, and no chat runs, since
@@ -74,7 +73,7 @@ showing() { jq -r '.showing' <<< "$(chat_json "$1")" 2>&1; }
 # place of the t9 stub_core gives every one, by a stand-in put in front.
 hc_numbers_runs() {
   mv "$TMP/bin/hc" "$TMP/hc-core"
-  { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'EOF'; } > "$TMP/bin/hc"
+  { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'EOF'; } | stand_in "$TMP/bin/hc"
 if [ "$1" = run ]; then
   "$T/hc-core" "$@" >/dev/null || exit
   n=$(cat "$T/hc-run-number" 2>/dev/null || echo 10)
@@ -85,7 +84,6 @@ if [ "$1" = run ]; then
 fi
 exec "$T/hc-core" "$@"
 EOF
-  chmod +x "$TMP/bin/hc"
 }
 
 # stub_core's hc, moved to $TMP/hc-stub, behind one that keeps what
@@ -99,7 +97,7 @@ EOF
 chat_core() {
   stub_core
   mv "$TMP/bin/hc" "$TMP/hc-stub"
-  { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'EOF'; } > "$TMP/bin/hc"
+  { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'EOF'; } | stand_in "$TMP/bin/hc"
 "$T/hc-stub" "$@" || exit
 t=${2:-}
 # Run the jq program $2 on the JSON file $1, when it is there, with $t the
@@ -128,7 +126,6 @@ case ${1:-} in
 esac
 exit 0
 EOF
-  chmod +x "$TMP/bin/hc"
 }
 
 # The terminals herdr-core lists, one argument each, as
