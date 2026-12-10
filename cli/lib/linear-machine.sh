@@ -20,6 +20,10 @@
 # is missing, a note says which and how to make it, and nothing is written.
 # Nothing on the card but its labels of the Machine group is ever sent, so
 # its other labels stay as they are.
+#
+# The release of an approved card takes its before build label of the
+# Handover group off too (handover_label_off), which asked for that release,
+# in the same way: that label alone is sent, and ocnus makes none.
 
 # The label group whose labels name the machines.
 MACHINE_GROUP=Machine
@@ -115,5 +119,65 @@ holder_label() {
     '$keep - [.issueUpdate.issue.labels.nodes[]?.name] | join(", ")' 2>/dev/null) || lost='its other labels'
   [ -z "$lost" ] ||
     holder_note "Linear changed $card's $MACHINE_GROUP label, but its answer shows the card without $lost. Look at $card in Linear."
+  return 0
+}
+
+# The card's question for its labels, by its ID, which Linear finds
+# archived too, each with the group it is in.
+HANDOVER_LABEL_QUERY='query HandoverLabel($card: String!) {
+  issue(id: $card) { id identifier labels(first: 100) { nodes { id name parent { name } } } }
+}'
+
+# Take the before build label of the Handover group (HANDOVER_GROUP, in
+# linear.sh) off the card, once task handover has released it at its
+# approval (task_handover, in handover.sh), since the label asked for that
+# release and it is done: one question, and one change only when the card
+# has the label, which sends removedLabelIds alone, so that its other labels
+# stay as they are, and whose answer is read back. Like holder_label, it
+# never fails what called it: each thing that goes wrong is a note on
+# stderr, and a machine with no name or no key (holder_on) asks Linear
+# nothing.
+#   handover_label_off <card ID, in upper case>
+handover_label_off() {
+  local card=$1 vars data plan remove saved lost what="the $HANDOVER_BEFORE_BUILD label of the $HANDOVER_GROUP group"
+  holder_on >/dev/null || return 0
+  vars=$(jq -cn --arg card "$card" '{card: $card}' 2>/dev/null) || {
+    holder_note "could not put the question about $card's labels together, so $what was left on it in Linear: take it off there."
+    return 0
+  }
+  if ! data=$(linear_ask "$LINEAR_API_KEY" "$HANDOVER_LABEL_QUERY" "$vars" 2>&1); then
+    holder_note "could not ask Linear for $card's labels, so $what was left on it, if it has it: $(first_sentence "$data"). Take it off in Linear."
+    return 0
+  fi
+  plan=$(printf '%s' "$data" | jq -c --arg card "$card" --arg group "$HANDOVER_GROUP" --arg label "$HANDOVER_BEFORE_BUILD" '
+    if (.issue | type) != "object" or .issue.identifier != $card or (.issue.labels.nodes | type) != "array"
+      then error("not the card")
+    else .issue as $c
+      | {id: $c.id,
+         remove: [$c.labels.nodes[] | select(.parent.name? == $group and .name == $label) | .id],
+         keep: [$c.labels.nodes[] | select((.parent.name? == $group and .name == $label) | not) | .name]}
+    end' 2>/dev/null) || plan=''
+  remove=$(jq -c '.remove | if type == "array" then . else error("no list") end' <<< "$plan" 2>/dev/null) || {
+    holder_note "Linear's answer about $card's labels was not one ocnus can read, so $what was left on it, if it has it. Take it off in Linear."
+    return 0
+  }
+  [ "$remove" != '[]' ] || return 0
+  if ! data=$(linear_update "$LINEAR_API_KEY" "$(jq -r '.id' <<< "$plan")" \
+      "$(jq -cn --argjson remove "$remove" '{removedLabelIds: $remove}')" \
+      'labels(first: 100) { nodes { name parent { name } } }' 2>&1); then
+    holder_note "could not take $what off $card in Linear: $(first_sentence "$data"). Take it off there."
+    return 0
+  fi
+  # What Linear says the card now has: no such label.
+  saved=$(printf '%s' "$data" | jq -r --arg group "$HANDOVER_GROUP" --arg label "$HANDOVER_BEFORE_BUILD" '
+    if (.issueUpdate.issue.labels.nodes | type) != "array" then "?"
+    else [.issueUpdate.issue.labels.nodes[] | select(.parent.name? == $group and .name == $label)] | length end' 2>/dev/null) || saved='?'
+  [ "$saved" = 0 ] ||
+    holder_note "Linear did not save $card without $what. Look at $card in Linear, and take it off there."
+  # And the card's other labels are all still there.
+  lost=$(printf '%s' "$data" | jq -r --argjson keep "$(jq -c '.keep' <<< "$plan")" \
+    '$keep - [.issueUpdate.issue.labels.nodes[]?.name] | join(", ")' 2>/dev/null) || lost='its other labels'
+  [ -z "$lost" ] ||
+    holder_note "Linear took $what off $card, but its answer shows the card without $lost. Look at $card in Linear."
   return 0
 }

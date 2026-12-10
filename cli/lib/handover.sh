@@ -1636,12 +1636,15 @@ task_handover() {
     say "Handed over $s: Linear has it released by $me, with its $(printf '%s' "${logs[$k]}" | jq length 2>/dev/null || echo '') hand-offs, at ${steps[$k]} ${statuses[$k]}${nexts[$k]:+, then ${nexts[$k]}}"
   done
   # An approved card's sub-issues are released too, so no machine's Machine
-  # label is on them, and its write-up session, which nothing waited on, is
-  # put away once its agent's turn ends, as task start puts it away once it
-  # holds a card (start_close, in close.sh): detached in herdr-core, so that
-  # a handover run in that tab ends too.
+  # label is on them, and the card's before build label, which asked for
+  # this release, comes off (handover_label_off, in linear-machine.sh). Its
+  # write-up session, which nothing waited on, is put away once its agent's
+  # turn ends, as task start puts it away once it holds a card (start_close,
+  # in close.sh): detached in herdr-core, so that a handover run in that tab
+  # ends too.
   if [ "$approved" = 1 ]; then
     for sub in ${HOLDER_RELEASED[@]+"${HOLDER_RELEASED[@]}"}; do holder_label "$sub" off; done
+    handover_label_off "$card"
     if command -v jq >/dev/null 2>&1 && have_hc; then
       agents_read "$name" "$dir"
       if [ "$AGENTS_ON" = 1 ]; then
