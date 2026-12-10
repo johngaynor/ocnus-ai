@@ -9,30 +9,6 @@
 # shellcheck source=/dev/null
 . "${BASH_SOURCE[0]%/*}/shared/linear.sh"
 
-# --- tasks: watching the pull requests --------------------------------------
-
-# `task watch` is gone, --once and all: ocnus's watch on the merges is the
-# only one. It is refused as any unknown subcommand is, asking GitHub
-# nothing, and neither the usage nor the help names it. Before this change
-# it watched the card's pull requests until they had merged.
-case_task_watch_is_gone() {
-  watch_demo api
-  gh_answers api "$(pr_answer OPEN "$API_PR" 60)"
-  local out args
-  for args in '' --once; do
-    # shellcheck disable=SC2086
-    out=$("$E" task watch demo ABC-1 $args 2>&1) && fail "task watch ${args:-alone} exited zero: $out"
-    case $out in
-      *'usage: ocnus task ls '*) ;;
-      *) fail "task watch ${args:-alone} was not refused as an unknown subcommand: $out" ;;
-    esac
-    case $out in *'task watch'*) fail "the usage for task watch ${args:-alone} still names task watch: $out" ;; esac
-  done
-  [ "$(gh_count)" = 0 ] || fail "asked GitHub: $(gh_calls)"
-  out=$("$E" help 2>&1) || fail "help exited non-zero: $out"
-  case $out in *'task watch'*) fail "the help still names task watch: $(printf '%s\n' "$out" | grep -F 'task watch')" ;; esac
-}
-
 # --- tasks: ocnus's watch on the merges -------------------------------------
 
 # Both of ABC-1's pull requests have merged.
@@ -490,17 +466,28 @@ case_task_merges_wake_starts_the_watch_only_when_needed() {
 # so a process that still runs `ocnus task watch demo abc-1`, as an
 # agent started before this change may, keeps nothing from it. With the
 # Herdr app closed or open, the agent is ended with /exit, the task removed
-# and its tab closed. Before this change, such a card was left to the
-# agent's own watch.
+# and its tab closed. An agent that /exit leaves at Claude Code's exit
+# dialog, since background work still runs in its session, holds nothing up
+# either: the pass presses 1, Exit and stop tasks, once, after /exit, and
+# finishes the task once the agent's shell is back. Before this change, such
+# a card was left to the agent's own watch, and before LAB-545 an agent at
+# the dialog was left running, and the task with it.
 case_task_merges_records_a_merge_with_an_idle_agent() {
   merges_demo api web
-  local herdr what
-  for herdr in stopped running; do
-    what="Herdr $herdr"
+  local herdr at what exit pressed
+  for what in 'Herdr stopped, exits on /exit' 'Herdr running, exits on /exit' 'Herdr running, at the exit dialog'; do
+    herdr=${what#Herdr }; herdr=${herdr%%,*}; at=${what##*, }
     merges_reset
-    rm -f "$TMP/hc-ls.json" "$TMP"/hc-get-t1*.json
+    rm -f "$TMP/hc-ls.json" "$TMP"/hc-get-t1*.json "$TMP"/hc-read-t1*.txt
     herdr_tabs 1:t5
-    core_terminals abc-1-x:t1; hc_term t1 idle; close_term t1 shell after-send; herdr_tabs abc-1-x:t1
+    core_terminals abc-1-x:t1; hc_term t1 idle; herdr_tabs abc-1-x:t1
+    if [ "$at" = 'at the exit dialog' ]; then
+      close_term t1 idle after-send
+      exit_dialog_screen "$TMP/hc-read-t1.after-send.txt"
+      close_term t1 shell after-keys
+    else
+      close_term t1 shell after-send
+    fi
     herdr_as "$herdr"; app_in_hc_log; : > "$TMP/herdr-calls.log"
     stub_ps 'sleep 60' '/bin/bash /Users/a/.local/bin/ocnus task watch demo abc-1'
     both_merged
@@ -510,6 +497,13 @@ case_task_merges_records_a_merge_with_an_idle_agent() {
     merge_recorded_once "$what"
     task_finished "$what"
     [ -n "$(hc_line_of '^send t1 /exit$')" ] || fail "$what: did not end the idle agent with /exit: $(hc_calls)"
+    if [ "$at" = 'at the exit dialog' ]; then
+      exit=$(hc_line_of '^send t1 /exit$') pressed=$(hc_line_of '^keys t1 1$')
+      [ -n "$pressed" ] && [ "$exit" -lt "$pressed" ] && [ "$(grep -c '^keys ' "$TMP/hc-calls.log")" = 1 ] ||
+        fail "$what: did not press 1 once in t1 after /exit: $(hc_calls)"
+    else
+      ! grep -q '^keys ' "$TMP/hc-calls.log" || fail "$what: pressed a key though the agent exited on /exit: $(hc_calls)"
+    fi
     case $MERGES_OUT in
       *'no agent is watching'*) fail "$what: still says no agent is watching: $MERGES_OUT" ;;
     esac

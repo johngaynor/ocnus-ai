@@ -203,6 +203,26 @@ case_pr_stacks_a_repo_on_the_nearest_slice_down_that_changed_it() {
     fail "sdlc-refresh does not read each repo against the base task stack names for it"
 }
 
+# A repo on the branch of a slice further down moves onto the branch of a
+# nearer slice once that slice changes it, and one whose pull request is in a
+# stack on GitHub moves too, off that stack: sdlc-pr's section 9 says so, and
+# that ocnus's watch puts it in a stack with the nearer slice's pull request,
+# and so does the stacking guide, which says the nearer slice's pull request
+# is held back from the old stack until the move has taken it apart.
+case_pr_moves_a_repo_in_a_stack_on_github_onto_a_nearer_slice() {
+  local section want
+  section=$(pr_section 9)
+  for want in 'A repo on the branch of a slice further down than the slice below moves the same way onto the branch of a nearer slice once that slice changes it.' \
+      "Where its pull request is in a stack on GitHub, the move takes it off that stack, and ocnus's watch puts it in a stack with the nearer slice's pull request once that one is open."; do
+    case $section in *"$want"*) ;; *) fail "sdlc-pr's section 9 does not say: $want" ;; esac
+  done
+  case $section in *'unless its pull request is in a stack on GitHub'*) fail "sdlc-pr's section 9 still leaves a repo in a stack on GitHub where it is" ;; esac
+  grep -qF "holding the nearer slice's pull request back from the old stack until the move has taken it apart" "$ROOT/guide/tasks/stacking-slices.md" ||
+    fail "the stacking guide does not say a repo in a stack on GitHub moves off it onto a nearer slice"
+  ! grep -qF 'which stays in it' "$ROOT/guide/tasks/stacking-slices.md" ||
+    fail "the stacking guide still says a repo in a stack on GitHub stays in it"
+}
+
 # A stacked slice may reach its pr step before the slice below has opened
 # its pull request. Before it pushes anything, and before section 1, sdlc-pr
 # reads the pull request below from `ocnus pr check`'s line for each stacked
