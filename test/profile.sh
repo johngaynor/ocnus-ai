@@ -229,14 +229,6 @@ case_profile_set_rewrites_the_reviewer() {
   "$E" status >/dev/null || fail "status exited non-zero after the changes"
 }
 
-case_profile_needs_jq() {
-  settings_made
-  hide_cmd jq
-  out=$("$E" profile ls 2>&1) && fail "profile ls exited zero without jq: $out"
-  case $out in *"jq is not installed"*) ;; *) fail "did not say jq is missing: $out" ;; esac
-  refuses_set 'jq is not installed' build effort high
-}
-
 # --- archiving merged cards -------------------------------------------------
 
 # Whether `linear archive` and its --json form both say archiving is $1 (on
@@ -341,14 +333,6 @@ EOF
   settings_file '{"archive":true,"profiles":{"build":{"effort":"high"}}}'
   "$E" status >/dev/null || fail "status reported a file with \"archive\": true"
   "$E" profile ls >/dev/null || fail "profile ls refused a file with \"archive\": true"
-}
-
-case_linear_archive_needs_jq() {
-  settings_made
-  hide_cmd jq
-  out=$("$E" linear archive 2>&1) && fail "linear archive exited zero without jq: $out"
-  case $out in *"jq is not installed"*) ;; *) fail "did not say jq is missing: $out" ;; esac
-  refuses_archive 'jq is not installed' on
 }
 
 # --- where a team's cards go: linear moves ----------------------------------
@@ -588,14 +572,6 @@ EOF
   "$E" profile ls >/dev/null || fail "profile ls refused a file with a good map"
 }
 
-case_linear_moves_needs_jq() {
-  settings_made
-  hide_cmd jq
-  out=$("$E" linear moves ABC 2>&1) && fail "linear moves exited zero without jq: $out"
-  case $out in *"jq is not installed"*) ;; *) fail "did not say jq is missing: $out" ;; esac
-  refuses_moves 'jq is not installed' ABC prs-open leave
-}
-
 # --- how test runs use the processors ---------------------------------------
 
 # Whether `ocnus tests` and its --json form both say the test runs $1:
@@ -790,14 +766,6 @@ EOF
   "$E" profile ls >/dev/null || fail "profile ls refused a file with \"tests\": \"queue\""
   archive_says on
   tests_says queue
-}
-
-case_tests_needs_jq() {
-  settings_made
-  hide_cmd jq
-  out=$("$E" tests 2>&1) && fail "tests exited zero without jq: $out"
-  case $out in *"jq is not installed"*) ;; *) fail "did not say jq is missing: $out" ;; esac
-  refuses_tests 'jq is not installed' queue
 }
 
 # --- the breakdown approval and the rebuild approval -------------------------
@@ -1004,17 +972,6 @@ EOF
   settings_file '{"approval":{"rebuild":false},"profiles":{}}'
   "$E" status >/dev/null || fail "status reported a file with \"approval\": {\"rebuild\": false}"
   approval_says on off
-}
-
-case_approval_needs_jq() {
-  settings_made
-  hide_cmd jq
-  out=$("$E" approval 2>&1) && fail "approval exited zero without jq: $out"
-  case $out in *"jq is not installed"*) ;; *) fail "did not say jq is missing: $out" ;; esac
-  out=$("$E" approval --json 2>&1) && fail "approval --json exited zero without jq: $out"
-  case $out in *"jq is not installed"*) ;; *) fail "--json did not say jq is missing: $out" ;; esac
-  refuses_approval 'jq is not installed' --breakdown off
-  refuses_approval 'jq is not installed' --rebuild off
 }
 
 # --- billing ----------------------------------------------------------------
@@ -1234,16 +1191,6 @@ EOF
   billing_says api true
 }
 
-case_billing_needs_jq() {
-  settings_made
-  hide_cmd jq
-  out=$("$E" billing 2>&1) && fail "billing exited zero without jq: $out"
-  case $out in *"jq is not installed"*) ;; *) fail "did not say jq is missing: $out" ;; esac
-  out=$("$E" billing --json 2>&1) && fail "billing --json exited zero without jq: $out"
-  case $out in *"jq is not installed"*) ;; *) fail "--json did not say jq is missing: $out" ;; esac
-  refuses_billing 'jq is not installed' api
-}
-
 # `billing key --print` is what claude's apiKeyHelper runs: it prints the
 # saved key, whatever billing is set to now, so that an agent started on the
 # API keeps it after a switch. A key exported in the shell never takes the
@@ -1395,16 +1342,6 @@ EOF
   chain_says off
 }
 
-case_chain_needs_jq() {
-  settings_made
-  hide_cmd jq
-  out=$("$E" chain 2>&1) && fail "chain exited zero without jq: $out"
-  case $out in *"jq is not installed"*) ;; *) fail "did not say jq is missing: $out" ;; esac
-  out=$("$E" chain --json 2>&1) && fail "chain --json exited zero without jq: $out"
-  case $out in *"jq is not installed"*) ;; *) fail "--json did not say jq is missing: $out" ;; esac
-  refuses_chain 'jq is not installed' off
-}
-
 # --- stacking ---------------------------------------------------------------
 
 # Whether `ocnus stack` and its --json form both say stacking is $1 (on or
@@ -1530,16 +1467,6 @@ EOF
   tests_says queue
   chain_says off
   stack_says on
-}
-
-case_stack_needs_jq() {
-  settings_made
-  hide_cmd jq
-  out=$("$E" stack 2>&1) && fail "stack exited zero without jq: $out"
-  case $out in *"jq is not installed"*) ;; *) fail "did not say jq is missing: $out" ;; esac
-  out=$("$E" stack --json 2>&1) && fail "stack --json exited zero without jq: $out"
-  case $out in *"jq is not installed"*) ;; *) fail "--json did not say jq is missing: $out" ;; esac
-  refuses_stack 'jq is not installed' on
 }
 
 # --- the layouts left out ---------------------------------------------------
@@ -1720,16 +1647,6 @@ EOF
   channel_says next
 }
 
-case_channel_needs_jq() {
-  settings_made
-  hide_cmd jq
-  out=$("$E" channel 2>&1) && fail "channel exited zero without jq: $out"
-  case $out in *"jq is not installed"*) ;; *) fail "did not say jq is missing: $out" ;; esac
-  out=$("$E" channel --json 2>&1) && fail "channel --json exited zero without jq: $out"
-  case $out in *"jq is not installed"*) ;; *) fail "--json did not say jq is missing: $out" ;; esac
-  refuses_channel 'jq is not installed' next
-}
-
 # A clone updates with git pull, so the channel has no effect there:
 # channel, and channel next and release, still show and set it, and say so.
 # An npm install, which has no .git, says nothing of a clone. --json says the
@@ -1906,14 +1823,59 @@ EOF
   forge_says gitlab
 }
 
-case_forge_needs_jq() {
+# --- without jq -------------------------------------------------------------
+
+# Each command of the settings file, and usage, stops without jq, saying it
+# is not installed: shown alone, and with --json where it has one, and set,
+# which leaves the file as it was. Each row is a command line to show, or a
+# refuses_* helper and the setting it is refused, whose failure names the
+# command it ran.
+case_commands_need_jq() {
   settings_made
   hide_cmd jq
-  out=$("$E" forge 2>&1) && fail "forge exited zero without jq: $out"
-  case $out in *"jq is not installed"*) ;; *) fail "did not say jq is missing: $out" ;; esac
-  out=$("$E" forge --json 2>&1) && fail "forge --json exited zero without jq: $out"
-  case $out in *"jq is not installed"*) ;; *) fail "--json did not say jq is missing: $out" ;; esac
-  refuses_forge 'jq is not installed' gitlab
+  local kind words fn out
+  while read -r kind words; do
+    case $kind in
+      show)
+        # shellcheck disable=SC2086
+        out=$("$E" $words 2>&1 </dev/null) && fail "$words exited zero without jq: $out"
+        case $out in *"jq is not installed"*) ;; *) fail "$words did not say jq is missing: $out" ;; esac ;;
+      set)
+        fn=${words%% *}
+        # shellcheck disable=SC2086
+        "$fn" 'jq is not installed' ${words#* } </dev/null ;;
+    esac
+  done <<'ROWS'
+show profile ls
+set  refuses_set build effort high
+show linear archive
+set  refuses_archive on
+show linear moves ABC
+set  refuses_moves ABC prs-open leave
+show tests
+set  refuses_tests queue
+show approval
+show approval --json
+set  refuses_approval --breakdown off
+set  refuses_approval --rebuild off
+show billing
+show billing --json
+set  refuses_billing api
+show chain
+show chain --json
+set  refuses_chain off
+show stack
+show stack --json
+set  refuses_stack on
+show channel
+show channel --json
+set  refuses_channel next
+show forge
+show forge --json
+set  refuses_forge gitlab
+show usage
+show usage --json
+ROWS
 }
 
 # --- a write that fails -----------------------------------------------------

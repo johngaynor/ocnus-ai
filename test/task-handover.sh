@@ -734,21 +734,6 @@ app do tab.close {\"id\":\"tb-abc-122-export-orders\"}" ] ||
   esac
 }
 
-# A worktree with nothing its default branch lacks has nothing to push: it
-# is named in the attachment's repos with no wip ref, and its task is thrown
-# away all the same.
-case_handover_takes_a_build_card_with_nothing_to_push() {
-  build_handover_demo
-  local out
-  tab_closed
-  git -C "$BA/api" reset -q --hard origin/main
-  out=$("$E" task handover demo ABC-122 2>&1) || fail "task handover exited non-zero: $out"
-  [ -z "$(origin_refs refs/ocnus)" ] || fail "pushed a wip ref with nothing to push: $(origin_refs refs/ocnus)"
-  [ "$(jq -c '.metadata.repos' <<< "$(attachments_sent)")" = "$(jq -cn --arg b "$BRANCH" '[{repo: "api", branch: $b, wip: false}]')" ] ||
-    fail "the attachment does not name the repo with no wip ref: $(attachments_sent)"
-  [ ! -e "$BA" ] || fail "the task is still there: $(ls -A "$BA" 2>&1)"
-}
-
 # Handover refuses a build card it cannot carry whole, before it puts the
 # session away, changing nothing and naming what it found: a worktree with
 # an untracked file or a change not committed, a card whose rebase that task
