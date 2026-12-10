@@ -71,6 +71,20 @@ case_pr_check_runs_the_whole_suite_across_its_shards() {
   grep -qx '          OCNUS_TEST_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}' <<<"$job" ||
     fail "the shard job does not give npm test OCNUS_TEST_SHARD as its shard of the matrix's jobs"
   grep -qx '      fail-fast: false' <<<"$job" || fail "one shard that fails cancels the others"
+  # Each shard writes its cases' times and, once it has passed, uploads them
+  # under a name that says which shard of how many it was, for
+  # scripts/refresh-case-times to bring test/case-times up to date from.
+  grep -qx '          OCNUS_TEST_TIMES: ${{ runner.temp }}/case-times' <<<"$job" ||
+    fail "the shard job does not have npm test write its cases' times"
+  step_has 'Upload the case times' \
+    'uses: actions/upload-artifact@v7' \
+    'name: case-times-${{ matrix.shard }}-of-${{ strategy.job-total }}' \
+    'path: ${{ runner.temp }}/case-times'
+  local tests_at upload_at
+  tests_at=$(grep -nx '      - run: npm test' <<<"$job" | head -n 1 | cut -d: -f1)
+  upload_at=$(grep -nx '      - name: Upload the case times' <<<"$job" | head -n 1 | cut -d: -f1)
+  [ -n "$tests_at" ] && [ -n "$upload_at" ] && [ "$tests_at" -lt "$upload_at" ] ||
+    fail "the shard job does not upload the case times after npm test has run"
   # The matrix is the list of shards alone, so the matrix makes one job for
   # each, and strategy.job-total is how many shards there are.
   matrix=$(awk '/^      matrix:$/ { on = 1; next } on && /^      [^ ]/ { exit } on && /^    [^ ]/ { exit } on' <<<"$job")
