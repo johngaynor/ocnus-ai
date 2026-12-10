@@ -122,6 +122,12 @@ Each says what goes wrong, what to do instead, and the commit that paid for it, 
 
 ## Tests
 
+- **A date from `date -u`, given to a command that reads a local day, is a day that has not started yet for hours each night west of UTC.**
+  `task digest` and `task report` read a day in local time, so between midnight UTC and local midnight west of UTC, UTC's date is tomorrow there, and the command refuses it.
+  `case_pickup_of_a_slice_picks_up_the_whole_stack` gave `task digest` the date from `date -u`: it passed on CI's runner, whose clock is in UTC, and on a Mac in UTC−5 by day, and failed there each evening from 7pm, with "'2026-12-10' has not started yet".
+  Give such a command the local date, `date +%Y-%m-%d`, and have the case set a zone of its own, so that it runs the same at any hour: that case sets `TZ=ZZZ+24`, a day behind UTC, and reads the day again under `TZ=ZZZ-24`, a day ahead, as `noon_zone` in `test/usage.sh` sets a zone of its own.
+  (decbf9d)
+
 - **A line a stand-in logs in two writes lets another call's line in between them.**
   `{ printf '[%s]' "$@"; printf '\n'; } >> log` writes the arguments, then the newline, so when the code under test runs the stand-in from several processes at once, one call's arguments can land between another's and its newline.
   It fails only now and then: `/api/card` in `web/server.mjs` runs three commands side by side, and `case_web_server_reads_the_cards_and_a_card` failed on CI with `[task][events][shop][ABC-3][--json][linear][read][ABC-3][--json]` on one line.
