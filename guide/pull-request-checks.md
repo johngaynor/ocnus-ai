@@ -79,6 +79,10 @@ On a machine, one shard runs on its own with `OCNUS_TEST_SHARD=<i>/<n> npm test`
 
 ## Running a check again
 
+Running a check again is yours to do, never an agent's.
+A failed check is not run again to get past it: a failure the card's change caused is fixed in the pull request, and a flaky test is fixed on a card of its own.
+So the `sdlc-pr` skill tells an agent never to run a failed check again, and the [rules hook](tasks/rules-hook.md) denies an agent's command that does, such as `gh run rerun`.
+
 To run a pull request's check again without a new push, open its run from the pull request's Checks tab and choose Re-run all jobs, or Re-run failed jobs to run only the shards that failed, then `tests` after them.
 From the command line, `gh run list --workflow tests.yml --branch <the pull request's branch>` lists its runs, and `gh run rerun <run id>`, or `gh run rerun <run id> --failed`, runs one again.
 `gh run view <run id> --json jobs` gives each job's start and end, which show how long the check took.

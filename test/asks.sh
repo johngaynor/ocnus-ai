@@ -29,7 +29,7 @@ stub_short_sleep() {
 # The space demo, with a stand-in for herdr-core that runs no terminal yet,
 # and a sleep that is over at once.
 asks_demo() {
-  "$E" space new demo >/dev/null
+  space_made demo
   stub_core
   stub_short_sleep
   T=$P/demo/tasks
@@ -180,7 +180,7 @@ merge_task() {
     git clone -q --bare "$repo.seed" "$repo.origin.git"
     git clone -q "$repo.origin.git" "$repo"
     rm -rf "$repo.seed"
-    "$E" space add demo "$repo" >/dev/null || fail "could not add the repo $r to demo"
+    space_repo_made demo "$repo"
     git -C "$repo" worktree add -q --no-track -b feat/abc-3-x "$T/abc-3-x/$r" main ||
       fail "could not make the task's worktree of $r"
     git -C "$repo" config "url.$repo.origin.git.insteadOf" "https://github.com/acme/$r.git"
@@ -361,8 +361,8 @@ case_asks_all_lists_every_space() {
   out=$("$E" task asks --all --json) || fail "task asks --all --json exited non-zero with no space"
   [ "$out" = '{"spaces":[]}' ] || fail "with no space, the JSON is: $out"
   asks_demo
-  "$E" space new other >/dev/null
-  "$E" space new quiet >/dev/null
+  space_made other
+  space_made quiet
   out=$("$E" task asks --all) || fail "task asks --all exited non-zero with none waiting"
   [ "$out" = 'No questions waiting on you in any space.' ] || fail "with none waiting, it said: $out"
   approval_waits
@@ -414,7 +414,7 @@ Answer one with: ocnus task answer <space> <card> <question> <answer>, where <sp
 case_asks_all_reads_the_spaces_at_once() {
   local name start one all form
   for name in alpha beta gamma; do
-    "$E" space new "$name" >/dev/null
+    space_made "$name"
     hand_in "$name" ABC-1 "$EXPORT_BLOCK"
   done
   stub_core
@@ -1879,11 +1879,11 @@ PARKED_BUILD=55555555-5555-4555-8555-555555555555
 # ABC-1's write-up session and ABC-2's build session recorded, each with the
 # transcript Claude Code keeps of it, so that each card can be resumed while
 # its question waits with no agent running: ABC-2's in its task,
-# abc-2-fix-it, which holds a worktree of api. ocnus is installed, so that
-# the phase profiles are linked, and claude is on PATH, a stand-in that logs
+# abc-2-fix-it, which holds a worktree of api. The skills and phase profiles
+# are linked (claude_links_made), and claude is on PATH, a stand-in that logs
 # how it was started. Run it once the cards' hand-offs are recorded.
 sessions_kept() {
-  "$E" install >/dev/null || fail "install exited non-zero"
+  claude_links_made
   stub claude
   mkdir -p "$T/abc-2-fix-it/api"
   : > "$T/abc-2-fix-it/api/.git"
@@ -2558,7 +2558,7 @@ Start it now.'
 # it wait. Run as Claude Code runs it, beside a prompt, the command lists
 # the prompt and takes its answer.
 case_agents_start_with_the_permission_hook() {
-  "$E" install >/dev/null
+  claude_links_made
   asks_demo
   stub claude
   : > "$TMP/herdr-calls.log"
