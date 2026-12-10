@@ -1678,10 +1678,9 @@ stack_restack_run() {
       fi
       rebased=1
     fi
-    # The one forced push in ocnus: a stacked slice's own branch, rebased,
-    # with lease.
-    if [ "$rebased" = 1 ] && [ -n "$lease" ] &&
-      ! err=$(git -C "$wt" push -q --force-with-lease="$branch:$lease" origin "$branch" 2>&1); then
+    # A stacked slice's own branch, rebased, pushed with lease.
+    if [ "$rebased" = 1 ] && [ -n "$lease" ] && ! stack_lease_push "$wt" "$branch" "$lease"; then
+      err=$STACK_PUSH_ERR
       git -C "$wt" reset -q --hard "$old" 2>/dev/null || true
       case $err in
         *'stale info'* | *rejected*)
@@ -1777,6 +1776,97 @@ stack_restack_run() {
     [ -n "$STACK_REBUILT" ] || STACK_REBUILT=$under
   fi
   return 0
+}
+
+# The one forced push in ocnus: a stacked slice's own branch $2, rebased in
+# the worktree $1, pushed to origin with lease, against the commit $3 that
+# GitHub had of it, which GitHub refuses when the branch has moved there
+# since. What git said goes in STACK_PUSH_ERR, and it fails as git does.
+# Task restack pushes so (stack_restack_run), and task handover, through
+# stack_push_settled.
+#   stack_lease_push <worktree> <branch> <lease>
+STACK_PUSH_ERR=''
+stack_lease_push() {
+  local wt=$1 branch=$2 lease=$3
+  STACK_PUSH_ERR=$(git -C "$wt" push -q --force-with-lease="$branch:$lease" origin "$branch" 2>&1)
+}
+
+# Whether a rebase of one repo of a card that task restack left to settle
+# (stack_hold), in the worktree $2, is one onto the branch of the slice the
+# repo sits on that is settled, so that pushing it and recording it at the
+# commit it was rebased onto is what task restack would do with it
+# (stack_restack_run): that slice, $3, the slice below or one further down,
+# as its stacks row names it (stack_rows), has not merged here; its base,
+# $4, that slice's branch, is not the default branch; the commit it rebased
+# onto, $5, is a commit of that branch, as this machine last saw it there or
+# here; GitHub
+# had the card's own branch when it began, at the lease $6; and it is
+# settled, the worktree on its branch, holding that commit. Task restack
+# holds other rebases too, which it records otherwise: one onto the default
+# branch, as once the slice below has merged, one onto a commit of the
+# card's own branch, as when it takes a branch GitHub rewrote in a stack,
+# and one being adopted or rebuilt on the default branch. It fails for
+# them, and for one still under way.
+#   stack_settled_below <space> <worktree> <the slice the repo sits on> <base> <onto> <lease>
+stack_settled_below() {
+  local name=$1 wt=$2 slice=$3 base=$4 onto=$5 lease=$6
+  [ -n "$onto" ] && [ -n "$lease" ] && [ -n "$slice" ] && [ "$base" != "$(stack_default "$wt")" ] || return 1
+  ! chain_merged "$name" "$slice" || return 1
+  git -C "$wt" symbolic-ref -q HEAD >/dev/null 2>&1 || return 1
+  git -C "$wt" merge-base --is-ancestor "$onto" HEAD 2>/dev/null || return 1
+  git -C "$wt" merge-base --is-ancestor "$onto" "refs/remotes/origin/$base" 2>/dev/null ||
+    git -C "$wt" merge-base --is-ancestor "$onto" "refs/heads/$base" 2>/dev/null
+}
+
+# Push a rebase of one repo of a stacked slice onto the slice below's
+# branch that task restack left to settle (stack_hold), once it is settled,
+# as task restack pushes it (stack_restack_run), but without bringing it up
+# to date with a newer commit of the slice below: with lease, against the
+# commit GitHub had of the branch when the rebase began, and then recorded
+# at the commit it was rebased onto, which holds it no more (stack_record).
+# Task handover pushes one so before it hands the slice over (handover.sh).
+# It fails, saying why in STACK_WHY, having changed nothing, when the repo
+# holds no such rebase, one onto the slice below's branch whose branch
+# GitHub had, settled (stack_settled_below), and when the push fails, with STACK_HOW moved when GitHub refused
+# it as the branch moved there since; and when the push went through but
+# could not be recorded.
+#   stack_push_settled <space> <card> <repo> <the repo's worktree in the card's task>
+stack_push_settled() {
+  local name=$1 card=$2 repo=$3 wt=$4 sep=$'\x1f' rows='' r='' below='' base='' sha='' at='' onto='' lease=''
+  local slice='' found=0 branch='' err=''
+  STACK_WHY='' STACK_HOW=''
+  rows=$(stack_rows "$name" "$card") || rows=''
+  while IFS=$sep read -r r below base sha at onto lease slice; do
+    [ "$r" = "$repo" ] || continue
+    found=1
+    break
+  done <<< "$rows"
+  if [ "$found" = 0 ] || [ -z "$onto" ]; then
+    STACK_WHY="$card has no rebase of $repo's branch that task restack left to settle, so nothing was pushed."
+    return 1
+  fi
+  if ! stack_settled_below "$name" "$wt" "$slice" "$base" "$onto" "$lease" ||
+      ! branch=$(git -C "$wt" symbolic-ref -q --short HEAD 2>/dev/null); then
+    STACK_WHY="$card's rebase of $repo's branch onto ${onto:0:12}, which task restack left to settle, is not a settled rebase onto the slice below's branch $base whose branch $FORGE_NAME has, so nothing was pushed: settle it, and push it with: ocnus task restack $name $card"
+    return 1
+  fi
+  if ! stack_lease_push "$wt" "$branch" "$lease"; then
+    err=$STACK_PUSH_ERR
+    case $err in
+      *'stale info'* | *rejected*)
+        STACK_HOW=moved
+        STACK_WHY="$FORGE_NAME refused the push of $repo's $branch, since it has moved there since task restack began its rebase, when it was at ${lease:0:12}, so the branch was left as it was, there and here."
+        ;;
+      *)
+        STACK_WHY="could not push $repo's $branch, so it was left as it was: $(printf '%s' "$err" | sed -n '/[^[:space:]]/{p;q;}')"
+        ;;
+    esac
+    return 1
+  fi
+  if ! stack_record "$name" "$card" "$below" "$repo" "$base" "$onto" "$slice"; then
+    STACK_WHY="$repo's $branch is pushed, rebased onto ${onto:0:12}, but that could not be recorded in $STORE."
+    return 1
+  fi
 }
 
 # Take the pull request of one repo of a card off its stack on GitHub, where
