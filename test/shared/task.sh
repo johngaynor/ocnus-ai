@@ -646,6 +646,16 @@ wake_pass() {
   merges --once
   [ "$MERGES_CODE" = 0 ] || fail "with api $1, exited $MERGES_CODE: $MERGES_OUT"
 }
+# The summary of ABC-1's pr step's wait for the checks (abc1_checking).
+ABC1_CHECKING='Opened acme/api#7 and acme/web#8, and moved ABC-1 to In Review.'
+# ABC-1's pr step waits for the checks of its pull requests, as pr checking
+# with the summary ABC1_CHECKING, in place of the question merges_demo
+# recorded, ten minutes ago. It is put straight into the store, so nothing
+# has woken a watch.
+abc1_checking() {
+  store_q "update handoffs set status = 'checking', summary = '$ABC1_CHECKING', question = null, options = null
+    where card = 'ABC-1' and step = 'pr' and status = 'needs-human';" >/dev/null
+}
 # Record a block for ABC-1, given a line each.
 abc1_block() { printf '%s\n' "$@" | "$E" task handoff demo ABC-1 >/dev/null || fail "could not record: $*"; }
 

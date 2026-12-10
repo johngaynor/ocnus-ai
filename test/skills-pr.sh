@@ -87,6 +87,8 @@ case_pr_waits_without_a_watch_of_its_own() {
   local skill=$REPO/skills/sdlc-pr/SKILL.md wait merged
   wait=$(pr_wait_section)
   [ -n "$wait" ] || { fail "sdlc-pr has no section that waits for the merge"; return; }
+  [ "$(grep -A2 -F "ocnus task handoff <space> <card ID> <<'EOF'" <<<"$wait" | sed -n 3p)" = 'status: checking' ] ||
+    fail "sdlc-pr's wait does not start with its hand-off that waits for the checks"
   grep -qx 'status: needs-human' <<<"$(grep -A3 -F "ocnus task handoff <space> <card ID> <<'EOF'" <<<"$wait")" ||
     fail "sdlc-pr does not show its needs-human hand-off with the links"
   grep -qF "ocnus's watch" <<<"$(grep -E '^question: Merge ' <<<"$wait")" ||
@@ -275,10 +277,10 @@ case_pr_makes_a_change_asked_for_in_the_tab() {
       *) fail "sdlc-pr's section that makes a change does not mention $want" ;;
     esac
   done
-  # Once the change is pushed, the agent waits for the merge again.
+  # Once the change is pushed, the agent waits for the checks on it again.
   case $section in
-    *'`needs-human` again'*) ;;
-    *) fail "sdlc-pr does not hand off needs-human again once the change is pushed" ;;
+    *'`checking` again'*) ;;
+    *) fail "sdlc-pr does not hand off checking again once the change is pushed" ;;
   esac
 }
 
@@ -396,7 +398,7 @@ case_pr_brings_a_conflicting_branch_up_to_date() {
     *) fail "sdlc-pr does not record a conflict ocnus's watch sees as the answer, then bring the pull request up to date" ;;
   esac
   case $ended in *'without asking the human'*) ;; *) fail "sdlc-pr asks the human before it brings a pull request up to date" ;; esac
-  case $(pr_section 8) in *'waits for the merge again'*) ;; *) fail "sdlc-pr does not wait again once the pull request is brought up to date" ;; esac
+  case $(pr_section 8) in *'waits for the checks on the merge, then for the merge, again'*) ;; *) fail "sdlc-pr does not wait again once the pull request is brought up to date" ;; esac
 
   section=$(pr_up_to_date_section)
   [ -n "$section" ] || { fail "sdlc-pr has no section that brings a pull request up to date"; return; }
@@ -856,8 +858,9 @@ case_pr_goes_on_when_the_card_cannot_be_moved() {
     *'summary of the hand-off that waits'*'wait for the merge'*) ;;
     *) fail "sdlc-pr's row for a move that fails does not say to put it in the summary and wait for the merge: $row" ;;
   esac
-  # The hand-off that waits has room for it.
-  grep -q 'not moved' <<<"$(grep -A5 -F "ocnus task handoff <space> <card ID> <<'EOF'" "$skill" | grep -A3 -x 'status: needs-human' |
+  # The hand-off that waits for the checks has room for it, which ocnus's
+  # watch puts on the merge question.
+  grep -q 'not moved' <<<"$(grep -A5 -F "ocnus task handoff <space> <card ID> <<'EOF'" "$skill" | grep -A3 -x 'status: checking' |
     grep -E '^summary: ')" ||
     fail "sdlc-pr's hand-off that waits does not say a card that was not moved goes in its summary"
 }
@@ -890,7 +893,7 @@ case_pr_fixes_a_check_its_change_broke() {
     on && /^- \*\*/ { exit } on')
   [ -n "$fixed" ] || { fail "sdlc-pr does not say what to do when the change explains the failure"; return; }
   for want in 'fails on the task'"'"'s branch and not on the default branch' 'in the same pull request' \
-    "section 8's item 3" 'Push nothing yet' '**Fixed after a failed check:**' 'never forced' 'asks for the merge again'; do
+    "section 8's item 3" 'Push nothing yet' '**Fixed after a failed check:**' 'never forced' 'section 5 waits for the checks on the fix'; do
     case $fixed in *"$want"*) ;; *) fail "sdlc-pr's fix for a check its change broke does not say: $want" ;; esac
   done
   grep -qx 'next: review' <<<"$(grep -A3 -F "ocnus task handoff <space> <card ID> <<'EOF'" <<<"$fixed" | grep -A1 -x '  status: done' | sed 's/^  //')" ||
@@ -931,7 +934,7 @@ case_pr_tells_the_human_of_a_check_its_change_does_not_explain() {
   for want in 'fails the same way on the default branch' 'change nothing and push nothing for it, in any repo' \
     'naming the case, the job it failed in and why the change does not explain it' \
     'A flaky case is fixed on a card of its own, never in this card'"'"'s pull request' 'record the answer first' \
-    'ask for the merge again' 'hand off as `failed`'; do
+    'hand off as `checking` again' 'hand off as `failed`'; do
     case $part in *"$want"*) ;; *) fail "sdlc-pr's part on a failure the change does not explain does not say: $want" ;; esac
   done
   block=$(grep -A6 -F "ocnus task handoff <space> <card ID> <<'EOF'" <<<"$part" | sed 's/^  //')
@@ -942,4 +945,53 @@ case_pr_tells_the_human_of_a_check_its_change_does_not_explain() {
     fail "sdlc-pr's question does not offer to wait for the check to pass or to stop: $block"
   case $section in *'- **It cannot tell.** Ask the human the same way, changing and pushing nothing, saying in the question why'*) ;;
     *) fail "sdlc-pr does not ask the same way when it cannot tell" ;; esac
+}
+
+# The pr step waits for the checks before the human is asked to merge: each
+# place that pushes, once the pull requests open in section 5, after a change
+# asked for in section 6, after a restack with no conflict in section 9, and
+# when the human says to wait for a check that failed to pass in section 10,
+# records checking, with a summary alone, and asks nothing. A fix for a check,
+# back from the review step, goes to section 5's wait too, through section 4.
+# The question the skill shows is the one ocnus's watch records once every
+# check has passed, with the same options. Where no check runs, the agent
+# records what the watch saw, adds the **No whole run:** line to each
+# description, then asks for the merge itself, with that question, as the
+# watch's message tells it to. The task-build prompt says what checking is.
+# Before this change the pr step asked for the merge as soon as its pull
+# requests were open.
+case_pr_waits_for_the_checks_before_asking_for_the_merge() {
+  local skill=$REPO/skills/sdlc-pr/SKILL.md merges=$REPO/cli/lib/merges.sh wait n part want
+  wait=$(pr_wait_section)
+  grep -qxF 'summary: <the summary of your checking hand-off>' <<<"$wait" ||
+    fail "sdlc-pr's wait does not show the merge question ocnus's watch records with the checking summary"
+  for n in 6 9 10; do
+    part=$(pr_section "$n")
+    case $part in *'`checking` again'*) ;; *) fail "sdlc-pr's section $n does not hand off checking again after its push" ;; esac
+  done
+  case $(pr_section 4) in *'Then section 5 waits for the checks again, on the new commit'*) ;;
+    *) fail "sdlc-pr's section 4 does not send a fix for a failed check, back from the review step, to the wait for the checks" ;; esac
+  case $wait in
+    *'Only the pr step records `checking`, with a `summary` and no other line but its step and its status'*) ;;
+    *) fail "sdlc-pr does not say what a checking hand-off holds" ;;
+  esac
+  # The question and options are the ones the watch records.
+  grep -qxF "question: Merge <the link of each pull request>. ocnus's watch sees the merge on <forge> and records it; tell me here if you want a change instead." <<<"$wait" ||
+    fail "sdlc-pr's wait does not show the merge question"
+  grep -qF 'question="Merge $(merges_links $urls). ocnus'"'"'s watch sees the merge on $FORGE_NAME and records it; tell me here if you want a change instead."' "$merges" ||
+    fail "ocnus's watch does not record the merge question sdlc-pr shows"
+  local options='merged | a change you want made | stop here'
+  grep -qxF "MERGES_ASK_OPTIONS='$options'" "$merges" || fail "ocnus's watch does not record the options sdlc-pr shows"
+  grep -qxF "options: $options" <<<"$wait" || fail "sdlc-pr's wait does not show the options"
+  # Where no check runs.
+  for want in "\`no check ran on <forge>, seen by ocnus's watch, <its link>\`" '**No whole run:**' \
+    'the whole suite was not run on its work' 'ocnus pr view <url> --json' '--body-file <file>'; do
+    case $wait in *"$want"*) ;; *) fail "sdlc-pr's wait for a pull request with no check does not say: $want" ;; esac
+  done
+  grep -qF 'Say in its description that the whole suite was not run on its work, then ask the human to merge, as sdlc-pr says."' "$merges" ||
+    fail "ocnus's watch does not send the message for a pull request with no check that sdlc-pr takes"
+  grep -qF "no check ran on <forge>, seen by ocnus's watch, <its link>" <<<"$(grep -E '^\| A message from `ocnus-merges` in the tab says no check has run' "$skill")" ||
+    fail "sdlc-pr's 'If something goes wrong' has no row for a pull request with no check"
+  grep -qE '^- `checking`: only the sdlc-pr skill records it' "$REPO/prompts/task-build.md" ||
+    fail "the task-build prompt does not say what checking is"
 }

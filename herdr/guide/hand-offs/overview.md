@@ -31,8 +31,11 @@ It asks you, as `needs-human` naming the repo, the branch and the files in confl
 Once every pull request for the card is open, it moves the card in Linear to its team's last started status (In Review) with `ocnus linear move <card> review`; in a team with one started status the card stays in it.
 When the card's team maps that move, prs-open, the card goes to the status the map names instead, or stays where it is at `leave`.
 When the card cannot be moved, it still goes on, and says so, and why, in its hand-offs.
-With the pull requests open it waits as `needs-human`, with their links, while you merge them, and runs no watch of its own, so you don't have to tell it they have merged.
-A change you ask for in the tab instead goes on the task's branch and into the same pull requests, and it waits as `needs-human` again.
+With the pull requests open it waits for their checks, as `checking`, with a summary alone, which asks you nothing, and runs no watch of its own.
+Once every check on each of them has passed, ocnus's watch asks you to merge them itself, as `needs-human` with their links and the agent's summary, and your answer resumes the agent; while a check still runs, you are not asked (see [Tasks: ocnus's watch on the merges](../../../guide/tasks/merge-watch.md)).
+In a repo whose pull requests run no checks, the watch wakes the agent once none has run for 3 minutes, and the agent says in each description that the whole suite was not run on its work, then asks you itself.
+You don't have to tell it they have merged.
+A change you ask for in the tab instead goes on the task's branch and into the same pull requests, and it waits for their checks as `checking` again.
 Telling it they have merged has it record your answer and wait as `needs-human` again, saying that ocnus's watch records the merge within a minute; it records no merge itself.
 Once GitHub says every pull request for the card has merged, ocnus's watch on the merges (see [Tasks: ocnus's watch on the merges](../../../guide/tasks/merge-watch.md)) records that as your answer, `answered`, so the log shows how long the pull requests waited on you, and then `done` with `merged` next.
 Recording that hand-off moves the card in Linear to its team's first completed status (Done), whatever recorded it.

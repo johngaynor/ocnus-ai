@@ -521,7 +521,7 @@ status: waiting' "a hand-off with status waiting needs a 'summary:' line"
 question: Open it?" "a hand-off with status waiting has no 'question:' line"
   refused 'step: pr
 status: paused
-summary: Waits.' 'Use done, needs-human, waiting, answered or failed.'
+summary: Waits.' 'Use done, needs-human, waiting, checking, answered or failed.'
   out=$(hand "$wait") || fail "task handoff refused the wait: $out"
   [ "$out" = "$wait" ] || fail "did not print the wait back: $out"
   [ "$(q "select step || '|' || status || '|' || coalesce(next, '') || '|' || summary || '|' || coalesce(question, '') from handoffs")" = \
@@ -532,6 +532,37 @@ summary: Waits.' 'Use done, needs-human, waiting, answered or failed.'
   case $out in *'ABC-122 is not stacked on a slice below whose merge is not recorded'*) ;;
     *) fail "did not say the slice below has merged: $out" ;; esac
   [ "$(q "select count(*) from handoffs where card = 'ABC-122'")" = 1 ] || fail "recorded a refused wait: $(q 'select * from handoffs')"
+}
+
+# The pr step records its wait for the checks of its pull requests, once they
+# are open, in place of the merge question: pr checking, with a summary
+# alone, which is no question. It is printed back and kept as it is, for a
+# card that is not stacked too. It is refused, saying why and recording
+# nothing, for another step, without its summary, or with a question or a
+# next. Before this change the pr step asked for the merge at once, while
+# the checks still ran.
+case_handoff_records_a_wait_for_the_checks() {
+  demo
+  local out wait='step: pr
+status: checking
+summary: Opened acme/api#7 into main, and moved ABC-122 to In Review.'
+  refused 'step: build
+status: checking
+summary: Waits.' 'checking is for the pr step alone'
+  refused 'step: pr
+status: checking' "a hand-off with status checking needs a 'summary:' line"
+  refused "$wait
+question: Merge it?" "a hand-off with status checking has no 'question:' line"
+  refused "$wait
+next: merged" "a hand-off with status checking has no 'next:' line"
+  refused 'step: pr
+status: paused
+summary: Waits.' 'Use done, needs-human, waiting, checking, answered or failed.'
+  out=$(hand "$wait") || fail "task handoff refused the wait for the checks: $out"
+  [ "$out" = "$wait" ] || fail "did not print the wait back: $out"
+  [ "$(q "select step || '|' || status || '|' || coalesce(next, '') || '|' || summary || '|' || coalesce(question, '') from handoffs")" = \
+    'pr|checking||Opened acme/api#7 into main, and moved ABC-122 to In Review.|' ] ||
+    fail "wrong row: $(q 'select * from handoffs')"
 }
 
 # A wait is refused, recording nothing, when the slice below can no longer

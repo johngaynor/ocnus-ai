@@ -533,6 +533,15 @@ case_task_merges_wakes_the_agent_for_a_failed_check() {
   nothing_recorded 'parked' "$before"
   [ "$(git -C "$API" ls-remote origin)" = "$origin" ] || fail "changed what origin has: $(git -C "$API" ls-remote origin)"
   [ -z "$(git -C "$T/abc-1-x/api" status --porcelain)" ] || fail "changed the worktree"
+  # A card that waits on its checks, pr checking, is woken the same way.
+  abc1_checking
+  before=$(abc1_rows)
+  forget_wakes
+  agent_in_tab idle
+  checks_pass gitlab failed aaa111
+  [ "$(sends)" = "send t1 $(wake_failed "$WAKE_GL_PR" aaa111)" ] ||
+    fail "did not tell the idle agent of a card at pr checking once: $(sends) $MERGES_OUT"
+  nothing_recorded 'pr checking' "$before"
 }
 
 # The agent is woken once for each failure: later passes that see the same
@@ -606,4 +615,153 @@ case_task_merges_waits_for_every_check_to_end() {
   [ -z "$(sends)" ] || fail "woke the agent while GitLab's pipeline runs: $(sends)"
   checks_pass gitlab failed aaa111
   [ "$(sends)" = "send t1 $(wake_failed "$WAKE_GL_PR" aaa111)" ] || fail "did not wake the agent once the pipeline failed: $(sends) $MERGES_OUT"
+}
+
+# --- tasks: the merge waits on the checks ------------------------------------
+
+WAKE_GL_WEB=https://gitlab.com/acme/sub/web/-/merge_requests/8
+# What ocnus's watch asks the human once every check on ABC-1's pull
+# requests has passed, $1 and $2, on the forge $3: sdlc-pr's merge question.
+merge_question() {
+  printf '%s' "Merge $1 and $2. ocnus's watch sees the merge on $3 and records it; tell me here if you want a change instead."
+}
+# What the forge $1, github or gitlab, answers for the pull request $2 of the
+# repo $3, api or web, open with the checks $4 on its head commit $5:
+#   passed   lint and shard 2 passed
+#   running  shard 1 still runs, and shard 2 passed
+#   none     no check
+#   checks_answer <github|gitlab> <URL> <api|web> <passed|running|none> <head commit>
+checks_answer() {
+  local forge=$1 url=$2 repo=$3 how=$4 head=$5
+  if [ "$forge" = gitlab ]; then
+    case $how in
+      passed) mr_jobs "$(mr_answer opened "$url" 600 false SUCCESS)" "$head" 11:lint:SUCCESS '12:shard 2:SUCCESS' ;;
+      running) mr_jobs "$(mr_answer opened "$url" 600 false RUNNING)" "$head" '11:shard 1:RUNNING' '12:shard 2:SUCCESS' ;;
+      *) mr_answer opened "$url" 600 false none ;;
+    esac
+  else
+    case $how in
+      passed) pr_with_checks "$(pr_answer OPEN "$url" 600 '' SUCCESS)" "$head" \
+        "$(check_run lint COMPLETED SUCCESS 300 11 "$repo")" "$(check_run 'shard 2' COMPLETED SUCCESS 300 12 "$repo")" ;;
+      running) pr_with_checks "$(pr_answer OPEN "$url" 600 '' PENDING)" "$head" \
+        "$(check_run 'shard 1' IN_PROGRESS - 300 11 "$repo")" "$(check_run 'shard 2' COMPLETED SUCCESS 300 12 "$repo")" ;;
+      *) pr_answer OPEN "$url" 600 '' none ;;
+    esac
+  fi
+}
+# One pass of the watch after merges_reset, on the forge $1, with ABC-1's
+# pull request in api open with the checks $2 on its head commit aaa111, and
+# web's with the checks $3 on bbb222, as checks_answer takes them.
+#   both_pass <github|gitlab> <api's checks> <web's checks>
+both_pass() {
+  local forge=$1
+  merges_reset
+  if [ "$forge" = gitlab ]; then
+    glab_reset
+    glab_answers acme_sub_api "$(checks_answer gitlab "$WAKE_GL_PR" api "$2" aaa111)"
+    glab_answers acme_sub_web "$(checks_answer gitlab "$WAKE_GL_WEB" web "$3" bbb222)"
+  else
+    gh_answers api "$(checks_answer github "$API_PR" api "$2" aaa111)"
+    gh_answers web "$(checks_answer github "$WEB_PR" web "$3" bbb222)"
+  fi
+  merges --once
+  [ "$MERGES_CODE" = 0 ] || fail "on $forge, with api $2 and web $3, exited $MERGES_CODE: $MERGES_OUT"
+}
+# Put ABC-1's rows back to its wait for the checks (abc1_checking).
+checking_back() {
+  store_q "delete from handoffs where card = 'ABC-1' and id > (select max(id) from handoffs
+    where card = 'ABC-1' and step = 'pr' and status = 'checking');" >/dev/null
+}
+
+# A card whose pr step waits for the checks of its pull requests, pr
+# checking, is asked about only once every check on each of them has passed,
+# on GitHub and on GitLab: while a check still runs, a pass records nothing.
+# Once every check has passed, with its agent idle in the tab, its turn over,
+# the watch records the merge question itself, once: pr needs-human, with the
+# summary of the pr checking and the question and options sdlc-pr's section
+# 5 gives, naming each pull request. A later pass records nothing more. It
+# records nothing while the agent is busy, or once the card's latest row has
+# moved on, as when its agent has recorded an answer. Before this change the
+# pr step asked for the merge as soon as the pull requests were open, while
+# their checks still ran.
+case_task_merges_asks_for_the_merge_once_every_check_passed() {
+  merges_demo api web
+  abc1_checking
+  herdr_as stopped
+  local forge before want api web
+  for forge in github gitlab; do
+    api=$API_PR web=$WEB_PR want=GitHub
+    if [ "$forge" = gitlab ]; then
+      gitlab_repos api web
+      api=$WAKE_GL_PR web=$WAKE_GL_WEB want=GitLab
+    fi
+    checking_back
+    forget_wakes
+    agent_in_tab idle
+    before=$(abc1_rows)
+    both_pass "$forge" running passed
+    nothing_recorded "on $forge, a check running" "$before"
+    [ -z "$(sends)" ] || fail "on $forge, woke the agent while a check runs: $(sends)"
+    both_pass "$forge" passed passed
+    [ "$(abc1_rows | tail -n 2 | tr '\n' '|')" = 'pr checking |pr needs-human |' ] ||
+      fail "on $forge, did not ask for the merge once every check passed: $(abc1_rows) $MERGES_OUT"
+    [ "$(store_q "select summary || '|' || question || '|' || options from handoffs where card = 'ABC-1' and status = 'needs-human'")" = \
+      "$ABC1_CHECKING|$(merge_question "$api" "$web" "$want")|merged | a change you want made | stop here" ] ||
+      fail "on $forge, the question is not sdlc-pr's: $(store_q "select summary, question, options from handoffs where status = 'needs-human'")"
+    case $MERGES_OUT in *"every check on its"*"has passed, so the human is asked to merge them"*) ;;
+      *) fail "on $forge, did not say it asked the human: $MERGES_OUT" ;; esac
+    [ -z "$(sends)" ] || fail "on $forge, woke the agent to ask for the merge: $(sends)"
+    before=$(abc1_rows)
+    both_pass "$forge" passed passed
+    nothing_recorded "on $forge, a second pass" "$before"
+  done
+  # Busy, or the latest row moved on.
+  checking_back
+  agent_in_tab working
+  before=$(abc1_rows)
+  both_pass gitlab passed passed
+  nothing_recorded 'the agent busy' "$before"
+  agent_in_tab idle
+  abc1_block 'step: pr' 'status: answered' "answer: check failed on GitLab, seen by ocnus's watch, $WAKE_GL_PR at aaa111"
+  before=$(abc1_rows)
+  both_pass gitlab passed passed
+  nothing_recorded 'an answer since' "$before"
+}
+
+# A pull request of a card at pr checking on whose newest commit no check
+# has run, as in a repo whose pull requests run no checks: for its first 3
+# minutes nothing happens. Once no check has run on it for 3 minutes, while
+# every other pull request's checks have passed, the agent idle in the tab is
+# woken once, told to say in its description that the whole suite was not
+# run on its work, then to ask the human to merge, as sdlc-pr says. Nothing
+# is recorded, and a later pass wakes it no more. A check that shows up on it
+# later has the watch ask for the merge itself, once every check has passed,
+# as for any other. Before this change no check was waited on, and nothing
+# said that the whole suite had not run.
+case_task_merges_wakes_the_agent_when_no_check_runs() {
+  merges_demo api web
+  abc1_checking
+  herdr_as stopped
+  agent_in_tab idle
+  local before bare=$HOME/.config/ocnus/merges/demo/ABC-1.bare
+  before=$(abc1_rows)
+  both_pass github passed none
+  nothing_recorded 'no check yet' "$before"
+  [ -z "$(sends)" ] || fail "woke the agent before 3 minutes had passed: $(sends)"
+  local head
+  head=$(awk -v u="$WEB_PR" '$1 == u { print $2 }' "$bare" 2>/dev/null)
+  grep -Eq "^$WEB_PR $head [0-9]+$" "$bare" && [ -n "$head" ] || fail "did not note when it first saw no check: $(cat "$bare" 2>&1)"
+  both_pass github passed none
+  [ -z "$(sends)" ] || fail "woke the agent at a second pass before 3 minutes had passed: $(sends)"
+  printf '%s %s %s\n' "$WEB_PR" "$head" "$(($(date +%s) - 200))" > "$bare"
+  both_pass github passed none
+  [ "$(sends)" = "send t1 ocnus-merges: no check has run on $WEB_PR in 3 minutes. Say in its description that the whole suite was not run on its work, then ask the human to merge, as sdlc-pr says." ] ||
+    fail "did not wake the agent once after 3 minutes: $(sends) $MERGES_OUT"
+  nothing_recorded 'no check for 3 minutes' "$before"
+  both_pass github passed none
+  [ -z "$(sends)" ] || fail "woke the agent again: $(sends)"
+  # A check shows up, and passes.
+  both_pass github passed passed
+  [ "$(abc1_rows | tail -n 1)" = 'pr needs-human ' ] || fail "did not ask for the merge once the check that showed up passed: $(abc1_rows) $MERGES_OUT"
+  [ ! -e "$bare" ] || fail "kept the note of a pull request with no check: $(cat "$bare")"
 }

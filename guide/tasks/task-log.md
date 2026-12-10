@@ -121,6 +121,12 @@ The row after the wait, once ocnus's watch has resumed the card, is timed as tha
 The pr step stays open while the card waits, as `task events` and `host report --card` count a step's time, and the Trace in the opened agent gives the wait no room, as it gives none to the time before `task start`.
 Once the card's stack no longer names the slice below, the wait is for `the pull request below`.
 
+The pr step's wait for the checks of its pull requests, `pr` `checking` (see [Tasks: the pr step](pr-step.md)), is no wait on you either.
+Its row reads `pr  checking`, and while the card still waits, the line under it says how long it has waited: `waiting on its checks for 4m 10s`.
+In `--json` that line is `waiting_below` too, and the row's label is `pr waits for its checks`.
+The list says where the card stands as `waiting on its checks`, and the card list shows it as Waiting, with `its checks` as its `waits`, marked as working, but while nothing watches its pull requests or a check of theirs failed with no agent running, when it is stuck.
+The row after the wait, the merge question ocnus's watch records once every check has passed, or the agent's answer to what the watch woke it for, is timed as that wait, `waited 4m 10s for its checks`, and in `--json` its `kind` is `checks`.
+
 While a card's pull requests wait on you to merge them, `task log` also says when what should happen for them cannot.
 When one is closed without merging, or in conflict with its default branch, and the card has no agent running to wake, since its tab is closed or its shell is back in the foreground, it names the pull request and says so: `acme/api#7 in conflict, no agent running`.
 A parked card says so too, until ocnus's watch has resumed it with what it saw.

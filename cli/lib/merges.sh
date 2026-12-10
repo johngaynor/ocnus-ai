@@ -15,7 +15,8 @@
 #
 # Each pass reads the store for every card, in every space, whose latest
 # hand-off is pr needs-human, however long ago: its pull requests wait on the
-# human. It asks GitHub about the pull requests of all of them at once, in
+# human; or pr checking, which the pr step records once its pull requests are
+# open, in place of the merge question: they wait on their checks. It asks GitHub about the pull requests of all of them at once, in
 # one call (forge_pulls, in forge.sh), however many cards wait, in however
 # many spaces and repos, rather than once for each worktree of each card.
 # Then it takes each card in turn, with what that call saw of its own. It
@@ -56,6 +57,18 @@
 # request's head, so that a check that fails on a later commit wakes it
 # again, and never once the agent has recorded that it saw it. A pass that
 # wakes it so does no more for the card.
+# A card at pr checking is asked about once every check on each of its open
+# pull requests has passed, on its newest commit, and none is behind its
+# default branch: the watch records the merge question sdlc-pr's section 5
+# gives, pr needs-human, with the summary of the pr checking, while the agent
+# is not at work in the tab (merges_ask), and an answer to it resumes the
+# parked session. While a check runs, nothing is asked; a check that failed
+# wakes the agent as above. An open one that shows no check on its newest
+# commit for MERGES_NO_CHECKS seconds, 3 minutes, is taken for one in a repo
+# whose pull requests run no checks: once every other has passed, the agent
+# is woken once, to say in its description that the whole suite was not run
+# on its work, then to ask the human to merge (merges_bare_wake). When each
+# was first seen with no check is kept in merges/<space>/<card>.bare.
 # Else, a pull request that GitHub says is behind its default branch, as
 # where the default branch takes one only once it is up to date with it, is
 # brought up to date by a merge GitHub makes, and the task's worktree takes
@@ -121,7 +134,7 @@
 # no merge started.
 #
 # A merge is recorded once. The watch's two rows go in one transaction, and
-# only while the card's latest row is still pr needs-human, so an answer the
+# only while the card's latest row is still pr needs-human or pr checking, so an answer the
 # agent recorded first keeps the card from being recorded until it asks
 # again. Once the merge is recorded, `task handoff` refuses any block for the
 # card (handoff.sh), so an agent that tries to record one after it records
@@ -133,8 +146,8 @@
 # for the pull request below is left to wake, having run a catch-up that was
 # due. --once makes one pass.
 #
-# `task handoff` wakes it once it has recorded a pr needs-human or a pr
-# waiting, or with stacking on a review done with next: pr, and `task
+# `task handoff` wakes it once it has recorded a pr needs-human, a pr
+# checking or a pr waiting, or with stacking on a review done with next: pr, and `task
 # new`, `task start` and `task build` wake it next to the host recorder, as
 # `ocnus update` does, for the cards that were waiting before (merges_wake).
 # The launchd agent that install and update write wakes it every minute too,
@@ -185,16 +198,17 @@ merges_answer() { printf "merged on %s, seen by ocnus's watch" "$FORGE_NAME"; }
 # it allows.
 MERGES_PAUSE=60
 
-# Every card, in every space, whose latest hand-off is pr needs-human: its
-# space, the unit separator, then the card, a line each, by space. Nothing
-# when there is no store.
+# Every card, in every space, whose latest hand-off is pr needs-human, or pr
+# checking, whose pull requests wait on their checks: its space, the unit
+# separator, then the card, a line each, by space. Nothing when there is no
+# store.
 merges_waiting() {
   [ -e "$STORE" ] || return 0
   store -separator $'\x1f' "$STORE" "select space, card from (
       select id, space, card, step, status,
         row_number() over (partition by space, card order by id desc) as nth
       from handoffs)
-    where nth = 1 and step = 'pr' and status = 'needs-human' order by space, id;"
+    where nth = 1 and step = 'pr' and status in ('needs-human', 'checking') order by space, id;"
 }
 
 # The worktrees of a card's task, as `task finish` finds them, each on its
@@ -487,7 +501,8 @@ merge_finish() {
 
 # Record a card's merge: the human's answer, then pr done with merged next,
 # naming each pull request. Both go in one transaction,
-# and only while the card's latest row is still pr needs-human. Then the
+# and only while the card's latest row is still pr needs-human, or pr
+# checking, as when the human merged before every check had passed. Then the
 # card moves to Done in Linear, or where its team's map puts it at merged,
 # and with archiving on what is closed is archived (merge_linear), and what
 # that said is printed. Then the task is
@@ -510,7 +525,7 @@ merge_record() {
     insert into handoffs (at, space, card, step, status, answer)
       select $(sql_str "$at"), $s, $c, 'pr', 'answered', $(sql_str "$(merges_answer)")
       where (select step || ' ' || status from handoffs where space = $s and card = $c
-        order by id desc limit 1) = 'pr needs-human';
+        order by id desc limit 1) in ('pr needs-human', 'pr checking');
     insert into handoffs (at, space, card, step, status, next, summary)
       select $(sql_str "$at"), $s, $c, 'pr', 'done', 'merged', $(sql_str "$summary")
       where changes() = 1;
@@ -547,9 +562,12 @@ merge_record() {
 
 # What ocnus's watch woke a card's agent for, a line each: closed or
 # conflict, then the pull request's URL, or failing, its URL and the commit
-# at its head, for its checks that failed. A line already there wakes
-# nothing. A failing line is dropped once that pull request's checks have
-# not failed, and any other once its pull request shows another state, so
+# at its head, for its checks that failed, or bare, its URL and the commit at
+# its head, for one on which no check has run (merges_bare_wake). A line
+# already there wakes nothing. A failing line is dropped once that pull
+# request's checks have not failed, a bare line once its pull request is not
+# open or has a check, and any other once its pull request shows another
+# state, so
 # that a check that fails again, or a new
 # conflict after it was brought up to date wakes the agent again. The file
 # goes once the card no longer waits on its merge, as when its agent has
@@ -578,13 +596,17 @@ woke_keep() {
     [ -n "$url" ] || continue
     now=''
     while read -r s u; do [ "$u" != "$url" ] || now=$s; done < "$check"
-    if [ "$state" = failing ]; then
+    if [ "$state" = failing ] || [ "$state" = bare ]; then
       if [ -n "$now" ]; then
         sum=''
         if [ -f "$checks" ]; then
           while read -r u s _; do [ "$u" != "$url" ] || sum=$s; done < "$checks"
         fi
-        [ "$sum" = failed ] || continue
+        if [ "$state" = failing ]; then
+          [ "$sum" = failed ] || continue
+        else
+          [ "$now" = open ] && { [ -z "$sum" ] || [ "$sum" = none ]; } || continue
+        fi
       fi
     else
       [ -z "$now" ] || [ "$now" = "$state" ] || continue
@@ -594,7 +616,8 @@ woke_keep() {
   if [ -n "$kept" ]; then printf '%s' "$kept" > "$woke"; else woke_forget "$woke"; fi
 }
 
-# Remove the .woke file, the .pulls file, the .checks file, the .update file, and the file of
+# Remove the .woke file, the .pulls file, the .checks file, the .bare file,
+# the .update file, and the file of
 # what the watch saw, of each card that no longer waits on its merge. With none waiting,
 # .alive and .gh go too, as the watch ends then, but while a stack is open,
 # when its pass writes .alive again and asks GitHub only about the branches
@@ -610,6 +633,7 @@ merges_tidy() {
       *.woke) card=${card%.woke} ;;
       *.pulls) card=${card%.pulls} ;;
       *.checks) card=${card%.checks} ;;
+      *.bare) card=${card%.bare} ;;
       *.update) card=${card%.update} ;;
       *.*) continue ;;
     esac
@@ -1063,6 +1087,164 @@ merges_failing() {
   done < "$2"
 }
 
+# --- the wait for the checks ------------------------------------------------
+
+# How long, in seconds, an open pull request of a card at pr checking may
+# show no check on its newest commit before the watch takes it for one in a
+# repo whose pull requests run no checks: 3 minutes, time enough for a check
+# that a push starts to show up.
+MERGES_NO_CHECKS=180
+# The options of the merge question the watch records, as sdlc-pr's section
+# 5 gives them.
+MERGES_ASK_OPTIONS='merged | a change you want made | stop here'
+
+# A card's latest hand-off, as MERGES_LATEST: its id, its step and its
+# status, a space between, or empty when the store cannot be read.
+#   merges_latest <space> <card ID, in upper case>
+MERGES_LATEST=''
+merges_latest() {
+  MERGES_LATEST=$(store "$STORE" "select id || ' ' || step || ' ' || status from handoffs
+    where space = $(sql_str "$1") and card = $(sql_str "$2") order by id desc limit 1;" 2>/dev/null) ||
+    MERGES_LATEST=''
+}
+
+# The links given, as one line of text: a, a and b, or a, b and c.
+#   merges_links <URL>...
+merges_links() {
+  local out='' i=0 u=''
+  for u in "$@"; do
+    i=$((i + 1))
+    if [ "$i" = 1 ]; then
+      out=$u
+    elif [ "$i" = "$#" ]; then
+      out="$out and $u"
+    else
+      out="$out, $u"
+    fi
+  done
+  printf '%s' "$out"
+}
+
+# Where a card at pr checking stands on the checks of its open pull requests,
+# from the check's lines and the checks file of forge_pulls, as MERGES_GATE:
+#   ask   every check on each of them has passed, on its newest commit
+#   bare  none has a check that runs or failed, and each that has no check,
+#         or none the forge gave, has shown none for MERGES_NO_CHECKS
+#         seconds on the same commit, as in a repo whose pull requests run
+#         no checks: MERGES_BARE holds each such one, its URL and the commit
+#         at its head, or - , a line each
+#   wait  anything else: a check still runs or failed, one with no check is
+#         newer than that, or no pull request is open
+# MERGES_OPEN is the URLs of the open ones, a space between. When each with
+# no check was first seen so, on the commit at its head then, is kept in
+# merges/<space>/<card>.bare, a line each, its URL, its commit and the time,
+# which goes once none is.
+#   merges_gate <space> <card ID, in upper case> <the check's lines> <the checks file>
+MERGES_GATE=wait MERGES_OPEN='' MERGES_BARE=''
+merges_gate() {
+  local space=$1 card=$2 check=$3 checks=$4 file now state='' url='' u='' sum='' head='' h='' t='' first kept='' wait=0
+  MERGES_GATE=wait MERGES_OPEN='' MERGES_BARE=''
+  file=$ENT_HOME/merges/$space/$card.bare
+  now=$(date +%s)
+  while read -r state url; do
+    [ "$state" = open ] && [ -n "$url" ] || continue
+    MERGES_OPEN=${MERGES_OPEN:+$MERGES_OPEN }$url
+    sum='' head=''
+    if [ -f "$checks" ]; then
+      while read -r u sum head _; do [ "$u" != "$url" ] || break; sum='' head=''; done < "$checks"
+    fi
+    case $sum in
+      passed) continue ;;
+      running | failed) wait=1; continue ;;
+    esac
+    # No check on its newest commit, or none the forge gave: timed from when
+    # it was first seen so on that commit.
+    head=${head:--} first=$now
+    if [ -f "$file" ]; then
+      while read -r u h t; do
+        [ "$u" = "$url" ] && [ "$h" = "$head" ] || continue
+        case $t in '' | *[!0123456789]*) ;; *) [ "$t" -gt "$now" ] || first=$t ;; esac
+      done < "$file"
+    fi
+    kept="$kept$url $head $first"$'\n'
+    if [ $((now - first)) -ge "$MERGES_NO_CHECKS" ]; then
+      MERGES_BARE="$MERGES_BARE$url $head"$'\n'
+    else
+      wait=1
+    fi
+  done < "$check"
+  if [ -n "$kept" ]; then merges_write "$space/$card.bare" "${kept%$'\n'}"; else rm -f "$file"; fi
+  MERGES_BARE=${MERGES_BARE%$'\n'}
+  [ -n "$MERGES_OPEN" ] && [ "$wait" = 0 ] || return 0
+  if [ -n "$MERGES_BARE" ]; then MERGES_GATE=bare; else MERGES_GATE=ask; fi
+}
+
+# Ask the human to merge a card's pull requests, once every check on them has
+# passed: record pr needs-human with the summary of the card's pr checking,
+# and the question and options sdlc-pr's section 5 gives, naming the open
+# pull requests. It does so in one statement, and only while the card's
+# latest row is still that pr checking, so that an agent that recorded
+# something since, as for a check that failed, keeps the card from being
+# asked about. An agent idle in the task's tab is parked on the question, as
+# `task handoff` parks one that asks (handoff_park), since the close that its
+# pr checking started finds the card waiting on another row; one already
+# parked stays so, and an answer to the question resumes it, as for any merge
+# question. Then the card's attachment in Linear is brought up to date
+# (holder_sync). It fails when it recorded nothing.
+#   merges_ask <space> <card ID, in upper case> <the id of its pr checking> <the open pull requests' URLs, a space between>
+merges_ask() {
+  local space=$1 card=$2 asked=$3 urls=$4 s c at question id
+  case $asked in '' | *[!0123456789]*) return 1 ;; esac
+  s=$(sql_str "$space") c=$(sql_str "$card")
+  at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  # shellcheck disable=SC2086
+  question="Merge $(merges_links $urls). ocnus's watch sees the merge on $FORGE_NAME and records it; tell me here if you want a change instead."
+  id=$(store -bail "$STORE" "begin immediate;
+    insert into handoffs (at, space, card, step, status, summary, question, options)
+      select $(sql_str "$at"), $s, $c, 'pr', 'needs-human', summary, $(sql_str "$question"), $(sql_str "$MERGES_ASK_OPTIONS")
+      from handoffs where id = $asked and space = $s and card = $c and step = 'pr' and status = 'checking'
+        and id = (select max(id) from handoffs where space = $s and card = $c);
+    select case when changes() = 1 then last_insert_rowid() else '' end;
+    commit;") || return 1
+  case $id in '' | *[!0123456789]*) return 1 ;; esac
+  say "$card in '$space': every check on its ${FORGE_PULL}s has passed, so the human is asked to merge them"
+  case $AGENT_SEEN in idle | done) handoff_park "$space" "$card" "$id" ;; esac
+  holder_sync "$space" "$card"
+}
+
+# Wake a card's agent once no check has run on an open pull request of its
+# for MERGES_NO_CHECKS seconds, as in a repo whose pull requests run no
+# checks, while every other one has passed (merges_gate's bare): it is told
+# to say in the description of each that the whole suite was not run on its
+# work, then to ask the human to merge, as sdlc-pr says. It wakes it once for
+# each pull request at each commit, noted in the card's .woke file as bare,
+# its URL and its commit, as merge_wake_agent wakes it (agent_wake), and
+# records and pushes nothing.
+#   merges_bare_wake <space> <card ID, in upper case> <the card's .woke file>
+merges_bare_wake() {
+  local space=$1 card=$2 woke=$3 url='' head='' urls=() new='' low msg minutes
+  while read -r url head; do
+    [ -n "$url" ] || continue
+    urls+=("$url")
+    grep -qxF "bare $url $head" "$woke" 2>/dev/null || new="$new$url $head"$'\n'
+  done <<< "$MERGES_BARE"
+  [ -n "$new" ] && [ "$AGENTS_ON" = 1 ] || return 0
+  low=$(printf '%s' "$card" | tr '[:upper:]' '[:lower:]')
+  card_seen "$card" "$low" pr
+  minutes=$((MERGES_NO_CHECKS / 60))
+  if [ "${#urls[@]}" = 1 ]; then
+    msg="ocnus-merges: no check has run on ${urls[0]} in $minutes minutes. Say in its description that the whole suite was not run on its work, then ask the human to merge, as sdlc-pr says."
+  else
+    msg="ocnus-merges: no check has run on $(merges_links "${urls[@]}") in $minutes minutes. Say in the description of each that the whole suite was not run on its work, then ask the human to merge, as sdlc-pr says."
+  fi
+  agent_wake "$space" "$card" "$low" "$msg" || return 0
+  { mkdir -p "${woke%/*}" && while read -r url head; do
+      [ -z "$url" ] || printf 'bare %s %s\n' "$url" "$head"
+    done <<< "$new" >> "$woke"; } ||
+    say "could not note in $woke that $card's agent was woken for $(merges_links "${urls[@]}")"
+  say "$card in '$space': no check has run on $(merges_links "${urls[@]}") in $minutes minutes, so its agent is $WAKE_HOW"
+}
+
 # Wake a card's agent with a message, by what card_seen last found in the
 # task's tab:
 #   idle or done  its turn has ended: the message is sent to it, as if typed
@@ -1178,7 +1360,9 @@ merges_pulls() {
 # One card's turn in a pass, once GitHub has been asked about every card:
 # record its merge when every pull request has merged and its agent is not
 # busy, wake its agent when one is closed or in conflict, or when the checks
-# of an open one failed, or leave it for a later pass. A stacked card whose slice below has merged is the stack
+# of an open one failed, ask the human to merge a card at pr checking once
+# every check has passed, or wake its agent once one has shown no check for
+# 3 minutes, or leave it for a later pass. A stacked card whose slice below has merged is the stack
 # pass's (stack_move, in stack.sh): it moves its pull requests onto the
 # default branch, or wakes its agent to, and the card is left for the next
 # pass, but for a pull request closed. So is a conflict of a stacked card
@@ -1236,6 +1420,33 @@ merges_check() {
   if [ "$CHECK_BEHIND" -gt 0 ] || [ -s "$update" ]; then
     behind_pass "$space" "$dir" "$card" "$pulls" "$behind"
     merges_saw "$scratch/check" "$behind" "$update" "$scratch/checks"
+  fi
+  # A card whose pull requests wait on their checks, pr checking: once every
+  # check on its open ones has passed, and none is behind its default
+  # branch, whose checks run again once it is brought up to date, the human
+  # is asked to merge them (merges_ask), while its agent is not at work.
+  # Once one has shown no check for MERGES_NO_CHECKS seconds, and every
+  # other has passed, its agent is woken to say that the whole suite was not
+  # run on it, then ask the human itself (merges_bare_wake).
+  merges_latest "$space" "$card"
+  if [ "${MERGES_LATEST#* }" = 'pr checking' ]; then
+    if [ "$CHECK_OPEN" -gt 0 ] && [ "$CHECK_FAILED" = 0 ] && [ "$CHECK_BEHIND" = 0 ] && [ ! -s "$update" ]; then
+      merges_gate "$space" "$card" "$scratch/check" "$scratch/checks"
+      case $MERGES_GATE in
+        ask)
+          [ "$AGENTS_ON" = 1 ] || return 0
+          low=$(printf '%s' "$card" | tr '[:upper:]' '[:lower:]')
+          card_seen "$card" "$low" pr
+          case $AGENT_SEEN in
+            closed | none | idle | done) merges_ask "$space" "$card" "${MERGES_LATEST%% *}" "$MERGES_OPEN" || true ;;
+          esac
+          ;;
+        bare) merges_bare_wake "$space" "$card" "$woke" ;;
+      esac
+      return 0
+    fi
+  else
+    rm -f "$ENT_HOME/merges/$space/$card.bare"
   fi
   [ "$CHECK_OPEN" = 0 ] && [ "$CHECK_CLOSED" = 0 ] && [ "$CHECK_CONFLICT" = 0 ] &&
     [ "$CHECK_FAILED" = 0 ] && [ "$CHECK_BELOW" = 0 ] && [ "$CHECK_MERGED" -gt 0 ] || return 0

@@ -466,9 +466,10 @@ card_agent() {
       "$(json_str "$AGENT_LABEL")" "$TOOK" "$since"
     return 0
   fi
-  # Its pull requests wait on the human.
+  # Its pull requests wait on the human, or on their checks (pr checking),
+  # whose files of ocnus's watch are read the same way.
   local waits=0
-  [ "$step $status" != 'pr needs-human' ] || waits=1
+  case "$step $status" in 'pr needs-human' | 'pr checking') waits=1 ;; esac
   [ "$AGENTS_ON" = 1 ] || [ "$waits" = 1 ] || return 0
 
   local under=0
@@ -480,10 +481,11 @@ card_agent() {
 
   card_seen "$card" "$low" "$step"
   # A question with no agent running to take it, or a wait for the pull
-  # request below: the card is parked when ocnus can bring its agent back.
-  # card_parked reads only the store and the session's transcript, and
-  # leaves what card_seen saw as it was.
-  if { [ "$status" = needs-human ] || [ "$step $status" = 'pr waiting' ]; } && [ -n "$dir" ]; then
+  # request below or for the checks: the card is parked when ocnus can bring
+  # its agent back. card_parked reads only the store and the session's
+  # transcript, and leaves what card_seen saw as it was.
+  if { [ "$status" = needs-human ] || [ "$step $status" = 'pr waiting' ] || [ "$step $status" = 'pr checking' ]; } &&
+    [ -n "$dir" ]; then
     case $AGENT_SEEN in
       closed | none) ! card_parked "$space" "$card" "$dir" || AGENT_PARKED=1 ;;
     esac
@@ -650,8 +652,8 @@ card_agent() {
 # profile of the last card that is out of date, for its `out of date:` line.
 # Nothing is worked out without jq, which reads hc's answers, as ocnus's
 # watch on the merges needs it to run. With no tabs read, only the cards
-# whose pull requests wait on the human, and those the watch asked the human
-# about, are looked at.
+# whose pull requests wait on the human or on their checks, and those the
+# watch asked the human about, are looked at.
 #   agents_table <view> <space> <the space's folder>
 AGENTS_SQL='agents (card, agent, ready, seen, terminal, closing, parked, outdated) as (select null, null, null, null, null, null, null, null where 0)'
 AGENT_NOW='' AGENT_OUTDATED=''
@@ -664,9 +666,10 @@ agents_table() {
   command -v jq >/dev/null 2>&1 || return 0
   agents_read "$name" "$dir"
   closes_read "$name"
-  # With no tabs read, only the cards whose pull requests wait on the human,
-  # and those the watch asked the human about.
-  [ "$AGENTS_ON" = 1 ] || only="and step in ('pr', 'start') and status = 'needs-human'"
+  # With no tabs read, only the cards whose pull requests wait on the human
+  # or on their checks, and those the watch asked the human about.
+  [ "$AGENTS_ON" = 1 ] ||
+    only="and ((step in ('pr', 'start') and status = 'needs-human') or (step = 'pr' and status = 'checking'))"
   rows=$(store -separator "$sep" "$STORE" "$view
     select card, lower(card), step, status, coalesce(next, ''),
       max(cast(strftime('%s', 'now') - strftime('%s', at) as integer), 0), coalesce(question, ''),

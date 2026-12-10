@@ -7,11 +7,11 @@ No agent runs one of its own, so it goes on when the agent exits or its tab clos
 ocnus task merges [--once | --wake]
 ```
 
-Recording the agent's question with the pull requests' links, the pr step's `needs-human`, wakes it, and so do `task new`, `task start`, `task build` and `ocnus update`, which wakes it for the cards that were waiting before it was there.
+Recording the agent's question with the pull requests' links, the pr step's `needs-human`, or its wait for their checks, `checking`, wakes it, and so do `task new`, `task start`, `task build` and `ocnus update`, which wakes it for the cards that were waiting before it was there.
 So does the launchd agent, `~/Library/LaunchAgents/com.johngaynor.ocnus.merges.plist`, that `install` and `update` write and load (see [Setting up a machine](../setting-up/install.md)), which runs `ocnus task merges --wake` once it is loaded, as at login, and every minute after: after a restart, the watch is back within a minute of herdr-core starting, whether the Herdr app, the phone or an `ocnus` command started it, and a watch that died comes back the same way.
 `--wake` only wakes it, and says nothing.
 It starts only while a card waits on its merge, or once its half-hourly look for ready cards is due, as in [Tasks: the chain](the-chain.md), and herdr-core is running; it never starts herdr-core, and never runs twice.
-Every minute, it asks GitHub about the pull requests of every card whose latest hand-off is the pr step's question, in any space and however long ago, in one call, with `gh api graphql`, however many cards wait and in however many spaces and repos; past 100 worktrees, it asks in calls of 100.
+Every minute, it asks GitHub about the pull requests of every card whose latest hand-off is the pr step's question, or its wait for the checks, in any space and however long ago, in one call, with `gh api graphql`, however many cards wait and in however many spaces and repos; past 100 worktrees, it asks in calls of 100.
 It names each worktree's repo by its `origin`, `https://github.com/<owner>/<name>` or `git@github.com:<owner>/<name>`, and its branch.
 Only the branch's newest pull request counts, and an open one that GitHub says conflicts with its default branch is in conflict; while GitHub is still working that out, it is open.
 A repo that GitHub answers with an error, or a worktree whose origin is not on GitHub, leaves only its own card as it is, and `task log` says why; the other cards are answered all the same.
@@ -58,8 +58,8 @@ A stacked slice whose pr step waits for the pull request of the slice below to o
 It does the same once the merge below is recorded, which closes the slice's stack, and it runs on until each wait has woken its slice, so that a wake it puts off, while the agent is at work or could not be woken, comes at a later pass.
 While the pull request below is not open, it also wakes or resumes the slice once for its wait when the slice below has failed, as its latest hand-off says, or has no task on this machine, to ask you what to do, since that pull request may never open then.
 What it woke the slice for is kept in `~/.config/ocnus/merges/<space>/<card>.opened`, the wait's id, which goes once the slice no longer waits and its stack is no longer open.
-What it woke each card's agent for is kept in `~/.config/ocnus/merges/<space>/<card>.woke` while the card waits, a line for each wake `hc` took or resume made, `conflict <url>`, `closed <url>` or `failing <url> <head commit>`, and a send `hc` refuses, or a resume that fails, is made again at the next pass.
-A line is dropped once its pull request shows another state, or for a check, once its checks have not failed, and the file goes once the card no longer waits, as once the agent has recorded what it was woken for.
+What it woke each card's agent for is kept in `~/.config/ocnus/merges/<space>/<card>.woke` while the card waits, a line for each wake `hc` took or resume made, `conflict <url>`, `closed <url>`, `bare <url> <head commit>` for one on which no check runs, or `failing <url> <head commit>`, and a send `hc` refuses, or a resume that fails, is made again at the next pass.
+A line is dropped once its pull request shows another state, or for a check, once its checks have not failed, or for one on which no check runs, once it has one, and the file goes once the card no longer waits, as once the agent has recorded what it was woken for.
 For `task log`, each pass also leaves when it began, in `~/.config/ocnus/merges/.alive`, and what it saw of each card's pull requests, in `~/.config/ocnus/merges/<space>/<card>`.
 For `task log`, that file says when the checks of an open pull request still run, as `checking <urls>`, or when one has failed, once none of them runs, as `failing <urls>`, after a pull request closed, in conflict, that the forge could not be asked about or behind its default branch.
 For `task asks`, it keeps each pull request it saw, with its state, in `~/.config/ocnus/merges/<space>/<card>.pulls`.
@@ -77,6 +77,20 @@ A pull request in conflict goes to the agent as above, and GitHub never says a p
 A stacked slice's pull request into the slice below's branch, and one in a stack on GitHub, are left to the stack pass, which brings the bottom slice of a stack on GitHub up to date by a rebase (see [Tasks: stacking slices](stacking-slices.md)).
 When GitHub refuses the update, as for a token that may not push to the branch, the branch and the worktree stay as they were, `task log` shows the pull request as behind its default branch and not brought up to date, with GitHub's words, and the watch asks again only once the branch or the default branch has moved.
 What it asked GitHub for, and what GitHub refused, is kept in `~/.config/ocnus/merges/<space>/<card>.update`, which goes once the card no longer waits.
+
+## The wait for the checks
+
+The pr step does not ask you to merge its pull requests: once they are open and pushed, it records `checking`, and the watch asks you once every check on each of them has passed, on its newest commit.
+It records the question the pr step would have asked, `needs-human` with the summary of the `checking` hand-off, the question `Merge <links>. ocnus's watch sees the merge on GitHub and records it; tell me here if you want a change instead.` and the options `merged | a change you want made | stop here`.
+It does so in one statement, only while the card's latest hand-off is still that `checking`, and only while the agent is not at work in the tab: with the tab closed, the agent exited or idle, its turn over.
+An idle agent's session is parked on the question, as one that asks is, and your answer resumes it, as any answer does.
+While a check still runs, or a pull request is behind its default branch, whose checks run again once it is brought up to date, it asks nothing.
+A check that failed wakes the agent, as above, for a card at `checking` as for one at its merge question.
+A pull request that shows no check on its newest commit is taken for one in a repo whose pull requests run no checks once it has shown none for 3 minutes, the time a check that a push starts takes to show up.
+When each was first seen so, on which commit, is kept in `~/.config/ocnus/merges/<space>/<card>.bare`, and a new commit starts its 3 minutes again.
+Once every other pull request's checks have passed, the watch wakes the agent once for it, as it wakes it for a conflict, with a message that tells it to say in the description that the whole suite was not run on its work, then to ask you to merge, as `sdlc-pr` says.
+A check that shows up on it later has the watch ask you itself, once every check has passed, as for any other.
+When the pull requests of a card at `checking` merge before the watch has asked, as when you merge them past their checks, the watch records the merge all the same.
 
 ## In detail
 

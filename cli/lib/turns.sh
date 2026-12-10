@@ -112,7 +112,7 @@ turn_hooks() {
 # reads it. With waits as $6, it has only while that hand-off is a wait, as
 # the hand-offs that park a card are (handoff_park, in handoff.sh): a
 # question, needs-human, or the pr step's wait for the pull request below,
-# pr waiting. card_seen asks so (agents.sh): an agent under way on a step
+# pr waiting, or for its checks, pr checking. card_seen asks so (agents.sh): an agent under way on a step
 # may end its turn while a command it started in the background runs, and
 # Claude Code begins its next turn once that command ends, so its turn has
 # not ended for good.
@@ -156,9 +156,11 @@ turn_file_over() {
 # of the latest hand-off of the card $2 of the space $1 in the store, cut to
 # the second it was recorded in, but for the merge ocnus's watch recorded:
 # pr done with merged next, and the human's answer it recorded just before
-# it, in the same statement (merge_record, in merges.sh). No turn of the
-# agent's follows those rows, and the watch records them before it ends the
-# agent. It is not without the store or a hand-off. With waits as $4, it is
+# it, in the same statement (merge_record, in merges.sh), or the merge
+# question it recorded once every check passed, the pr needs-human that comes
+# right after the agent's pr checking (merges_ask), whose time is the pr
+# checking's then. No turn of the agent's follows those rows, and the watch
+# records them while the agent's turn is over. It is not without the store or a hand-off. With waits as $4, it is
 # only while that hand-off is a wait, as turn_over says.
 #   turn_handed <space> <card ID, in upper case> <seconds> [waits]
 turn_handed() {
@@ -166,11 +168,14 @@ turn_handed() {
   have_sqlite && [ -f "$STORE" ] || return 1
   # With waits, whether that hand-off is a wait, 1 or 0, after its time.
   since=$(store "$STORE" "select cast(strftime('%s', h.at) as integer)
-      || ' ' || (h.status = 'needs-human' or (h.step = 'pr' and h.status = 'waiting')) from handoffs h
+      || ' ' || (h.status = 'needs-human' or (h.step = 'pr' and h.status in ('waiting', 'checking'))) from handoffs h
     where h.space = $(sql_str "$1") and h.card = $(sql_str "$2")
       and not exists (select 1 from handoffs m where m.space = h.space and m.card = h.card
         and m.step = 'pr' and m.status = 'done' and m.next = 'merged' and m.at = h.at
         and (m.id = h.id or (m.id = h.id + 1 and h.step = 'pr' and h.status = 'answered')))
+      and not (h.step = 'pr' and h.status = 'needs-human' and coalesce((select p.step || ' ' || p.status
+        from handoffs p where p.space = h.space and p.card = h.card and p.id < h.id
+        order by p.id desc limit 1), '') = 'pr checking')
     order by h.id desc limit 1;") || return 1
   [ "${4:-}" != waits ] || [ "${since#* }" = 1 ] || return 1
   since=${since%% *}

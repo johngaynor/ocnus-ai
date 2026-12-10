@@ -1249,8 +1249,10 @@ kill t3' ] || fail "did not wait for the turn that asked, send /exit, wait for t
 # ends and closes the task's tab, leaving the task, its worktree and its
 # branch as they are. Linear is asked nothing, so the card stays where it
 # is. The slice below has its task on this machine, as one that can still
-# open its pull request has.
-case_a_wait_for_the_pull_request_below_parks_the_build_session() {
+# open its pull request has. Its wait for the checks of its pull requests,
+# pr checking, which asks the human nothing either, starts the same close,
+# with that wait's id.
+case_a_wait_for_the_pull_request_below_or_the_checks_parks_the_build_session() {
   task_demo api
   stub claude
   linear_answers "$(card_answer ABC-122 X feat)"
@@ -1289,6 +1291,17 @@ kill t3' ] || fail "did not wait for the turn that recorded the wait, send /exit
   [ -d "$T/abc-122-x" ] && [ -f "$T/abc-122-x/api/.git" ] || fail "removed the task's folder or its worktree: $(ls -A "$T" 2>&1)"
   [ "$(branch_of "$T/abc-122-x/api")" = feat/abc-122-x ] || fail "the task's worktree is off its branch"
   [ "$(curl_count)" = 0 ] || fail "asked Linear something: $(curl_calls)"
+  local checks='step: pr
+status: checking
+summary: Opened acme/api#7 into main.'
+  rm -f "$TMP/hc-runs.jsonl"
+  out=$(printf '%s\n' "$checks" | HC_TERMINAL_ID=t3 "$E" task handoff demo ABC-122 2>"$TMP/err") ||
+    { fail "task handoff exited non-zero for the wait for the checks: $(cat "$TMP/err")"; return; }
+  [ "$out" = "$checks" ] || fail "did not print the wait for the checks back as it is: $out"
+  id=$(store_q "select max(id) from handoffs where space = 'demo' and card = 'ABC-122'")
+  run=$(close_run ABC-122 build "$id")
+  [ -n "$run" ] || { fail "the wait for the checks did not start task close for ABC-122's build session: $(cat "$TMP/hc-runs.jsonl" 2>&1) $(cat "$TMP/err")"; return; }
+  close_started "$run" ABC-122 build "$id"
 }
 
 # Only a session ocnus can continue is parked, so that an answer can bring

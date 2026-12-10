@@ -25,10 +25,11 @@
 # Stretches lie end to end, each at its offset, the seconds of those before
 # it, so a time the log does not count, such as the time between the
 # approval and `task start`, takes no room. Nor does the pr step's wait for
-# the pull request of the slice below to open (pr waiting), which is no
-# wait on the human and no step's work: the row after it, which the log
-# times as that wait, its kind below, has no stretch, and while the card
-# still waits nothing is open.
+# the pull request of the slice below to open (pr waiting), or for the
+# checks of its pull requests (pr checking), which is no wait on the human
+# and no step's work: the row after it, which the log times as that wait,
+# its kind below or checks, has no stretch, and while the card still waits
+# nothing is open.
 #
 # A pass is each time the card was in a step: its hand-offs of one step in a
 # row, as `host report --card` and `task events` count a step, from the
@@ -94,7 +95,7 @@ trace_sql() {
         select g, id as o, t - seconds as s, t as e,
           case when kind = 'wait' then 'wait' when before = 'needs-human' then 'both' else 'work' end as kind,
           seconds, 0 as open
-        from tr_grouped where seconds is not null and before is not 'waiting'
+        from tr_grouped where seconds is not null and coalesce(before, '') not in ('waiting', 'checking')
         union all
         select g, o, t, t + seconds, kind, seconds, 1 from tr_open)),
     tr_passes as (
