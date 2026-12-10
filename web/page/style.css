@@ -59,15 +59,62 @@ body {
   border-bottom: 1px solid var(--border);
 }
 
-/* The machine that serves the page, as `ocnus install` named it, above the
-   heading, so that it shows above the questions and a card's view alike. A
-   name of 40 characters fits on one line at 390 pixels. */
-#machine {
+/* The machine that serves the page, as `ocnus install` named it, and beside
+   it the buttons to the other machines' pages, which wrap onto as many lines
+   as they need, so that the row never scrolls sideways. */
+.machine-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
   margin: 0 0 2px;
+}
+
+/* The machine that serves the page, above the heading, so that it shows
+   above the questions and a card's view alike. A name of 40 characters fits
+   on one line at 390 pixels. */
+#machine {
+  margin: 0;
   font-size: 13px;
   font-weight: 600;
   color: var(--working);
   overflow-wrap: anywhere;
+}
+
+/* The buttons to the other machines' pages, beside the name: each 16
+   pixels and at least 44 high to tap, and as wide as its name, which wraps.
+   One whose page does not serve is dimmed, with "not serving" under its
+   name, and takes no tap. */
+#machines {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.machine-link {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  font-size: 16px;
+  min-height: 44px;
+  padding: 4px 12px;
+  color: var(--working);
+  background: var(--box);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  text-decoration: none;
+  touch-action: manipulation;
+  overflow-wrap: anywhere;
+}
+
+.machine-link.off {
+  color: var(--muted);
+  opacity: 0.6;
+  cursor: default;
+}
+
+.machine-off {
+  font-size: 12px;
 }
 
 /* The machine's strip, under its name: the tests line, a button as wide as

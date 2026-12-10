@@ -22,6 +22,14 @@
 // says the CPU and the memory could not be read, and to restart ocnus web,
 // and each read of the strip tries them again until they load.
 //
+// Beside the name, a button for each other machine whose ocnus page has
+// been found on the tailnet, from /api/machines (view.js's machineLinks),
+// which goes to that page in the same tab, or, while that page does not
+// serve, shows the machine dimmed and goes nowhere. It is read as the page
+// starts, every MACHINES_MS from when the last read started, and at once
+// when the page shows again. A read that fails, or no other machine, shows
+// no buttons, and leaves the rest of the page alone.
+//
 // It shows this machine's work alone: the questions and the cards of a card
 // that another machine holds in Linear, or has released there, as
 // /api/cards says, are left out, and a card's view of one says only which
@@ -82,6 +90,7 @@ import { ACTS, actKey, goneActs } from "./view.js";
 import { pageTitle } from "./view.js";
 import { awayOf, isAway } from "./view.js";
 import { HOST_MS, hostStrip } from "./view.js";
+import { MACHINES_MS, machineLinks } from "./view.js";
 
 // Every request to /api/ carries it, or the server refuses it (server.mjs).
 const HEADERS = { "X-Ocnus-Web": "1" };
@@ -157,6 +166,14 @@ let figuresTries = 0;
 // What the strip says of the CPU and the memory while their code cannot be
 // loaded.
 const NO_FIGURES = "the page could not load the code that writes them, which a server started before ocnus update does not give: restart ocnus web.";
+// The buttons to the other machines' pages: what /api/machines gave last, or
+// null until it is read or when the last read failed, and the buttons' HTML
+// as it was last put in the page.
+let machines = null;
+let machinesTimer = null;
+let machinesBusy = false;
+let machinesAgain = false; // read them again once the read under way ends
+let machinesShown = null;
 
 // The card whose view is open, {space, card}, or null, and what was read for
 // it, its text, log and events and its brief, each {state, data, error}, as
@@ -201,6 +218,45 @@ async function readMachine() {
   draw();
   drawCards();
   drawHost();
+  drawMachines();
+}
+
+// The buttons to the other machines' pages, put in the page only when they
+// have changed, and hidden while there are none.
+function drawMachines() {
+  const html = machines ? machineLinks(machines, machine) : "";
+  const el = document.getElementById("machines");
+  if (html !== machinesShown) {
+    el.innerHTML = html;
+    machinesShown = html;
+  }
+  el.hidden = html === "";
+}
+
+// The other machines, every MACHINES_MS from when the last read started, or
+// at once when it took longer, or when it was asked for while it ran.
+async function readMachines() {
+  if (machinesBusy) {
+    machinesAgain = true;
+    return;
+  }
+  machinesBusy = true;
+  clearTimeout(machinesTimer);
+  const start = Date.now();
+  try {
+    machines = (await read("/api/machines")) ?? null;
+  } catch {
+    machines = null;
+  } finally {
+    machinesBusy = false;
+  }
+  drawMachines();
+  if (machinesAgain) {
+    machinesAgain = false;
+    machinesTimer = setTimeout(readMachines, 0);
+  } else {
+    machinesTimer = setTimeout(readMachines, Math.max(0, MACHINES_MS - (Date.now() - start)));
+  }
 }
 
 // The code that writes the CPU and memory figures, /cpu.js and /memory.js,
@@ -632,11 +688,13 @@ document.addEventListener("visibilitychange", () => {
     readAsks();
     readLog();
     readHost();
+    readMachines();
   }
 });
 
 readMachine();
 readHost();
+readMachines();
 readAsks();
 readTitles();
 readLog();

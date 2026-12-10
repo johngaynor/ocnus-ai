@@ -9,7 +9,7 @@ Pull request is the step after the review step. The build step made the change t
 
 The human reads the pull request, not this session. So each pull request has to name the card and say, for each Done when item, how the review step showed that it is met and what is left to the human to check.
 
-The human merges. Never merge a pull request yourself, by any command, and never turn on auto-merge, by any command or in the repo's settings on GitHub. Push the task's branch and nothing else, and never forced. The one forced push is `ocnus task restack`'s, of a stacked slice's own branch once it is rebased, with lease, as section 9 says: never force a push yourself.
+The human merges. Never merge a pull request yourself, by any command, and never turn on auto-merge, by any command or in the repo's settings on GitHub. Never run a failed check again to get past it, by any command, by an edit made for it, by an empty commit, or by closing and reopening its pull request: a failure the card's change caused is fixed in the pull request, and a flaky test is fixed on a card of its own, so tell the human which check failed and why. Push the task's branch and nothing else, and never forced. The one forced push is `ocnus task restack`'s, of a stacked slice's own branch once it is rebased, with lease, as section 9 says: never force a push yourself.
 
 ## Before you push anything
 
@@ -151,7 +151,7 @@ When the human answers in the tab, record the answer first, as the handoff block
 - **They ask for a change.** Make it as section 6 says, then wait again.
 - **They say to stop.** Hand off as `failed`, with the pull requests that are still open in `reason`. Leave them open, as they are.
 
-Whatever happens, the human merges. Never merge a pull request yourself, by any command, never turn on auto-merge, and never close a pull request.
+Whatever happens, the human merges. Never merge a pull request yourself, by any command, never turn on auto-merge, and never close a pull request. Never run a failed check again to get past it, by any command, by an edit made for it, by an empty commit, or by closing and reopening its pull request: a failure the card's change caused is fixed in the pull request, and a flaky test is fixed on a card of its own, so tell the human which check failed and why.
 
 ocnus's watch wakes you when a pull request for the card comes into conflict with its default branch, or is closed without merging, and, for a stacked slice, when it could not move one into the default branch once the slice below merged, or when a change pushed to the slice below's branch conflicts with the card's work, and, for the bottom slice of a stack on GitHub, when it could not bring the branch up to date with its default branch. Its message comes in the tab, as if typed, and starts with `ocnus-merges:`, naming the pull request and what was seen. When this session had exited, ocnus starts it again with that message, by running `ocnus task build <space> <card ID> --continue` in the tab. When this session was parked, waiting on the human with its tab closed or with only its shell left in it, ocnus resumes it with that message instead, as `ocnus task resume` does: it opens the tab again, or runs `ocnus task resume <space> <card ID> --in-tab -- '<message>'` in it, and this session goes on where it stopped. The message is not the human's answer, but record what it saw first, as the answer:
 
