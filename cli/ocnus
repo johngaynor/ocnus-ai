@@ -263,6 +263,9 @@ Usage:
   ocnus pr view <url> [--json]         show a pull request: its title, state, branches, whether it
                                        is in conflict, its commits and its description (--json
                                        for programs)
+  ocnus pr checks <url> [--json]       show the checks on a pull request's newest commit: each
+                                       one's state and link, and the end of the log of each that
+                                       failed (--json for programs)
   ocnus pr diff <url>                  print a pull request's diff
   ocnus pr close <url>                 close a pull request without merging it, keeping its branch
   ocnus brainstorm <space> [--new | --close <chat> | --show <chat>] [--json]

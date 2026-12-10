@@ -112,6 +112,7 @@ Which copy to run for what:
   - `linear moves <team>`
   - `linear search <space> <word>...` or `linear search --all <word>...`
   - `pr check <space> <card>`
+  - `pr checks <url>` alone or with `--json`
   - `pr diff <url>`
   - `pr view <url>` alone or with `--json`
   - `profile ls`

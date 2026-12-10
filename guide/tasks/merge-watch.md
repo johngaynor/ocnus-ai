@@ -42,14 +42,23 @@ Another whose agent has exited, leaving the tab's shell in the foreground, is st
 The agent then brings the pull request up to date, or asks you about the closed one; the watch itself records and pushes nothing for it.
 It wakes the agent once for each closed or conflicting pull request, and not again while it stays so: a pull request seen again in another state, such as brought up to date, can wake it again later.
 It never wakes it for one the agent saw itself and is asking you about: one it recorded the pr step's answer for, `closed on GitHub, …<url>` or `in conflict on GitHub, …<url>`, since the card's latest hand-off of another step.
+
+After those, when a check fails on the newest commit of an open pull request of a card that waits on its merge, the watch wakes the card's agent the same way, at its next pass, on GitHub and on GitLab.
+It reads the checks in the same call as the pull requests: on GitHub each check run and commit status on the pull request's head, and on GitLab the head pipeline of the merge request and the names of its jobs that failed.
+Only the newest run of each check counts, by when it started, so a run cancelled by a later run on the same commit, as an edit of the pull request starts in ocnus's own repo, does not.
+It waits until none of the checks still runs, so a shard that failed while another still runs wakes nothing yet.
+The message names the pull request and the checks that failed, and tells the agent to read the failed job, then fix it or tell you, as `sdlc-pr` says (see [Tasks: the pr step](pr-step.md#a-check-that-failed)).
+A pull request in conflict or closed comes first, and a pass that wakes the agent for a check does no more for the card.
+It wakes it once for each failure: not again while the check stays failed on that commit, and again once a check fails on a later commit, or fails again after it was run again.
+It never wakes it for one the agent recorded the pr step's answer for, `check failed on GitHub, seen by ocnus's watch, <url>`, since the card's latest hand-off of another step, as while it asks you about it.
 A busy agent, a program that reports no status, or a closed tab whose card cannot be resumed, is woken at a later pass, once it is idle or has exited.
 The card's own Claude Code at rest in its tab, though it reports no status, is woken as an idle one is.
 A stacked slice whose pr step waits for the pull request of the slice below to open, as `pr` `waiting`, waits on no merge, but the watch runs while its stack is open, and once that pull request shows open, it wakes or resumes the slice the same way, once for that wait, to run its pr step from the top (see [Tasks: stacking slices](stacking-slices.md)).
 It does the same once the merge below is recorded, which closes the slice's stack, and it runs on until each wait has woken its slice, so that a wake it puts off, while the agent is at work or could not be woken, comes at a later pass.
 While the pull request below is not open, it also wakes or resumes the slice once for its wait when the slice below has failed, as its latest hand-off says, or has no task on this machine, to ask you what to do, since that pull request may never open then.
 What it woke the slice for is kept in `~/.config/ocnus/merges/<space>/<card>.opened`, the wait's id, which goes once the slice no longer waits and its stack is no longer open.
-What it woke each card's agent for is kept in `~/.config/ocnus/merges/<space>/<card>.woke` while the card waits, a line for each wake `hc` took or resume made, `conflict <url>` or `closed <url>`, and a send `hc` refuses, or a resume that fails, is made again at the next pass.
-A line is dropped once its pull request shows another state, and the file goes once the card no longer waits, as once the agent has recorded what it was woken for.
+What it woke each card's agent for is kept in `~/.config/ocnus/merges/<space>/<card>.woke` while the card waits, a line for each wake `hc` took or resume made, `conflict <url>`, `closed <url>` or `failing <url> <head commit>`, and a send `hc` refuses, or a resume that fails, is made again at the next pass.
+A line is dropped once its pull request shows another state, or for a check, once its checks have not failed, and the file goes once the card no longer waits, as once the agent has recorded what it was woken for.
 For `task log`, each pass also leaves when it began, in `~/.config/ocnus/merges/.alive`, and what it saw of each card's pull requests, in `~/.config/ocnus/merges/<space>/<card>`.
 For `task asks`, it keeps each pull request it saw, with its state, in `~/.config/ocnus/merges/<space>/<card>.pulls`.
 For `ocnus status`, a pass whose call to GitHub failed leaves when, whether `gh` needs signing in, and `gh`'s words, in `~/.config/ocnus/merges/.gh`, which the next pass whose call works, or that asks GitHub nothing, removes.
@@ -78,7 +87,7 @@ What it asked GitHub for, and what GitHub refused, is kept in `~/.config/ocnus/m
   The same call that asks about the pull requests asks whether each can be merged and what its checks came to, which is how a pass knows that a card is ready to merge (see [The Step counts section](../../herdr/guide/mods/step-counts.md#the-step-counts-section)).
 - **A card that was waiting before the watch woke agents** for a closed or conflicting pull request is woken the same way, once `ocnus update` wakes the watch.
 - **On GitLab.**
-  With the forge on GitLab (see [Setting up a machine: the forge](../setting-up/forge.md)), it asks GitLab about the merge requests instead, GitLab's word for pull requests, with `glab api graphql` at the host in each repo's `origin`, gitlab.com or a GitLab of your own, in calls of up to 15 repos on one host, as GitLab caps how much one call may ask.
+  With the forge on GitLab (see [Setting up a machine: the forge](../setting-up/forge.md)), it asks GitLab about the merge requests instead, GitLab's word for pull requests, with `glab api graphql` at the host in each repo's `origin`, gitlab.com or a GitLab of your own, in calls of up to 10 repos on one host, as GitLab caps how much one call may ask.
   It names each worktree's repo by the full path in its `origin`, with its subgroups, and reads GitLab's states as it reads GitHub's: one GitLab says conflicts is in conflict, one GitLab can merge whose pipeline passed, or that has none, is ready, and one merged into another branch than the default branch counts as merged once its head is in the default branch.
   With `glab` signed out, or its token refused, it says to run `glab auth login`, or `glab auth login --hostname <its host>` for a GitLab of your own, and a repo GitLab cannot find, or that `glab`'s sign-in cannot see, leaves only its own card as it is, saying so.
   A GitLab of your own older than 15.6 leaves its repos' cards as they are too, naming its version and the one ocnus needs.
@@ -86,4 +95,5 @@ What it asked GitHub for, and what GitHub refused, is kept in `~/.config/ocnus/m
   It waits, a minute at most, until GitLab says the rebase is no longer in progress, and the task's worktree then takes GitLab's rebased branch: in its place, once it holds every change of the worktree's own commits, or with the commits made there since rebased on top, so that the agent's next push goes through without a force.
   A merge request GitLab does not block for being behind, as in a repo that merges by a merge commit, is never rebased.
   When GitLab refuses the rebase, as for a token that may not push to the branch, or its rebase fails, as for one that conflicts, the branch and the worktree stay as they were, and `task log` shows the merge request as behind its default branch and not brought up to date, with GitLab's words.
+  A merge request whose head pipeline failed or was canceled has a check that failed, and the message names the pipeline's jobs that failed.
   The answers it records and knows name GitLab, as `merged on GitLab, seen by ocnus's watch`, and `task log` names a merge request by its repo's full path and number, as `acme/sub/api!12`.
