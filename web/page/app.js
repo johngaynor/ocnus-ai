@@ -15,6 +15,13 @@
 // the strip's place, for the CPU, the memory and the test runs alike, and
 // leaves the rest of the page alone.
 //
+// /cpu.js and /memory.js are imported once the page runs, not with its own
+// code: a server that `ocnus web start` began before `ocnus update` brought
+// them still serves this page from disk, but not them, and an import of
+// them with the page's code would stop all of it. Without them the strip
+// says the CPU and the memory could not be read, and to restart ocnus web,
+// and each read of the strip tries them again until they load.
+//
 // It shows this machine's work alone: the questions and the cards of a card
 // that another machine holds in Linear, or has released there, as
 // /api/cards says, are left out, and a card's view of one says only which
@@ -69,8 +76,6 @@
 // or could not do it, the row shows what it said, with its button back. The
 // log and the cards are read again as soon as one has ended.
 import * as order from "./order.js";
-import * as cpu from "./cpu.js";
-import * as memory from "./memory.js";
 import { ASKS_MS, CARDS_MS, gone, heading, list, titlesOf } from "./view.js";
 import { LOG_MS, cardList, cardView, cardsBySpace, hashOf, targetOf } from "./view.js";
 import { ACTS, actKey, goneActs } from "./view.js";
@@ -142,6 +147,16 @@ let hostBusy = false;
 let hostAgain = false; // read the strip again once the read under way ends
 let hostOpen = false;
 let hostShown = null;
+// The CPU and Memory mods' reading.js, {cpu, memory}, once they are loaded,
+// or null; why they could not be, once a try has failed; the try under way;
+// and how many tries there have been.
+let figures = null;
+let figuresProblem = null;
+let figuresLoading = null;
+let figuresTries = 0;
+// What the strip says of the CPU and the memory while their code cannot be
+// loaded.
+const NO_FIGURES = "the page could not load the code that writes them, which a server started before ocnus update does not give: restart ocnus web.";
 
 // The card whose view is open, {space, card}, or null, and what was read for
 // it, its text, log and events and its brief, each {state, data, error}, as
@@ -188,16 +203,45 @@ async function readMachine() {
   drawHost();
 }
 
+// The code that writes the CPU and memory figures, /cpu.js and /memory.js,
+// unless it is loaded or a try is under way. A try after one that failed
+// asks for them under a new query, so that the browser does not give back
+// the failure it met before; the server serves them whatever the query.
+// The strip is drawn again once the try has ended.
+function loadFigures() {
+  if (figures || figuresLoading) return;
+  const n = figuresTries++;
+  const at = (name) => `./${name}.js${n ? `?${n}` : ""}`;
+  figuresLoading = Promise.all([import(at("cpu")), import(at("memory"))])
+    .then(([cpu, memory]) => {
+      figures = { cpu, memory };
+      figuresProblem = null;
+    }, () => {
+      figuresProblem = NO_FIGURES;
+    })
+    .finally(() => {
+      figuresLoading = null;
+      drawHost();
+    });
+}
+
 // The machine's strip, once a read of it has ended: what /api/host gave, or
 // when the last read failed, that the CPU, the memory and the test runs
-// could not be read, and why.
+// could not be read, and why. Until the code that writes the figures has
+// loaded, they are left out, and once a try to load it has failed, the CPU
+// and the memory say so.
 // It is put in the page only when it has changed, so that a tap is not lost
 // to a redraw.
 function drawHost() {
   if (!host && !hostProblem) return;
   const failed = { error: hostProblem };
-  const reading = hostProblem ? { machine: host?.machine ?? null, cpu: failed, memory: failed, tests: failed } : host;
-  const html = hostStrip(reading, machine, hostOpen, cpu, memory);
+  let reading = hostProblem ? { machine: host?.machine ?? null, cpu: failed, memory: failed, tests: failed } : host;
+  if (!hostProblem && !figures) {
+    const { cpu: _cpu, memory: _memory, ...rest } = reading;
+    const unread = { error: figuresProblem };
+    reading = figuresProblem ? { ...rest, cpu: unread, memory: unread } : rest;
+  }
+  const html = hostStrip(reading, machine, hostOpen, figures?.cpu, figures?.memory);
   const el = document.getElementById("host");
   if (html !== hostShown) {
     el.innerHTML = html;
@@ -213,6 +257,7 @@ async function readHost() {
     hostAgain = true;
     return;
   }
+  loadFigures();
   hostBusy = true;
   clearTimeout(hostTimer);
   const start = Date.now();

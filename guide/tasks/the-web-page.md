@@ -31,6 +31,7 @@ They are figures alone, with no history, and the page does not show the warning 
 On a phone held upright they wrap onto another line between figures, never inside one, so each shows whole without scrolling sideways.
 The page reads them again every 5 seconds, with the test runs, and at once when it shows again.
 When the CPU or the memory cannot be read, its place says so, and why, and the other figures, the test runs and the rest of the page show as before.
+A server that `ocnus web start` began before the `ocnus update` that brought these figures serves the new page but not the code that writes them, so the strip says the CPU and the memory could not be read, and to restart `ocnus web`, and the rest of the page works as before.
 They are the readings of the machine that serves the page alone, and they need macOS: on another machine, each says it could not be read.
 
 ## The test runs

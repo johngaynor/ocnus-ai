@@ -3464,6 +3464,9 @@ case_web_page_opens_and_folds_the_test_runs() {
     const line = () => (strip().match(/data-tests="" aria-expanded="(true|false)"[^>]*>([^<]*)</) ?? []).slice(1).join(" ");
     await import(pathToFileURL(process.argv[1]).href);
     await settle();
+    // The code that writes the figures is imported apart from app.js, so it
+    // may load after the first read of the strip has ended.
+    for (let i = 0; i < 1000 && figures() === "-"; i++) await new Promise((r) => setImmediate(r));
     console.log(reads.includes("/api/host"), els.host.hidden, line(), names());
     const shownFirst = figures();
     await tap();
@@ -3506,6 +3509,63 @@ case_web_page_opens_and_folds_the_test_runs() {
   [ "$(sed -n 9p <<< "$out")" = 'CPU 23%,MEM 9.4 / 16 GB,claude 3.3,swap 0' ] || fail "the page does not show the CPU and memory /api/host gave: $out"
   [ "$(sed -n 10p <<< "$out")" = 'CPU 50%,MEM 12.4 / 16 GB,claude 3.3,swap 0' ] ||
     fail "a read again does not show the CPU and memory it gave: $out"
+}
+
+# A server that `ocnus web start` began before `ocnus update` brought this
+# change serves the new app.js from disk, but not /cpu.js or /memory.js, and
+# its /api/host gives no cpu or memory. The page still runs on it: it shows
+# the questions and the tests line, and the strip says the CPU and the
+# memory could not be read, and to restart ocnus web. Once the server serves
+# them, as after that restart, the next read of the strip shows the
+# figures, with no reload.
+case_web_page_runs_on_a_server_from_before_the_update() {
+  local out
+  [ -n "$NODE" ] || { fail "there is no node on the PATH the tests started with, and it takes one to run app.js"; return; }
+  page_code
+  mkdir "$TMP/away"
+  mv "$TMP/page/cpu.js" "$TMP/page/memory.js" "$TMP/away/"
+  out=$(AWAY=$TMP/away "$NODE" --input-type=module -e "$HOST_SAMPLE"'
+    import { pathToFileURL } from "node:url";
+    import { rename } from "node:fs/promises";
+    import { dirname, join } from "node:path";
+    const GB = 1024 ** 3;
+    let shown = host;
+    const asks = { spaces: [{ space: "shop", questions: [{ id: "1", card: "ABC-1", kind: "choice", seconds: 5, text: "Which?", options: ["a"] }] }] };
+    globalThis.fetch = async (path) => {
+      const body = path === "/api/machine" ? { machine: "mac-a" } : path === "/api/host" ? shown : path === "/api/asks" ? asks : { spaces: [] };
+      return { ok: true, status: 200, json: async () => body };
+    };
+    const timers = [];
+    globalThis.setTimeout = (f, ms) => { timers.push([f, ms]); return timers.length; };
+    globalThis.clearTimeout = () => {};
+    globalThis.HTMLTextAreaElement = class {};
+    const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, contains: () => false, querySelectorAll: () => [],
+      addEventListener: () => {} });
+    const els = Object.fromEntries(["machine", "host", "heading", "status", "list", "cards", "cards-status", "card-list", "card"].map((id) => [id, el(id)]));
+    globalThis.document = { title: "ocnus: Needs you", getElementById: (id) => els[id], activeElement: null, visibilityState: "visible",
+      addEventListener: () => {} };
+    globalThis.window = { addEventListener: () => {}, scrollTo: () => {} };
+    globalThis.location = { hash: "", pathname: "/", search: "" };
+    globalThis.history = { state: null, pushState: () => {}, replaceState: () => {}, back: () => {} };
+    const until = async (done) => { for (let i = 0; i < 1000 && !done(); i++) await new Promise((r) => setImmediate(r)); };
+    const strip = () => els.host.innerHTML;
+    await import(pathToFileURL(process.argv[1]).href);
+    await until(() => strip().includes("figure-problem") && els.list.innerHTML.includes("data-card"));
+    console.log(strip());
+    console.log(els.list.innerHTML.includes("data-card=\"ABC-1\""), els.heading.textContent);
+    for (const name of ["cpu.js", "memory.js"]) await rename(join(process.env.AWAY, name), join(dirname(process.argv[1]), name));
+    shown = { ...host, cpu: { user: 15.2, sys: 7.6 },
+      memory: { total: 16 * GB, used: 9.4 * GB, pressure: "normal", swap: 0, claude: 3.3 * GB } };
+    await timers.filter(([f]) => f.name === "readHost").pop()[0]();
+    await until(() => strip().includes("pressure-"));
+    console.log([...strip().matchAll(/<span class="figure[^"]*"><span class="what">([^<]*)<\/span> ([^<]*)<\/span>/g)]
+      .map((m) => `${m[1]} ${m[2]}`).join(",") || "-", strip().includes("figure-problem"));' "$TMP/page/app.js" 2>&1) ||
+    { fail "app.js did not run without /cpu.js and /memory.js: $out"; return; }
+  [ "$(sed -n 1p <<< "$out")" = '<p class="host-figures"><span class="figure-problem">Could not read the CPU or the memory: the page could not load the code that writes them, which a server started before ocnus update does not give: restart ocnus web.</span></p><button type="button" class="tests-line" data-tests="" aria-expanded="false">Tests: 1 going, 2 waiting · queue</button>' ] ||
+    fail "on a server from before the update, the strip does not say the CPU and the memory could not be read, and to restart ocnus web, above the tests line: $(sed -n 1p <<< "$out")"
+  [ "$(sed -n 2p <<< "$out")" = 'true 1 question waits on you' ] || fail "the questions do not show on a server from before the update: $out"
+  [ "$(sed -n 3p <<< "$out")" = 'CPU 23%,MEM 9.4 / 16 GB,claude 3.3,swap 0 false' ] ||
+    fail "once the server serves /cpu.js and /memory.js, the next read does not show the figures: $(sed -n 3p <<< "$out")"
 }
 
 # The npm package has web/, which ocnus web serves from on an install from
