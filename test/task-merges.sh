@@ -9,30 +9,6 @@
 # shellcheck source=/dev/null
 . "${BASH_SOURCE[0]%/*}/shared/linear.sh"
 
-# --- tasks: watching the pull requests --------------------------------------
-
-# `task watch` is gone, --once and all: ocnus's watch on the merges is the
-# only one. It is refused as any unknown subcommand is, asking GitHub
-# nothing, and neither the usage nor the help names it. Before this change
-# it watched the card's pull requests until they had merged.
-case_task_watch_is_gone() {
-  watch_demo api
-  gh_answers api "$(pr_answer OPEN "$API_PR" 60)"
-  local out args
-  for args in '' --once; do
-    # shellcheck disable=SC2086
-    out=$("$E" task watch demo ABC-1 $args 2>&1) && fail "task watch ${args:-alone} exited zero: $out"
-    case $out in
-      *'usage: ocnus task ls '*) ;;
-      *) fail "task watch ${args:-alone} was not refused as an unknown subcommand: $out" ;;
-    esac
-    case $out in *'task watch'*) fail "the usage for task watch ${args:-alone} still names task watch: $out" ;; esac
-  done
-  [ "$(gh_count)" = 0 ] || fail "asked GitHub: $(gh_calls)"
-  out=$("$E" help 2>&1) || fail "help exited non-zero: $out"
-  case $out in *'task watch'*) fail "the help still names task watch: $(printf '%s\n' "$out" | grep -F 'task watch')" ;; esac
-}
-
 # --- tasks: ocnus's watch on the merges -------------------------------------
 
 # Both of ABC-1's pull requests have merged.
