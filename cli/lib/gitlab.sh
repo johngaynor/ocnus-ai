@@ -72,17 +72,19 @@
 # (gitlab_close).
 #
 # `task answer` merges a card's merge requests here, when the human answers
-# its merge with merge (asks.sh). One call a host, of the watch's shape,
-# asks what the merge of each needs (gitlab_pulls with merge): whether
-# GitLab would merge it as it stands, its detailedMergeStatus, the commit at
-# its head, and whether its project allows squash merging: not where the
-# project's squashReadOnly is true and the merge request's squashOnMerge
-# false, as for "Do not allow". Then the mergeRequestAccept mutation merges
-# each (gitlab_merge), only at that commit, by squash, with the project's
-# own merge method deciding whether a merge commit comes beside the squash
-# commit, and waits for GitLab to say it merged, as GitLab from 16.5 merges
-# in the background. GitLab would pass over the squash silently in a
-# project that does not allow it, which is why it is asked first.
+# its merge with merge (asks.sh), and so does ocnus's watch, in a space with
+# auto merge on (automerge.sh). One call a host, of the watch's shape, asks
+# what the merge of each needs (gitlab_pulls with merge): whether GitLab
+# would merge it as it stands, its detailedMergeStatus, the commit at its
+# head, its head pipeline, and whether its project allows squash merging:
+# not where the project's squashReadOnly is true and the merge request's
+# squashOnMerge false, as for "Do not allow". Then the mergeRequestAccept
+# mutation merges each (gitlab_merge), only at that commit, by squash, with
+# the project's own merge method deciding whether a merge commit comes
+# beside the squash commit, and waits for GitLab to say it merged, as GitLab
+# from 16.5 merges in the background. GitLab would pass over the squash
+# silently in a project that does not allow it, which is why it is asked
+# first.
 # It never passes a strategy, so it starts no merge train and turns on no
 # auto-merge.
 #
@@ -292,8 +294,9 @@ gitlab_said() {
 # request is merged whatever branch it went into. An open one's line, opened
 # or locked, is open, then what its merge needs, in ocnus's words
 # (forge_pulls): its status, from detailedMergeStatus, the method, its base,
-# its iid and the commit at its head, diffHeadSha, then its URL. MERGEABLE
-# is clean; CONFLICT is dirty, and so is BROKEN_STATUS, which GitLab 15.6 to 16.0,
+# its iid and the commit at its head, diffHeadSha, what its checks came to,
+# then its URL. MERGEABLE is clean;
+# CONFLICT is dirty, and so is BROKEN_STATUS, which GitLab 15.6 to 16.0,
 # having no CONFLICT, give for a conflict; NEED_REBASE is behind;
 # DRAFT_STATUS is draft; UNCHECKED, CHECKING, PREPARING and
 # APPROVALS_SYNCING, while GitLab works it out, and none, are unknown, and
@@ -305,7 +308,9 @@ gitlab_said() {
 # setting decides the squash and GitLab would merge without one. The base is
 # - for a merge request into the project's default branch, its rootRef, and
 # its targetBranch otherwise, as a stacked slice's goes into the slice
-# below's.
+# below's. The checks are passed when its head pipeline is SUCCESS, none
+# when it has no head pipeline, as with no check on its newest commit, and
+# pending for any other, a failed one too.
 GITLAB_READ='input
   | if (.data | type) != "object" then error("no data") else . end
   | . as $all
@@ -331,7 +336,9 @@ GITLAB_READ='input
           | (if $project.squashReadOnly == true and $mr.squashOnMerge != true then "none" else "squash" end) as $method
           | (if ($mr.targetBranch | type) == "string" and ($root | type) == "string" and $mr.targetBranch != $root
              then $mr.targetBranch else "-" end) as $base
-          | "open \($status) \($method) \($base) \($mr.iid // "-") \($mr.diffHeadSha // "-") \($mr.webUrl)"
+          | (if $mr.headPipeline == null then "none" elif $mr.headPipeline.status == "SUCCESS" then "passed"
+             else "pending" end) as $checks
+          | "open \($status) \($method) \($base) \($mr.iid // "-") \($mr.diffHeadSha // "-") \($checks) \($mr.webUrl)"
         elif $mr.state == "opened" and $mr.conflicts == true then "conflict \($mr.webUrl)"
         elif $mr.state == "opened" and $mr.detailedMergeStatus == "NEED_REBASE" and ($root | type) == "string"
           and ($mr.targetBranch | type) == "string" and $mr.targetBranch == $root then "behind \($mr.webUrl)"
@@ -397,10 +404,11 @@ GITLAB_CHECKS_READ='input
 # With merge, it asks what the merge of each branch's newest merge request
 # needs instead, in calls of the same shape, and prints the same lines, but
 # for an open merge request's:
-#   <key> open <status> <method> <base> <iid> <head commit> <URL>
+#   <key> open <status> <method> <base> <iid> <head commit> <checks> <URL>
 # as GITLAB_READ says with $merge: the status is clean, dirty, blocked,
-# behind, draft or unknown, from what GitLab's detailedMergeStatus says, and
-# the method squash, or none where the project does not allow squash merging.
+# behind, draft or unknown, from what GitLab's detailedMergeStatus says, the
+# method squash, or none where the project does not allow squash merging,
+# and the checks passed, none or pending, from its head pipeline.
 #   gitlab_pulls <a folder for glab's answers> [merge]
 gitlab_pulls() {
   local scratch=$1 merge=false sep=$'\x1f' key wt branch keys=() wts=() lines=() asks=() hosts=() mine=() ask host on i n
@@ -463,7 +471,8 @@ gitlab_ask() {
   local scratch=$1 host=$2 merge=$3 sep=$'\x1f' ask i path branch n=0 at=() paths=() args=() vars='' body='' code=0
   local why answer line login=''
   local fields='nodes { webUrl state conflicts mergeStatusEnum detailedMergeStatus diffHeadSha targetBranch headPipeline { status jobs(statuses: [FAILED], first: 20) { nodes { name } } } } } repository { rootRef }'
-  [ "$merge" != true ] || fields='nodes { iid webUrl state detailedMergeStatus diffHeadSha targetBranch squashOnMerge } } repository { rootRef } squashReadOnly'
+  [ "$merge" != true ] ||
+    fields='nodes { iid webUrl state detailedMergeStatus diffHeadSha targetBranch squashOnMerge headPipeline { status } } } repository { rootRef } squashReadOnly'
   shift 3
   for ask in "$@"; do
     IFS=$sep read -r i _ path branch <<< "$ask"

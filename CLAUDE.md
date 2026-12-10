@@ -122,6 +122,7 @@ Which copy to run for what:
   - `pr diff <url>`
   - `pr view <url>` alone or with `--json`
   - `profile ls`
+  - `space automerge <name>` alone or with `--json`
   - `space ls`
   - `space team <name>` with no teams
   - `stack` alone or with `--json`
