@@ -89,8 +89,8 @@ Start and merged are in no phase.
 Build is never a noun on its own. **The build step** is the one the
 `sdlc-build` skill runs: it makes the change the Plan describes and commits it.
 **The build phase** is the refresh step, the build step, the review step and
-the pr step together. A **merge build** is something else: the npm
-prerelease each push to `main` publishes under the tag `next`.
+the pr step together.
+A **merge build** is something else: the npm prerelease published under the tag `next` for each push to `main` whose test suite passed.
 
 ## Refresh step
 
