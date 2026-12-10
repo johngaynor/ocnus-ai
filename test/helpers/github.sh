@@ -140,7 +140,9 @@
 # mergeable, then its repos. Each pull request then has an id,
 # PR_<repo>_<number>, from its URL; its mergeStateStatus, the answer's own
 # (pr_merge_state), else DIRTY for one in conflict and CLEAN for any other;
-# and its headRefOid, the answer's own, else head-of-<id>. Each repo has its
+# and its headRefOid, the answer's own, else head-of-<id>; and, when the
+# query asks for it, its baseRefName, the answer's own (pr_base), else the
+# repo's default branch. Each repo has its
 # viewerDefaultMergeMethod, when the query asks for it: what
 # $TMP/gh/<repo>/method says (gh_method), or MERGE; and its squashMergeAllowed,
 # when the query asks for it: false with $TMP/gh/<repo>/no-squash
@@ -722,6 +724,7 @@ for ((i = 0; i < ${#aliases[@]}; i++)); do
                 | {id: $id, url, state,
                    mergeStateStatus: (.mergeStateStatus // (if .mergeable == "CONFLICTING" then "DIRTY" else "CLEAN" end)),
                    headRefOid: (.headRefOid // ("head-of-" + $id))}
+                + (if $bases then {baseRefName: (.baseRefName // $default)} else {} end)
               end))}}
           + (if $asks_method then {viewerDefaultMergeMethod: $method} else {} end)
           + (if $asks_squash then {squashMergeAllowed: $squash} else {} end)

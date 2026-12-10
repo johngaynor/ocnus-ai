@@ -162,22 +162,25 @@ forge_repo() { "${FORGE}_repo" "$@"; }
 # may not read them, has no line. With merge, it
 # asks what the merge of each needs instead, and an open pull request's line
 # is:
-#   <key> open <status> <method> <id> <head commit> <URL>
+#   <key> open <status> <method> <base> <id> <head commit> <URL>
 # The status says whether the forge would merge it as it stands: clean, or why
 # not, dirty for a conflict, blocked, as for a required check or review,
 # behind its base branch, draft, or unknown while the forge works it out. The
 # method is squash, the one way ocnus merges, or none where its repo does not
 # allow squash merging: on GitHub, where the repo's squashMergeAllowed is
 # false, and on GitLab, where the project's squashReadOnly is true and the
-# merge request's squashOnMerge false, as for "Do not allow". The id and the
-# head commit are what forge_merge takes. A call that fails as a whole fails every line it asked
-# about, with why in FORGE_CALL_WHY, and FORGE_SIGN_IN is 1 then when the
-# forge's tool needs signing in. FORGE_SIGN_IN_WITH is the command that
-# signs it in then, when that is not FORGE_LOGIN, as for a GitLab of your
-# own, which glab signs in to by its host, and is empty otherwise: callers
-# name ${FORGE_SIGN_IN_WITH:-$FORGE_LOGIN}. A repo the forge answers with an
-# error fails only its own lines, and a worktree whose origin is not on the
-# forge is not asked about.
+# merge request's squashOnMerge false, as for "Do not allow". The base is -
+# for a pull request into its repo's default branch, and the branch it goes
+# into otherwise, as a stacked slice's goes into the slice below's. The id
+# and the head commit are what forge_merge takes. A call that fails as a
+# whole fails every line it asked about, with why in FORGE_CALL_WHY, and
+# FORGE_SIGN_IN is 1 then when the forge's tool needs signing in.
+# FORGE_SIGN_IN_WITH is the command that signs it in then, when that is not
+# FORGE_LOGIN, as for a GitLab of your own, which glab signs in to by its
+# host, and is empty otherwise: callers name
+# ${FORGE_SIGN_IN_WITH:-$FORGE_LOGIN}. A repo the forge answers with an error
+# fails only its own lines, and a worktree whose origin is not on the forge
+# is not asked about.
 #   forge_pulls <a folder for the forge's answers> [merge]
 forge_pulls() { "${FORGE}_pulls" "$@"; }
 

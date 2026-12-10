@@ -23,6 +23,7 @@ ocnus task answer my-space ABC-77 38 merge
   One in a stack on GitHub is merged with GitHub's asynchronous merge, which GitHub asks for to merge one, and which merges each open pull request below it in the stack too: the command waits for GitHub to say it merged, for up to two minutes, and the watch records the merge of each card it brought in (see [Tasks: stacking slices](stacking-slices.md)).
   When GitHub would not merge one of them as it stands, such as one in conflict, with a required check not passed, behind its base branch or a draft, none is merged: the command names that pull request and why, and exits non-zero.
   So it is for one in a repo that does not allow squash merging: the command names its repo, and says to turn on "Allow squash merging" in the repo's settings on GitHub, under Pull Requests, as ocnus never changes a repo's settings, nor merges by another method.
+  So it is too for a stacked slice's pull request that goes into the slice below's branch and is in no stack on GitHub, since its commits, squashed there, would never reach the default branch, nor its task finish: the command says to merge the slice below first, after which the pull request is moved into the default branch and merges by squash.
   Nothing is forced past what protects a branch, and no auto-merge is turned on.
   It needs `gh`, signed in.
   The watch records a squashed pull request's merge and finishes the task, as when you merge that way on GitHub, since `task finish` asks the forge for the head each pull request merged (see [Tasks: `task finish`](task-finish.md)).
@@ -30,6 +31,7 @@ ocnus task answer my-space ABC-77 38 merge
   The merge method the repo has there (a merge commit, semi-linear or fast-forward) still decides whether a merge commit comes beside the squash commit.
   When GitLab would not merge one of them as it stands, such as one in conflict, with a pipeline that must pass or an approval missing, needing a rebase or a draft, none is merged, as on GitHub.
   So it is for one in a repo whose "Squash commits when merging" is "Do not allow": the command names its repo, and says to set that to anything else in the repo's settings on GitLab, under Merge requests.
+  So it is too for a stacked slice's merge request, which goes into the slice below's branch, as on GitHub (see [Tasks: stacking slices](stacking-slices.md)).
   GitLab from 16.5, as on gitlab.com, makes a merge in the background, so the command waits for GitLab to say each one merged, for up to a minute, before it merges the next.
   When GitLab refuses a merge, or the merge fails inside GitLab, the command gives GitLab's words, and names each one merged before it.
   It passes GitLab no strategy, so it starts no merge train and turns on no auto-merge: when a merge request is still open after that minute, as in a repo that merges through a merge train, the command says it has not merged, and to look on GitLab whether it did.
@@ -80,12 +82,13 @@ See [herdr/guide/mods/needs-you.md](../../herdr/guide/mods/needs-you.md#needs-yo
   Any control character in your words but a line break is refused.
   A permission prompt's option is left for the prompt's hook, which closes the prompt with it (see [Tasks: permission prompts](permission-prompts.md)), and your own words for one are refused, naming its options.
 - **How `merge` merges.**
-  One `gh api graphql` call asks, for the branch of each of the task's worktrees, its newest pull request's state, GitHub's `mergeStateStatus` for it, the commit at its head, and the repo's `squashMergeAllowed`, whether it allows squash merging.
+  One `gh api graphql` call asks, for the branch of each of the task's worktrees, its newest pull request's state, GitHub's `mergeStateStatus` for it, its base branch, the commit at its head, and the repo's `squashMergeAllowed`, whether it allows squash merging, and its default branch.
   Only when every open one is `CLEAN`, `HAS_HOOKS` or `UNSTABLE`, in a repo whose `squashMergeAllowed` is true, is each merged, with one `mergePullRequest` each, by `SQUASH`, and then the watch is woken.
-  One in a repo whose `squashMergeAllowed` is false, or that is `DIRTY` (in conflict), `BLOCKED` (a required check or review), `BEHIND`, a draft, closed without merging, or not worked out yet stops it with none merged.
+  One in a repo whose `squashMergeAllowed` is false, one into another branch than the default branch and in no stack on GitHub, or one that is `DIRTY` (in conflict), `BLOCKED` (a required check or review), `BEHIND`, a draft, closed without merging, or not worked out yet stops it with none merged.
   A repo with no pull request on the task's branch, or one already merged, is passed over.
-  With the forge on GitLab, one `glab api graphql` call for each host asks, for the branch of each worktree there, its newest merge request's state, GitLab's `detailedMergeStatus` for it, the commit at its head, its `squashOnMerge`, and its repo's `squashReadOnly`.
+  With the forge on GitLab, one `glab api graphql` call for each host asks, for the branch of each worktree there, its newest merge request's state, GitLab's `detailedMergeStatus` for it, its target branch, the commit at its head, its `squashOnMerge`, and its repo's `squashReadOnly` and default branch.
   A repo whose `squashReadOnly` is true while the merge request's `squashOnMerge` is false does not allow squash merging, which is how GitLab gives "Do not allow", and it stops the merge with none merged, since GitLab would merge there without a squash, saying nothing.
+  So does one whose target branch is not the default branch.
   Only when every open one is `MERGEABLE` is each merged, with one `mergeRequestAccept` each, at that commit, with `squash: true`, and no `strategy`.
   When GitLab answers it still `opened`, as GitLab from 16.5 does while it merges in the background, the merge request's `state` and `mergeError` are asked once a second until it is `merged`, or its merge failed with a `mergeError`, for up to a minute.
   `CONFLICT` is in conflict, and so is `BROKEN_STATUS`, which GitLab 15.6 to 16.0 give for a conflict, `NEED_REBASE` is behind, and `DRAFT_STATUS` is a draft.

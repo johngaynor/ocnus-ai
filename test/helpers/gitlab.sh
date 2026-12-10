@@ -53,7 +53,9 @@
 #     the answer's own, else head-of-<key>-<iid>; and its squashOnMerge, the
 #     answer's own, else false. Its project's squashReadOnly, when the query
 #     asks for it, is true with $TMP/glab/<key>/squash.never, as in a project
-#     set not to allow squash (glab_squash_never), and false otherwise.
+#     set not to allow squash (glab_squash_never), and false otherwise. Its
+#     targetBranch (mr_into) and the project's rootRef are answered as for
+#     the watch's.
 #   - A project's default branch: project { repository { rootRef } }.
 #   - A branch's newest merge request: project { mergeRequests(...) { nodes
 #     { webUrl } } }, an opened one alone with state: opened.

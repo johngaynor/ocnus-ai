@@ -76,8 +76,8 @@ When GitLab has moved it there already, as GitLab moves the merge requests into 
 A move that GitLab refuses is made again at the watch's next pass, as one GitHub refuses is, and the watch says GitLab's words.
 What a stack on GitHub gives is not there:
 
-- `task answer`'s `merge` merges a slice's own merge requests alone, never the ones below them.
-- A slice whose merge request merged into the slice below's branch reaches merged only once its commits are in the default branch, so not when the slice below then merges by squash.
+- `task answer`'s `merge` never merges the merge requests below a slice's, and merges none of a slice's own while one goes into the slice below's branch, since it merges by squash: it says to merge the slice below first, and once the watch has moved it into the default branch, it merges it there.
+- A slice whose merge request merged into the slice below's branch, as on GitLab's own page, reaches merged only once its commits are in the default branch, so not when the slice below then merges by squash, as `task answer`'s `merge` merges it.
 
 Closing a slice's pull request without merging it keeps its branch, on GitHub and in its task: ocnus deletes neither.
 At each pass, the watch's one call to GitHub also asks about the branch below each slice whose stack is open, and the branches below that one, so it sees the closed pull request whatever the closed slice's own agent is doing.

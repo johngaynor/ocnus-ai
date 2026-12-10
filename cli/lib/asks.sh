@@ -899,10 +899,12 @@ answer_resume() {
 # button would use for the human in its repo, and at the commit that call
 # saw (forge_merge). On GitLab, the project's own merge method decides
 # whether a merge commit comes beside the squash commit. One in a repo that
-# does not allow squash merging, closed without merging, in conflict,
-# blocked, behind, a draft, or not worked out yet stops it with none merged,
-# naming it and why, and for squash the setting that allows it
-# (FORGE_SQUASH_ON).
+# does not allow squash merging, one into the slice below's branch in no
+# stack on the forge, as every stacked slice's on GitLab, closed without
+# merging, in conflict, blocked, behind, a draft, or not worked out yet
+# stops it with none merged, naming it and why: for squash, the setting that
+# allows it (FORGE_SQUASH_ON), and for the slice below's branch, to merge the
+# slice below first.
 # One in a stack on the forge (stack_linked, in stack.sh) is merged as a
 # stacked one instead, which merges every open one below it in the stack with
 # it, waiting for the forge to say it merged (forge_merge with stacked). Then
@@ -928,7 +930,7 @@ answer_merge() {
 
   # What the forge said of each worktree's branch: the open pull requests it
   # would merge as they stand, and what stands in the way of any other.
-  local key state rest status method pull oid url why merged=0 problems=''
+  local key state rest status method base pull oid url why merged=0 problems=''
   local ids=() oids=() urls=() repos=()
   while read -r key state rest; do
     why='' url=$rest
@@ -937,10 +939,19 @@ answer_merge() {
       merged) merged=$((merged + 1)) ;;
       closed) why='it was closed without merging' ;;
       open)
-        read -r status method pull oid url <<< "$rest"
+        read -r status method base pull oid url <<< "$rest"
         # A repo that does not allow squash merging, the one way ocnus
-        # merges, is named first, whatever else stands in the way.
-        [ "$method" = squash ] || status=no-squash
+        # merges, is named first, whatever else stands in the way. Then one
+        # into the slice below's branch, unless it is in a stack on the
+        # forge, which merges into the default branch with the stack: squashed
+        # there, its commits would never reach the default branch, nor its
+        # task finish.
+        if [ "$method" != squash ]; then
+          status=no-squash
+        elif [ "$base" != - ] &&
+          [ -z "$(stack_linked "$name" "$card" "${TASK_WTS[key]##*/}" 2>/dev/null)" ]; then
+          status=into-slice
+        fi
         case $status in
           clean)
             ids+=("$pull") oids+=("$oid") urls+=("$url") repos+=("${TASK_WTS[key]##*/}")
@@ -948,6 +959,9 @@ answer_merge() {
           no-squash)
             forge_pull "$url" || FORGE_PULL_REPO=${TASK_WTS[key]##*/}
             why="its repo, $FORGE_PULL_REPO, does not allow squash merging, the one way ocnus merges: $FORGE_SQUASH_ON"
+            ;;
+          into-slice)
+            why="it goes into the slice below's branch, $base, where a squash would keep its commits from the default branch: merge the slice below first, and ocnus's watch moves it into the default branch"
             ;;
           dirty) why='it is in conflict with its base branch' ;;
           blocked) why="$FORGE_NAME blocks its merge, as with a required check not passed or a required review missing" ;;

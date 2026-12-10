@@ -291,9 +291,9 @@ gitlab_said() {
 # With $merge, the answer is to gitlab_pulls with merge, and a merged merge
 # request is merged whatever branch it went into. An open one's line, opened
 # or locked, is open, then what its merge needs, in ocnus's words
-# (forge_pulls): its status, from detailedMergeStatus, the method, its iid
-# and the commit at its head, diffHeadSha, then its URL. MERGEABLE is clean;
-# CONFLICT is dirty, and so is BROKEN_STATUS, which GitLab 15.6 to 16.0,
+# (forge_pulls): its status, from detailedMergeStatus, the method, its base,
+# its iid and the commit at its head, diffHeadSha, then its URL. MERGEABLE
+# is clean; CONFLICT is dirty, and so is BROKEN_STATUS, which GitLab 15.6 to 16.0,
 # having no CONFLICT, give for a conflict; NEED_REBASE is behind;
 # DRAFT_STATUS is draft; UNCHECKED, CHECKING, PREPARING and
 # APPROVALS_SYNCING, while GitLab works it out, and none, are unknown, and
@@ -302,7 +302,10 @@ gitlab_said() {
 # squash, the one way ocnus merges, and none where the project does not
 # allow squash merging: its squashReadOnly true, with the merge request's
 # squashOnMerge false, as for "Do not allow", where the project's own
-# setting decides the squash and GitLab would merge without one.
+# setting decides the squash and GitLab would merge without one. The base is
+# - for a merge request into the project's default branch, its rootRef, and
+# its targetBranch otherwise, as a stacked slice's goes into the slice
+# below's.
 GITLAB_READ='input
   | if (.data | type) != "object" then error("no data") else . end
   | . as $all
@@ -326,7 +329,9 @@ GITLAB_READ='input
              "DRAFT_STATUS": "draft", "UNCHECKED": "unknown", "CHECKING": "unknown", "PREPARING": "unknown",
              "APPROVALS_SYNCING": "unknown"}[$mr.detailedMergeStatus | tostring] // "blocked" end) as $status
           | (if $project.squashReadOnly == true and $mr.squashOnMerge != true then "none" else "squash" end) as $method
-          | "open \($status) \($method) \($mr.iid // "-") \($mr.diffHeadSha // "-") \($mr.webUrl)"
+          | (if ($mr.targetBranch | type) == "string" and ($root | type) == "string" and $mr.targetBranch != $root
+             then $mr.targetBranch else "-" end) as $base
+          | "open \($status) \($method) \($base) \($mr.iid // "-") \($mr.diffHeadSha // "-") \($mr.webUrl)"
         elif $mr.state == "opened" and $mr.conflicts == true then "conflict \($mr.webUrl)"
         elif $mr.state == "opened" and $mr.detailedMergeStatus == "NEED_REBASE" and ($root | type) == "string"
           and ($mr.targetBranch | type) == "string" and $mr.targetBranch == $root then "behind \($mr.webUrl)"
@@ -392,7 +397,7 @@ GITLAB_CHECKS_READ='input
 # With merge, it asks what the merge of each branch's newest merge request
 # needs instead, in calls of the same shape, and prints the same lines, but
 # for an open merge request's:
-#   <key> open <status> <method> <iid> <head commit> <URL>
+#   <key> open <status> <method> <base> <iid> <head commit> <URL>
 # as GITLAB_READ says with $merge: the status is clean, dirty, blocked,
 # behind, draft or unknown, from what GitLab's detailedMergeStatus says, and
 # the method squash, or none where the project does not allow squash merging.
@@ -458,7 +463,7 @@ gitlab_ask() {
   local scratch=$1 host=$2 merge=$3 sep=$'\x1f' ask i path branch n=0 at=() paths=() args=() vars='' body='' code=0
   local why answer line login=''
   local fields='nodes { webUrl state conflicts mergeStatusEnum detailedMergeStatus diffHeadSha targetBranch headPipeline { status jobs(statuses: [FAILED], first: 20) { nodes { name } } } } } repository { rootRef }'
-  [ "$merge" != true ] || fields='nodes { iid webUrl state detailedMergeStatus diffHeadSha squashOnMerge } } squashReadOnly'
+  [ "$merge" != true ] || fields='nodes { iid webUrl state detailedMergeStatus diffHeadSha targetBranch squashOnMerge } } repository { rootRef } squashReadOnly'
   shift 3
   for ask in "$@"; do
     IFS=$sep read -r i _ path branch <<< "$ask"

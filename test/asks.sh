@@ -1425,7 +1425,9 @@ in_github_stack() {
 # merge, which GitHub asks for to merge one, at the commit it saw and by
 # squash, whatever its repo's method: the answer waits, asking what came
 # of it, until GitHub says it merged, and then merges the next as it does
-# any. The watch is woken once, and no call names auto-merge.
+# any. It goes into the slice below's branch, as a stacked one does, yet
+# merges, since the stack merges into the default branch. The watch is
+# woken once, and no call names auto-merge.
 case_answer_merges_a_pull_request_in_a_stack_on_github() {
   asks_demo
   merge_task api web
@@ -1433,7 +1435,7 @@ case_answer_merges_a_pull_request_in_a_stack_on_github() {
   local m wakes
   m=$(row_id ABC-3)
   in_github_stack api "$API_PR"
-  gh_answers api "$(pr_merge_state "$(pr_answer OPEN "$API_PR" 600)" CLEAN aaa111)"
+  gh_answers api "$(pr_merge_state "$(pr_base feat/abc-2-y "$(pr_answer OPEN "$API_PR" 600)")" CLEAN aaa111)"
   gh_answers web "$(pr_merge_state "$(pr_answer OPEN "$WEB_PR" 600)" CLEAN bbb222)"
   gh_method api MERGE
   gh_merge_async api 2 merged
@@ -1512,17 +1514,29 @@ BEHIND|it is behind its base branch, and its repo wants it up to date first
 DRAFT|it is a draft
 UNKNOWN|GitHub has not worked out yet whether it can be merged; try again in a moment
 EOF
-  # One in a repo that does not allow squash merging, the one way ocnus
-  # merges, though GitHub would merge it otherwise.
-  gh_reset
-  gh_answers api "$(pr_merge_state "$(pr_answer OPEN "$API_PR" 600)" CLEAN aaa111)"
-  gh_answers web "$(pr_merge_state "$(pr_answer OPEN "$WEB_PR" 600)" CLEAN bbb222)"
-  gh_no_squash web
-  answer demo ABC-3 "$m" merge
-  refused_with 'a repo that does not allow squash' "  $WEB_PR: its repo, acme/web, does not allow squash merging, the one way ocnus merges: turn on \"Allow squash merging\" in its settings on GitHub, under Pull Requests"
-  case $OUT in *'None was merged'*) ;; *) fail "no squash: did not say that none was merged: $OUT" ;; esac
-  case $OUT in *"$API_PR"*) fail "no squash: named the pull request GitHub would merge: $OUT" ;; esac
-  [ -z "$(gh_merges)" ] || fail "merged in a repo that does not allow squash: $(gh_calls)"
+  # One GitHub would merge, but ocnus would not: in a repo that does not
+  # allow squash merging, the one way ocnus merges, or into the slice below's
+  # branch, in no stack on GitHub, where a squash would keep its commits from
+  # the default branch for good.
+  local how web
+  while IFS='|' read -r how why; do
+    gh_reset
+    gh_answers api "$(pr_merge_state "$(pr_answer OPEN "$API_PR" 600)" CLEAN aaa111)"
+    web=$(pr_answer OPEN "$WEB_PR" 600)
+    case $how in
+      no-squash) gh_no_squash web ;;
+      *) web=$(pr_base "$how" "$web") ;;
+    esac
+    gh_answers web "$(pr_merge_state "$web" CLEAN bbb222)"
+    answer demo ABC-3 "$m" merge
+    refused_with "$how" "  $WEB_PR: $why"
+    case $OUT in *'None was merged'*) ;; *) fail "$how: did not say that none was merged: $OUT" ;; esac
+    case $OUT in *"$API_PR"*) fail "$how: named the pull request GitHub would merge: $OUT" ;; esac
+    [ -z "$(gh_merges)" ] || fail "$how: merged something: $(gh_calls)"
+  done <<'EOF'
+no-squash|its repo, acme/web, does not allow squash merging, the one way ocnus merges: turn on "Allow squash merging" in its settings on GitHub, under Pull Requests
+feat/abc-2-y|it goes into the slice below's branch, feat/abc-2-y, where a squash would keep its commits from the default branch: merge the slice below first, and ocnus's watch moves it into the default branch
+EOF
   # One closed without merging.
   gh_reset
   gh_answers api "$(pr_merge_state "$(pr_answer OPEN "$API_PR" 600)" CLEAN aaa111)"
@@ -1711,17 +1725,29 @@ EOF
   answer demo ABC-3 "$m" merge
   refused_with 'a locked merge request' "  $WEB_MR: $unknown"
   [ -z "$(glab_merges)" ] || fail "merged a locked merge request: $(glab_calls)"
-  # One in a project that does not allow squash merging, the one way ocnus
-  # merges, though GitLab would merge it otherwise.
-  glab_reset
-  glab_answers acme_sub_api "$(mr_merge_status "$(mr_answer opened "$API_MR" 600)" MERGEABLE aaa111)"
-  glab_answers acme_sub_web "$(mr_merge_status "$(mr_answer opened "$WEB_MR" 600)" MERGEABLE bbb222)"
-  glab_squash_never acme_sub_web
-  answer demo ABC-3 "$m" merge
-  refused_with 'a project that does not allow squash' "  $WEB_MR: its repo, acme/sub/web, does not allow squash merging, the one way ocnus merges: set \"Squash commits when merging\" to anything but \"Do not allow\" in its settings on GitLab, under Merge requests"
-  case $OUT in *'None was merged'*) ;; *) fail "no squash: did not say that none was merged: $OUT" ;; esac
-  case $OUT in *"$API_MR"*) fail "no squash: named the merge request GitLab would merge: $OUT" ;; esac
-  [ -z "$(glab_merges)" ] || fail "merged in a project that does not allow squash: $(glab_calls)"
+  # One GitLab would merge, but ocnus would not: in a project that does not
+  # allow squash merging, the one way ocnus merges, or into the slice below's
+  # branch, as every stacked slice's is on GitLab, where a squash would keep
+  # its commits from the default branch for good.
+  local how web
+  while IFS='|' read -r how why; do
+    glab_reset
+    glab_answers acme_sub_api "$(mr_merge_status "$(mr_answer opened "$API_MR" 600)" MERGEABLE aaa111)"
+    web=$(mr_answer opened "$WEB_MR" 600)
+    case $how in
+      no-squash) glab_squash_never acme_sub_web ;;
+      *) web=$(mr_into "$how" "$web" bbb222) ;;
+    esac
+    glab_answers acme_sub_web "$(mr_merge_status "$web" MERGEABLE bbb222)"
+    answer demo ABC-3 "$m" merge
+    refused_with "$how" "  $WEB_MR: $why"
+    case $OUT in *'None was merged'*) ;; *) fail "$how: did not say that none was merged: $OUT" ;; esac
+    case $OUT in *"$API_MR"*) fail "$how: named the merge request GitLab would merge: $OUT" ;; esac
+    [ -z "$(glab_merges)" ] || fail "$how: merged something: $(glab_calls)"
+  done <<'EOF'
+no-squash|its repo, acme/sub/web, does not allow squash merging, the one way ocnus merges: set "Squash commits when merging" to anything but "Do not allow" in its settings on GitLab, under Merge requests
+feat/abc-2-y|it goes into the slice below's branch, feat/abc-2-y, where a squash would keep its commits from the default branch: merge the slice below first, and ocnus's watch moves it into the default branch
+EOF
   # One closed without merging.
   glab_reset
   glab_answers acme_sub_api "$(mr_merge_status "$(mr_answer opened "$API_MR" 600)" MERGEABLE aaa111)"
