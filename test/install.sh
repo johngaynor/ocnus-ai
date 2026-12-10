@@ -1280,7 +1280,7 @@ hc_starts() { hc_calls | grep '^run ' || true; }
 # labels and no --keep, running `ocnus task merges` with update's PATH.
 case_update_wakes_the_merges_watch() {
   "$E" install >/dev/null
-  "$E" space new demo >/dev/null
+  space_made demo
   record_unwoken ABC-1 "$PR_WAITS"
   stub_core
   out=$("$E" update --no-pull 2>&1) || fail "update exited non-zero: $out"
@@ -1298,7 +1298,7 @@ case_update_wakes_the_merges_watch() {
 # from the pr step.
 case_update_wakes_nothing_while_no_card_waits() {
   "$E" install >/dev/null
-  "$E" space new demo >/dev/null
+  space_made demo
   stub_core
   "$E" update --no-pull >/dev/null 2>&1 || fail "update exited non-zero with no store"
   [ -z "$(hc_starts)" ] || fail "started a terminal with no store: $(hc_calls)"
@@ -1456,7 +1456,7 @@ case_launchd_agent_removes_itself_once_ocnus_is_gone() {
   local plist
   plist=$(launchd_plist)
   "$E" install >/dev/null || fail "install exited non-zero"
-  "$E" space new demo >/dev/null
+  space_made demo
   record_unwoken ABC-1 "$PR_WAITS"
   stub_core
   : > "$TMP/launchctl-calls.log"
@@ -1736,7 +1736,7 @@ watch_machine() {
   local card
   stub_core
   "$E" install >/dev/null || fail "install exited non-zero"
-  "$E" space new demo >/dev/null
+  space_made demo
   # A space whose doc is still the template is a problem of its own.
   echo "# demo" > "$P/demo/SPACE.md"
   for card in "$@"; do record_unwoken "$card" "$PR_WAITS"; done
@@ -2237,6 +2237,64 @@ case_install_makes_the_settings_file() {
   out=$("$E" install) || fail "install exited non-zero: $out"
   settings_are_the_defaults
   case $out in *"made     $HOME/.config/ocnus/settings.json"*) ;; *) fail "did not say it made the file: $out" ;; esac
+}
+
+# A case that only reads or changes the settings file is given it by
+# settings_made (test/helpers/space.sh), not by starting install: the file it
+# writes is install's, byte for byte and with the same mode, on a machine
+# with none, and so it is under OCNUS_HOME.
+case_settings_made_matches_install() {
+  local row f
+  for row in home ocnus-home; do
+    if [ "$row" = ocnus-home ]; then export OCNUS_HOME=$TMP/elsewhere; fi
+    f=${OCNUS_HOME:-$HOME/.config/ocnus}/settings.json
+    "$E" install >/dev/null || fail "with $row, install exited non-zero"
+    [ -f "$f" ] || { fail "with $row, install made no $f"; continue; }
+    mv "$f" "$TMP/$row.install"
+    settings_made
+    cmp -s "$TMP/$row.install" "$f" ||
+      fail "with $row, settings_made wrote another file than install:"$'\n'"$(diff "$TMP/$row.install" "$f")"
+    [ "$(ls -l "$TMP/$row.install" | cut -c1-10)" = "$(ls -l "$f" | cut -c1-10)" ] ||
+      fail "with $row, settings_made gave the file another mode than install: $(ls -l "$TMP/$row.install" "$f")"
+  done
+}
+
+# A case that starts an agent, and checks nothing else install does, is given
+# the skills and agent profiles it needs by claude_links_made
+# (test/helpers/space.sh), not by starting install: in Claude Code's skills
+# and agents folders, it makes each link install makes, to the same target,
+# and no other, and so it does under CLAUDE_CONFIG_DIR. A skill folder with
+# no SKILL.md is linked by neither.
+case_claude_links_made_match_install() {
+  local row way dir real=$HOME
+  own_copy skills
+  mkdir -p "$REPO/skills/no-skill-file"
+  for row in home config-dir; do
+    for way in install helper; do
+      export HOME=$TMP/$row-$way
+      if [ "$row" = config-dir ]; then export CLAUDE_CONFIG_DIR=$TMP/$row-$way/config; fi
+      dir=${CLAUDE_CONFIG_DIR:-$HOME/.claude}
+      if [ "$way" = install ]; then
+        "$E" install >/dev/null || fail "with $row, install exited non-zero"
+      else
+        claude_links_made
+      fi
+      claude_links "$dir" > "$TMP/$row-$way.links"
+    done
+    unset CLAUDE_CONFIG_DIR
+    grep -q '^agents/ocnus-build.md -> ' "$TMP/$row-install.links" || fail "with $row, install linked no build profile: $(cat "$TMP/$row-install.links")"
+    grep -q '^skills/sdlc-build -> ' "$TMP/$row-install.links" || fail "with $row, install linked no sdlc-build skill: $(cat "$TMP/$row-install.links")"
+    ! grep -q 'no-skill-file' "$TMP/$row-helper.links" || fail "with $row, claude_links_made linked a folder with no SKILL.md"
+    cmp -s "$TMP/$row-install.links" "$TMP/$row-helper.links" ||
+      fail "with $row, claude_links_made made other links than install:"$'\n'"$(diff "$TMP/$row-install.links" "$TMP/$row-helper.links")"
+  done
+  export HOME=$real
+}
+# Each link in the skills and agents folders of the Claude Code folder $1,
+# a line each, sorted: its path in the folder and its target.
+claude_links() {
+  local f
+  (cd "$1" && find skills agents -type l | LC_ALL=C sort | while IFS= read -r f; do printf '%s -> %s\n' "$f" "$(readlink "$f")"; done)
 }
 
 case_update_makes_a_missing_settings_file() {

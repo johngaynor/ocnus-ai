@@ -225,7 +225,7 @@ case_task_new_refuses_unknown_space() {
 }
 
 case_task_new_needs_the_skills_linked() {
-  "$E" space new demo >/dev/null
+  space_made demo
   stub claude
   stub_core
   "$E" task new demo ABC-122 >/dev/null 2>"$TMP/err" && fail "started an agent with no skills linked"
@@ -234,8 +234,8 @@ case_task_new_needs_the_skills_linked() {
 }
 
 case_task_new_needs_a_harness() {
-  "$E" install >/dev/null
-  "$E" space new demo >/dev/null
+  claude_links_made
+  space_made demo
   stub_core
   : > "$TMP/herdr-calls.log"
   "$E" task new demo ABC-122 >/dev/null 2>"$TMP/err" && fail "exited zero with no harness on PATH"
@@ -589,7 +589,7 @@ case_task_new_starts_anyway_without_jq() {
   # The stand-in curl goes first on PATH, before jq is hidden. With a
   # settings file and no jq it stops (case_task_new_needs_jq_only_for_a_settings_file).
   card_demo; saved_key; stub_linear; hide_cmd jq
-  rm "$HOME/.config/ocnus/settings.json"
+  rm -f "$HOME/.config/ocnus/settings.json"
   out=$("$E" task new demo ABC-122 2>&1) || fail "task new exited non-zero: $out"
   [ "$(tab_calls)" = 1 ] || fail "expected one tab, got $(tab_calls)"
   [ "$(curl_count)" = 0 ] || fail "asked Linear with no jq to read the answer: $(curl_calls)"
@@ -1006,7 +1006,7 @@ quick_task_demo() {
   card_demo
   for r in "$@"; do
     make_git_repo "$HOME/Dev/$r"
-    "$E" space add demo "$HOME/Dev/$r" >/dev/null
+    space_repo_made demo "$HOME/Dev/$r"
   done
   API=$HOME/Dev/api WEB=$HOME/Dev/web T=$P/demo/tasks BT=$P/demo/tasks/abc-1-x
   linear_has_card ABC-1 X feat

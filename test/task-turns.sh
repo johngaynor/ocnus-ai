@@ -142,7 +142,7 @@ case_turn_mark_writes_the_whole_turn_file() {
 # space's, or is not a mark and a time, is a turn that goes on, which it
 # leaves to a close in herdr-core, as before this change, sending nothing.
 case_task_close_reads_the_turn_file() {
-  "$E" space new demo >/dev/null
+  space_made demo
   stub_core; stub_sleep
   core_terminals ABC-122:t1
   herdr_tabs ABC-122:t1

@@ -30,7 +30,7 @@ refuses_set() {
 # --- showing them -----------------------------------------------------------
 
 case_profile_ls_shows_each_profile() {
-  "$E" install >/dev/null
+  settings_made
   out=$("$E" profile ls) || fail "profile ls exited non-zero: $out"
   grep -Eq '^write-up +opus +xhigh +task new$' <<<"$out" || fail "no line for the write-up: $out"
   grep -Eq '^build +opus +xhigh +task build$' <<<"$out" || fail "no line for the build: $out"
@@ -43,7 +43,7 @@ case_profile_ls_shows_each_profile() {
 # The settings button draws this list as it comes, so the popup has no row
 # for the research profile either.
 case_profile_ls_json_lists_profiles_models_and_efforts() {
-  "$E" install >/dev/null
+  settings_made
   out=$("$E" profile ls --json) || fail "profile ls --json exited non-zero: $out"
   [ "$(printf '%s\n' "$out" | grep -c '')" = 1 ] || fail "not one line: $out"
   printf '%s' "$out" | jq -e --arg f "$(settings)" '
@@ -106,7 +106,7 @@ EOF
 # --- changing them ----------------------------------------------------------
 
 case_profile_set_changes_one_value() {
-  "$E" install >/dev/null
+  settings_made
   before=$(all_values)
   out=$("$E" profile set build effort high) || fail "profile set exited non-zero: $out"
   case $out in *"build"*"effort is high"*"task build"*) ;; *) fail "did not say what changed and what it reaches: $out" ;; esac
@@ -126,7 +126,7 @@ case_profile_set_changes_one_value() {
 # the file is left as it was.
 case_profile_set_refuses_the_research_profile() {
   local want="There is no research profile any more: a researched card's research step runs in its write-up session, on the write-up profile."
-  "$E" install >/dev/null
+  settings_made
   refuses_set "$want" research model opus
   refuses_set "$want" research effort high
   settings_file '{"profiles":{"write-up":{"model":"sonnet","effort":"high"},"research":{"model":"haiku","effort":"low"}}}'
@@ -169,7 +169,7 @@ case_profile_set_makes_a_missing_file() {
 }
 
 case_profile_set_takes_a_full_model_name() {
-  "$E" install >/dev/null
+  settings_made
   local m
   for m in claude-opus-5-5 'claude-sonnet-5-5[1m]' claude-haiku-4.5-20251001 fable haiku; do
     "$E" profile set build model "$m" >/dev/null || fail "profile set refused the model $m"
@@ -180,13 +180,13 @@ case_profile_set_takes_a_full_model_name() {
 }
 
 case_profile_set_refuses_an_unknown_effort() {
-  "$E" install >/dev/null
+  settings_made
   local e
   for e in extreme HIGH '' 'high ' 'low medium'; do refuses_set 'low, medium, high, xhigh or max' build effort "$e"; done
 }
 
 case_profile_set_refuses_an_unknown_model() {
-  "$E" install >/dev/null
+  settings_made
   local m
   for m in gpt-5 Opus claude- claude-Opus-5 'claude-opus-5-5[2m]' 'opus;rm' '' 'opus sonnet' ../opus; do
     refuses_set 'an alias (fable, opus, sonnet or haiku) or a full model name' build model "$m"
@@ -196,7 +196,7 @@ case_profile_set_refuses_an_unknown_model() {
 # The defect pass's subagent is no profile to set either: it runs on Opus,
 # as its source says.
 case_profile_set_refuses_an_unknown_profile() {
-  "$E" install >/dev/null
+  settings_made
   local p
   for p in planner Build '' 'write-up build' ocnus-build Research ocnus-research defects ocnus-defects; do
     refuses_set 'write-up, build, reviewer or verifier' "$p" effort high
@@ -260,7 +260,7 @@ refuses_archive() {
 case_linear_archive_is_off_by_default() {
   archive_says off
   [ ! -e "$(settings)" ] || fail "linear archive made the file"
-  "$E" install >/dev/null
+  settings_made
   archive_says off
   jq -e 'has("archive") | not' "$(settings)" >/dev/null || fail "install wrote \"archive\": $(cat "$(settings)")"
   "$E" update --no-pull >/dev/null || fail "update exited non-zero"
@@ -270,7 +270,7 @@ case_linear_archive_is_off_by_default() {
 
 # on and off set "archive" in the file, and every profile stays as it was.
 case_linear_archive_on_and_off_keep_the_profiles() {
-  "$E" install >/dev/null
+  settings_made
   "$E" profile set build effort high >/dev/null || fail "could not set the build's effort to start from"
   "$E" profile set reviewer model sonnet >/dev/null || fail "could not set the reviewer's model to start from"
   local before
@@ -301,7 +301,7 @@ case_linear_archive_on_makes_a_missing_file() {
 # Anything but on or off, or nothing, is refused, and the file is left as it
 # was.
 case_linear_archive_refuses_anything_else() {
-  "$E" install >/dev/null
+  settings_made
   local v
   for v in yes true ON On 1 '' 'on off' --on; do refuses_archive 'on or off' "$v"; done
   refuses_archive 'usage: ocnus linear archive' on --json
@@ -398,7 +398,7 @@ case_linear_moves_shows_the_seven_moves() {
 # Linear nothing. --clear puts one back to ocnus's own rule, which the
 # command names.
 case_linear_moves_sets_the_moves_from_the_write_up_to_the_start() {
-  "$E" install >/dev/null
+  settings_made
   linear_for_moves "$(team_states_answer ABC "$GATED_STATUSES")"
   out=$("$E" linear moves ABC written-up 'needs approval') || fail "linear moves exited non-zero for written-up: $out"
   [ "$out" = "Team ABC's cards go to Needs Approval now once the write-up phase asks you to approve the card (written-up)." ] ||
@@ -427,7 +427,7 @@ case_linear_moves_sets_the_moves_from_the_write_up_to_the_start() {
 # or to leave, which asks Linear nothing. --clear puts it back to ocnus's own
 # rule, the team's first completed status.
 case_linear_moves_sets_merged() {
-  "$E" install >/dev/null
+  settings_made
   linear_for_moves "$(team_states_answer ABC)"
   out=$("$E" linear moves ABC merged 'ready to deploy') || fail "linear moves exited non-zero for merged: $out"
   [ "$out" = "Team ABC's cards go to Ready to Deploy now once its merge is recorded (merged)." ] ||
@@ -452,7 +452,7 @@ case_linear_moves_sets_merged() {
 # it, and the rest of the file stays as it was. The team's key may be given in
 # lower case.
 case_linear_moves_sets_a_status_by_its_name() {
-  "$E" install >/dev/null
+  settings_made
   "$E" linear archive on >/dev/null || fail "could not turn archiving on to start from"
   local rest
   rest=$(jq -cS 'del(.teams)' "$(settings)")
@@ -479,7 +479,7 @@ case_linear_moves_sets_a_status_by_its_name() {
 # the last is off, the file has no "teams", and the rest is as it was.
 # Clearing a move the team does not map leaves the file as it is.
 case_linear_moves_sets_leave_and_clears_a_move() {
-  "$E" install >/dev/null
+  settings_made
   saved_key; stub_linear
   local before sum
   before=$(jq -cS . "$(settings)")
@@ -506,7 +506,7 @@ case_linear_moves_sets_leave_and_clears_a_move() {
 # team's statuses, and so is a team Linear does not have, and a check Linear
 # cannot answer; each leaves the file byte for byte as it was.
 case_linear_moves_refuses_a_status_the_team_lacks() {
-  "$E" install >/dev/null
+  settings_made
   team_map ABC built 'Code Review'
   linear_for_moves "$(team_states_answer ABC)" "$(team_states_answer ABC)" "$(team_states_answer '')"
   refuses_moves "team ABC has no status named 'Staging' in Linear" ABC prs-open Staging
@@ -525,7 +525,7 @@ case_linear_moves_refuses_a_status_the_team_lacks() {
 # file as it was and no question to Linear. completed, where a card that
 # merged nothing goes, is no move.
 case_linear_moves_refuses_what_a_team_cannot_map() {
-  "$E" install >/dev/null
+  settings_made
   saved_key; stub_linear
   refuses_moves "'completed' is not a move" ABC completed leave
   refuses_moves "'todo' is not a move" ABC todo leave
@@ -606,7 +606,7 @@ refuses_tests() {
 case_tests_share_by_default() {
   tests_says share
   [ ! -e "$(settings)" ] || fail "tests made the file"
-  "$E" install >/dev/null
+  settings_made
   tests_says share
   jq -e 'has("tests") | not' "$(settings)" >/dev/null || fail "install wrote \"tests\": $(cat "$(settings)")"
   "$E" update --no-pull >/dev/null || fail "update exited non-zero"
@@ -617,7 +617,7 @@ case_tests_share_by_default() {
 # share and queue set "tests" in the file, and every profile, and "archive",
 # stay as they were.
 case_tests_share_and_queue_keep_the_rest() {
-  "$E" install >/dev/null
+  settings_made
   "$E" profile set build effort high >/dev/null || fail "could not set the build's effort to start from"
   "$E" linear archive on >/dev/null || fail "could not turn archiving on to start from"
   local before
@@ -661,7 +661,7 @@ fast_says() {
 # and once only, and `off` takes it off, the last one off taking "fast" out
 # of the file. Each keeps every profile, "tests" and "archive" as they were.
 case_tests_fast_puts_a_card_on_and_takes_it_off() {
-  "$E" install >/dev/null
+  settings_made
   "$E" profile set build effort high >/dev/null || fail "could not set the build's effort to start from"
   "$E" tests queue >/dev/null || fail "could not set the runs to queue to start from"
   local before
@@ -691,7 +691,7 @@ case_tests_fast_puts_a_card_on_and_takes_it_off() {
 # was. A "fast" that is not a list of card IDs makes the file not valid
 # settings.
 case_tests_fast_refuses_what_is_not_the_humans() {
-  "$E" install >/dev/null
+  settings_made
   local v body
   for v in lab 548 LAB- '-548' 'LAB 548' 'LAB-5x' '' on; do refuses_tests 'is not a card' fast "$v" on; done
   for v in On yes '' true; do refuses_tests 'is not on or off' fast LAB-548 "$v"; done
@@ -727,7 +727,7 @@ case_tests_queue_makes_a_missing_file() {
 # Anything but share or queue, or nothing, is refused, naming both, and the
 # file is left as it was.
 case_tests_refuses_anything_else() {
-  "$E" install >/dev/null
+  settings_made
   local v
   for v in Share QUEUE one-at-a-time on true '' 'share queue' --share --JSON json; do refuses_tests 'share or queue' "$v"; done
   refuses_tests 'usage: ocnus tests [share|queue|--json]' share queue
@@ -805,7 +805,7 @@ refuses_approval() {
 case_approval_is_on_by_default() {
   approval_says on
   [ ! -e "$(settings)" ] || fail "approval made the file"
-  "$E" install >/dev/null
+  settings_made
   approval_says on
   jq -e 'has("approval") | not' "$(settings)" >/dev/null || fail "install wrote \"approval\": $(cat "$(settings)")"
   "$E" update --no-pull >/dev/null || fail "update exited non-zero"
@@ -816,7 +816,7 @@ case_approval_is_on_by_default() {
 # --breakdown off and on set "approval" in the file, and the profiles,
 # "archive" and "tests" stay as they were.
 case_approval_off_and_on_keep_the_rest() {
-  "$E" install >/dev/null
+  settings_made
   "$E" profile set build effort high >/dev/null || fail "could not set the build's effort to start from"
   "$E" linear archive on >/dev/null || fail "could not turn archiving on to start from"
   "$E" tests queue >/dev/null || fail "could not have the test runs queue to start from"
@@ -843,7 +843,7 @@ case_approval_off_and_on_keep_the_rest() {
 # "approval", and the profiles, "archive", "tests" and the breakdown approval
 # stay as they were. Each says what it set.
 case_rebuild_off_and_on_keep_the_rest() {
-  "$E" install >/dev/null
+  settings_made
   "$E" profile set build effort high >/dev/null || fail "could not set the build's effort to start from"
   "$E" linear archive on >/dev/null || fail "could not turn archiving on to start from"
   "$E" tests queue >/dev/null || fail "could not have the test runs queue to start from"
@@ -898,7 +898,7 @@ case_approval_off_makes_a_missing_file() {
 # Anything but --breakdown on or off, --rebuild on or off, --json or nothing
 # is refused, naming what it takes, and the file is left as it was.
 case_approval_refuses_anything_else() {
-  "$E" install >/dev/null
+  settings_made
   local takes='--breakdown on or --breakdown off, --rebuild on or --rebuild off, or nothing'
   local v
   for v in On ON yes true 1 Off '' 'on off' maybe; do
@@ -1088,7 +1088,7 @@ case_billing_key_leaves_a_linked_env_file_alone() {
 case_billing_is_subscription_by_default() {
   billing_says subscription
   [ ! -e "$(settings)" ] || fail "billing made the file"
-  "$E" install >/dev/null
+  settings_made
   billing_says subscription
   jq -e 'has("billing") | not' "$(settings)" >/dev/null || fail "install wrote \"billing\": $(cat "$(settings)")"
   "$E" update --no-pull >/dev/null || fail "update exited non-zero"
@@ -1100,7 +1100,7 @@ case_billing_is_subscription_by_default() {
 # "archive", "tests" and "approval" stay as they were. api with no key saved
 # says that task new and task build stop until one is.
 case_billing_api_and_subscription_keep_the_rest() {
-  "$E" install >/dev/null
+  settings_made
   "$E" profile set build effort high >/dev/null || fail "could not set the build's effort to start from"
   "$E" linear archive on >/dev/null || fail "could not turn archiving on to start from"
   "$E" tests queue >/dev/null || fail "could not have the test runs queue to start from"
@@ -1142,7 +1142,7 @@ case_billing_api_makes_a_missing_file() {
 # Anything but api, subscription, key or --json, or nothing, is refused,
 # naming what it takes, and the file is left as it was.
 case_billing_refuses_anything_else() {
-  "$E" install >/dev/null
+  settings_made
   local takes='api or subscription' v
   for v in API Api Subscription sub claude console on off true '' --api --JSON json 'api subscription'; do refuses_billing "$takes" "$v"; done
   refuses_billing 'usage: ocnus billing' api subscription
@@ -1196,7 +1196,7 @@ EOF
 # API keeps it after a switch. A key exported in the shell never takes the
 # saved one's place. With no key saved, it fails, printing nothing.
 case_billing_key_print_ignores_the_mode() {
-  "$E" install >/dev/null
+  settings_made
   out=$("$E" billing key --print 2>"$TMP/err") && fail "billing key --print exited zero with no key saved: $out"
   [ -z "$out" ] || fail "billing key --print printed something with no key saved: $out"
   grep -qF 'ocnus billing key' "$TMP/err" || fail "did not say how to save a key: $(cat "$TMP/err")"
@@ -1250,7 +1250,7 @@ refuses_chain() {
 case_chain_is_on_by_default() {
   chain_says on
   [ ! -e "$(settings)" ] || fail "chain made the file"
-  "$E" install >/dev/null
+  settings_made
   chain_says on
   jq -e 'has("chain") | not' "$(settings)" >/dev/null || fail "install wrote \"chain\": $(cat "$(settings)")"
   "$E" update --no-pull >/dev/null || fail "update exited non-zero"
@@ -1265,7 +1265,7 @@ case_chain_is_on_by_default() {
 # off and on set "chain" in the file, and say what the watch does now, and
 # every other setting stays as it was.
 case_chain_off_and_on_keep_the_rest() {
-  "$E" install >/dev/null
+  settings_made
   "$E" profile set build effort high >/dev/null || fail "could not set the build's effort to start from"
   "$E" linear archive on >/dev/null || fail "could not turn archiving on to start from"
   "$E" tests queue >/dev/null || fail "could not have the test runs queue to start from"
@@ -1303,7 +1303,7 @@ case_chain_off_makes_a_missing_file() {
 # Anything but on or off, or nothing, is refused, and the file is left as it
 # was.
 case_chain_refuses_anything_else() {
-  "$E" install >/dev/null
+  settings_made
   local v
   for v in yes true ON On 1 false '' 'on off' --on --off; do refuses_chain 'on or off' "$v"; done
   refuses_chain 'usage: ocnus chain' on --json
@@ -1374,7 +1374,7 @@ refuses_stack() {
 case_stack_is_off_by_default() {
   stack_says off
   [ ! -e "$(settings)" ] || fail "stack made the file"
-  "$E" install >/dev/null
+  settings_made
   stack_says off
   jq -e 'has("stack") | not' "$(settings)" >/dev/null || fail "install wrote \"stack\": $(cat "$(settings)")"
   "$E" update --no-pull >/dev/null || fail "update exited non-zero"
@@ -1389,7 +1389,7 @@ case_stack_is_off_by_default() {
 # on and off set "stack" in the file, and say what a slice does now, and
 # every other setting stays as it was.
 case_stack_on_and_off_keep_the_rest() {
-  "$E" install >/dev/null
+  settings_made
   "$E" profile set build effort high >/dev/null || fail "could not set the build's effort to start from"
   "$E" linear archive on >/dev/null || fail "could not turn archiving on to start from"
   "$E" tests queue >/dev/null || fail "could not have the test runs queue to start from"
@@ -1429,7 +1429,7 @@ case_stack_on_makes_a_missing_file() {
 # Anything but on or off, or nothing, is refused, and the file is left as it
 # was.
 case_stack_refuses_anything_else() {
-  "$E" install >/dev/null
+  settings_made
   local v
   for v in yes true ON On 1 false '' 'on off' --on --off; do refuses_stack 'on or off' "$v"; done
   refuses_stack 'usage: ocnus stack' on --json
@@ -1540,7 +1540,7 @@ refuses_channel() {
 case_channel_is_release_by_default() {
   channel_says release
   [ ! -e "$(settings)" ] || fail "channel made the file"
-  "$E" install >/dev/null
+  settings_made
   channel_says release
   jq -e 'has("channel") | not' "$(settings)" >/dev/null || fail "install wrote \"channel\": $(cat "$(settings)")"
   "$E" update --no-pull >/dev/null || fail "update exited non-zero"
@@ -1555,7 +1555,7 @@ case_channel_is_release_by_default() {
 # next and release set "channel" in the file, and say what update installs
 # now, and every other setting stays as it was.
 case_channel_next_and_release_keep_the_rest() {
-  "$E" install >/dev/null
+  settings_made
   "$E" profile set build effort high >/dev/null || fail "could not set the build's effort to start from"
   "$E" linear archive on >/dev/null || fail "could not turn archiving on to start from"
   "$E" tests queue >/dev/null || fail "could not have the test runs queue to start from"
@@ -1600,7 +1600,7 @@ case_channel_next_makes_a_missing_file() {
 # Anything but release, next or --json, or nothing, is refused, naming what
 # it takes, and the file is left as it was.
 case_channel_refuses_anything_else() {
-  "$E" install >/dev/null
+  settings_made
   local takes='release or next' v
   for v in Next NEXT Release latest beta stable on off true '' --next --release json --JSON 'next release'; do refuses_channel "$takes" "$v"; done
   refuses_channel 'usage: ocnus channel' next release
@@ -1653,7 +1653,7 @@ EOF
 # same either way.
 case_channel_on_a_clone_says_it_has_no_effect() {
   local clone='a clone of ocnus, which ocnus update pulls with git, so the channel has no effect here' args
-  "$E" install >/dev/null
+  settings_made
   for args in '' next release; do
     # shellcheck disable=SC2086
     out=$("$E" channel $args 2>&1) || fail "channel $args exited non-zero on a clone: $out"
@@ -1703,7 +1703,7 @@ refuses_forge() {
 case_forge_is_github_by_default() {
   forge_says github
   [ ! -e "$(settings)" ] || fail "forge made the file"
-  "$E" install >/dev/null
+  settings_made
   forge_says github
   jq -e 'has("forge") | not' "$(settings)" >/dev/null || fail "install wrote \"forge\": $(cat "$(settings)")"
   "$E" update --no-pull >/dev/null || fail "update exited non-zero"
@@ -1726,7 +1726,7 @@ case_forge_is_github_by_default() {
 # forge gitlab does not say that slices do not stack there, as they do.
 # Choosing the forge that is set is no switch, and is not refused.
 case_forge_gitlab_and_github_keep_the_rest() {
-  "$E" install >/dev/null
+  settings_made
   "$E" profile set build effort high >/dev/null || fail "could not set the build's effort to start from"
   "$E" linear archive on >/dev/null || fail "could not turn archiving on to start from"
   "$E" tests queue >/dev/null || fail "could not have the test runs queue to start from"
@@ -1778,7 +1778,7 @@ case_forge_gitlab_makes_a_missing_file() {
 # Anything but github, gitlab or --json, or nothing, is refused, naming what
 # it takes, and the file is left as it was.
 case_forge_refuses_anything_else() {
-  "$E" install >/dev/null
+  settings_made
   local takes='github or gitlab' v
   for v in bitbucket GitLab GITHUB Github gitea on off true '' --gitlab --github json --JSON 'gitlab github'; do refuses_forge "$takes" "$v"; done
   refuses_forge 'usage: ocnus forge' gitlab github
@@ -1795,7 +1795,7 @@ case_forge_refuses_anything_else() {
 # forge, forge --json and status say so, and nothing mends it on top.
 case_forge_says_a_broken_value() {
   stub_core
-  "$E" install >/dev/null
+  settings_made
   local body want plain
   while IFS='|' read -r body want; do
     settings_file "$body"
@@ -1831,7 +1831,7 @@ EOF
 # refuses_* helper and the setting it is refused, whose failure names the
 # command it ran.
 case_commands_need_jq() {
-  "$E" install >/dev/null
+  settings_made
   hide_cmd jq
   local kind words fn out
   while read -r kind words; do
@@ -1908,7 +1908,7 @@ every_write_fails() {
 # makes a new file that still holds the old value, which each check must
 # catch.
 case_every_setter_checks_the_file_it_wrote() {
-  "$E" install >/dev/null
+  settings_made
   { printf '#!/usr/bin/env bash\nreal=%q\n' "$(command -v jq)"; cat <<'EOF'; } > "$TMP/bin/jq"
 for a in "$@"; do
   case $a in
@@ -1925,7 +1925,7 @@ EOF
 # A new file that cannot be written beside the settings file, as in a folder
 # that cannot be written, fails each write the same way.
 case_every_setter_leaves_the_file_when_it_cannot_write() {
-  "$E" install >/dev/null
+  settings_made
   chmod 500 "$HOME/.config/ocnus"
   # As root the folder can still be written, so there is nothing to test.
   if [ -w "$HOME/.config/ocnus" ]; then chmod 700 "$HOME/.config/ocnus"; return; fi
@@ -2078,7 +2078,7 @@ case_agent_settings_channel_row_marks_what_channel_json_says() {
     case $line in *"set: [\"channel\", \"$state\"] },") ;;
       *) fail "the channel entry has no value whose is is \"$state\", what channel --json says, labelled $state and set with channel $state: $entry" ;; esac
     # The first pass reads the default, with no file; the next ones set it.
-    [ -e "$(settings)" ] || "$E" install >/dev/null
+    [ -e "$(settings)" ] || settings_made
   done
   # The last setting in the popup, and the last chip on the strip.
   [ "$(awk '/^const SETTINGS = \[/{ on = 1; next } on && /^\];/{ exit } on && /^    key: "/{ k = $0 } END { print k }' "$ROOT/herdr/mods/agent-settings/main.js")" = '    key: "channel",' ] ||

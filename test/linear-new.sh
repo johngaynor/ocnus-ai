@@ -157,7 +157,7 @@ case_linear_new_without_a_team_says_how_to_set_it() {
   out=$(printf '%s\n' "$NEW_BODY" | "$E" linear new demo "$NEW_TITLE" 2>&1) && fail "made a card in a space with no team: $out"
   case $out in *"ocnus space team demo "*) ;; *) fail "did not say how to set the team: $out" ;; esac
   [ "$(curl_count)" = 0 ] || fail "asked Linear with no team: $(curl_calls)"
-  "$E" space team demo ABC >/dev/null
+  space_team_made demo ABC
   linear_answers '{"data":{"teams":{"nodes":[]}}}'
   out=$(printf '%s\n' "$NEW_BODY" | "$E" linear new demo "$NEW_TITLE" 2>&1) && fail "made a card in a team Linear does not have: $out"
   case $out in *'Linear has no team with the key ABC'*) ;; *) fail "did not say Linear has no such team: $out" ;; esac

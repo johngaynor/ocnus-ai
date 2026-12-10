@@ -897,7 +897,7 @@ case_task_ls_json_holds_the_card_task_start_holds() {
   answer=$(blocked_card_answer ABC-122 'Insert task here' feat Todo '{"ABC-121":"In Progress","ABC-120":"Done"}' \
     ABC-100 '{"ABC-90":"Canceled","ABC-91":"Done"}')
   card_asked "$answer"
-  "$E" space team demo ABC >/dev/null
+  space_team_made demo ABC
   "$E" task start demo ABC-122 >/dev/null 2>"$TMP/err" && fail "task start started a card that is blocked"
   grep -q 'ABC-122 is held' "$TMP/err" || fail "task start did not hold the card: $(cat "$TMP/err")"
   named=$(sed -n 's/^  blocker   \([A-Z]*-[0-9]*\),.*/\1/p' "$TMP/err" | tr '\n' ' ')
@@ -956,7 +956,7 @@ status: done
 next: pr
 summary: Every Done when item is met.'
   listed_demo
-  "$E" space new other >/dev/null
+  space_made other
   "$E" stack on >/dev/null || fail "could not turn stacking on"
   printf '%s\n' "$reviewed" | "$E" task handoff other ABC-12 >/dev/null || fail "could not record the hand-off in other"
   sliced_card_answers
