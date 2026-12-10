@@ -1100,6 +1100,10 @@ STACK_SAID=() STACK_WHY='' STACK_HOW='' STACK_REPO='' STACK_TIP='' STACK_WAIT=()
 # So it is for the bottom slice of a stack on GitHub that it brings up to
 # date with the default branch, or would.
 STACK_TOOK=0
+# Whether the last stack_move took the card only to link its open pull
+# requests with the ones below them, the slice below and every slice it sits
+# on still unmerged, having moved, pushed and woken nothing: 1 when it did.
+STACK_LINKED=0
 
 # Bring a stacked card's branches up to date by a rebase onto the newest
 # commit of each one's base, as the header says, one repo at a time. Every
@@ -2227,6 +2231,31 @@ stack_starts() {
   done <<< "$pending"
 }
 
+# Whether each repo of a stacked card that is on a slice's branch holds the
+# newest commit of that branch on the forge, fetched now, so that no change
+# pushed below waits for the stack pass's follow (stack_follow) to move the
+# card's branch: the watch asks the human to merge such a card's pull
+# requests only then (merges_checking). It fails for a card with a rebase
+# left to settle, and for a repo whose fetch fails, or whose worktree is
+# gone.
+#   stack_current <space> <the space's folder> <card>
+stack_current() {
+  local name=$1 dir=$2 card=$3 sep=$'\x1f' rows tdir repo below base sha at onto wt tip
+  rows=$(stack_rows "$name" "$card") || return 1
+  tdir=$(task_folder "$dir" "$card" 2>/dev/null) || return 1
+  while IFS=$sep read -r repo below base sha at onto _ _; do
+    [ -n "$repo" ] || continue
+    [ -z "$onto" ] || return 1
+    wt=$tdir/$repo
+    [ -e "$wt/.git" ] || return 1
+    [ "$base" != "$(stack_default "$wt")" ] || continue
+    git -C "$wt" fetch -q origin "+refs/heads/$base:refs/remotes/origin/$base" 2>/dev/null || return 1
+    tip=$(git -C "$wt" rev-parse -q --verify "refs/remotes/origin/$base^{commit}" 2>/dev/null) || return 1
+    git -C "$wt" merge-base --is-ancestor "$tip" HEAD 2>/dev/null || return 1
+  done <<< "$rows"
+  return 0
+}
+
 # The stack pass's move of a card that waits on its merge, in merges_check:
 # once the merge of a slice a repo of the card sits on is recorded, the slice
 # below or one further down, each repo of the card still on that slice's
@@ -2259,7 +2288,7 @@ stack_starts() {
 stack_move() {
   local name=$1 dir=$2 card=$3 lines=$4 rows tdir sep=$'\x1f' repo below base sha at stacked=0 low under=
   local j=0 key state rest file rc=0 said url msg tries links bottom=0 behind=0 wt default tip why r slice gone=''
-  STACK_TOOK=0
+  STACK_TOOK=0 STACK_LINKED=0
   settings_load 2>/dev/null && [ "$SET_STACK" = true ] || return 0
   rows=$(stack_rows "$name" "$card") || return 0
   [ -n "$rows" ] || return 0
@@ -2288,7 +2317,7 @@ stack_move() {
     j=$((j + 1))
   done < "$lines"
   if [ "$stacked" = 1 ] && [ -z "$gone" ]; then
-    STACK_TOOK=1
+    STACK_TOOK=1 STACK_LINKED=1
     stack_link "$name" "$dir" "$card" "$tdir" "$rows" "$file"
     rm -f "$file"
     return 0

@@ -1366,10 +1366,15 @@ merges_pulls() {
 # itself (merges_bare_wake). It fails, doing nothing more, for a card whose
 # latest hand-off is not pr checking, or whose open pull requests are not all
 # waiting on their checks alone, and forgets the note of a pull request with
-# no check for one that is no longer pr checking.
-#   merges_checking <space> <card> <the pass's scratch folder> <woke file> <update file>
+# no check for one that is no longer pr checking. Given the space's folder,
+# for a slice on the open branch of the slice below, it asks and wakes only
+# once each of its branches holds the newest commit of the branch it sits on
+# (stack_current), so that a change pushed below, which the stack pass's
+# follow brings in at the end of the pass, is not asked about on the checks
+# of the head it replaces.
+#   merges_checking <space> <card> <the pass's scratch folder> <woke file> <update file> [<space's folder>]
 merges_checking() {
-  local space=$1 card=$2 scratch=$3 woke=$4 update=$5 low
+  local space=$1 card=$2 scratch=$3 woke=$4 update=$5 dir=${6:-} low
   merges_latest "$space" "$card"
   if [ "${MERGES_LATEST#* }" != 'pr checking' ]; then
     rm -f "$ENT_HOME/merges/$space/$card.bare"
@@ -1377,6 +1382,7 @@ merges_checking() {
   fi
   [ "$CHECK_OPEN" -gt 0 ] && [ "$CHECK_FAILED" = 0 ] && [ "$CHECK_BEHIND" = 0 ] && [ ! -s "$update" ] || return 1
   merges_gate "$space" "$card" "$scratch/check" "$scratch/checks"
+  [ "$MERGES_GATE" = wait ] || [ -z "$dir" ] || stack_current "$space" "$dir" "$card" || return 0
   case $MERGES_GATE in
     ask)
       [ "$AGENTS_ON" = 1 ] || return 0
@@ -1434,14 +1440,21 @@ merges_check() {
   # its pull requests into the default branch, or wakes its agent to, so a
   # conflict that comes of the old base wakes it no more than once. One still
   # on the slice below's branch is the stack pass's too, for a conflict that
-  # comes of a change below. Such a card's wait for its checks is still this
-  # pass's, while none of its pull requests is in conflict and no check
-  # failed (merges_checking).
+  # comes of a change below. Yet the wait for the checks of one the stack
+  # pass only linked, still on the open branch of the slice below, is this
+  # pass's, while none of its pull requests is in conflict: a check that
+  # failed wakes its agent, and once every check has passed the human is
+  # asked (merges_checking). One the stack pass moved, pushed or woke in
+  # this pass is left to the next, which reads the checks of its new head.
   if [ "$CHECK_OPEN" -gt 0 ] || [ "$CHECK_CONFLICT" -gt 0 ]; then
     stack_move "$space" "$dir" "$card" "$pulls"
     if [ "$STACK_TOOK" = 1 ] && [ "$CHECK_CLOSED" = 0 ]; then
-      [ "$CHECK_CONFLICT" = 0 ] || return 0
-      merges_checking "$space" "$card" "$scratch" "$woke" "$update" || true
+      [ "$STACK_LINKED" = 1 ] && [ "$CHECK_CONFLICT" = 0 ] || return 0
+      merges_latest "$space" "$card"
+      [ "${MERGES_LATEST#* }" = 'pr checking' ] || return 0
+      merges_failing "$scratch/check" "$scratch/checks" > "$scratch/failing"
+      ! merge_wake_agent "$space" "$card" "$scratch/check" "$woke" "$scratch/failing" || return 0
+      merges_checking "$space" "$card" "$scratch" "$woke" "$update" "$dir" || true
       return 0
     fi
   fi
