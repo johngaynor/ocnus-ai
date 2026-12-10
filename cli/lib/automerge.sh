@@ -12,9 +12,9 @@
 # With it on, a pass of the watch (merges.sh) that sees every pull request
 # of a card open and ready to merge (merges_saw) merges them (automerge_card)
 # with `task answer`'s merge (merge_open, in asks.sh): one more call asks the
-# forge what the merge of each needs, and each is merged by the method the
-# forge's merge button would use for the human, and only at the commit whose
-# checks it saw. auto adds what the human's merge does not ask: at least one
+# forge what the merge of each needs, and each is merged by squash, in a
+# repo that allows it, whatever method the forge's merge button would use
+# for the human, and only at the commit whose checks it saw. auto adds what the human's merge does not ask: at least one
 # check on the newest commit of each, every one passed, and each going into
 # its repo's default branch. A stacked slice waits too while the merge of the
 # slice below is not recorded (stack_waits_on, in stack.sh), so that a stack

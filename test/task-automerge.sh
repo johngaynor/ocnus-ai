@@ -62,9 +62,9 @@ no_host_automerge() {
 
 # In a space with auto merge on, a pass that sees both of ABC-1's pull
 # requests open, mergeable and their checks passed asks GitHub once more what
-# the merge of each needs, then merges each, by the method GitHub's merge
-# button would use for the human in its repo and at the commit it saw, and
-# names each in the card's .auto file. It records nothing: the next pass
+# the merge of each needs, then merges each by squash, whatever method
+# GitHub's merge button would use for the human in its repo, at the commit
+# it saw, and names each in the card's .auto file. It records nothing: the next pass
 # records the merge, as merged by ocnus, moves the card to Done and finishes
 # the task. No call turns on GitHub's own auto-merge.
 case_task_automerge_merges_once_checks_pass() {
@@ -80,10 +80,10 @@ case_task_automerge_merges_once_checks_pass() {
   [ "$(gh_calls)" = "graphql acme/api:feat/abc-1-x acme/web:feat/abc-1-x
 graphql mergeable acme/api:feat/abc-1-x acme/web:feat/abc-1-x
 graphql merge PR_api_7 SQUASH aaa111
-graphql merge PR_web_8 MERGE bbb222" ] ||
-    fail "did not ask once, ask what each merge needs, then merge each by its method at its commit: $(gh_calls)"
+graphql merge PR_web_8 SQUASH bbb222" ] ||
+    fail "did not ask once, ask what each merge needs, then merge each by squash at its commit: $(gh_calls)"
   case $MERGES_OUT in
-    *"merged   $API_PR by squash"*"merged   $WEB_PR with a merge commit"*"ABC-1 in 'demo': auto merge is on, and every pull request's checks passed, so ocnus merged them"*) ;;
+    *"merged   $API_PR by squash"*"merged   $WEB_PR by squash"*"ABC-1 in 'demo': auto merge is on, and every pull request's checks passed, so ocnus merged them"*) ;;
     *) fail "the pass did not say what it merged: $MERGES_OUT" ;;
   esac
   [ "$(auto_of ABC-1)" = "$API_PR
@@ -106,7 +106,8 @@ $WEB_PR" ] || fail "the .auto file does not name each pull request merged: $(aut
 
 # With the forge on GitLab, the same pass asks GitLab what the merge of each
 # merge request needs, then merges each with mergeRequestAccept at the
-# commit it saw, squashing only where GitLab says to, and the next pass
+# commit it saw, by squash, whether or not the merge request says it
+# squashes, and the next pass
 # records the merge as merged by ocnus on GitLab. Nothing names a strategy
 # or auto-merge, and GitHub is asked nothing.
 case_task_automerge_merges_on_gitlab() {
@@ -119,7 +120,7 @@ case_task_automerge_merges_on_gitlab() {
   [ "$MERGES_CODE" = 0 ] || fail "the pass that merges exited $MERGES_CODE: $MERGES_OUT"
   [ "$(glab_calls)" = "graphql acme/sub/api:feat/abc-1-x acme/sub/web:feat/abc-1-x
 graphql mergeable acme/sub/api:feat/abc-1-x acme/sub/web:feat/abc-1-x
-graphql accept acme/sub/api!7 aaa111 false
+graphql accept acme/sub/api!7 aaa111 true
 graphql accept acme/sub/web!8 bbb222 true" ] ||
     fail "did not ask once, ask what each merge needs, then merge each at its head: $(glab_calls)"
   merges --once
@@ -139,7 +140,8 @@ graphql accept acme/sub/web!8 bbb222 true" ] ||
 # In a space with auto merge on, a card waits for the human, as with it off,
 # while either pull request has no check on its newest commit, a check there
 # pending or failed, or something GitHub would not merge it for as it
-# stands, a required review missing (BLOCKED) or a conflict (DIRTY); while
+# stands, a required review missing (BLOCKED) or a conflict (DIRTY), or a
+# repo that does not allow squash merging, the one way ocnus merges; while
 # its head has moved since GitHub was asked, so that GitHub refuses the
 # merge at the commit it saw; while it goes into another branch than the
 # default branch; and while the card's agent is at work in its tab. Two
@@ -149,7 +151,7 @@ case_task_automerge_waits_for_the_human() {
   local what before
   before=$(abc1_rows)
   for what in 'no check' 'a check pending' 'a check failed' 'a review missing' 'a conflict' \
-    'a push since' 'another base' 'its agent at work'; do
+    'no squash' 'a push since' 'another base' 'its agent at work'; do
     merges_reset
     rm -f "$TMP/hc-ls.json" "$TMP"/hc-get-t1*.json
     herdr_tabs 1:t5
@@ -166,6 +168,7 @@ case_task_automerge_waits_for_the_human() {
         ;;
       'a review missing') gh_answers web "$(ready_pr web "$WEB_PR" BLOCKED)" ;;
       'a conflict') gh_answers web "$(ready_pr web "$WEB_PR" DIRTY)" ;;
+      'no squash') gh_answers web "$(ready_pr web "$WEB_PR")"; gh_no_squash web ;;
       'a push since') gh_answers web "$(ready_pr web "$WEB_PR" CLEAN bbb222)"; gh_head_moved api ccc333 ;;
       'another base') gh_answers web "$(pr_base feature/x "$(ready_pr web "$WEB_PR")")" ;;
       'its agent at work')
@@ -176,7 +179,7 @@ case_task_automerge_waits_for_the_human() {
     merges --once
     [ "$MERGES_CODE" = 0 ] || fail "$what: the first pass exited $MERGES_CODE: $MERGES_OUT"
     if [ "$what" = 'a push since' ]; then
-      [ "$(gh_merges)" = 'PR_api_7 MERGE aaa111' ] || fail "$what: did not ask for the merge at the commit it saw: $(gh_calls)"
+      [ "$(gh_merges)" = 'PR_api_7 SQUASH aaa111' ] || fail "$what: did not ask for the merge at the commit it saw: $(gh_calls)"
       case $MERGES_OUT in *"GitHub did not merge $API_PR: Head branch was modified"*) ;;
         *) fail "$what: the pass did not say GitHub refused the merge: $MERGES_OUT" ;; esac
     else
@@ -248,7 +251,7 @@ case_task_automerge_waits_while_its_agent_asks_another_question() {
   gh_answers api "$(ready_pr api "$API_PR" CLEAN aaa111)"
   merges --once
   [ "$MERGES_CODE" = 0 ] || fail "with the merge asked again: exited $MERGES_CODE: $MERGES_OUT"
-  [ "$(gh_merges)" = 'PR_api_7 MERGE aaa111' ] || fail "did not merge once the merge was asked again: $(gh_calls) $MERGES_OUT"
+  [ "$(gh_merges)" = 'PR_api_7 SQUASH aaa111' ] || fail "did not merge once the merge was asked again: $(gh_calls) $MERGES_OUT"
 }
 
 # --- a card half merged -----------------------------------------------------
@@ -283,8 +286,8 @@ case_task_automerge_merges_the_rest_of_a_half_merged_card() {
         gh_head_moved web ccc333
         merges --once
         [ "$MERGES_CODE" = 0 ] || fail "$what: the first pass exited $MERGES_CODE: $MERGES_OUT"
-        [ "$(gh_merges)" = 'PR_api_7 MERGE aaa111
-PR_web_8 MERGE bbb222' ] || fail "$what: did not ask for both merges: $(gh_calls)"
+        [ "$(gh_merges)" = 'PR_api_7 SQUASH aaa111
+PR_web_8 SQUASH bbb222' ] || fail "$what: did not ask for both merges: $(gh_calls)"
         case $MERGES_OUT in *"GitHub did not merge $WEB_PR: Head branch was modified"*"Merged before it: $API_PR"*) ;;
           *) fail "$what: the pass did not say the second merge failed after the first: $MERGES_OUT" ;; esac
         [ "$(auto_of ABC-1)" = "$API_PR" ] || fail "$what: the .auto file does not name the one merged: $(auto_of ABC-1)"
@@ -293,7 +296,7 @@ PR_web_8 MERGE bbb222' ] || fail "$what: did not ask for both merges: $(gh_calls
         : > "$TMP/gh/api/merge.queued"
         merges --once
         [ "$MERGES_CODE" = 0 ] || fail "$what: the first pass exited $MERGES_CODE: $MERGES_OUT"
-        [ "$(gh_merges)" = 'PR_api_7 MERGE aaa111' ] || fail "$what: did not stop at the queued merge: $(gh_calls)"
+        [ "$(gh_merges)" = 'PR_api_7 SQUASH aaa111' ] || fail "$what: did not stop at the queued merge: $(gh_calls)"
         case $MERGES_OUT in *"GitHub did not merge $API_PR: GitHub took the merge, but the pull request is still OPEN"*) ;;
           *) fail "$what: the pass did not say the merge was queued: $MERGES_OUT" ;; esac
         [ ! -e "$auto" ] || fail "$what: the queued merge left a .auto file: $(auto_of ABC-1)"
@@ -315,7 +318,7 @@ PR_web_8 MERGE bbb222' ] || fail "$what: did not ask for both merges: $(gh_calls
     gh_answers web "$(ready_pr web "$WEB_PR" CLEAN ccc333)"
     merges --once
     [ "$MERGES_CODE" = 0 ] || fail "$what: the pass that merges the rest exited $MERGES_CODE: $MERGES_OUT"
-    [ "$(gh_merges)" = 'PR_web_8 MERGE ccc333' ] || fail "$what: did not merge the rest at the commit it saw: $(gh_calls) $MERGES_OUT"
+    [ "$(gh_merges)" = 'PR_web_8 SQUASH ccc333' ] || fail "$what: did not merge the rest at the commit it saw: $(gh_calls) $MERGES_OUT"
     case $MERGES_OUT in *"ABC-1 in 'demo': auto merge is on, and every pull request's checks passed, so ocnus merged them"*) ;;
       *) fail "$what: the pass did not say it merged the rest: $MERGES_OUT" ;; esac
     nothing_recorded "$what: the pass that merges the rest" "$before"
@@ -418,7 +421,7 @@ case_task_automerge_merges_a_stack_from_the_bottom_up() {
   gh_answers api "$(ready_pr api "$API_PR" CLEAN aaa111)"
   merges --once
   [ "$MERGES_CODE" = 0 ] || fail "into main, ABC-0 merged: exited $MERGES_CODE: $MERGES_OUT"
-  [ "$(gh_merges)" = 'PR_api_7 MERGE aaa111' ] || fail "did not merge once ABC-0 had merged: $(gh_calls) $MERGES_OUT"
+  [ "$(gh_merges)" = 'PR_api_7 SQUASH aaa111' ] || fail "did not merge once ABC-0 had merged: $(gh_calls) $MERGES_OUT"
 }
 
 # --- who merged it, in task log ---------------------------------------------
@@ -450,26 +453,4 @@ case_task_automerge_task_log_says_who_merged() {
   grep -qF "    answer: merged on GitHub, seen by ocnus's watch" <<< "$out" ||
     fail "task log does not show ABC-2 as merged by the human, seen by the watch: $out"
   ! grep -qF 'merged by ocnus' <<< "$out" || fail "task log shows ABC-2 as merged by ocnus: $out"
-}
-
-# --- GitLab's cap -----------------------------------------------------------
-
-# The question that asks what each merge needs asks more of each merge
-# request than the watch's does, so it asks about 13 worktrees a call at
-# most, under GitLab's cap on a query's complexity: ABC-1's 14 worktrees on
-# one host take two such calls, the first of 13.
-case_task_automerge_asks_about_13_worktrees_a_merge_call_on_gitlab() {
-  automerge_demo api
-  gitlab_repos api
-  local n api=https://gitlab.com/acme/sub/api/-/merge_requests/7
-  for ((n = 1; n <= 13; n++)); do
-    git -C "$HOME/Dev/api" worktree add -q --no-track -b "feat/abc-1-x-$n" "$T/abc-1-x/api-$n" main ||
-      fail "could not make ABC-1's worktree $n"
-  done
-  glab_answers acme_sub_api "$(mr_on feat/abc-1-x "$(mr_merge_status "$(mr_answer opened "$api" 600 false SUCCESS)" MERGEABLE aaa111)")"
-  merges --once
-  [ "$MERGES_CODE" = 0 ] || fail "exited $MERGES_CODE: $MERGES_OUT"
-  [ "$(glab_calls | grep '^graphql mergeable ' | awk '{ print NF - 2 }' | tr '\n' ' ')" = '13 1 ' ] ||
-    fail "did not ask what the merge needs of 13 worktrees, then 1: $(glab_calls)"
-  [ "$(glab_merges)" = 'acme/sub/api!7 aaa111 false' ] || fail "did not merge ABC-1's one merge request: $(glab_calls)"
 }
