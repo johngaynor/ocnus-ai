@@ -1896,6 +1896,45 @@ case_stack_leaves_a_change_below_to_a_working_agent() {
   [ "$(on_origin "$API" "$B2")" = "$(head_of "$W2")" ] || fail "task restack did not push the branch with lease: $out"
 }
 
+# A slice whose pr step waits on its checks, on the branch of a slice below
+# whose pull request is still open, is the stack pass's, as any slice there
+# is, yet the watch asks the human to merge it once every check on its pull
+# request has passed, and not while one runs, as for a card on its default
+# branch. Before LAB-553's fix the stack pass's return left it waiting for
+# ever.
+case_stack_asks_for_the_merge_of_a_slice_once_its_checks_pass() {
+  two_waiting_demo
+  hand ABC-102 'step: pr' 'status: checking' 'summary: Opened the pull request into the slice below.'
+  local head how state rows checks
+  head=$(on_origin "$API" "$B2")
+  for how in running passed; do
+    state=PENDING
+    [ "$how" = running ] || state=SUCCESS
+    if [ "$how" = running ]; then
+      checks=$(check_run 'shard 1' IN_PROGRESS - 300 11 api)
+    else
+      checks=$(check_run 'shard 1' COMPLETED SUCCESS 300 11 api)
+    fi
+    gh_now "$(pr_of "$B1" "$PR1" OPEN)" \
+      "$(pr_on "$B2" "$(pr_base "$B1" "$(pr_with_checks "$(pr_answer OPEN "$PR2" 600 '' "$state")" "$head" "$checks")")")"
+    ANSWERS=()
+    above_answer ABC-102
+    linear_next "${ANSWERS[@]}"
+    merges_pass
+    rows=$(store_q "select step || ' ' || status from handoffs where card = 'ABC-102' order by id desc limit 1")
+    if [ "$how" = running ]; then
+      [ "$rows" = 'pr checking' ] || fail "asked for the merge while a check runs: $rows $MERGES_OUT"
+    else
+      [ "$rows" = 'pr needs-human' ] || fail "did not ask for the merge of the slice once its checks passed: $rows $MERGES_OUT"
+    fi
+  done
+  [ "$(store_q "select question from handoffs where card = 'ABC-102' and status = 'needs-human' order by id desc limit 1")" = \
+    "Merge $PR2. ocnus's watch sees the merge on GitHub and records it; tell me here if you want a change instead." ] ||
+    fail "the question is not sdlc-pr's: $(store_q "select question from handoffs where card = 'ABC-102' order by id desc limit 1")"
+  [ -z "$(sends)" ] || fail "woke the agent to ask for the merge: $(sends)"
+  [ -z "$(retargets)" ] || fail "moved a pull request: $(retargets)"
+}
+
 # A change below that conflicts with a slice's work leaves the worktree as
 # it was, with no rebase under way, and its branch on GitHub too, and wakes
 # its agent once, telling it why and to bring it up to date with `task

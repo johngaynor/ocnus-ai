@@ -1357,6 +1357,40 @@ merges_pulls() {
   done < "$1"
 }
 
+# A card whose pull requests wait on their checks, pr checking: once every
+# check on its open ones has passed, and none is behind its default branch,
+# whose checks run again once it is brought up to date, the human is asked to
+# merge them (merges_ask), while its agent is not at work. Once one has shown
+# no check for MERGES_NO_CHECKS seconds, and every other has passed, its agent
+# is woken to say that the whole suite was not run on it, then ask the human
+# itself (merges_bare_wake). It fails, doing nothing more, for a card whose
+# latest hand-off is not pr checking, or whose open pull requests are not all
+# waiting on their checks alone, and forgets the note of a pull request with
+# no check for one that is no longer pr checking.
+#   merges_checking <space> <card> <the pass's scratch folder> <woke file> <update file>
+merges_checking() {
+  local space=$1 card=$2 scratch=$3 woke=$4 update=$5 low
+  merges_latest "$space" "$card"
+  if [ "${MERGES_LATEST#* }" != 'pr checking' ]; then
+    rm -f "$ENT_HOME/merges/$space/$card.bare"
+    return 1
+  fi
+  [ "$CHECK_OPEN" -gt 0 ] && [ "$CHECK_FAILED" = 0 ] && [ "$CHECK_BEHIND" = 0 ] && [ ! -s "$update" ] || return 1
+  merges_gate "$space" "$card" "$scratch/check" "$scratch/checks"
+  case $MERGES_GATE in
+    ask)
+      [ "$AGENTS_ON" = 1 ] || return 0
+      low=$(printf '%s' "$card" | tr '[:upper:]' '[:lower:]')
+      card_seen "$card" "$low" pr
+      case $AGENT_SEEN in
+        closed | none | idle | done) merges_ask "$space" "$card" "${MERGES_LATEST%% *}" "$MERGES_OPEN" || true ;;
+      esac
+      ;;
+    bare) merges_bare_wake "$space" "$card" "$woke" ;;
+  esac
+  return 0
+}
+
 # One card's turn in a pass, once GitHub has been asked about every card:
 # record its merge when every pull request has merged and its agent is not
 # busy, wake its agent when one is closed or in conflict, or when the checks
@@ -1400,10 +1434,16 @@ merges_check() {
   # its pull requests into the default branch, or wakes its agent to, so a
   # conflict that comes of the old base wakes it no more than once. One still
   # on the slice below's branch is the stack pass's too, for a conflict that
-  # comes of a change below.
+  # comes of a change below. Such a card's wait for its checks is still this
+  # pass's, while none of its pull requests is in conflict and no check
+  # failed (merges_checking).
   if [ "$CHECK_OPEN" -gt 0 ] || [ "$CHECK_CONFLICT" -gt 0 ]; then
     stack_move "$space" "$dir" "$card" "$pulls"
-    [ "$STACK_TOOK" = 0 ] || [ "$CHECK_CLOSED" -gt 0 ] || return 0
+    if [ "$STACK_TOOK" = 1 ] && [ "$CHECK_CLOSED" = 0 ]; then
+      [ "$CHECK_CONFLICT" = 0 ] || return 0
+      merges_checking "$space" "$card" "$scratch" "$woke" "$update" || true
+      return 0
+    fi
   fi
   if [ "$CHECK_CLOSED" -gt 0 ] || [ "$CHECK_CONFLICT" -gt 0 ]; then
     merge_wake_agent "$space" "$card" "$scratch/check" "$woke" || true
@@ -1421,33 +1461,8 @@ merges_check() {
     behind_pass "$space" "$dir" "$card" "$pulls" "$behind"
     merges_saw "$scratch/check" "$behind" "$update" "$scratch/checks"
   fi
-  # A card whose pull requests wait on their checks, pr checking: once every
-  # check on its open ones has passed, and none is behind its default
-  # branch, whose checks run again once it is brought up to date, the human
-  # is asked to merge them (merges_ask), while its agent is not at work.
-  # Once one has shown no check for MERGES_NO_CHECKS seconds, and every
-  # other has passed, its agent is woken to say that the whole suite was not
-  # run on it, then ask the human itself (merges_bare_wake).
-  merges_latest "$space" "$card"
-  if [ "${MERGES_LATEST#* }" = 'pr checking' ]; then
-    if [ "$CHECK_OPEN" -gt 0 ] && [ "$CHECK_FAILED" = 0 ] && [ "$CHECK_BEHIND" = 0 ] && [ ! -s "$update" ]; then
-      merges_gate "$space" "$card" "$scratch/check" "$scratch/checks"
-      case $MERGES_GATE in
-        ask)
-          [ "$AGENTS_ON" = 1 ] || return 0
-          low=$(printf '%s' "$card" | tr '[:upper:]' '[:lower:]')
-          card_seen "$card" "$low" pr
-          case $AGENT_SEEN in
-            closed | none | idle | done) merges_ask "$space" "$card" "${MERGES_LATEST%% *}" "$MERGES_OPEN" || true ;;
-          esac
-          ;;
-        bare) merges_bare_wake "$space" "$card" "$woke" ;;
-      esac
-      return 0
-    fi
-  else
-    rm -f "$ENT_HOME/merges/$space/$card.bare"
-  fi
+  # A card whose pull requests wait on their checks is done with here.
+  ! merges_checking "$space" "$card" "$scratch" "$woke" "$update" || return 0
   [ "$CHECK_OPEN" = 0 ] && [ "$CHECK_CLOSED" = 0 ] && [ "$CHECK_CONFLICT" = 0 ] &&
     [ "$CHECK_FAILED" = 0 ] && [ "$CHECK_BELOW" = 0 ] && [ "$CHECK_MERGED" -gt 0 ] || return 0
   # Who is in the task's tab, read once the pull requests have merged.

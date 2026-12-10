@@ -21,27 +21,35 @@ both_merged() {
 # closed, the agent has exited, leaving its shell in the tab, or its turn has
 # ended. With the Herdr app closed or open, a pass of ocnus's watch
 # records the merge, as the human's answer and then the merge, and moves the
-# card to Done. Before `task merges` there was nothing to record it, and the
-# card stayed waiting on the human.
+# card to Done, whether the pr step waits on its merge question or on the
+# checks of its pull requests, pr checking, as when the human merged them
+# before the watch asked. The answer is timed as the wait it ends. Before
+# `task merges` there was nothing to record it, and the card stayed waiting
+# on the human, and before LAB-553 only pr needs-human was watched.
 case_task_merges_records_a_merge_no_agent_watches() {
   merges_demo api web
-  local agent herdr
-  for agent in closed exited idle; do
-    rm -f "$TMP/hc-ls.json" "$TMP"/hc-get-t1.json
-    herdr_tabs 1:t5
-    case $agent in
-      exited) core_terminals abc-1-x:t1; hc_term t1 none '' shell; herdr_tabs abc-1-x:t1 ;;
-      idle) core_terminals abc-1-x:t1; hc_term t1 idle; herdr_tabs abc-1-x:t1 ;;
-    esac
-    for herdr in stopped running; do
-      merges_reset
-      herdr_as "$herdr"
-      both_merged
-      merges --once
-      [ "$MERGES_CODE" = 0 ] || fail "agent $agent, Herdr $herdr: exited $MERGES_CODE: $MERGES_OUT"
-      merge_recorded_once "agent $agent, Herdr $herdr"
-      grep -qx 'pr answered  pr done merged ' <<<"$(abc1_rows | tail -n 2 | tr '\n' ' ')" ||
-        fail "agent $agent, Herdr $herdr: did not record the answer, then the merge: $(abc1_rows)"
+  local wait waited agent herdr
+  for wait in needs-human checking; do
+    waited=''
+    [ "$wait" = needs-human ] || waited=' for its checks'
+    for agent in closed exited idle; do
+      rm -f "$TMP/hc-ls.json" "$TMP"/hc-get-t1.json
+      herdr_tabs 1:t5
+      case $agent in
+        exited) core_terminals abc-1-x:t1; hc_term t1 none '' shell; herdr_tabs abc-1-x:t1 ;;
+        idle) core_terminals abc-1-x:t1; hc_term t1 idle; herdr_tabs abc-1-x:t1 ;;
+      esac
+      for herdr in stopped running; do
+        merges_reset
+        if [ "$wait" = checking ]; then abc1_checking; checking_back; fi
+        herdr_as "$herdr"
+        both_merged
+        merges --once
+        [ "$MERGES_CODE" = 0 ] || fail "pr $wait, agent $agent, Herdr $herdr: exited $MERGES_CODE: $MERGES_OUT"
+        merge_recorded_once "pr $wait, agent $agent, Herdr $herdr" "$waited"
+        grep -qx "pr $wait  pr answered  pr done merged " <<<"$(abc1_rows | tail -n 3 | tr '\n' ' ')" ||
+          fail "pr $wait, agent $agent, Herdr $herdr: did not record the answer, then the merge: $(abc1_rows)"
+      done
     done
   done
   # What it recorded, as the agent would: the answer, then the merge with
@@ -51,31 +59,6 @@ case_task_merges_records_a_merge_no_agent_watches() {
   case $(store_q "select summary from handoffs where card = 'ABC-1' and next = 'merged'") in
     *"$API_PR"*"$WEB_PR"*) ;;
     *) fail "the merge does not name each pull request: $(store_q "select summary from handoffs where next = 'merged'")" ;;
-  esac
-}
-
-# The pull requests of a card that waits on their checks, pr checking,
-# merge, as when the human merged them before the watch asked: a pass
-# records the merge as for a card that waits on its merge question, the
-# human's answer, then the merge, and the card moves to Done. The answer is
-# timed as the wait for the checks it ends. Before this change only pr
-# needs-human was watched, so such a card was never recorded as merged.
-case_task_merges_records_the_merge_of_a_card_waiting_on_its_checks() {
-  merges_demo api web
-  abc1_checking
-  herdr_as stopped
-  both_merged
-  merges --once
-  [ "$MERGES_CODE" = 0 ] || fail "exited $MERGES_CODE: $MERGES_OUT"
-  grep -qx 'pr checking  pr answered  pr done merged ' <<<"$(abc1_rows | tail -n 3 | tr '\n' ' ')" ||
-    fail "did not record the answer, then the merge, after the wait for the checks: $(abc1_rows)"
-  local out
-  out=$("$E" task log demo ABC-1 2>&1)
-  grep -Eq '  pr +answered +waited 10m [0-9]{2}s for its checks$' <<<"$out" ||
-    fail "the card's log does not time the answer as the wait for the checks: $out"
-  case $(changes_sent) in
-    *'"id":"id-ABC-1"'*'"stateId":"s-done"'*) ;;
-    *) fail "did not move the card to Done: $(changes_sent)" ;;
   esac
 }
 

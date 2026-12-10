@@ -667,11 +667,6 @@ both_pass() {
   merges --once
   [ "$MERGES_CODE" = 0 ] || fail "on $forge, with api $2 and web $3, exited $MERGES_CODE: $MERGES_OUT"
 }
-# Put ABC-1's rows back to its wait for the checks (abc1_checking).
-checking_back() {
-  store_q "delete from handoffs where card = 'ABC-1' and id > (select max(id) from handoffs
-    where card = 'ABC-1' and step = 'pr' and status = 'checking');" >/dev/null
-}
 
 # A card whose pr step waits for the checks of its pull requests, pr
 # checking, is asked about only once every check on each of them has passed,
