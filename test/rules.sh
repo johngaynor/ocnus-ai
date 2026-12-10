@@ -31,9 +31,10 @@ env_file() {
   mkdir -p "$HOME/.config/ocnus"
   echo 'LINEAR_API_KEY=lin_api_secret' > "$HOME/.config/ocnus/.env"
 }
-# What the reasons say: that the human merges, and that the env file is not
-# for agents to read.
+# What the reasons say: that the human merges, that an agent never runs a
+# check again, and that the env file is not for agents to read.
 HUMAN_MERGES='the human merges'
+NOT_AGAIN="never runs a pull request's check again"
 NOT_TO_READ='not for agents to read'
 
 # Merging a pull request is denied, with gh pr merge in any form the shell
@@ -157,7 +158,8 @@ EOF
 
 # Calls that only come near the GitLab rules run: reading a merge request,
 # opening one, reading one, asking whether it merged or changing its title
-# with glab api, a note that names mergeRequestAccept, a plain push, a push
+# with glab api, a note that names mergeRequestAccept, reading a pipeline,
+# its jobs and its log, a plain push, a push
 # with any other push option or with the words after --, and a search for
 # the words.
 case_rules_let_gitlab_near_misses_run() {
@@ -180,6 +182,16 @@ glab api -X PUT projects/7/merge_requests/12// -f title=x
 glab api -X POST projects/:id/merge_requests/12/notes -f body=mergeRequestAccept
 glab api projects/:id/merge_requests/12/merge_ref
 glab api graphql -f query='query { project(fullPath: "g/p") { mergeRequest(iid: "12") { state } } }'
+glab ci view
+glab ci trace 12
+glab ci status
+glab ci list
+glab api projects/7/jobs/12/retry
+glab api -X GET projects/7/pipelines/9/retry
+glab api projects/7/pipelines
+glab api projects/7/pipeline
+glab api graphql -f query='query { project(fullPath: "g/p") { pipeline(iid: "9") { status } } }'
+grep -rn 'glab ci retry' skills
 git push
 git push -u origin feat/lab-1-x
 git push -o merge_request.create -o merge_request.target=main
@@ -191,6 +203,62 @@ git push origin -- -o merge_request.auto_merge
 git log --grep merge_request.auto_merge
 git commit -m 'never git push -o merge_request.auto_merge'
 grep -rn 'glab mr merge' skills
+EOF
+}
+
+# Running a pull request's check again is denied, on GitHub and on GitLab:
+# gh run rerun and glab ci retry or run with any flags and in any form the
+# shell runs them, gh api and glab api on a path that runs a check or a
+# pipeline again, by any method but GET, and GraphQL's mutations that do.
+case_rules_deny_running_a_check_again() {
+  env_file
+  local c
+  while IFS= read -r c; do
+    rules_on_bash "$c"
+    denied_saying "$NOT_AGAIN" "$c"
+  done <<'EOF'
+gh run rerun 123
+gh run rerun 123 --failed
+gh run rerun --job 456
+gh run rerun -dj 456
+gh -R o/r run rerun 123
+gh run -R o/r rerun 123 --failed
+cd api && gh run rerun 123
+env GH_REPO=o/r gh run rerun 1
+bash -c 'gh run rerun 1 --failed'
+eval "gh run rerun 1"
+echo "$(gh run rerun 1)"
+/opt/homebrew/bin/gh run rerun 1
+gh api -X POST repos/o/r/actions/runs/1/rerun
+gh api -XPOST repos/o/r/actions/runs/1/rerun-failed-jobs
+gh api -iXPOST /repos/o/r/actions/runs/1/rerun
+gh api --method=POST repos/o/r/actions/jobs/2/rerun
+gh api repos/o/r/actions/jobs/2/rerun -F enable_debug_logging=true
+gh api -X POST repos/o/r/check-suites/3/rerequest
+gh api -X POST repos/o/r/check-runs/4/rerequest
+gh api graphql -f query='mutation { rerequestCheckSuite(input: {repositoryId: "R_1", checkSuiteId: "CS_1"}) { clientMutationId } }'
+glab ci retry 12
+glab ci retry
+glab ci run
+glab ci run -b main --variables X:1
+glab ci create -b main
+glab pipeline retry 12
+glab pipe run
+glab -R g/p ci retry 12
+glab ci -R g/p run
+cd web && glab ci retry 12
+bash -c 'glab ci run'
+glab api -X POST projects/:id/jobs/12/retry
+glab api -XPOST projects/7/pipelines/9/retry
+glab api --method=POST 'projects/g%2Fp/pipelines/9/retry'
+glab api -X POST projects/7//jobs/12/retry/
+glab api -X POST projects/7/jobs/12/retry.json
+glab api projects/7/pipeline -f ref=main
+glab api -X POST 'projects/7/pipeline?ref=main'
+glab api -X POST https://gitlab.com/api/v4/projects/7/pipeline
+glab api projects/7/trigger/pipeline -f ref=main -f token=x
+glab api graphql -f query='mutation { pipelineRetry(input: {id: "gid://gitlab/Ci::Pipeline/9"}) { errors } }'
+glab api graphql -f query='mutation { jobRetry(input: {id: "gid://gitlab/Ci::Build/12"}) { errors } }'
 EOF
 }
 
@@ -236,8 +304,8 @@ case_rules_guard_the_env_file_ocnus_home_names() {
 }
 
 # Calls that only come near the rules run: reading a pull request, opening
-# one, asking whether one merged, turning auto-merge off, searching for the
-# words, a commit or a hand-off whose here-document names them, ocnus's own
+# one, asking whether one merged, turning auto-merge off, reading a check's
+# runs and jobs, searching for the words, a commit or a hand-off whose here-document names them, ocnus's own
 # commands, a Read of another file, and input that is not JSON.
 case_rules_let_near_misses_run() {
   env_file
@@ -251,7 +319,16 @@ gh pr create --fill
 gh api repos/o/r/pulls/12
 gh api repos/o/r/pulls/12/merge
 gh repo edit --enable-auto-merge=false
+gh run view 123
+gh run view 123 --log-failed
+gh run list --workflow tests.yml
+gh run watch 123
+gh api repos/o/r/actions/runs/1/rerun
+gh api -X GET repos/o/r/actions/runs/1/rerun-failed-jobs
+gh api repos/o/r/actions/runs/1/jobs
+gh api repos/o/r/check-suites/3
 grep -rn 'gh pr merge' skills
+grep -rn 'gh run rerun' guide
 grep -rn '~/.config/ocnus/.env' cli
 ocnus linear read ABC-1
 echo done # gh pr merge 12
