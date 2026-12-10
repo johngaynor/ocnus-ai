@@ -51,9 +51,10 @@ const SPINNER = "mods/workspace-chrome/spinner.svg";
 // draw instead, with three spaces. The first has an open group, a closed
 // one, an empty one, a card being started, a card whose tab is open, whose
 // agent is waiting on a permission prompt, one whose agent waits on a
-// subagent it runs in the background, which has no mark, and three whose
+// subagent it runs in the background, which has no mark, three whose
 // pull requests wait on the human with their tabs closed: one closed without
-// merging, one in conflict, and one that nothing is watching. The second has
+// merging, one in conflict, and one that nothing is watching, and one whose
+// pull request's checks are still running, which has no mark either. The second has
 // a card of its own, and the third's cards cannot be listed.
 const SAMPLE = {
   dashboard: true,
@@ -75,6 +76,7 @@ const SAMPLE = {
         { id: "ABC-5", title: "A card whose pull request was closed", url: "" },
         { id: "ABC-6", title: "A card whose pull request is in conflict", url: "" },
         { id: "ABC-7", title: "A card whose pull requests nothing is watching", url: "" },
+        { id: "ABC-9", title: "A card whose checks are running", url: "" },
       ] },
     ],
   }, {
@@ -100,12 +102,15 @@ const SAMPLE_AGENTS = new Map([
     pulls: ["https://github.com/acme/api/pull/8", "https://github.com/acme/web/pull/3"] }],
   ["sample/ABC-7", { state: "unwatched", kind: null, tab: null, label: "nothing watching its pull requests: ocnus's watch not running", for: "40m 05s", seconds: 2405, pulls: [] }],
   ["sample/ABC-8", { state: "delegating", kind: null, tab: "abc-8-a-card", label: "running ocnus-defects", for: "3m 00s", seconds: 180, pulls: [] }],
+  ["sample/ABC-9", { state: "checking", kind: null, tab: null, label: "acme/api#9: checks running", for: "4m 30s", seconds: 270,
+    pulls: ["https://github.com/acme/api/pull/9"] }],
 ]);
 
 // Whether what `task log` says about a card's agent marks it: any state
 // but delegating, an agent that waits on subagents it runs in the
-// background, which is working.
-const stuck = (agent) => Boolean(agent) && agent.state !== "delegating";
+// background, which is working, and checking, a pull request whose checks
+// are still running, which is no stall.
+const stuck = (agent) => Boolean(agent) && agent.state !== "delegating" && agent.state !== "checking";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -449,7 +454,8 @@ export default class Cards extends View {
 
   // On the sidebar's rail: the card's number, in the colour of the mark when
   // its agent is stuck or has stopped, but not when it waits on subagents
-  // it runs in the background (delegating), with what `task log` says in its
+  // it runs in the background (delegating) or its checks still run
+  // (checking), with what `task log` says in its
   // tooltip. A click does what its button would.
   compact(space, card, open, starting, agent, t) {
     const on = Boolean(open?.space.active && open.tab.active);
