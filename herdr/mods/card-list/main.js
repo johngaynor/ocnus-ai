@@ -7,7 +7,10 @@
 // Linear lists every open card of the space's teams under its parent card.
 // Machines lists the same cards under the machine that holds each, as `task
 // ls` gives each card's holder, with the cards no machine holds apart, under
-// No machine, as machines.js puts them.
+// No machine, as machines.js puts them. Each machine's row, and No machine's,
+// has its count of cards in brackets after its name, as `mac-a (3)`, and No
+// machine shows whenever a card is listed, as `No machine (0)` when a
+// machine holds every one.
 //
 // Which ocnus space a Herdr space is, which cards are open and how each one
 // stands are the ocnus command's to say. `ocnus space ls --json` names the
@@ -81,7 +84,7 @@ import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { exec, spaces, panes, terminals, notify, theme, window, checking, appHome, shared, setShared, run, layout } from "herdr";
 import { idOrder, agentOrder } from "./order.js";
 import { narrowAgents, narrowLinear } from "./search.js";
-import { machineRows, machineCount } from "./machines.js";
+import { machineRows, machineCount, holderOf } from "./machines.js";
 import { commands, opened } from "./show.js";
 
 // How often to see whether another space is showing, or Herdr's tabs in it
@@ -156,8 +159,8 @@ const colors = (t) => ({ stuck: t.ansi1, "needs-human": t.ansi3, ready: t.ansi2,
 // ABC-17 built on ABC-12 and that on ABC-9, ABC-15, built on a card that is
 // not running, whose agent is out of date, ABC-31, whose agent can't be
 // read, and ABC-23, parked, which is not running and has a row, ABC-16,
-// parked too, whose pr step waits for the pull request of ABC-15, the slice
-// below, ABC-30, on research, the first step, and ABC-32, Delegating,
+// parked too, whose pr step waits for the pull requests of ABC-15, the slice
+// below, in one repo and ABC-12 in another, ABC-30, on research, the first step, and ABC-32, Delegating,
 // whose agent's label is on the line under its title. The cards
 // give a card being started, a held card in Todo and one in Backlog, which
 // is not approved yet, an approved card in grey, one a team's map keeps in
@@ -172,7 +175,9 @@ const colors = (t) => ({ stuck: t.ansi1, "needs-human": t.ansi3, ready: t.ansi2,
 // alone, after the lines, since in a row they would have every other Pick up
 // and Take wait. Machines has the same cards under mac-a, this machine, then
 // mac-b and mac-c, and the rest, ABC-26, which mac-b released, among them,
-// under No machine.
+// under No machine, each name with its count. Then Machines again, of only
+// the cards a machine holds, which draws No machine (0) with no card under
+// it.
 const SAMPLE_STEPS = ["research", "define", "plan", "breakdown", "start", "refresh", "build", "review", "pr"];
 const SAMPLE_LOG = {
   steps: SAMPLE_STEPS,
@@ -197,7 +202,7 @@ const SAMPLE_LOG = {
     { card: "ABC-23", stand: "review", running: false, parked: true, word: "Asking", mark: "needs-human", need: 1,
       for: "2h 10m", agent: null, tokens: { total: 2300000, short: "2.3M" }, close: false, closing: false },
     { card: "ABC-16", stand: "pr", running: false, parked: true, below: "ABC-15", word: "Waiting", mark: "working", need: 3,
-      waits: "ABC-15", for: "12m 20s", agent: null, tokens: { total: 1500000, short: "1.5M" }, close: false, closing: false },
+      waits: "ABC-15's pull request in api and ABC-12's in web", for: "12m 20s", agent: null, tokens: { total: 1500000, short: "1.5M" }, close: false, closing: false },
     { card: "ABC-32", stand: "review", running: true, word: "Delegating", mark: "working", need: 3, for: "25m 10s",
       label: "running ocnus-defects", agent: { state: "delegating", label: "running ocnus-defects", for: "3m 00s" },
       tokens: { total: 1100000, short: "1.1M" } },
@@ -405,16 +410,17 @@ function parentLine(k) {
 // the label the log gives it to show under its title, as "running
 // ocnus-defects" for a Delegating card, whose time is the row's, and its
 // steps, word, time and tokens, as the log gives them, and for a card whose
-// pr step waits for the pull request of the slice below, Waiting, the slice
-// the log says it waits on, as `waiting on ABC-15's pull request` under its
-// title. `k` is the card as `task ls` lists it, or null. A parked card's row
+// pr step waits for the pull request of the slice below, Waiting, the pull
+// requests the log says it waits on, as `waiting on ABC-15's pull request`,
+// or `waiting on ABC-15's pull request in api and ABC-12's in web` where its
+// repos sit on different slices, under its title. `k` is the card as `task ls` lists it, or null. A parked card's row
 // resumes it before it opens it (openRow).
 function runningRow(c, k, steps, withParent) {
   return {
     id: c.card, title: k?.title ?? "", parent: withParent && k ? parentLine(k) : null, outdated: c.outdated === true,
     unread: typeof c.unread === "string" ? c.unread : null,
     label: typeof c.label === "string" && c.label ? c.label : null,
-    waiting: typeof c.waits === "string" && c.waits ? `waiting on ${c.waits}'s pull request` : null,
+    waiting: typeof c.waits === "string" && c.waits ? `waiting on ${c.waits}` : null,
     steps, at: steps.indexOf(c.stand), box: c.mark ?? null, tip: c.stand ?? "",
     word: c.word ?? "", tone: c.mark ?? null,
     time: c.agent?.for ?? c.for ?? "", tok: tokens(c), opens: true, resumes: c.parked === true,
@@ -563,8 +569,9 @@ function linearRows(cards, log, me) {
 
 // Machines' rows of the open cards `cards`, as `task ls` lists them, each
 // with its space on the Dashboard: a head for each machine that holds a
-// card, followed by the cards it holds, then the cards no machine holds,
-// under No machine, as machines.js gives them. Each card's row is the one
+// card, with its count, followed by the cards it holds, then No machine,
+// with its count, and the cards no machine holds, as machines.js gives them,
+// whenever any card is listed. Each card's row is the one
 // Linear draws it with (linearRow), with no place under its parent, and
 // with its space, when it has one, which row() draws before its ID. `logFor`
 // gives the log of a card's space, and `me` is this machine's name, as `task
@@ -602,7 +609,9 @@ function openCards(got) {
 // toggle shows: how many cards are running, how many are open in Linear,
 // and how many machines hold an open card in Machines, without No machine,
 // as machines.js counts them, or null when they are not known. Machines
-// stands as Linear does, with the same line when Linear has one.
+// stands as Linear does, with the same line when Linear has one, so No
+// machine shows only where Machines has rows: never where the cards could
+// not be read, nor where no card is open.
 function shape(folder, found, got, log) {
   const line = (text, error = false) => ({ line: text, error });
   const counts = { agents: null, linear: null, machines: null };
@@ -1313,7 +1322,7 @@ export default class CardList extends View {
   // says what the human can do, or the label the log gives the card, as
   // `running ocnus-defects` for a Delegating card, then `out of date: ocnus
   // task restart <space> <card>` when its card's agent is out of date, then
-  // whose pull request it waits on, as `waiting on ABC-15's pull request`,
+  // the pull requests it waits on, as `waiting on ABC-15's pull request`,
   // then the card it is built on when its row is not under that card's, as
   // `on ABC-9`, then the line about its parent. Only a running or parked
   // card's row has a click, which opens its agent, a parked card's once it
@@ -1375,16 +1384,19 @@ export default class CardList extends View {
         .child(div().text_color(t.dim).child(`· ${r.merged}`)));
   }
 
-  // A machine's head row in Machines: its name, `this machine` when it is
-  // this one, and how many cards it holds. It has no click. It has the
-  // border of a row that matches the search when it does.
+  // A machine's head row in Machines, and No machine's: its name, then how
+  // many cards it holds in brackets right after it, as `mac-a (3)`, in the
+  // name's size, colour and weight, and kept whole when a long name is cut
+  // short, then `this machine` at the row's end when it is this one. It has
+  // no click. It has the border of a row that matches the search when it
+  // does.
   machineHead(r, key, t) {
     return h_flex().id(key).flex_none().min_h(32).mt(6).px(10).gap(10).items_center().rounded(8)
       .when(Boolean(r.hit), (el) => el.border_1().border_color(t.accent))
-      .child(div().flex_1().min_w(0).truncate().font_semibold().text_color(t.foreground).child(r.title))
-      .child(h_flex().flex_none().gap(6).items_center().text_size(11.5)
-        .when(Boolean(r.word), (el) => el.child(div().text_color(t.accent).child(r.word)))
-        .child(div().text_color(t.dim).child(r.holds)));
+      .child(h_flex().flex_1().min_w(0).gap(4).items_center().font_semibold().text_color(t.foreground)
+        .child(div().min_w(0).truncate().child(r.title))
+        .child(div().flex_none().child(`(${r.count})`)))
+      .when(Boolean(r.word), (el) => el.child(div().flex_none().text_size(11.5).text_color(t.accent).child(r.word)));
   }
 
   // A view's rows, of the space `space`, or of each row's own space where it
@@ -1392,11 +1404,14 @@ export default class CardList extends View {
   // buttons. `view` and the space make each row's id its own, `opened` is
   // the card whose agent is open, which only a row of `space` can be, and
   // `starting` the card being started. A row of Linear or Machines has room
-  // for Pick up, Take and what a card waits on.
+  // for Pick up, Take and what a card waits on. A loose row with a count,
+  // Machines' No machine, is drawn as a machine's row is, and one without,
+  // Linear's No parent card, as a smaller, dim line.
   items(rows, view, space, opened, starting, t) {
     const open = (id) => opened?.space === space && opened?.card === id;
     return rows.map((r) => {
       if (r.note) return this.line({ line: r.note, error: r.error }, t);
+      if (r.loose && r.count !== undefined) return this.machineHead(r, `${view}-none-${space}`, t);
       if (r.loose) return div().flex_none().px(10).pt(14).pb(4).text_size(11.5).text_color(t.dim).child(r.text);
       if (r.machine) return this.machineHead(r, `${view}-head-${space}-${r.machine}`, t);
       if (r.head) return this.head(r, `${view}-head-${space}-${r.id}`, space, open(r.id), t);
@@ -1429,6 +1444,10 @@ export default class CardList extends View {
       .children(items);
     if (checking()) {
       const s = shape("sample", { space: "sample" }, SAMPLE_CARDS, SAMPLE_LOG);
+      // The sample's cards that a machine holds, alone, so that Machines
+      // draws No machine (0).
+      const held = shape("sample", { space: "sample" }, { ...SAMPLE_CARDS, statuses: SAMPLE_CARDS.statuses
+        .map((st) => ({ ...st, cards: st.cards.filter((k) => holderOf(k) !== null) })) }, SAMPLE_LOG);
       const b = board(SAMPLE_BOARD, SAMPLE_ALL_CARDS, SAMPLE_ALL_LOG);
       // Searched, the sample's views under the space found, and the
       // Dashboard's spaces each under its name and found, so that no row's
@@ -1449,6 +1468,7 @@ export default class CardList extends View {
           ...this.items(s.agents.rows, "agents", "sample", SAMPLE_OPEN, SAMPLE_STARTING, t),
           ...this.items(s.linear.rows, "linear", "sample", SAMPLE_OPEN, SAMPLE_STARTING, t),
           ...byMachine(s.machines.rows, "sample by machine", ""),
+          ...byMachine(held.machines.rows, "held by machine", ""),
           ...SAMPLE_LINES.map((v) => this.line(v, t)),
           ...SAMPLE_PICKS.map((r) => this.pickButton("picking", r, t, true)),
           ...this.parts(b.agents, "agents", SAMPLE_STARTING, t),

@@ -175,8 +175,24 @@ merges_pass() {
 
 # ABC-101 started, with a commit of its own, past its review step, its
 # branch pushed and its pull request open, checks pending; then a pass of the
-# watch that starts ABC-102 on it, with Linear's answers for both.
+# watch that starts ABC-102 on it, with Linear's answers for both. It takes
+# 6 s or so, and over 40 cases start from it, so in a run it is built once,
+# by stacked_once, and each case starts from a copy of that (stacked_copy).
+# A case with no run's folder, as run.sh --case alone, builds it itself, as
+# does one whose run could not build it.
 stacked_demo() {
+  local run=${TMP%/*} built=''
+  case ${run##*/}/${TMP##*/} in
+    ocnus-test-run.?*/case.?*) ! stacked_once "$run" || IFS= read -r built < "$run/stacked" || built='' ;;
+  esac
+  if [ -z "$built" ] || [ "${#built}" != "${#TMP}" ]; then
+    stacked_build
+  else
+    stacked_copy "$built" "$run/stacked.vars" || fail "could not copy the run's stacked demo from $built"
+  fi
+}
+# Build what stacked_demo gives a case, in the case's own folder.
+stacked_build() {
   stack_demo
   start_slice ABC-101 'First slice'
   commit_in "$W1" one.txt
@@ -189,6 +205,88 @@ stacked_demo() {
   start_answers ABC-102 'Second slice' "$(slice_below ABC-101)"
   linear_next "${ANSWERS[@]}"
   merges_pass
+}
+# stacked_once <run's folder>: make sure the run has its one build of
+# stacked_demo, and succeed once it has. The first case of the run to get
+# here builds it, under the lock folder stacked.lock, which mkdir makes for
+# one case alone, and the others wait until it is there. It is built in a
+# subshell, set up as a case of its own is, in a folder of the run's made as
+# each case's is, case.XXXXXX, so that its path is as long as each case's.
+# Then the folder's path goes in <folder>/stacked, and the shell variables
+# the build set, which each copy sets too, in <folder>/stacked.vars. What the
+# build printed goes in <folder>/stacked.out. Fails, and the case builds it
+# itself, when the build fails, or the case building it has gone without
+# building it.
+stacked_once() {
+  local d=$1/stacked pid=''
+  [ -f "$d" ] && return 0
+  if mkdir "$d.lock" 2>/dev/null; then
+    echo "$$" > "$d.lock/pid"
+    if (
+      failures=0
+      OCNUS_TEST_RUN_DIR=$1
+      setup
+      stacked_build
+      [ "$failures" = 0 ] && stacked_vars > "$d.vars" && printf '%s\n' "$TMP" > "$d.tmp"
+    ) > "$d.out" 2>&1 && mv "$d.tmp" "$d"; then
+      return 0
+    fi
+    : > "$d.failed"
+    return 1
+  fi
+  until [ -f "$d" ]; do
+    [ ! -e "$d.failed" ] || return 1
+    [ ! -f "$d.lock/pid" ] || IFS= read -r pid < "$d.lock/pid" || pid=''
+    if [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null && [ ! -f "$d" ]; then return 1; fi
+    /bin/sleep 0.05
+  done
+}
+# The shell variables stacked_build sets, as lines that set them again.
+stacked_vars() {
+  local v
+  for v in API T B1 B2 B3 W1 W2 W3 MERGES_OUT MERGES_CODE; do printf '%s=%q\n' "$v" "${!v}"; done
+  printf 'ANSWERS=('
+  printf '%q ' ${ANSWERS[@]+"${ANSWERS[@]}"}
+  printf ')\n'
+}
+# stacked_copy <the build's folder> <its variables>: give the case what
+# stacked_build left in the folder, and the shell variables it set, with the
+# folder's path in them made the case's own. The worktrees' git files, the
+# origin's url.<path>.insteadOf, the stand-ins and their logs, Herdr's and
+# Claude Code's links and the hand-off store all hold it. The repo is the
+# case's own, which setup made as it made the build's, so it is not copied.
+stacked_copy() {
+  local from=$1 name f
+  for name in $(ls -A "$from"); do
+    [ "$name" != repo ] || continue
+    rm -rf "${TMP:?}/$name" && cp -pR "$from/$name" "$TMP/$name" || return 1
+    # Links first, whose targets grep does not read.
+    while IFS= read -r f; do
+      [ -n "$f" ] || continue
+      case $(readlink "$f") in "$from"/*) ln -sfn "$TMP$(readlink "$f" | cut -c"$((${#from} + 1))"-)" "$f" || return 1 ;; esac
+    done <<< "$(find "$TMP/$name" -type l)"
+    while IFS= read -r f; do
+      [ -n "$f" ] || continue
+      if [ "$(head -c 15 "$f")" = 'SQLite format 3' ]; then
+        stacked_store "$f" "$from" "$TMP" || return 1
+      else
+        OLD=$from NEW=$TMP perl -0777 -pi -e 's/\Q$ENV{OLD}\E/$ENV{NEW}/g' "$f" || return 1
+      fi
+    done <<< "$(grep -rlF -- "$from" "$TMP/$name" || true)"
+  done
+  eval "$(OLD=$from NEW=$TMP perl -pe 's/\Q$ENV{OLD}\E/$ENV{NEW}/g' "$2")" || return 1
+  export LINEAR_API_KEY=$KEY
+  # The watch's catch-up ran just now, as the build left it.
+  ready_ran 0
+}
+# stacked_store <the store> <old> <new>: put <new> in place of <old> in each
+# value of each table of the SQLite file, as in the paths of tasks and
+# worktrees.
+stacked_store() {
+  local sql old=${2//\'/\'\'} new=${3//\'/\'\'}
+  sql=$(sqlite3 "$1" "select 'update \"' || m.name || '\" set \"' || p.name || '\" = replace(\"' || p.name || '\", ''$old'', ''$new'')
+    where instr(\"' || p.name || '\", ''$old'');' from sqlite_master m, pragma_table_info(m.name) p where m.type = 'table'") &&
+    sqlite3 "$1" "$sql"
 }
 
 # --- a stack handed over whole ----------------------------------------------
@@ -219,8 +317,7 @@ slice_at() {
 # and up, the bottom first, and slices as high as each other in the order of
 # their IDs. A slice that has merged links nothing, so two stacks that met
 # at it are two, and one handed over is no part of the stack here. A card in
-# no stack, or one that has ended, is a stack of one. stack_said says why a
-# slice is in one, and fails for a card in none.
+# no stack, or one that has ended, is a stack of one.
 case_stack_group_lists_the_slices_bottom_first() {
   stack_demo
   local out
@@ -241,11 +338,6 @@ case_stack_group_lists_the_slices_bottom_first() {
   [ "$(lib_call stack_group demo ABC-99 2>&1)" = ABC-99 ] || fail "ABC-99 is in a stack with more than itself: $(lib_call stack_group demo ABC-99 2>&1)"
   [ "$(lib_call stack_group demo ABC-7 2>&1)" = ABC-7 ] || fail "a card in no stack is not a stack of one"
   [ "$(lib_call stack_group demo ABC-100 2>&1)" = ABC-100 ] || fail "a card that has merged is not a stack of one"
-  [ "$(lib_call stack_said demo ABC-101 2>&1)" = 'ABC-101 is in a stack of slices with ABC-102, ABC-104 and ABC-103 (see: ocnus task stack demo ABC-101).' ] ||
-    fail "stack_said does not name the other slices: $(lib_call stack_said demo ABC-101 2>&1)"
-  [ "$(lib_call stack_said demo ABC-99 2>&1)" = 'ABC-99 is stacked on ABC-100 (see: ocnus task stack demo ABC-99).' ] ||
-    fail "stack_said does not name the slice below of a slice alone in its stack: $(lib_call stack_said demo ABC-99 2>&1)"
-  lib_call stack_said demo ABC-7 >/dev/null 2>&1 && fail "stack_said says a card in no stack is in one"
   true
 }
 
@@ -764,11 +856,11 @@ case_stack_starts_the_slice_above_on_the_slice_below() {
 }
 
 # On a machine with a name, a stacked start writes in Linear that both
-# slices are in a stack, with why in each attachment's stack, which a take
-# of either refuses (stack_said): the slice above's, at the
-# start its own, and the slice below's, which task start brings up to date
-# though the slice below's last hand-off came before, so that another
-# machine's task pickup --take refuses either. Linear's answers to the start
+# slices are in a stack, with the stack's record in each attachment's stack
+# (stack_export), from which a take of either takes both: the slice above's,
+# at the start its own, and the slice below's, which task start brings up to
+# date though the slice below's last hand-off came before, so that another
+# machine's task pickup --take finds the whole stack from either. Linear's answers to the start
 # come between the stand-in's own, which keeps the attachments: the second
 # call reads the slice above's attachment, before the move.
 case_stack_start_writes_both_slices_in_a_stack_in_linear() {
@@ -787,12 +879,12 @@ case_stack_start_writes_both_slices_in_a_stack_in_linear() {
   printf '%s\n' "${ANSWERS[2]}" > "$TMP/linear/4.json"
   out=$("$E" task start demo ABC-102 2>&1) || fail "task start exited non-zero: $out"
   [ "$(head_of "$W2" 2>&1)" = "$(head_of "$W1")" ] || fail "ABC-102 was not stacked on ABC-101: $out"
-  [ "$(jq -r '.stack // ""' "$TMP/linear/attachment-ABC-102.json" 2>&1)" = \
-    'ABC-102 is in a stack of slices with ABC-101 (see: ocnus task stack demo ABC-102).' ] ||
-    fail "the slice above's attachment does not say it is stacked on ABC-101: $(cat "$TMP/linear/attachment-ABC-102.json" 2>&1)"
-  [ "$(jq -r '[.machine, .step, .stack // ""] | join("|")' "$TMP/linear/attachment-ABC-101.json" 2>&1)" = \
-    'mac-a|review|ABC-101 is in a stack of slices with ABC-102 (see: ocnus task stack demo ABC-101).' ] ||
-    fail "the slice below's attachment does not say ABC-102 is stacked on it: $(cat "$TMP/linear/attachment-ABC-101.json" 2>&1)"
+  [ "$(jq -c '[.stack.cards, (.stack.rows | map([.repo, .below, .base]))]' "$TMP/linear/attachment-ABC-102.json" 2>&1)" = \
+    '[["ABC-101","ABC-102"],[["api","ABC-101","feat/abc-101-first-slice"]]]' ] ||
+    fail "the slice above's attachment does not carry the stack, on ABC-101: $(cat "$TMP/linear/attachment-ABC-102.json" 2>&1)"
+  [ "$(jq -c '[.machine, .step, .stack.cards]' "$TMP/linear/attachment-ABC-101.json" 2>&1)" = \
+    '["mac-a","review",["ABC-101","ABC-102"]]' ] ||
+    fail "the slice below's attachment does not carry the stack with ABC-102 on it: $(cat "$TMP/linear/attachment-ABC-101.json" 2>&1)"
 }
 
 # Only the slice below stops holding a slice once it has passed its review
@@ -1484,6 +1576,109 @@ case_stack_settles_with_the_lease_it_began_with() {
   [ "$(on_origin "$API" "$B2")" = "$pushed" ] || fail "pushed over the commit pushed from elsewhere"
   [ "$(head_of "$W2")" = "$settled" ] || fail "did not leave the settled branch as it was"
   ! rebasing "$W2" || fail "left a rebase under way"
+}
+
+# A rebase that `task restack` left to settle is pushed by itself, as task
+# handover pushes it (stack_push_settled), only once it is settled: while
+# it is under way, nothing is pushed and it is still held. Settled, it is
+# pushed with the lease noted when it began, not rebased again onto a newer
+# commit of the slice below, and the repo is recorded at the commit it was
+# rebased onto, held no more. When the branch has moved on GitHub since the
+# rebase began, GitHub refuses the push, and the commit pushed from
+# elsewhere stays, with the rebase still held.
+case_stack_pushes_a_settled_rebase_by_itself() {
+  stacked_demo
+  local out before onto settled
+  commit_in "$W2" two.txt
+  git -C "$W2" push -q -u origin "$B2"
+  commit_in "$W1" two.txt 'not what the slice above wrote'
+  git -C "$W1" push -q origin "$B1"
+  before=$(on_origin "$API" "$B2") onto=$(head_of "$W1")
+  out=$("$E" task restack demo ABC-102 2>&1) && fail "task restack exited zero at a conflict: $out"
+  rebasing "$W2" || fail "task restack did not leave the rebase under way: $out"
+  lib_call stack_push_settled demo ABC-102 api "$W2" && fail "stack_push_settled pushed a rebase still under way"
+  [ "$(on_origin "$API" "$B2")" = "$before" ] || fail "pushed a rebase still under way"
+  printf 'both\n' > "$W2/two.txt"
+  git -C "$W2" add two.txt
+  GIT_EDITOR=true git -C "$W2" rebase --continue >/dev/null 2>&1 || fail "could not settle the rebase"
+  settled=$(head_of "$W2")
+  # The slice below moves on meanwhile, which the push leaves for task restack.
+  commit_in "$W1" more.txt 'more of the slice below'
+  git -C "$W1" push -q origin "$B1"
+  lib_call stack_push_settled demo ABC-102 api "$W2" || fail "stack_push_settled exited non-zero once the rebase was settled"
+  [ "$(on_origin "$API" "$B2")" = "$settled" ] || fail "did not push the settled branch"
+  [ "$(head_of "$W2")" = "$settled" ] || fail "did not leave the settled branch as it was"
+  [ "$(store_q "select base || '|' || sha || '|' || coalesce(onto, '') || '|' || coalesce(lease, '') from stacks where card = 'ABC-102' and repo = 'api'")" = "$B1|$onto||" ] ||
+    fail "did not record the repo at the commit it was rebased onto, held no more: $(store_q "select * from stacks where card = 'ABC-102'")"
+  lib_call stack_push_settled demo ABC-102 api "$W2" && fail "stack_push_settled pushed a repo it holds no rebase of"
+
+  # Held again, at a lease GitHub's branch has moved past.
+  store_q "update stacks set onto = '$onto', lease = '$settled' where card = 'ABC-102' and repo = 'api'" >/dev/null
+  commit_on_origin "$API" "$B2" elsewhere.txt 'pushed from elsewhere'
+  before=$(on_origin "$API" "$B2")
+  lib_call stack_push_settled demo ABC-102 api "$W2" && fail "stack_push_settled pushed over a branch that moved on GitHub"
+  [ "$(on_origin "$API" "$B2")" = "$before" ] || fail "pushed over the commit pushed from elsewhere"
+  [ "$(store_q "select coalesce(onto, '') || '|' || coalesce(lease, '') from stacks where card = 'ABC-102' and repo = 'api'")" = "$onto|$settled" ] ||
+    fail "no longer holds the rebase it could not push: $(store_q "select * from stacks where card = 'ABC-102'")"
+}
+
+# A rebase that `task restack` left to settle onto the default branch, once
+# the slice below has merged, is recorded there and has its pull request
+# moved by task restack alone: settled, it is not one that is pushed by
+# itself (stack_settled_below), so task handover refuses it
+# (handover_unpushed), and stack_push_settled pushes, records and moves
+# nothing.
+case_stack_leaves_a_settled_rebase_onto_main_to_task_restack() {
+  below_merges_demo
+  commit_on_origin "$API" main two.txt 'not what the slice wrote'
+  agent_is idle
+  local out held before
+  ANSWERS=()
+  above_answer ABC-102
+  merge_answers ABC-101
+  linear_next "${ANSWERS[@]}"
+  merges_pass
+  out=$("$E" task restack demo ABC-102 2>&1) && fail "task restack exited zero at a conflict: $out"
+  rebasing "$W2" || fail "task restack did not leave the rebase under way: $out"
+  printf 'what the slice wrote, on main\n' > "$W2/two.txt"
+  git -C "$W2" add two.txt
+  GIT_EDITOR=true git -C "$W2" rebase --continue >/dev/null 2>&1 || fail "could not settle the rebase"
+  held=$(store_q "select base || '|' || sha || '|' || coalesce(onto, '') || '|' || coalesce(lease, '') from stacks where card = 'ABC-102'")
+  before=$(on_origin "$API" "$B2")
+  lib_call handover_unpushed demo ABC-102 "$T/abc-102-second-slice" || fail "task handover would push a rebase onto main"
+  lib_call stack_push_settled demo ABC-102 api "$W2" && fail "stack_push_settled pushed a rebase onto main"
+  [ "$(on_origin "$API" "$B2")" = "$before" ] || fail "pushed the rebase onto main"
+  [ "$(store_q "select base || '|' || sha || '|' || coalesce(onto, '') || '|' || coalesce(lease, '') from stacks where card = 'ABC-102'")" = "$held" ] ||
+    fail "changed the record of the rebase: $(store_q "select * from stacks where card = 'ABC-102'")"
+  [ -z "$(retargets)" ] || fail "moved the pull request: $(retargets)"
+}
+
+# A rebase that `task restack` left to settle as it took a branch GitHub
+# rewrote in a stack is onto a commit of the card's own branch, which task
+# restack records otherwise: settled, it is not one that is pushed by itself
+# (stack_settled_below), so task handover refuses it (handover_unpushed),
+# and stack_push_settled pushes and records nothing, so no later restack
+# takes the card's earlier commits for the slice below's.
+case_stack_leaves_a_settled_rebase_of_a_rewritten_branch_to_task_restack() {
+  github_stack_demo
+  local out old1 held before
+  old1=$(head_of "$W1")
+  commit_in "$W2" x.txt 'what the slice above wrote'
+  commit_in "$W1" x.txt 'what the slice below wrote'
+  git -C "$W1" push -q origin "$B1"
+  gh_rebases "$API" "$B2" "$B1" "$old1" || fail "could not rewrite $B2 as GitHub does"
+  out=$("$E" task restack demo ABC-102 2>&1) && fail "task restack exited zero at a conflict: $out"
+  rebasing "$W2" || fail "task restack did not leave the rebase under way: $out"
+  printf 'both\n' > "$W2/x.txt"
+  git -C "$W2" add x.txt
+  GIT_EDITOR=true git -C "$W2" rebase --continue >/dev/null 2>&1 || fail "could not settle the rebase"
+  held=$(store_q "select base || '|' || sha || '|' || coalesce(onto, '') || '|' || coalesce(lease, '') from stacks where card = 'ABC-102'")
+  before=$(on_origin "$API" "$B2")
+  lib_call handover_unpushed demo ABC-102 "$T/abc-102-second-slice" || fail "task handover would push a rebase onto the card's own branch"
+  lib_call stack_push_settled demo ABC-102 api "$W2" && fail "stack_push_settled pushed a rebase onto the card's own branch"
+  [ "$(on_origin "$API" "$B2")" = "$before" ] || fail "pushed the rebase onto the card's own branch"
+  [ "$(store_q "select base || '|' || sha || '|' || coalesce(onto, '') || '|' || coalesce(lease, '') from stacks where card = 'ABC-102'")" = "$held" ] ||
+    fail "changed the record of the rebase: $(store_q "select * from stacks where card = 'ABC-102'")"
 }
 
 # A branch that has moved on GitHub since this machine last saw it is never

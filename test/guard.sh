@@ -191,6 +191,7 @@ case_guard_refuses_task_changes() {
   refused task handover --all --check --json extra
   refused task handover demo --check --json extra
   refused task restack demo ABC-122
+  refused task take demo ABC-122
   refused task ready demo
   refused task handoff demo ABC-122 <<< "$BLOCK"
   refused task merges
