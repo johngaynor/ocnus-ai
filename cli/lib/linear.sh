@@ -665,7 +665,10 @@ FLOW_GROUP=Flow
 # to pick up and build (sdlc-breakdown), and the release take the label off
 # (handover_label_off, in linear-machine.sh). linear read shows it. The
 # human makes the group and its label in Linear, as they make the Type group.
-HANDOVER_GROUP=Handover
+# Not HANDOVER_GROUP, which handover.sh sets to the cards a handover takes
+# together: once both files had loaded, the one name held whichever was set
+# last, and the release looked for the label in a group named for a card.
+HANDOVER_LABEL_GROUP=Handover
 HANDOVER_BEFORE_BUILD='before build'
 # Turn Linear's answer to CARD_QUERY into the card, {id, title, type, flow,
 # parent, status, blockers, blockersCut}, or "none" when Linear has no such
