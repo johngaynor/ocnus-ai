@@ -9,6 +9,7 @@ In Linear, a slice in a stack says how its stack stands, and the one that can be
 A row in Agents has Close once the card's session has nothing left to do, in its write-up phase, at research or in its build phase.
 A running card whose agent can't be read says so under its title, with what you can do.
 A running card whose agent is out of date says so under its title, naming `ocnus task restart`.
+A card on this machine's test fast track has a `fast track` mark after its title, in every view.
 A click on a running card opens its agent on the right, and a click on a parked card resumes its agent first.
 A search box at its top narrows the view to the cards whose ID, title or row has what you type.
 See [The card list](#the-card-list).
@@ -25,7 +26,7 @@ It shows the cards of the space that is showing in three views, so that you can 
   A list too long for its place scrolls there, and Brainstorm's place below it stays as it is.
 - **A search box beside the toggle narrows the view to the cards you look for**, as you type.
   While it is empty, it shows what the view lists: `running now · needs you first` in Agents, `every open card · by parent` in Linear and `every open card · by machine` in Machines.
-  A card shows when what you type is anywhere in its ID, its title or the rest of what its row shows: its parent and its place under it, the card it is built on, its stack's line, the machine that holds it and its step there, its status and what it waits on, and on a parent's row how many of its sub-issues have merged.
+  A card shows when what you type is anywhere in its ID, its title or the rest of what its row shows: its parent and its place under it, the card it is built on, its stack's line, the machine that holds it and its step there, its status, what it waits on and its `fast track` mark, and on a parent's row how many of its sub-issues have merged.
   Casing does not count: `lab-297`, `LAB-297` and `Lab-297` find the same card.
   Spaces before or after what you type are left out.
   A card's time and tokens are not searched, since they change every few seconds.
@@ -149,6 +150,13 @@ It shows the cards of the space that is showing in three views, so that you can 
   The line under its title then starts with `out of date: ocnus task restart <space> <card>`, the command that starts the card's session afresh on the profile as it is now (see [Tasks: `task restart`](../../../guide/tasks/task-restart.md)), before the note naming the card it is built on and the line about its parent.
   An update that leaves the profile as it was marks no row, and the mark goes once a fresh session starts, or the session is continued, on the profile as it is now, as `task log` tells it (see [Tasks: `task log`](../../../guide/tasks/task-log.md)).
   A card that `task restart` would refuse, such as one that has merged with its agent still in its tab, is not marked.
+- **A card on the fast track has a `fast track` mark after its title**, in Agents, Linear and Machines, a parent's row too.
+  The fast track is this machine's list of cards whose test runs skip the queue, which `ocnus tests fast <card> on` puts a card on (see [Setting up a machine: test runs](../../../guide/setting-up/test-runs.md)).
+  The mark's tooltip says what it does for the card, that a test run in its task that names areas skips the queue, and names the command that takes the card off it, as `ocnus tests fast LAB-548 off`.
+  The list is this machine's, so a card another machine holds has the mark when it is on this machine's list, and its tooltip says the mark does not tell whether that machine has the card on its own fast track.
+  While test runs share the processors, the fast track changes nothing, so the mark is dimmed, and its tooltip says so until `ocnus tests queue`.
+  A card not on the fast track has no mark, and no row has one when the list can't be read, as from an `ocnus` too old to give it.
+  The mark comes or goes within 5 seconds of `ocnus tests fast <card> on` or `off`.
 - **A row with no button is not one to start here**: a card that is approved or further on never has Start, and a parent's row has none.
   Starting again a card whose agent has stopped is for its tab, or for `task build --continue` (see [Tasks: `task start`](../../../guide/tasks/task-start.md#the-tab-and-the-agent)).
 - **Close puts away a session with nothing left to do**, from the card's row in Agents.
@@ -174,12 +182,14 @@ It shows the cards of the space that is showing in three views, so that you can 
   Once its tab is open, the card is running again.
 - **It updates on its own** while Herdr's window is visible, with no click or restart.
   It looks at Herdr's tabs in the space every 2 seconds, and reads `task log` again as soon as a tab opens, closes or is renamed, or one of its terminals reports another status, and every 6 seconds: an agent's change of state shows within 5 seconds, and a card's move to another step within 10, as in the Step counts section.
+  It reads `ocnus tests fast --json` every 2 seconds too, as the Test runs section reads `tests ls`, so a card's `fast track` mark comes or goes within 5 seconds.
   It reads the cards of `task ls` again about once a minute, so a change in Linear, such as a new card, a merge or a blocker that is done, shows within about a minute, and at once when another space is shown.
 - **One line stands in place of the rows** when the space that is showing is not an ocnus space, when the `ocnus` on the machine is too old to say which cards are running, when `task log` fails, in which case it is what `ocnus` said, with no card running, in Agents, and with no open card, in Linear and in Machines.
   When the cards cannot be read from Linear, Linear and Machines say why in the words of `task ls`, such as no Linear key saved or Linear out of reach, and Agents still lists the running cards, each with its ID, its bar, its status and its time.
   Linear and Machines then show no number on the toggle.
 - **It works nothing out itself.**
   The space comes from `ocnus space ls --json`, the cards, with their parents, places, blockers, stacks and holders, and this machine's name, from `ocnus task ls <space> --json`, and where each card stands, whether it is running or parked, its status, its colour and its place in the order of need, with its time and its tokens, from `ocnus task log <space> --json` (see [Hand-offs](../hand-offs/stuck-agents.md)), joined by card ID.
+  The cards on the fast track, and whether test runs share, come from `ocnus tests fast --json`.
   The card each card is built on comes from `task log` too, as its `below`: the card list draws a stack in Agents, and the note on a card whose slice below is not in Agents, from that alone, and runs no other command for it.
   Whether a row has Close, and whether a close waits for its card, come from `task log` too, which reads them from herdr-core each time, as it reads the tabs.
   When `ocnus` is not on Herdr's `PATH`, it runs the copy the mod is linked from.
@@ -198,6 +208,7 @@ While the Dashboard shows, the card list has every space's cards, each space's u
   `No machine`'s count is of the cards no machine holds in every space whose cards were listed.
   The cards of one machine come the highest number first, a team's after those of a team whose key sorts after it, and two cards of one ID in the order of their spaces.
   A space whose cards could not be listed has a line above the machines' rows, with its name and why, in the words of `task ls`, which a search leaves out.
+- **A card on the fast track has its mark in every space**, since the list is this machine's, whatever space a card is in.
 - **The search narrows every space's cards**, as it narrows one space's, and leaves out a space with no card that matches, as it does a space whose cards could not be listed.
 - **The toggle's numbers for Agents and Linear are every space's added up**.
   Machines counts the machines that hold an open card in any space, each machine once, however many spaces it holds cards in.

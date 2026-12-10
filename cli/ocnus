@@ -54,6 +54,9 @@ Usage:
                                        once it serves, printing its address
   ocnus web status [--json]            say whether ocnus web is serving the page, at what address
                                        and port (--json for programs)
+  ocnus web machines [--json]          list the other machines whose ocnus page is on the tailnet,
+                                       found now or before, and whether each one's page serves
+                                       (--json for programs)
   ocnus web stop                       stop the page ocnus web serves, from any terminal, as
                                        Ctrl-C in its own terminal would
   ocnus profile ls [--json]             show the model and effort each agent profile runs on
