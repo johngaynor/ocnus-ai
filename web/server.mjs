@@ -32,6 +32,9 @@
 //     cards' titles and the open cards.
 //   - GET /api/log: what `ocnus task log --all --json` prints, for where
 //     each card stands.
+//   - GET /api/machines: what `ocnus web machines --json` prints, the other
+//     machines whose ocnus page is on the tailnet, for the buttons beside
+//     this machine's name that go to each one's page.
 //     Each runs the copy of cli/ocnus that --ocnus names, with no shell, and
 //     one run answers every request for its route that comes while it runs.
 //     When ocnus fails, the answer is 502 and {"error": "<what it said>"}.
@@ -139,6 +142,7 @@ const ROUTES = new Map([
   ["/api/asks", ["task", "asks", "--all", "--json"]],
   ["/api/cards", ["task", "ls", "--all", "--json"]],
   ["/api/log", ["task", "log", "--all", "--json"]],
+  ["/api/machines", ["web", "machines", "--json"]],
 ]);
 // The route that gives this machine's name, which runs no ocnus.
 const MACHINE_ROUTE = "/api/machine";
