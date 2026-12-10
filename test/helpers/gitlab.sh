@@ -51,7 +51,11 @@
 #     detailedMergeStatus, the answer's own (mr_merge_status), else CONFLICT
 #     for one that conflicts and MERGEABLE for any other; its diffHeadSha,
 #     the answer's own, else head-of-<key>-<iid>; and its squashOnMerge, the
-#     answer's own, else false.
+#     answer's own, else false. Its project's squashReadOnly, when the query
+#     asks for it, is true with $TMP/glab/<key>/squash.never, as in a project
+#     set not to allow squash (glab_squash_never), and false otherwise. Its
+#     targetBranch (mr_into) and the project's rootRef are answered as for
+#     the watch's.
 #   - A project's default branch: project { repository { rootRef } }.
 #   - A branch's newest merge request: project { mergeRequests(...) { nodes
 #     { webUrl } } }, an opened one alone with state: opened.
@@ -556,8 +560,9 @@ if [ "${#aliases[@]}" -gt 0 ]; then
     'headPipeline { status'; do
     case $query in *"$f"*) asked=$(jq -c --arg f "${f%% *}" '. + [$f]' <<< "$asked") ;; esac
   done
-  roots=false failed=false
+  roots=false failed=false squash_ro=false
   case $query in *'repository { rootRef }'*) roots=true ;; esac
+  case $query in *squashReadOnly*) squash_ro=true ;; esac
   case $query in *'jobs(statuses: [FAILED]'*) failed=true ;; esac
   # Each project named counts this call once; then any of them may fail it.
   keys=() calls=()
@@ -589,10 +594,12 @@ if [ "${#aliases[@]}" -gt 0 ]; then
         '{alias: $a, data: null, error: {message: $m, path: [$a, "mergeRequests"]}}')")
       continue
     fi
+    never=false
+    [ ! -f "$TMP/glab/$key/squash.never" ] || never=true
     entries+=("$(answer_at "$key" "$n" |
       jq -c --arg a "${aliases[i]}" --arg b "${branches[i]}" --arg default "$(default_of "$key")" \
         --argjson asked "$asked" --argjson roots "$roots" --argjson merging "$merging" --arg key "$key" \
-        --argjson failed "$failed" \
+        --argjson failed "$failed" --argjson squash_ro "$squash_ro" --argjson never "$never" \
         '[.[] | select((.sourceBranch // $b) == $b)] | sort_by(.createdAt // "") | reverse | .[:1]
         | map(([.webUrl // "" | capture("/merge_requests/(?<n>[0-9]+)$") | .n] | .[0]) as $iid
               | {iid: $iid, webUrl, state, conflicts: (.conflicts // false),
@@ -605,7 +612,8 @@ if [ "${#aliases[@]}" -gt 0 ]; then
                      + (if $failed then {jobs: {nodes: [.jobs[]? | select(.status == "FAILED") | {name}]}} else {} end) end)}
               | with_entries(select(.key as $k | $asked | index($k))))
         | {alias: $a, data: ({mergeRequests: {nodes: .}}
-            + (if $roots then {repository: {rootRef: $default}} else {} end))}')")
+            + (if $roots then {repository: {rootRef: $default}} else {} end)
+            + (if $squash_ro then {squashReadOnly: $never} else {} end))}')")
   done
   body=$(printf '%s\n' "${entries[@]}" |
     jq -cs '{data: (map({(.alias): .data}) | add)} + (map(.error // empty) | if length > 0 then {errors: .} else {} end)')
@@ -850,6 +858,12 @@ mr_merge_commit() { printf '%s' "$1" | jq -c --arg c "$2" 'map(. + {mergeCommitS
 # squash commit GitLab's REST answer gives as its squash_commit_sha.
 #   mr_squash_commit <answer> <commit>
 mr_squash_commit() { printf '%s' "$1" | jq -c --arg c "$2" 'map(. + {squashCommitSha: $c})'; }
+
+# The project of the key $1 does not allow squash merging, its "Squash
+# commits when merging" set to "Do not allow": GitLab says its
+# squashReadOnly is true, and each merge request's squashOnMerge false.
+#   glab_squash_never <key>
+glab_squash_never() { mkdir -p "$TMP/glab/$1"; : > "$TMP/glab/$1/squash.never"; }
 
 # GitLab takes each merge in the project of the key $1 and leaves the merge
 # request opened, as in a project that merges through a merge train.

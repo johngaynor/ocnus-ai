@@ -134,14 +134,19 @@
 # is not open, and with what $TMP/gh/<repo>/update.err says while that file
 # is there (gh_update_refused).
 #
-# A query that asks for viewerDefaultMergeMethod is the one `task answer`
-# makes before it merges. It is answered the same way, and logged as graphql
+# A query that asks for squashMergeAllowed, or for viewerDefaultMergeMethod
+# as `task answer` asked before LAB-578, is the one `task answer` makes
+# before it merges. It is answered the same way, and logged as graphql
 # mergeable, then its repos. Each pull request then has an id,
 # PR_<repo>_<number>, from its URL; its mergeStateStatus, the answer's own
 # (pr_merge_state), else DIRTY for one in conflict and CLEAN for any other;
-# and its headRefOid, the answer's own, else head-of-<id>. Each repo has its
-# viewerDefaultMergeMethod: what $TMP/gh/<repo>/method says (gh_method), or
-# MERGE.
+# and its headRefOid, the answer's own, else head-of-<id>; and, when the
+# query asks for it, its baseRefName, the answer's own (pr_base), else the
+# repo's default branch. Each repo has its
+# viewerDefaultMergeMethod, when the query asks for it: what
+# $TMP/gh/<repo>/method says (gh_method), or MERGE; and its squashMergeAllowed,
+# when the query asks for it: false with $TMP/gh/<repo>/no-squash
+# (gh_no_squash), or true.
 #
 # A mergePullRequest mutation merges one pull request, named by that id, and
 # is logged as: graphql merge <id> <method> <head commit>. From then on,
@@ -642,8 +647,9 @@ fi
 
 # Whether the query asks what a merge needs, as `task answer` does, or each
 # pull request's mergeStateStatus, as the watch does too.
-mergeable=0 states=false
-case $query in *viewerDefaultMergeMethod*) mergeable=1 ;; esac
+mergeable=0 states=false defaults_method=false squash_allowed=false
+case $query in *viewerDefaultMergeMethod*) mergeable=1 defaults_method=true ;; esac
+case $query in *squashMergeAllowed*) mergeable=1 squash_allowed=true ;; esac
 case $query in *mergeStateStatus*) states=true ;; esac
 first=null order=''
 re='first: ([0-9]+)'
@@ -687,10 +693,13 @@ for ((i = 0; i < ${#aliases[@]}; i++)); do
     continue
   fi
   method=$(cat "$TMP/gh/${names[i]}/method" 2>/dev/null || echo MERGE)
+  squash=true
+  [ ! -f "$TMP/gh/${names[i]}/no-squash" ] || squash=false
   default=$(cat "$TMP/gh/${names[i]}/default" 2>/dev/null || echo main)
   entries+=("$(answer_at "${names[i]}" "$n" |
     jq -c --arg a "${aliases[i]}" --arg b "${branches[i]}" --arg order "$order" --argjson first "$first" \
       --argjson mergeable "$mergeable" --arg method "$method" --argjson rollup "$rollup" \
+      --argjson squash "$squash" --argjson asks_method "$defaults_method" --argjson asks_squash "$squash_allowed" \
       --argjson bases "$bases" --argjson defaults "$defaults" --arg default "$default" --argjson states "$states" \
       --argjson contexts "$contexts" \
       '(map(select((.headRefName // $b) == $b))
@@ -715,8 +724,10 @@ for ((i = 0; i < ${#aliases[@]}; i++)); do
                 | {id: $id, url, state,
                    mergeStateStatus: (.mergeStateStatus // (if .mergeable == "CONFLICTING" then "DIRTY" else "CLEAN" end)),
                    headRefOid: (.headRefOid // ("head-of-" + $id))}
+                + (if $bases then {baseRefName: (.baseRefName // $default)} else {} end)
               end))}}
-          + (if $mergeable == 0 then {} else {viewerDefaultMergeMethod: $method} end)
+          + (if $asks_method then {viewerDefaultMergeMethod: $method} else {} end)
+          + (if $asks_squash then {squashMergeAllowed: $squash} else {} end)
           + (if $defaults then {defaultBranchRef: {name: $default}} else {} end))}
         + (if $rollup | not then {} else
             ([$prs | to_entries[] | select(.value | has("checksError"))
@@ -875,9 +886,14 @@ pr_merge_state() {
 #   pr_merge_commit <answer> <commit>
 pr_merge_commit() { printf '%s' "$1" | jq -c --arg o "$2" 'map(. + {mergeCommitOid: $o})'; }
 # The method GitHub's merge button would use for the human in the repo $1:
-# MERGE, SQUASH or REBASE.
+# MERGE, SQUASH or REBASE, which ocnus does not go by, since it always
+# merges by squash.
 #   gh_method <repo> <method>
 gh_method() { mkdir -p "$TMP/gh/$1"; printf '%s\n' "$2" > "$TMP/gh/$1/method"; }
+# The repo $1 does not allow squash merging: GitHub says its
+# squashMergeAllowed is false.
+#   gh_no_squash <repo>
+gh_no_squash() { mkdir -p "$TMP/gh/$1"; : > "$TMP/gh/$1/no-squash"; }
 # GitHub refuses every merge in the repo $1, with the words $2.
 #   gh_merge_refused <repo> <GitHub's words>
 gh_merge_refused() { mkdir -p "$TMP/gh/$1"; printf '%s\n' "$2" > "$TMP/gh/$1/merge.err"; }
