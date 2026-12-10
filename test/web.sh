@@ -3678,7 +3678,7 @@ case_web_page_runs_on_a_server_from_before_the_update() {
     globalThis.HTMLTextAreaElement = class {};
     const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, contains: () => false, querySelectorAll: () => [],
       addEventListener: () => {} });
-    const els = Object.fromEntries(["machine", "host", "heading", "status", "list", "cards", "cards-status", "card-list", "card"].map((id) => [id, el(id)]));
+    const els = Object.fromEntries(["machine", "machines", "host", "heading", "status", "list", "cards", "cards-status", "card-list", "card"].map((id) => [id, el(id)]));
     globalThis.document = { title: "ocnus: Needs you", getElementById: (id) => els[id], activeElement: null, visibilityState: "visible",
       addEventListener: () => {} };
     globalThis.window = { addEventListener: () => {}, scrollTo: () => {} };
