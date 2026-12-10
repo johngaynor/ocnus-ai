@@ -47,8 +47,9 @@
 #     the repo's dispatches, and a check suite's or a check run's
 #     check-suites/<id>/rerequest or check-runs/<id>/rerequest; gh api
 #     graphql with a word that holds rerequestCheckSuite. On GitLab: glab ci
-#     retry, run, create, run-trig and trigger, with any flags, and with pipe
-#     or pipeline for ci, as glab takes them; glab api, by any method but
+#     retry, run, its aliases create and push, run-trig and trigger, with any
+#     flags, and with pipe or pipeline for ci, as glab takes them; glab
+#     schedule run, with sched or skd for schedule; glab api, by any method but
 #     GET, on a path of projects/<id>/ that starts a pipeline or a job: a
 #     job's jobs/<id>/retry or /play, a pipeline's pipelines/<id>/retry, a
 #     merge request's merge_requests/<iid>/pipelines, a schedule's
@@ -67,10 +68,11 @@
 # takes from its config rather than from the push's command line
 # (push.pushOption, set in a config file or with git -c), a client other
 # than gh, glab and git, a read that does not name the file, such as
-# `cat .env` in ocnus's folder, and what runs a check again without asking
-# for it: an edit of the pull request, an empty commit pushed to it, and
-# closing and reopening it, which the skills forbid in words when made to
-# run a check again.
+# `cat .env` in ocnus's folder, a command of gh or glab that starts a run
+# and is not named above, such as one a newer release adds, and what runs a
+# check again without asking for it: an edit of the pull request, an empty
+# commit pushed to it, and closing and reopening it, which the skills forbid
+# in words when made to run a check again.
 #
 # It always exits 0, since a PreToolUse hook that exits 2 stops the tool
 # with what it printed to stderr: a fault of its own, such as input that is
@@ -191,7 +193,8 @@ sub glab_rules {
   my @pos = gh_positionals(@args);
   return unless @pos;
   return 'merge' if @pos >= 2 && $pos[0] eq 'mr' && ($pos[1] eq 'merge' || $pos[1] eq 'accept');
-  return 'rerun' if @pos >= 2 && $pos[0] =~ /\A(?:ci|pipe|pipeline)\z/ && $pos[1] =~ /\A(?:retry|run|create|run-trig|trigger)\z/;
+  return 'rerun' if @pos >= 2 && $pos[0] =~ /\A(?:ci|pipe|pipeline)\z/ && $pos[1] =~ /\A(?:retry|run|create|push|run-trig|trigger)\z/;
+  return 'rerun' if @pos >= 2 && $pos[0] =~ /\A(?:schedule|sched|skd)\z/ && $pos[1] eq 'run';
   if ($pos[0] eq 'api') {
     my ($at) = grep { $args[$_] eq 'api' } 0 .. $#args;
     return glab_api(@args[$at + 1 .. $#args]) if defined $at;

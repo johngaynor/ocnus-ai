@@ -186,6 +186,7 @@ glab ci view
 glab ci trace 12
 glab ci status
 glab ci list
+glab schedule list
 glab api projects/7/jobs/12/retry
 glab api -X GET projects/7/pipelines/9/retry
 glab api projects/7/pipelines
@@ -209,9 +210,9 @@ EOF
 }
 
 # Running a pull request's check again, or starting a run that may hold one,
-# is denied, on GitHub and on GitLab: gh run rerun, gh workflow run and glab
-# ci retry, run, run-trig or trigger with any flags and in any form the shell
-# runs them, gh api and glab api on a path that starts a run, a pipeline or
+# is denied, on GitHub and on GitLab: gh run rerun, gh workflow run, glab ci
+# retry, run, push, run-trig or trigger, and glab schedule run, with any
+# flags and in any form the shell runs them, gh api and glab api on a path that starts a run, a pipeline or
 # a job, by any method but GET, and GraphQL's mutations that do.
 case_rules_deny_running_a_check_again() {
   env_file
@@ -251,6 +252,10 @@ glab ci run
 glab ci run -b main --variables X:1
 glab ci create -b main
 glab ci run-trig -t tok -b main
+glab ci push -b main
+glab schedule run 3
+glab sched run 3
+glab -R g/p schedule run 3
 glab ci trigger 12
 glab pipeline retry 12
 glab pipe run
