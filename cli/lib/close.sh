@@ -77,7 +77,8 @@
 # before it exits on /exit, with its "Background work is running" dialog, so
 # the close chooses "Exit and stop tasks" there, and only there, by what the
 # screen shows (close_confirm_exit). hc says the agent started on /exit
-# meanwhile, so a turn begun on it is told from the turn hooks (close_went).
+# meanwhile, so a turn begun on it is told from the hooks that mark the
+# agent's prompts (close_went).
 # Claude Code may leave background shells its session started running as it
 # exits, so a shell that never ends would run on, with no session left to
 # end it. So the processes under the agent are noted before /exit, and once
@@ -434,7 +435,7 @@ close_wanted() {
 #   end_agent <terminal> [nowait] [<space> <card ID, in upper case> <write-up | build> [<the question's id> <the other close's name>]]
 end_agent() {
   local t=$1 nowait=${2:-} space=${3:-} card=${4:-} phase=${5:-} asked=${6:-} other=${7:-} doing='' said=0 n=0 sender='' sent=0 gone=0 out='' kept=''
-  local seen='' noted='' sent_at='' confirmed=0 rc=0
+  local seen='' noted='' sent_at='' confirmed=0 rc=0 prompts='' before=''
   while :; do
     # What hc says of the terminal, read once for what the agent is doing
     # and, once its turn has ended, for the processes under it.
@@ -472,7 +473,7 @@ end_agent() {
     # What hc says of the send, kept in a file, since it runs in the
     # background.
     kept=$(mktemp) || kept=/dev/null
-    sent_at=$(date +%s)
+    prompts=$(close_prompts "$space" "$card" "$phase") before=$(close_line "$prompts") sent_at=$(date +%s)
     close_send_exit "$t" >"$kept" 2>&1 &
     sender=$!
     while kill -0 "$sender" 2>/dev/null; do
@@ -520,7 +521,7 @@ end_agent() {
     say "  agent     ending the session in $t with /exit"
     # Sent as a command (hc_send_command), so that it is read as one whatever
     # terminal this runs in.
-    sent_at=$(date +%s)
+    prompts=$(close_prompts "$space" "$card" "$phase") before=$(close_line "$prompts") sent_at=$(date +%s)
     if ! out=$(hc_send_command "$t" /exit 2>&1); then
       out=$(hc_reason "$out")
       say "  agent     could not send /exit to $t${out:+ ($out)}, so it is left running"
@@ -529,15 +530,16 @@ end_agent() {
   fi
   # An agent that read /exit as the command exits without a turn, and one
   # that took it as a message answers it, and will not exit however long it
-  # is waited for. Given the card, a turn on /exit is told from the card's
-  # turn file: go, written from this terminal since /exit was sent, as its
-  # turn hooks write it once the agent takes a prompt (close_went). hc's
-  # started is no sign of one: hc says the agent started on /exit while a
-  # background shell its session started still runs, and while Claude Code's
-  # "Background work is running" dialog is up, though it read /exit as the
-  # command. Without the card, as for a session given none, started is all
-  # there is to go by.
-  if close_went "$t" "$space" "$card" "$phase" "$sent_at" "$out"; then
+  # is waited for. A turn on /exit is told from the card's file that marks
+  # its agent's prompts (close_prompts): go, written from this terminal since
+  # /exit was sent, as its hooks write it once the agent takes a prompt
+  # (close_went). hc's started is no sign of one when there is such a file:
+  # hc says the agent started on /exit while a background shell or subagent
+  # its session started still runs, and while Claude Code's "Background work
+  # is running" dialog is up, though it read /exit as the command. Without
+  # one, as for a session started before the hooks or given no card, started
+  # is all there is to go by.
+  if close_went "$t" "$prompts" "$before" "$sent_at" "$out"; then
     say "  agent     $t took /exit as a message, not as the command, and began a turn on it, so it is left running"
     return 1
   fi
@@ -546,7 +548,7 @@ end_agent() {
       close_stop "$t" "$noted"
       return 0
     fi
-    if [ -n "$card" ] && close_went "$t" "$space" "$card" "$phase" "$sent_at" ''; then
+    if [ -n "$prompts" ] && close_went "$t" "$prompts" "$before" "$sent_at" ''; then
       say "  agent     $t took /exit as a message, not as the command, and began a turn on it, so it is left running"
       return 1
     fi
@@ -567,18 +569,54 @@ end_agent() {
   done
 }
 
+# The file that marks the prompts of the agent of the card $2 of the space $1
+# in the phase $3, or nothing when it has none: the turn file of its
+# subagent hooks, which says go only as the agent takes a prompt
+# (subagents.sh), when it is there, or else the turn file of its turn hooks,
+# which a background subagent's tool calls write go into too (turns.sh). A
+# session started before the hooks, or given no card, has neither.
+#   close_prompts <space> <card ID, in upper case> <write-up | build>
+close_prompts() {
+  valid_name "$1" && [[ $2 =~ $CARD_RE ]] || return 0
+  case $3 in write-up | build) ;; *) return 0 ;; esac
+  if [ -f "$SUBAGENTS_DIR/$1/$2.$3/turn" ]; then
+    printf '%s\n' "$SUBAGENTS_DIR/$1/$2.$3/turn"
+  elif [ -f "$TURNS_DIR/$1/$2.$3" ]; then
+    printf '%s\n' "$TURNS_DIR/$1/$2.$3"
+  fi
+}
+
+# The line the file $1 holds now, as "<mark> <time> <terminal>", or nothing
+# when there is no such file or it is empty.
+#   close_line <file>
+close_line() {
+  local line=''
+  [ -n "$1" ] && [ -f "$1" ] || return 0
+  { read -r line || true; } < "$1" 2>/dev/null || true
+  printf '%s' "$line"
+}
+
 # Whether the agent in the terminal $1 began a turn on the /exit sent to it
-# in the second $5, in whole seconds since 1970: given the card $3 of the
-# space $2 in the phase $4, its turn file says go, written from that
-# terminal then or since (turn_went, in turns.sh), and without a card, what
-# hc said of the send, $6, says it started.
-#   close_went <terminal> <space> <card ID, in upper case> <write-up | build> <seconds> <what hc said of the send>
+# in the second $4, in whole seconds since 1970. Given the file $2 that
+# marks its prompts (close_prompts), which held the line $3 just before
+# /exit was sent: it holds another line now, which says go, written from
+# that terminal in that second or since. The line before tells a go written
+# since from one written earlier in the same second, as by a turn that ended
+# with no stop after its go. Without such a file, what hc said of the send,
+# $5, says it started.
+#   close_went <terminal> <file> <the line before> <seconds> <what hc said of the send>
 close_went() {
-  if [ -n "$3" ]; then
-    turn_went "$2" "$3" "$4" "$1" "$5"
+  local line='' mark='' at='' term=''
+  if [ -n "$2" ]; then
+    line=$(close_line "$2")
+    [ -n "$line" ] && [ "$line" != "$3" ] || return 1
+    read -r mark at term <<< "$line"
+    [ "$mark" = go ] && [ "$term" = "$1" ] || return 1
+    case $at in '' | *[!0123456789]*) return 1 ;; esac
+    [ "$at" -ge "$4" ]
     return
   fi
-  case $6 in *'"started":true'* | *'"started": true'*) return 0 ;; esac
+  case $5 in *'"started":true'* | *'"started": true'*) return 0 ;; esac
   return 1
 }
 

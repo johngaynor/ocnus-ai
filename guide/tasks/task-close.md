@@ -46,7 +46,9 @@ ocnus task close <space> <card> [--write-up] --asked <question>
   It sends `/exit` without `$HC_TERMINAL_ID`, the terminal it runs in, so that Claude Code reads it as the command whatever terminal runs `task close`, such as a Brainstorm chat's.
   hc marks text sent from an agent's terminal as a message from that terminal, as `<hc from="t6">/exit</hc>`, which Claude Code answers in words instead of exiting.
   When the agent begins a turn on `/exit` all the same, as one that took it as a message does, it says so at once, without the 30 seconds.
-  It tells such a turn from the card's turn file, by a `go` written from that terminal since `/exit` was sent, and not from hc, which says the agent started on `/exit` while a background shell its session started still runs, though it read `/exit` as the command (see [Tasks: the turn hooks](turn-ends.md)).
+  It tells such a turn from the file that marks the agent's prompts, by a `go` written there from that terminal since `/exit` was sent, in place of the line it held just before, and not from hc, which says the agent started on `/exit` while a background shell or subagent its session started still runs, though it read `/exit` as the command (see [Tasks: the turn hooks](turn-ends.md)).
+  That file is the subagent hooks' turn file where the session has one, since a background subagent's tool calls write `go` into the turn hooks' file too, and the turn hooks' file otherwise.
+  A session with neither, as one started before the hooks were given, is told by hc saying it started on `/exit`.
   When hc refuses `/exit`, it says hc's reason.
 - **While background work runs, it chooses "Exit and stop tasks".**
   Claude Code asks before it exits while background work its session started still runs, such as a shell waiting on tests, with its "Background work is running" dialog, whose options are "Exit and stop tasks", "Move to background and exit" and "Stay", numbered from 1.
