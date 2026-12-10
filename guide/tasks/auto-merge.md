@@ -21,7 +21,7 @@ ocnus space automerge my-space [--json]
 Each pass of the watch, every minute, looks at the pull requests of every card that waits on its merge (see [Tasks: ocnus's watch on the merges](merge-watch.md)).
 In a space with auto merge on, a card whose pull requests are every one open, mergeable and with their checks passed, as that look sees them, is merged in the same pass.
 It merges the way `task answer` merges for you (see [Tasks: `task answer`](task-answer.md)): one more call asks GitHub what the merge of each needs, then each is merged by squash, whatever method GitHub's merge button would use for you in its repo, and only at the commit whose checks it saw.
-On GitLab it is the same, with each merge request squashed at the commit GitLab gave for its head, and the project's own merge method deciding whether a merge commit comes beside the squash commit.
+On GitLab it is the same, with each merge request squashed at the commit GitLab gave for its head, and the repo's own merge method deciding whether a merge commit comes beside the squash commit.
 It merges a card only when, for every one of its open pull requests:
 
 - there is at least one check on its newest commit, and every one has passed;
