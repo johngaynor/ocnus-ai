@@ -24,9 +24,35 @@
 #     be github_cli or gitlab_cli;
 #   - a dispatch arm's call, as `new) shift; task_new "$@" ;;`, is not
 #     followed, or cmd_task alone would reach most of cli/lib: the
-#     subcommand's own stand-in loads its reach when the arm calls it.
+#     subcommand's own stand-in loads its reach when the arm calls it;
+#   - a word right after a /, as chmod in /bin/chmod, is part of a path, and
+#     so is the rest of the path after it, so neither is a call.
 # A call the graph misses still works, since the function it calls is a
 # stand-in until its file is loaded.
+#
+# With --calls <file>..., it writes no index, and prints the call graph of
+# the files it is given by the same rules, for scripts/test-areas, which
+# traces a change to the test areas that reach it. Each file is sourced
+# alone in a subshell, with no program on PATH, and each function it defines
+# itself, as declare -F says under extdebug, is read as declare -f prints
+# it, so a function of a file it sources is that file's. It prints, a line
+# each, its fields split by tabs:
+#   F <file> <function>          a function the file defines
+#   B <file> <function> <line>   each line of its body, as declare -f prints it
+#   L <file> ok|?                whether what the file runs as it loads, its
+#                                lines but its functions' and its comments,
+#                                could be told: ? when the functions split
+#                                from its text do not define what the file
+#                                does
+#   S <file> <line>              each line of what it runs as it loads
+#   C <file> <from> <to>         a call of the function <to>, from a function
+#                                <file> defines or from what it runs as it
+#                                loads, @<file>
+#   A <function> <words> <to>    a dispatch arm, which is no call: its words,
+#                                split by spaces, or * when they cannot be
+#                                read, and the function it calls
+# A call names the function it calls, not its file: a name defined in more
+# than one file is a call of each that the caller may reach.
 #
 # The files are read by bash itself: each is sourced alone in a subshell, to
 # list the functions and variables it defines, and each function's body is
@@ -54,30 +80,44 @@ _li_cli=$(cd -P "$(dirname "$_li_self")" && pwd)
 _li_lib=$_li_cli/lib
 _li_index=$_li_cli/lib.index
 
-[ -f "$(set -- "$_li_lib"/*.sh; printf '%s' "$1")" ] ||
-  { printf 'lib-index: %s has no files to index\n' "$_li_lib" >&2; exit 1; }
-
-_li_work=$(mktemp -d "$_li_index.XXXXXX")
+_li_calls=''
+if [ "${1:-}" = --calls ]; then
+  shift
+  [ "$#" -gt 0 ] || { printf 'usage: lib-index [--calls <file>...]\n' >&2; exit 2; }
+  for _li_f in "$@"; do
+    [ -f "$_li_f" ] || { printf 'lib-index: cannot read %s\n' "$_li_f" >&2; exit 1; }
+  done
+  _li_calls=1
+  _li_work=$(mktemp -d "${TMPDIR:-/tmp}/lib-index.XXXXXX")
+else
+  [ "$#" = 0 ] || { printf 'usage: lib-index [--calls <file>...]\n' >&2; exit 2; }
+  [ -f "$(set -- "$_li_lib"/*.sh; printf '%s' "$1")" ] ||
+    { printf 'lib-index: %s has no files to index\n' "$_li_lib" >&2; exit 1; }
+  _li_work=$(mktemp -d "$_li_index.XXXXXX")
+fi
 trap 'rm -rf "$_li_work"' EXIT
 
-# split_lib: each file of cli/lib in two, by its number n in the order
-# cli/ocnus loads them: $_li_work/n.f, its functions, and $_li_work/n.0, the
-# rest, which $_li_work/n.1 holds too without its comment lines and blank
-# lines. In n.0 and n.1 a line #@ ends each statement.
+# split_lib <file>...: each file in two, by its number n in the order given,
+# which for the index is the order cli/ocnus loads cli/lib's in:
+# $_li_work/n.f, its functions, and $_li_work/n.0, the rest, which
+# $_li_work/n.1 holds too without its comment lines and blank lines. In n.0
+# and n.1 a line #@ ends each statement.
 #
 # A function starts at a line `name() {` and ends at the next line that is
 # `}` alone, or on its first line when that ends with `}`. A line inside
 # quotes, as a line of a jq program in a variable, is never taken for a
 # comment or a blank line, nor for the start of a function, and a statement
 # goes on past the end of a line inside quotes or parentheses, or one that
-# ends with \, | or &&.
+# ends with \, | or &&. A ) with no ( open, as a case arm's, closes none.
+# The lines of a here-document are its statement's, in a function or out,
+# and none of them is read for quotes, a comment, or a function's end.
 split_lib() {
   local _li_f='' _li_n=0
-  set --
-  for _li_f in "$_li_lib"/*.sh; do
+  for _li_f in "$@"; do
     : > "$_li_work/$_li_n.f"; : > "$_li_work/$_li_n.0"; : > "$_li_work/$_li_n.1"
     set -- "$@" "n=$_li_n" "$_li_f"
     _li_n=$((_li_n + 1))
+    shift
   done
   awk -v dir="$_li_work" '
     # q: the quote open at the end of the line, if any: s for single, d for
@@ -98,26 +138,65 @@ split_lib() {
         if (c == "\047") q = "s"
         else if (c == "\"") q = "d"
         else if (c == "(") depth++
-        else if (c == ")") depth--
+        else if (c == ")" && depth > 0) depth--
       }
+    }
+    # The word that ends a here-document the line starts outside quotes, as
+    # EOF in cat <<"EOF", or "" when it starts none, with hdtab set
+    # for <<-, whose lines may start with tabs. Only the first counts.
+    function heredoc(line,   i, c, k, qq, rest, t) {
+      qq = ""; k = length(line)
+      for (i = 1; i <= k; i++) {
+        c = substr(line, i, 1)
+        if (qq == "s") { if (c == "\047") qq = ""; continue }
+        if (qq == "d") { if (c == "\\") i++; else if (c == "\"") qq = ""; continue }
+        if (c == "\\") { i++; continue }
+        if (c == "#" && (i == 1 || substr(line, i - 1, 1) ~ /[ \t;]/)) return ""
+        if (c == "\047") { qq = "s"; continue }
+        if (c == "\"") { qq = "d"; continue }
+        if (c != "<" || substr(line, i, 2) != "<<" || substr(line, i + 2, 1) == "<") continue
+        rest = substr(line, i + 2)
+        hdtab = substr(rest, 1, 1) == "-"
+        if (hdtab) rest = substr(rest, 2)
+        sub(/^[ \t]*/, "", rest)
+        if (!match(rest, /^\\?["\047]?[A-Za-z_][A-Za-z0-9_]*/)) return ""
+        t = substr(rest, RSTART, RLENGTH); gsub(/[\\"\047]/, "", t)
+        return t
+      }
+      return ""
     }
     FNR == 1 {
       if (fs != "") { close(fs); close(t0); close(t1) }
       fs = dir "/" n ".f"; t0 = dir "/" n ".0"; t1 = dir "/" n ".1"
-      inf = 0; q = ""; depth = 0; last = ""
+      inf = 0; q = ""; depth = 0; last = ""; hd = ""; ends = 0
+    }
+    # A line of a here-document, up to the line of its word, which ends it,
+    # and the statement that started it, when that ended on its line.
+    hd != "" {
+      if (inf) print > fs; else { print > t0; print > t1 }
+      l = $0
+      if (hdtab) sub(/^\t+/, "", l)
+      if (l == hd) {
+        hd = ""
+        if (ends) { ends = 0; print "#@" > t0; print "#@" > t1 }
+      }
+      next
     }
     !inf && q == "" && depth == 0 && /^[A-Za-z_][A-Za-z0-9_]*\(\)[ \t]*\{/ {
       if ($0 !~ /\}[ \t]*$/) inf = 1
       print > fs
       next
     }
-    inf { if ($0 ~ /^\}[ \t]*$/) inf = 0; print > fs; next }
+    inf { if ($0 ~ /^\}[ \t]*$/) inf = 0; else hd = heredoc($0); print > fs; next }
     q == "" && depth == 0 && ($0 ~ /^[ \t]*#/ || $0 ~ /^[ \t]*$/) { print > t0; next }
     {
       last = ""
+      hd = (q == "") ? heredoc($0) : ""
       scan($0)
       print > t0; print > t1
-      if (q == "" && depth == 0 && last != "\\" && last != "|" && last != "&") { print "#@" > t0; print "#@" > t1 }
+      if (q == "" && depth == 0 && last != "\\" && last != "|" && last != "&") {
+        if (hd != "") ends = 1; else { print "#@" > t0; print "#@" > t1 }
+      }
     }
   ' "$@"
 }
@@ -130,7 +209,7 @@ split_lib() {
 read_lib() {
   local _li_f='' _li_n=0 _li_v=''
   for _li_v in $(compgen -A function); do printf '\034B %s\n' "$_li_v"; done
-  for _li_f in "$_li_lib"/*.sh; do
+  for _li_f in "$@"; do
     _li_v=${_li_f##*/}
     printf '\034@ %s\n' "${_li_v%.sh}"
     ( read_file "$_li_f" "$_li_work/$_li_n" ) || return 1
@@ -228,25 +307,104 @@ check_kept() {
   [ "$_li_out" = "$_li_wantv" ]
 }
 
+# read_calls <file>...: for --calls, what each file defines itself, then each
+# function's body, as read_lib does, with \034@ naming the file by the path
+# given, then \034L ok or ?, as --calls prints it. A file that stops its
+# subshell as it loads, as with exit, gives \034L ? alone.
+read_calls() {
+  local _li_f='' _li_n=0 _li_v=''
+  for _li_f in "$@"; do
+    printf '\034@ %s\n' "$_li_f"
+    ( calls_file "$_li_f" "$_li_work/$_li_n" ) > "$_li_work/$_li_n.out" 2> /dev/null || true
+    _li_v=$(tail -n 1 "$_li_work/$_li_n.out")
+    case $_li_v in
+      $'\034L '*) cat "$_li_work/$_li_n.out" ;;
+      *) printf '\034L ?\n' ;;
+    esac
+    _li_n=$((_li_n + 1))
+  done
+}
+
+# calls_file <file> <n>, in a subshell of its own: source <file> with no
+# program on PATH and say which functions it defines itself, by what
+# declare -F says under extdebug, with each one's body. Then check that
+# <n>.f, sourced alone, defines those functions as <file> does and no other,
+# so that what is left, <n>.1, is what it runs as it loads: ok when it is,
+# and ? when not. Once <file> is sourced, its functions may have any name,
+# so only builtins and command are run.
+calls_file() {
+  local _li_path=$PATH _li_all='' _li_own='' _li_name='' _li_line='' _li_at=''
+  local _li_want='' _li_got=0 _li_count=0 _li_ok='?'
+  set +eu
+  shopt -s extdebug
+  PATH=''
+  # shellcheck source=/dev/null
+  . "$1" > /dev/null 2>&1 < /dev/null
+  builtin set +eu
+  PATH=$_li_path
+  _li_all=$(builtin compgen -A function)
+  # shellcheck disable=SC2086
+  builtin declare -F $_li_all > "$2.where"
+  while IFS=' ' builtin read -r _li_name _li_line _li_at; do
+    if [ "$_li_at" = "$1" ]; then _li_own="$_li_own $_li_name"; _li_count=$((_li_count + 1)); fi
+  done < "$2.where"
+  for _li_name in $_li_own; do
+    builtin printf '\034F %s\n\034{\n' "$_li_name"
+    builtin declare -f "$_li_name"
+    builtin printf '\034}\n'
+  done
+  if [ -n "$_li_own" ]; then
+    # shellcheck disable=SC2086
+    _li_want=$(builtin declare -f $_li_own)
+    # shellcheck disable=SC2086
+    builtin unset -f $_li_own
+  fi
+  PATH=''
+  # shellcheck source=/dev/null
+  builtin . "$2.f" > /dev/null 2>&1 < /dev/null
+  builtin set +eu
+  PATH=$_li_path
+  _li_all=$(builtin compgen -A function)
+  # shellcheck disable=SC2086
+  builtin declare -F $_li_all > "$2.where"
+  while IFS=' ' builtin read -r _li_name _li_line _li_at; do
+    if [ "$_li_at" = "$2.f" ]; then _li_got=$((_li_got + 1)); fi
+  done < "$2.where"
+  # shellcheck disable=SC2086
+  if [ "$_li_got" = "$_li_count" ] && { [ -z "$_li_own" ] || [ "$(builtin declare -f $_li_own)" = "$_li_want" ]; }; then
+    _li_ok=ok
+  fi
+  builtin printf '\034L %s\n' "$_li_ok"
+}
+
 # The variables and functions the shell has before any file loads, which no
 # file sets.
 _li_base=" $(compgen -v | tr '\n' ' ') "
 _li_basefns=" $(compgen -A function | tr '\n' ' ') "
-split_lib
-read_lib > "$_li_work/raw"
-
-# The call graph, the stand-ins and the loader, into $_li_work/stand, and
-# for each file and each of its two texts, <n>.h<variant>, the statements
-# the index takes, with <n>.v<variant> and <n>.a<variant>, the scalars and
-# the arrays they set that the loader keeps.
-LC_ALL=C awk -v q="'" -v dir="$_li_work" -v ocnus="$_li_cli/ocnus" '
-  # A word that names a function is a call.
+# The rules of the call graph, which the index and --calls share. A word
+# that names a function is a call, but for a word of a path: pathre is a /
+# and the rest of the path after it. With record_arms set, each dispatch arm
+# is noted, as --calls prints it.
+_li_rules='
+  BEGIN { pathre = "/[^ \t\"\047`;|&<>()]*" }
   function edge(from, w) {
     if ((w in file_of) && w != from) calls[from] = calls[from] " " w
   }
   function words(line, parts) {
     gsub(/[^A-Za-z0-9_]+/, " ", line)
     return split(line, parts, " ")
+  }
+  # The dispatch arm whose call is line i: its words, from the line two
+  # before, as `ls | list)`, or * when that is not such a line.
+  function arm_note(fn, i,   w, t) {
+    if (!record_arms) return
+    w = (i > 2) ? lines[i - 2] : ""
+    if (w ~ /^[ \t]*[^ \t(][^()]*\)[ \t]*$/) {
+      sub(/^[ \t]+/, "", w); sub(/\)[ \t]*$/, "", w)
+      gsub(/[ \t]*\|[ \t]*/, " ", w); gsub(/["\047]/, "", w)
+    } else w = "*"
+    t = lines[i]; sub(/^[ \t]+/, "", t); sub(/[ \t].*$/, "", t)
+    narm++; arm_from[narm] = fn; arm_words[narm] = w; arm_to[narm] = t
   }
   function body_words(fn,   i, line, w, n, parts, rest, pre, suf, g) {
     for (i = 1; i <= nlines; i++) {
@@ -256,7 +414,9 @@ LC_ALL=C awk -v q="'" -v dir="$_li_work" -v ocnus="$_li_cli/ocnus" '
       # A dispatch arm: shift; alone on a line, then a call of "$@", then ;;.
       if (i > 1 && i < nlines && lines[i - 1] ~ /^[ \t]*shift;[ \t]*$/ &&
           line ~ /^[ \t]*[A-Za-z_][A-Za-z0-9_]* "\$@"( \|\| true)?[ \t]*$/ &&
-          lines[i + 1] ~ /^[ \t]*;;[ \t]*$/) continue
+          lines[i + 1] ~ /^[ \t]*;;[ \t]*$/) { arm_note(fn, i); continue }
+      # A path names no function.
+      gsub(pathre, " ", line)
       # Names built at run time: ${X}_suffix, and prefix_${X} or prefix_$X.
       rest = line
       while (match(rest, /\$\{[A-Za-z_][A-Za-z0-9_]*\}_[A-Za-z0-9_]+/)) {
@@ -272,9 +432,68 @@ LC_ALL=C awk -v q="'" -v dir="$_li_work" -v ocnus="$_li_cli/ocnus" '
           if (length(g) > length(pre) && substr(g, 1, length(pre)) == pre) edge(fn, g)
         rest = substr(rest, RSTART + RLENGTH)
       }
+      n = words(line, parts)
       for (w = 1; w <= n; w++) edge(fn, parts[w])
     }
   }
+'
+
+# --calls: the call graph of the files given, as the notes at the top say,
+# and no index.
+if [ -n "$_li_calls" ]; then
+  split_lib "$@"
+  read_calls "$@" > "$_li_work/raw"
+  LC_ALL=C awk -v dir="$_li_work" "$_li_rules"'
+    BEGIN { record_arms = 1; nfiles = 0; nfns = 0; narm = 0 }
+    # The calls of lines[1..nlines], from fn in file, once each.
+    function calls_of(file, fn,   m, cs, k, seen) {
+      delete calls[fn]
+      body_words(fn)
+      m = split(calls[fn], cs, " ")
+      for (k = 1; k <= m; k++)
+        if (!(cs[k] in seen)) { seen[cs[k]] = 1; print "C\t" file "\t" fn "\t" cs[k] }
+      delete calls[fn]
+    }
+    /^\034@ / { cur = nfiles++; fname[cur] = substr($0, 4); ok[cur] = "?"; next }
+    /^\034F / { nfns++; fn_name[nfns] = substr($0, 4); fn_file[nfns] = cur; file_of[fn_name[nfns]] = cur; next }
+    /^\034\{/ { nlines = 0; next }
+    /^\034\}/ { nb[nfns] = nlines; for (k = 1; k <= nlines; k++) body[nfns, k] = lines[k]; next }
+    /^\034L / { ok[cur] = substr($0, 4); next }
+    { lines[++nlines] = $0 }
+    END {
+      for (i = 1; i <= nfns; i++) {
+        f = fname[fn_file[i]]
+        print "F\t" f "\t" fn_name[i]
+        for (k = 1; k <= nb[i]; k++) print "B\t" f "\t" fn_name[i] "\t" body[i, k]
+      }
+      for (f = 0; f < nfiles; f++) {
+        print "L\t" fname[f] "\t" ok[f]
+        nlines = 0
+        file = dir "/" f ".1"
+        while ((getline l < file) > 0)
+          if (l != "#@") { lines[++nlines] = l; print "S\t" fname[f] "\t" l }
+        close(file)
+        calls_of(fname[f], "@" fname[f])
+      }
+      for (i = 1; i <= nfns; i++) {
+        nlines = nb[i]
+        for (k = 1; k <= nlines; k++) lines[k] = body[i, k]
+        calls_of(fname[fn_file[i]], fn_name[i])
+      }
+      for (k = 1; k <= narm; k++) print "A\t" arm_from[k] "\t" arm_words[k] "\t" arm_to[k]
+    }
+  ' "$_li_work/raw"
+  exit 0
+fi
+
+split_lib "$_li_lib"/*.sh
+read_lib "$_li_lib"/*.sh > "$_li_work/raw"
+
+# The call graph, the stand-ins and the loader, into $_li_work/stand, and
+# for each file and each of its two texts, <n>.h<variant>, the statements
+# the index takes, with <n>.v<variant> and <n>.a<variant>, the scalars and
+# the arrays they set that the loader keeps.
+LC_ALL=C awk -v q="'" -v dir="$_li_work" -v ocnus="$_li_cli/ocnus" "$_li_rules"'
   # Whether a function of a file other than f, or cli/ocnus, names v.
   function shared(v, f,   g) {
     if ((v, "ocnus") in named) return 1

@@ -1,0 +1,654 @@
+#!/usr/bin/env bash
+# test-areas: print the test areas a change needs, or say that it needs
+# every area, by tracing each function it changed to the areas that reach it.
+#
+#   scripts/test-areas [<commit>]
+#
+# The change is everything since <commit>: the commits since, and the
+# worktree's changes, staged or not, and its untracked files. With no commit,
+# it is the commit the task started from, git merge-base HEAD
+# origin/<default branch>, as `git symbolic-ref --short
+# refs/remotes/origin/HEAD` names that branch. It prints the areas on one
+# line, sorted, split by spaces, as npm test -- takes them, or all, with a
+# line on stderr naming each file or function that made it all. It prints
+# nothing when the change needs no area, as one that changes only comments.
+# It refuses a commit it cannot read, and a checkout with no default branch
+# when none is named, with exit 2.
+#
+# The call graph is cli/lib-index's, from `cli/lib-index --calls`, which
+# reads the files of cli/lib, test/helpers, test/shared and each area's own
+# file by the rules the index of cli/lib is written by. cli/ocnus runs the
+# CLI as it loads, so it is read as text here: its functions, compared by
+# their text without comment lines, its top-level case ${1:-help} in, each
+# of whose arms is a command, and the rest, what every start of the CLI
+# runs.
+#
+# An area reaches its cases, run_case and setup, which every case runs,
+# what its own file, each file of test/helpers and each file of test/shared
+# it sources run as they load, and all that those reach. A line that runs
+# the CLI, "$E" or $REPO/cli/ocnus, in test/ or in cli/lib, reaches the
+# start of the CLI, the command's arm, and, for each word after it, only the
+# dispatch arm that word picks, as new in `new) shift; task_new "$@" ;;`,
+# which the graph does not follow by itself. A word that is not literal, as
+# "$verb", picks every arm there, and one that may be many words, as $args,
+# every arm at every depth. A function that runs the CLI with its own "$@",
+# as as_b() { OCNUS_HOME=… "$E" "$@"; }, is read through the words of each
+# line that calls it. A reference to the CLI that does not run it, as the
+# path given to cp, is no call.
+#
+# What it maps each file the change touched to:
+#   cli/ocnus, cli/lib/*.sh, test/helpers/*.sh
+#             each function added, removed or whose body changed, to the
+#             areas that reach it, or, for one that was removed, that
+#             reached it at <commit>; a change to what the file runs as it
+#             loads needs every area, as does one to what cli/ocnus runs as
+#             it starts, and a command's arm in cli/ocnus the areas that
+#             run that command
+#   test/shared/<family>.sh
+#             its functions the same way, and what it runs as it loads to
+#             each area that sources it
+#   test/<area>.sh
+#             that area
+#   test/run.sh, package.json, justfile, cli/lib-index
+#             every area
+#   any other file
+#             the areas whose files in test/ name its path or its name, as
+#             git grep -lF finds them: its base name, or its folder's name
+#             when another file has the same base name, as SKILL.md has,
+#             but for a file in a top-level folder, as herdr/README.md,
+#             which goes by its path alone. A
+#             hit in a function of test/helpers or test/shared counts for
+#             the areas that reach that function, and one in what such a
+#             file runs as it loads for the areas that load it. A README, or
+#             a file under guide/ or herdr/guide/, also needs the areas that
+#             reach docs_files. A file no test names needs nothing when it
+#             is Markdown outside skills/, prompts/ and agents/, and every
+#             area otherwise, since its areas cannot be told.
+# A function every area reaches, such as one setup reaches, needs every
+# area. A call the graph cannot see is missed, and the pull request's checks,
+# which run the whole suite, catch what it misses.
+#
+# It is only for working on ocnus from a clone, and is not shipped: scripts/
+# is not in package.json's files.
+set -euo pipefail
+
+usage() { echo "Usage: scripts/test-areas [<commit>]"; }
+die() { printf 'test-areas: %s\n' "$*" >&2; exit 2; }
+
+root=$(cd -P "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+cd "$root"
+
+case ${1:-} in -h | --help) usage; exit 0 ;; esac
+[ "$#" -le 1 ] || { usage >&2; exit 2; }
+git rev-parse --is-inside-work-tree > /dev/null 2>&1 || die "$root is not a git checkout"
+if [ "$#" = 1 ]; then
+  from=$1
+else
+  def=$(git symbolic-ref --short refs/remotes/origin/HEAD 2> /dev/null) ||
+    die "origin has no default branch to start from: name the commit the change started from"
+  from=$(git merge-base HEAD "$def" 2> /dev/null) ||
+    die "HEAD has no commit in common with $def: name the commit the change started from"
+fi
+base=$(git rev-parse -q --verify "$from^{commit}" 2> /dev/null) || die "cannot read the commit '$from'"
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/test-areas.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+{
+  git -c core.quotepath=off diff --name-only --no-renames "$base" --
+  git -c core.quotepath=off ls-files --others --exclude-standard
+} | LC_ALL=C sort -u > "$work/changed"
+[ -s "$work/changed" ] || exit 0
+
+# What made it every area, a line each, and each area a file maps to.
+: > "$work/all"
+: > "$work/areas"
+# Each changed file whose functions are traced, <kind> <path>, and each other.
+: > "$work/code"
+: > "$work/other"
+while IFS= read -r p; do
+  case $p in
+    test/run.sh | package.json | justfile | cli/lib-index) printf '%s: every area needs it\n' "$p" >> "$work/all" ;;
+    test/helpers/*.sh) printf 'helpers\t%s\n' "$p" >> "$work/code" ;;
+    test/shared/*.sh) printf 'shared\t%s\n' "$p" >> "$work/code" ;;
+    test/*/*) printf '%s\n' "$p" >> "$work/other" ;;
+    test/*.sh) p=${p#test/}; printf '%s\n' "${p%.sh}" >> "$work/areas" ;;
+    cli/ocnus) printf 'cli\t%s\n' "$p" >> "$work/code" ;;
+    cli/lib/*.sh) printf 'lib\t%s\n' "$p" >> "$work/code" ;;
+    *) printf '%s\n' "$p" >> "$work/other" ;;
+  esac
+done < "$work/changed"
+
+# finish: print what the change needs, from $work/all and $work/areas, and
+# exit. Only an area whose file is there now is printed.
+finish() {
+  local a='' line=''
+  if [ -s "$work/all" ]; then
+    LC_ALL=C sort -u "$work/all" | while IFS= read -r line; do printf 'test-areas: all: %s\n' "$line" >&2; done
+    echo all
+    exit 0
+  fi
+  line=''
+  for a in $(LC_ALL=C sort -u "$work/areas"); do
+    [ "$a" != run ] && [ -f "test/$a.sh" ] && line="$line${line:+ }$a"
+  done
+  [ -z "$line" ] || printf '%s\n' "$line"
+  exit 0
+}
+[ ! -s "$work/all" ] || finish
+
+# cli/ocnus, read as text, in the lines cli/lib-index --calls prints: F and
+# B for each function, S for each line it runs as it starts, and L. Each
+# line of its top-level case ${1:-help} in is D <words> <line>, the words of
+# its arm split by spaces. Comment lines and blank lines are left out.
+CLI_TEXT='
+  function emit(kind, rest) { print kind "\tcli/ocnus\t" rest }
+  /^[ \t]*#/ || /^[ \t]*$/ { next }
+  inf { emit("B", fn "\t" $0); if ($0 ~ /^\}[ \t]*$/) inf = 0; next }
+  /^[A-Za-z_][A-Za-z0-9_]*\(\)[ \t]*\{/ {
+    fn = $0; sub(/\(.*/, "", fn)
+    emit("F", fn); emit("B", fn "\t" $0)
+    if ($0 !~ /\}[ \t]*$/) inf = 1
+    next
+  }
+  /^case \$\{1:-help\} in/ { disp = 1; next }
+  disp && /^esac/ { disp = 0; next }
+  disp {
+    if (match($0, /^[ \t]*[^ \t(][^()]*\)/)) {
+      w = substr($0, RSTART, RLENGTH); sub(/^[ \t]+/, "", w); sub(/\)$/, "", w)
+      gsub(/[ \t]*\|[ \t]*/, " ", w); gsub(/["\047]/, "", w)
+    }
+    emit("D", w "\t" $0)
+    next
+  }
+  { emit("S", $0) }
+  END { emit("L", "ok") }
+'
+
+# graph_of <dir> <out> <path>...: the call graph of the files given, paths
+# under <dir>, into <out>. A path not there is left out.
+graph_of() {
+  local dir=$1 out=$2 f='' cli=''
+  local -a files=()
+  shift 2
+  for f in "$@"; do
+    [ -f "$dir/$f" ] || continue
+    case $f in cli/ocnus) cli=1 ;; *) files+=("$f") ;; esac
+  done
+  (
+    cd "$dir"
+    [ "${#files[@]}" = 0 ] || "$root/cli/lib-index" --calls "${files[@]}"
+    [ -z "$cli" ] || LC_ALL=C awk "$CLI_TEXT" cli/ocnus
+  ) > "$out" || die "could not read the call graph of $dir"
+}
+
+# tree_files <dir>: the files of the tree in <dir> whose call graph is read.
+tree_files() {
+  local f=''
+  for f in "$1"/cli/ocnus "$1"/cli/lib/*.sh "$1"/test/helpers/*.sh "$1"/test/shared/*.sh "$1"/test/*.sh; do
+    [ -f "$f" ] && [ "$f" != "$1/test/run.sh" ] && printf '%s\n' "${f#"$1"/}"
+  done
+}
+
+[ -s "$work/code" ] || [ -s "$work/other" ] || finish
+
+# The graph of the tree as it is now, and of the code files changed, as they
+# were at the commit.
+# shellcheck disable=SC2046
+graph_of "$root" "$work/now" $(tree_files "$root")
+mkdir -p "$work/base"
+while IFS=$'\t' read -r kind p; do
+  git cat-file -e "$base:$p" 2> /dev/null || continue
+  mkdir -p "$work/base/${p%/*}"
+  git show "$base:$p" > "$work/base/$p"
+done < "$work/code"
+# shellcheck disable=SC2046
+graph_of "$work/base" "$work/was" $(cut -f2 "$work/code")
+
+# What changed in the code files: Q <node> <why> for a function, an arm or a
+# file's load that is there now, R for one that is gone, whose areas are
+# found at the commit, and ALL <why>.
+: > "$work/changes"
+[ ! -s "$work/code" ] || LC_ALL=C awk -F'\t' '
+  function rest(n,   t, k) { t = $0; for (k = 0; k < n; k++) sub(/^[^\t]*\t/, "", t); return t }
+  FILENAME == ARGV[1] { kind[$2] = $1; next }
+  FNR == 1 { side = (FILENAME == ARGV[2]) ? 2 : 3 }
+  side == 2 && $1 == "F" { now[$3] = 1 }
+  side == 2 && $1 == "D" { n = split($3, ws, " "); for (k = 1; k <= n; k++) nowarm[ws[k]] = 1 }
+  $1 == "C" || $1 == "A" || !($2 in kind) { next }
+  $1 == "F" { names[$3] = 1; where[$3] = $2; next }
+  $1 == "B" { body[side, $3] = body[side, $3] rest(3) "\n"; next }
+  $1 == "S" { load[side, $2] = load[side, $2] rest(2) "\n"; next }
+  $1 == "L" { ok[side, $2] = $3; next }
+  $1 == "D" {
+    n = split($3, ws, " ")
+    for (k = 1; k <= n; k++) { arm[side, ws[k]] = arm[side, ws[k]] rest(3) "\n"; arms[ws[k]] = 1 }
+    next
+  }
+  END {
+    for (f in names)
+      if (body[2, f] != body[3, f]) printf "%s\t%s\t%s: %s\n", (f in now) ? "Q" : "R", f, where[f], f
+    for (f in kind) {
+      if (load[2, f] == load[3, f] && ok[2, f] != "?" && ok[3, f] != "?") continue
+      why = (ok[2, f] == "?" || ok[3, f] == "?") ? "cannot tell what it runs as it loads" : "what it runs as it loads changed"
+      if (kind[f] == "cli") print "ALL\tcli/ocnus: what it runs as it starts changed"
+      else if (kind[f] == "shared") printf "%s\t@%s\t%s: %s\n", (ok[2, f] != "") ? "Q" : "R", f, f, why
+      else printf "ALL\t%s: %s\n", f, why
+    }
+    for (w in arms)
+      if (arm[2, w] != arm[3, w]) printf "%s\t@cmd:%s\tcli/ocnus: the command %s\n", (w in nowarm) ? "Q" : "R", w, w
+  }
+' "$work/code" "$work/now" "$work/was" > "$work/changes"
+
+# The other files: the areas whose files name them, and queries for a hit in
+# test/helpers or test/shared, T <file> <why> <text>..., and for the docs.
+git ls-files -co --exclude-standard | awk -F/ '{ print $NF }' | LC_ALL=C sort | uniq -d > "$work/twins"
+while IFS= read -r p; do
+  name=${p##*/}
+  # A base name another file has too goes by its folder's name, as SKILL.md
+  # by its skill's, but for one in a top-level folder, as herdr/README.md,
+  # whose name, herdr, nearly every test has: it goes by its path alone.
+  if grep -qxF -- "$name" "$work/twins"; then
+    case $p in */*/*) name=${p%/*}; name=${name##*/} ;; *) name='' ;; esac
+  fi
+  named=''
+  for h in $(git grep --untracked -lF -e "$p" ${name:+-e "$name"} -- test/ 2> /dev/null || true); do
+    case $h in
+      test/run.sh) ;;
+      test/helpers/*.sh | test/shared/*.sh)
+        named=1
+        printf 'T\t%s\t%s: named in %s\t%s\t%s\n' "$h" "$p" "$h" "$p" "$name" >> "$work/changes" ;;
+      test/*/*) ;;
+      test/*.sh) named=1; h=${h#test/}; printf '%s\n' "${h%.sh}" >> "$work/areas" ;;
+    esac
+  done
+  if [ -z "$named" ]; then
+    case $p in
+      skills/* | prompts/* | agents/*) printf '%s: no test names it, so its areas cannot be told\n' "$p" >> "$work/all" ;;
+      *.md) ;;
+      *) printf '%s: no test names it, so its areas cannot be told\n' "$p" >> "$work/all" ;;
+    esac
+  fi
+  case $p in
+    README.md | */README.md | guide/* | herdr/guide/*) printf 'Q\tdocs_files\t%s: a doc that docs_files lists\n' "$p" >> "$work/changes" ;;
+  esac
+done < "$work/other"
+awk -F'\t' '$1 == "ALL" { print $2 }' "$work/changes" >> "$work/all"
+[ ! -s "$work/all" ] || finish
+
+# The areas that reach each query, in the graph of a tree, given first, then
+# the queries: A <area> for each, and ALL <why> for a query every area
+# reaches.
+REACH='
+  BEGIN {
+    FS = "\t"
+    pathre = "/[^ \t\"\047`;|&<>()]*"
+    split("[ [[ test cp ln mv cat cmp diff rm touch readlink grep sed awk shasum cksum stat chmod ls head tail wc echo printf for local declare export jq state_of is_link_to shell_words own_copy realpath dirname basename", ms, " ")
+    for (k in ms) mention[ms[k]] = 1
+    split("if then do else elif while until time exec env command nohup ! -- {", ss, " ")
+    for (k in ss) skip[ss[k]] = 1
+  }
+  function rest(n,   t, k) { t = $0; for (k = 0; k < n; k++) sub(/^[^\t]*\t/, "", t); return t }
+  function area_of(f,   a) {
+    if (f !~ /^test\/[^\/]+\.sh$/) return ""
+    a = f; sub(/^test\//, "", a); sub(/\.sh$/, "", a)
+    return (a == "run") ? "" : a
+  }
+  # The node of a function: its name, but for one the file of an area
+  # defines, which is name@area, since only the run of that area loads it.
+  function node(fn, file,   a) {
+    if (fn ~ /^@/) return fn
+    a = area_of(file)
+    return (a == "") ? fn : fn "@" a
+  }
+  # A call the graph has, which armsin follows, and one a run of the CLI
+  # makes, which it does not.
+  function sadd(from, to) { if (!((from, to) in sedge)) { sedge[from, to] = 1; adj[from] = adj[from] " " to } }
+  function add(from, to) { if (!((from, to) in dedge)) { dedge[from, to] = 1; dadj[from] = dadj[from] " " to } }
+  # The word that ends a here-document the line starts, as split_lib finds it.
+  function heredoc(line,   i, c, k, qq, r, t) {
+    qq = ""; k = length(line)
+    for (i = 1; i <= k; i++) {
+      c = substr(line, i, 1)
+      if (qq == "s") { if (c == "\047") qq = ""; continue }
+      if (qq == "d") { if (c == "\\") i++; else if (c == "\"") qq = ""; continue }
+      if (c == "\\") { i++; continue }
+      if (c == "#" && (i == 1 || substr(line, i - 1, 1) ~ /[ \t;]/)) return ""
+      if (c == "\047") { qq = "s"; continue }
+      if (c == "\"") { qq = "d"; continue }
+      if (c != "<" || substr(line, i, 2) != "<<" || substr(line, i + 2, 1) == "<") continue
+      r = substr(line, i + 2)
+      hdtab = substr(r, 1, 1) == "-"
+      if (hdtab) r = substr(r, 2)
+      sub(/^[ \t]*/, "", r)
+      if (!match(r, /^\\?["\047]?[A-Za-z_][A-Za-z0-9_]*/)) return ""
+      t = substr(r, RSTART, RLENGTH); gsub(/[\\"\047]/, "", t)
+      return t
+    }
+    return ""
+  }
+  # tok(s): the words of the command that s starts, up to its end, into
+  # tv[1..nt], each with its kind in tk: lit for a literal word, its quotes
+  # taken off, args for "$@", one for a word with an expansion in quotes,
+  # and many for one that may split into many. A word with a / or a space
+  # in it is path, which is no command word.
+  function tok(s,   i, k, c, qq, w, kind, raw, deep) {
+    nt = 0; k = length(s); i = 1
+    while (1) {
+      while (i <= k && substr(s, i, 1) ~ /[ \t]/) i++
+      if (i > k) break
+      c = substr(s, i, 1)
+      if (c ~ /[;|&<>)#}]/ || substr(s, i) ~ /^[0-9]+[<>]/) break
+      w = ""; raw = ""; qq = ""; kind = "lit"; deep = 0
+      while (i <= k) {
+        c = substr(s, i, 1)
+        if (qq == "" && !deep && c ~ /[ \t;|&<>)]/) break
+        raw = raw c; i++
+        if (qq == "s") { if (c == "\047") qq = ""; else w = w c; continue }
+        if (qq == "d") {
+          if (c == "\"") { qq = ""; continue }
+          if (c == "$" || c == "`") { if (kind == "lit") kind = "one" }
+          w = w c; continue
+        }
+        if (c == "\047") { qq = "s"; continue }
+        if (c == "\"") { qq = "d"; continue }
+        if (c == "$" && substr(s, i, 1) == "(") deep++
+        else if (c == ")" && deep) deep--
+        if (c == "$" || c == "`" || c ~ /[*?[]/) kind = "many"
+        w = w c
+      }
+      nt++
+      if (raw ~ /^"?\$(@|\{@\})"?$/) kind = "args"
+      else if (raw ~ /\$@|\$\{@|\$\*|\[@\]|\[\*\]/) kind = "many"
+      else if (kind != "lit" && raw ~ /[\/ ,[{]/ && raw !~ /^"?\$\{?[A-Za-z_0-9]*\}?"?$/) kind = "path"
+      else if (kind != "lit" && raw ~ /\//) kind = "path"
+      tv[nt] = w; tk[nt] = kind
+    }
+  }
+  # The arms in reach of a node, by the graph alone, as " k1 k2 ...".
+  function armsin(node,   q, h, t, seen, cur, m, ns, k, out) {
+    if (node in armmemo) return armmemo[node]
+    out = ""; h = 1; t = 1; q[1] = node; seen[node] = 1
+    while (h <= t) {
+      cur = q[h++]
+      out = out armsof[cur]
+      m = split(adj[cur], ns, " ")
+      for (k = 1; k <= m; k++) if (!(ns[k] in seen)) { seen[ns[k]] = 1; q[++t] = ns[k] }
+    }
+    armmemo[node] = out
+    return out
+  }
+  # Every arm in reach of the nodes in lv, at any depth, called from owner.
+  function allarms(owner, lv,   q, h, t, seen, cur, m, ns, k, as, j) {
+    h = 1; t = 0
+    for (k in lv) { q[++t] = k; seen[k] = 1 }
+    while (h <= t) {
+      cur = q[h++]
+      m = split(armsof[cur], as, " ")
+      for (j = 1; j <= m; j++) {
+        add(owner, ato[as[j]])
+        if (!(ato[as[j]] in seen)) { seen[ato[as[j]]] = 1; q[++t] = ato[as[j]] }
+      }
+      m = split(adj[cur], ns, " ")
+      for (k = 1; k <= m; k++) if (!(ns[k] in seen)) { seen[ns[k]] = 1; q[++t] = ns[k] }
+    }
+  }
+  function armword(k, w,   ws, m, j) {
+    if (aw[k] == "*") return 1
+    m = split(aw[k], ws, " ")
+    for (j = 1; j <= m; j++) if (ws[j] == w) return 1
+    return 0
+  }
+  # resolve(owner): what a run of the CLI with the words tv[1..nt] reaches,
+  # from owner.
+  function resolve(owner,   t, lv, nlv, n, k, as, m, j, c) {
+    add(owner, "@cli/ocnus")
+    if (nt == 0) { nt = 1; tv[1] = "help"; tk[1] = "lit" }
+    if (tk[1] == "many" || tk[1] == "args") { add(owner, "@cli:any"); return }
+    if (tk[1] == "lit") {
+      c = (("@cmd:" tv[1]) in cmdnode) ? "@cmd:" tv[1] : "@cmd:*"
+      lv[c] = 1
+    } else for (c in cmdnode) lv[c] = 1
+    for (c in lv) add(owner, c)
+    for (t = 2; t <= nt; t++) {
+      if (tk[t] == "many" || tk[t] == "args") { allarms(owner, lv); return }
+      if (tk[t] == "path") return
+      n = 0
+      for (c in nlv) delete nlv[c]
+      for (c in lv) {
+        m = split(armsin(c), as, " ")
+        for (j = 1; j <= m; j++)
+          if (tk[t] != "lit" || armword(as[j], tv[t])) { add(owner, ato[as[j]]); nlv[ato[as[j]]] = 1; n++ }
+      }
+      if (!n) return
+      for (c in lv) delete lv[c]
+      for (c in nlv) lv[c] = 1
+    }
+  }
+  # call(i, owner, after, cmdpos, runner): the words after a reference to
+  # the CLI, or to a function that runs it, on line i. A function that runs
+  # it with its own "$@" is a wrapper, which its callers are read through.
+  function call(i, owner, pre, after, cmdpos, runner,   t, k, w) {
+    tok(after)
+    if (nt == 0 && !cmdpos) return
+    if (nt && tk[1] == "path") return
+    if (nt && tk[1] != "lit" && !cmdpos && !runner) return
+    for (k = nt; k >= 1; k--) tv[k + npre[pre]] = tv[k]
+    for (k = nt; k >= 1; k--) tk[k + npre[pre]] = tk[k]
+    for (k = 1; k <= npre[pre]; k++) { tv[k] = prev[pre, k]; tk[k] = prek[pre, k] }
+    nt += npre[pre]
+    for (t = 1; t <= nt; t++) if (tk[t] == "args") break
+    if (t <= nt && owner !~ /^@/ && !inhd[i]) {
+      if (!(owner in wrap)) {
+        wrap[owner] = 1; newwrap[owner] = 1
+        npre[owner] = t - 1
+        for (k = 1; k < t; k++) { prev[owner, k] = tv[k]; prek[owner, k] = tk[k] }
+      }
+      nt = t - 1
+      if (!nt) { add(owner, "@cli/ocnus"); return }
+    }
+    resolve(owner)
+  }
+  # The simple command before position p of s: whether p starts it, set in
+  # cmdpos, and its command word, in cw.
+  function before(s,   b, n, ws, k) {
+    b = s
+    sub(/"$/, "", b)
+    if (b ~ /[^ \t(;|&{!`]$/ && b != "") return 0
+    sub(/.*[;|&(`]/, "", b)
+    n = split(b, ws, /[ \t]+/)
+    cw = ""
+    for (k = 1; k <= n; k++) {
+      if (ws[k] == "" || (ws[k] in skip) || ws[k] ~ /^[A-Za-z_][A-Za-z0-9_]*=/) continue
+      cw = ws[k]; gsub(/["\047]/, "", cw)
+      break
+    }
+    cmdpos = (cw == "")
+    return 1
+  }
+  $1 == "F" {
+    a = area_of($2)
+    if (a != "") adef[$3, a] = 1
+    else if ($2 ~ /^test\/shared\//) shdef[$3] = shdef[$3] " " $2
+    else everyone[$3] = 1
+    if ($2 ~ /^test\//) intest[$3] = 1
+    if ($2 ~ /^cli\//) incli[$3] = 1
+    if (a != "" && $3 ~ /^case_/) cases[a] = cases[a] " " $3 "@" a
+    next
+  }
+  $1 == "B" { nl++; lo[nl] = node($3, $2); lf[nl] = $2; lt[nl] = rest(3); next }
+  $1 == "S" {
+    nl++; lo[nl] = "@" $2; lf[nl] = $2; lt[nl] = rest(2)
+    a = area_of($2)
+    if (a != "" && match(lt[nl], /shared\/[A-Za-z0-9_.-]+\.sh/)) sources[a] = sources[a] " test/" substr(lt[nl], RSTART, RLENGTH)
+    next
+  }
+  $1 == "L" {
+    if (area_of($2) != "") areas[area_of($2)] = 1
+    else if ($2 ~ /^test\/helpers\//) helpers[$2] = 1
+    else if ($2 ~ /^cli\/lib\//) libs[$2] = 1
+    next
+  }
+  $1 == "C" { nc++; cf[nc] = $2; cfrom[nc] = $3; cto[nc] = $4; next }
+  $1 == "A" { na++; aw[na] = $3; ato[na] = $4; armsof[$2] = armsof[$2] " " na; next }
+  $1 == "D" {
+    n = split($3, ws, " ")
+    for (k = 1; k <= n; k++) { cmdnode["@cmd:" ws[k]] = 1; nl++; lo[nl] = "@cmd:" ws[k]; lf[nl] = "cli/ocnus"; lt[nl] = rest(3) }
+    next
+  }
+  $1 == "Q" || $1 == "T" || $1 == "R" { nq++; query[nq] = $0; next }
+  END {
+    # A call from code under cli/, which runs in a process of its own, is of
+    # a function of cli/ alone. One from code under test/ is of whichever
+    # function of that name the run of an area has, late[], which the walk
+    # of each area binds: the one its own file defines, one of test/helpers
+    # or cli/, or one of a file of test/shared it sources.
+    for (k = 1; k <= nc; k++) {
+      f = cf[k]; from = node(cfrom[k], f); n = cto[k]
+      if (f ~ /^cli\//) { if (n in incli) sadd(from, n); continue }
+      late[from] = late[from] " " n
+    }
+    # cli/ocnus: a word of its text that names a function of cli/ is a
+    # call, but for a word of a path. Every start of it loads cli/lib.
+    for (i = 1; i <= nl; i++) {
+      if (lf[i] != "cli/ocnus") continue
+      s = lt[i]; gsub(pathre, " ", s); gsub(/[^A-Za-z0-9_]+/, " ", s)
+      n = split(s, ws, " ")
+      for (k = 1; k <= n; k++) if ((ws[k] in incli) && ws[k] != lo[i]) sadd(lo[i], ws[k])
+    }
+    for (f in libs) sadd("@cli/ocnus", "@" f)
+    for (c in cmdnode) sadd("@cli:any", c)
+    for (k = 1; k <= na; k++) sadd("@cli:any", ato[k])
+    # Which lines are in a here-document.
+    for (i = 1; i <= nl; i++) {
+      if (lo[i] != lo[i - 1]) hd = ""
+      if (hd != "") { inhd[i] = 1; l = lt[i]; if (hdtab) sub(/^\t+/, "", l); if (l == hd) hd = ""; continue }
+      hd = heredoc(lt[i])
+    }
+    # The runs of the CLI.
+    npre[""] = 0
+    for (i = 1; i <= nl; i++) {
+      if (lf[i] == "cli/ocnus") continue
+      r = lt[i]; done = ""
+      while (match(r, /\$(\{E\}|E)|\$\{?(REPO|ROOT)\}?\/cli\/ocnus/)) {
+        m = substr(r, RSTART, RLENGTH)
+        pre = done substr(r, 1, RSTART - 1)
+        done = pre m
+        r = substr(r, RSTART + RLENGTH)
+        # $E is the CLI only in test/, where setup sets it.
+        if (m ~ /E\}?$/ && (r ~ /^[A-Za-z0-9_]/ || lf[i] !~ /^test\//)) continue
+        after = r
+        sub(/^"/, "", after)
+        if (after != "" && after !~ /^[ \t);|&<>]/) continue
+        if (!before(pre)) continue
+        if (!cmdpos && (cw in mention)) continue
+        if (cmdpos) sub(/^\)/, " )", after); else sub(/^\)/, "", after)
+        call(i, lo[i], "", after, cmdpos, (cw in intest))
+      }
+    }
+    # The callers of each wrapper, until there is no new one: those of a
+    # wrapper an area defines are in the file of that area, and those of one
+    # of test/ are in test/, since code under cli/ calls none of its.
+    for (round = 1; round <= 8; round++) {
+      nw = 0
+      for (w in newwrap) { cur[w] = 1; delete newwrap[w]; nw++ }
+      if (!nw) break
+      for (w in cur) {
+        name = w; sub(/@.*/, "", name)
+        own = (w ~ /@/) ? "test/" substr(w, index(w, "@") + 1) ".sh" : ""
+        tested = (w in intest) && !(w in incli)
+        for (i = 1; i <= nl; i++) {
+          if (lf[i] == "cli/ocnus" || lo[i] == w || (own != "" && lf[i] != own)) continue
+          if (tested && lf[i] !~ /^test\//) continue
+          r = lt[i]; done = ""
+          if (!index(r, name)) continue
+          while (match(r, "(^|[^A-Za-z0-9_$/.-])" name "([ \t]|$)")) {
+            pre = done substr(r, 1, RSTART + RLENGTH - 1)
+            r = substr(r, RSTART + RLENGTH)
+            done = pre
+            call(i, lo[i], w, r, 1, 1)
+          }
+        }
+      }
+      for (w in cur) delete cur[w]
+    }
+    # Which queries each node answers: the node asked for, or, for a text,
+    # each node whose lines in its file hold it.
+    for (j = 1; j <= nq; j++) {
+      split(query[j], qf, "\t")
+      why[j] = qf[3]; text[j] = (qf[1] == "T")
+      if (qf[1] != "T") { isq[qf[2]] = isq[qf[2]] " " j; continue }
+      for (i = 1; i <= nl; i++) {
+        if (lf[i] != qf[2]) continue
+        for (k = 4; k in qf; k++)
+          if (qf[k] != "" && index(lt[i], qf[k]) && !((lo[i], j) in asked)) { asked[lo[i], j] = 1; isq[lo[i]] = isq[lo[i]] " " j }
+      }
+      for (k in qf) delete qf[k]
+    }
+    # Walk the graph from each area: its cases, run_case and setup, and what
+    # its own file, each file of test/helpers and each file of test/shared it
+    # sources run as they load.
+    for (a in areas) {
+      nareas++
+      for (k in seen) delete seen[k]
+      for (k in par) delete par[k]
+      h = 1; t = 0
+      m = split(cases[a] " run_case setup @test/" a ".sh" sources_of(a), ws, " ")
+      for (k = 1; k <= m; k++) if (!(ws[k] in seen)) { seen[ws[k]] = 1; q[++t] = ws[k] }
+      for (f in helpers) { seen["@" f] = 1; q[++t] = "@" f }
+      while (h <= t) {
+        x = q[h++]
+        if (x in isq) {
+          n = split(isq[x], js, " ")
+          for (k = 1; k <= n; k++) {
+            j = js[k]
+            if ((j, a) in reached) continue
+            reached[j, a] = 1; got[j]++
+            if (!(j in path)) { path[j] = x; for (y = par[x]; y != ""; y = par[y]) path[j] = y " " path[j]; path[j] = a ": " path[j] }
+          }
+        }
+        n = split(adj[x] dadj[x], ns, " ")
+        for (k = 1; k <= n; k++) if (!(ns[k] in seen)) { seen[ns[k]] = 1; par[ns[k]] = x; q[++t] = ns[k] }
+        n = split(late[x], ns, " ")
+        for (k = 1; k <= n; k++) {
+          y = ns[k] "@" a
+          if (((ns[k], a) in adef) && !(y in seen)) { seen[y] = 1; par[y] = x; q[++t] = y }
+          y = ns[k]
+          if (!(y in seen) && has(y, a)) { seen[y] = 1; par[y] = x; q[++t] = y }
+        }
+      }
+    }
+    for (j = 1; j <= nq; j++) {
+      if (nareas && got[j] == nareas) print "ALL\t" why[j] (text[j] ? ", in what every area reaches" : ", which every area reaches") ", as " path[j]
+      else for (a in areas) if ((j, a) in reached) print "A\t" a
+    }
+  }
+  # Whether the run of area a has the function n of test/helpers, cli/ or
+  # test/shared.
+  function has(n, a,   m, fs, k) {
+    if ((n in everyone) || (n in incli)) return 1
+    m = split(shdef[n], fs, " ")
+    for (k = 1; k <= m; k++) if (index(sources[a] " ", " " fs[k] " ")) return 1
+    return 0
+  }
+  function sources_of(a,   out, m, ws, k) {
+    out = ""
+    m = split(sources[a], ws, " ")
+    for (k = 1; k <= m; k++) out = out " @" ws[k]
+    return out
+  }
+'
+
+# The queries for what is there now, and for what is gone, at the commit.
+grep -v '^R' "$work/changes" | grep -v '^ALL' > "$work/q.now" || true
+grep '^R' "$work/changes" > "$work/q.was" || true
+LC_ALL=C awk "$REACH" "$work/now" "$work/q.now" > "$work/reached"
+if [ -s "$work/q.was" ]; then
+  mkdir -p "$work/tree"
+  git archive "$base" -- cli test 2> /dev/null | tar -x -C "$work/tree" 2> /dev/null || true
+  # shellcheck disable=SC2046
+  graph_of "$work/tree" "$work/then" $(tree_files "$work/tree")
+  LC_ALL=C awk "$REACH" "$work/then" "$work/q.was" >> "$work/reached"
+fi
+awk -F'\t' '$1 == "A" { print $2 > "/dev/stdout" } $1 == "ALL" { print $2 > "/dev/stderr" }' "$work/reached" >> "$work/areas" 2>> "$work/all"
+finish
