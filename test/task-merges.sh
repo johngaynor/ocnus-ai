@@ -9,30 +9,6 @@
 # shellcheck source=/dev/null
 . "${BASH_SOURCE[0]%/*}/shared/linear.sh"
 
-# --- tasks: watching the pull requests --------------------------------------
-
-# `task watch` is gone, --once and all: ocnus's watch on the merges is the
-# only one. It is refused as any unknown subcommand is, asking GitHub
-# nothing, and neither the usage nor the help names it. Before this change
-# it watched the card's pull requests until they had merged.
-case_task_watch_is_gone() {
-  watch_demo api
-  gh_answers api "$(pr_answer OPEN "$API_PR" 60)"
-  local out args
-  for args in '' --once; do
-    # shellcheck disable=SC2086
-    out=$("$E" task watch demo ABC-1 $args 2>&1) && fail "task watch ${args:-alone} exited zero: $out"
-    case $out in
-      *'usage: ocnus task ls '*) ;;
-      *) fail "task watch ${args:-alone} was not refused as an unknown subcommand: $out" ;;
-    esac
-    case $out in *'task watch'*) fail "the usage for task watch ${args:-alone} still names task watch: $out" ;; esac
-  done
-  [ "$(gh_count)" = 0 ] || fail "asked GitHub: $(gh_calls)"
-  out=$("$E" help 2>&1) || fail "help exited non-zero: $out"
-  case $out in *'task watch'*) fail "the help still names task watch: $(printf '%s\n' "$out" | grep -F 'task watch')" ;; esac
-}
-
 # --- tasks: ocnus's watch on the merges -------------------------------------
 
 # Both of ABC-1's pull requests have merged.
@@ -275,7 +251,7 @@ case_task_merges_finishes_the_task() {
 # terminal started.
 case_task_merges_finishes_a_parked_card_without_resuming_it() {
   merges_demo api web
-  "$E" install >/dev/null || fail "install exited non-zero"
+  claude_links_made
   stub claude
   session_at ABC-1 build 77777777-7777-4777-8777-777777777777 10:00:00
   write_transcript 77777777-7777-4777-8777-777777777777 "$T/abc-1-x/api" >/dev/null
@@ -490,17 +466,28 @@ case_task_merges_wake_starts_the_watch_only_when_needed() {
 # so a process that still runs `ocnus task watch demo abc-1`, as an
 # agent started before this change may, keeps nothing from it. With the
 # Herdr app closed or open, the agent is ended with /exit, the task removed
-# and its tab closed. Before this change, such a card was left to the
-# agent's own watch.
+# and its tab closed. An agent that /exit leaves at Claude Code's exit
+# dialog, since background work still runs in its session, holds nothing up
+# either: the pass presses 1, Exit and stop tasks, once, after /exit, and
+# finishes the task once the agent's shell is back. Before this change, such
+# a card was left to the agent's own watch, and before LAB-545 an agent at
+# the dialog was left running, and the task with it.
 case_task_merges_records_a_merge_with_an_idle_agent() {
   merges_demo api web
-  local herdr what
-  for herdr in stopped running; do
-    what="Herdr $herdr"
+  local herdr at what exit pressed
+  for what in 'Herdr stopped, exits on /exit' 'Herdr running, exits on /exit' 'Herdr running, at the exit dialog'; do
+    herdr=${what#Herdr }; herdr=${herdr%%,*}; at=${what##*, }
     merges_reset
-    rm -f "$TMP/hc-ls.json" "$TMP"/hc-get-t1*.json
+    rm -f "$TMP/hc-ls.json" "$TMP"/hc-get-t1*.json "$TMP"/hc-read-t1*.txt
     herdr_tabs 1:t5
-    core_terminals abc-1-x:t1; hc_term t1 idle; close_term t1 shell after-send; herdr_tabs abc-1-x:t1
+    core_terminals abc-1-x:t1; hc_term t1 idle; herdr_tabs abc-1-x:t1
+    if [ "$at" = 'at the exit dialog' ]; then
+      close_term t1 idle after-send
+      exit_dialog_screen "$TMP/hc-read-t1.after-send.txt"
+      close_term t1 shell after-keys
+    else
+      close_term t1 shell after-send
+    fi
     herdr_as "$herdr"; app_in_hc_log; : > "$TMP/herdr-calls.log"
     stub_ps 'sleep 60' '/bin/bash /Users/a/.local/bin/ocnus task watch demo abc-1'
     both_merged
@@ -510,6 +497,13 @@ case_task_merges_records_a_merge_with_an_idle_agent() {
     merge_recorded_once "$what"
     task_finished "$what"
     [ -n "$(hc_line_of '^send t1 /exit$')" ] || fail "$what: did not end the idle agent with /exit: $(hc_calls)"
+    if [ "$at" = 'at the exit dialog' ]; then
+      exit=$(hc_line_of '^send t1 /exit$') pressed=$(hc_line_of '^keys t1 1$')
+      [ -n "$pressed" ] && [ "$exit" -lt "$pressed" ] && [ "$(grep -c '^keys ' "$TMP/hc-calls.log")" = 1 ] ||
+        fail "$what: did not press 1 once in t1 after /exit: $(hc_calls)"
+    else
+      ! grep -q '^keys ' "$TMP/hc-calls.log" || fail "$what: pressed a key though the agent exited on /exit: $(hc_calls)"
+    fi
     case $MERGES_OUT in
       *'no agent is watching'*) fail "$what: still says no agent is watching: $MERGES_OUT" ;;
     esac
@@ -550,9 +544,12 @@ case_task_merges_leaves_a_busy_agent() {
 # Herdr app closed or open, a pass reads the agent as idle, records the merge
 # once, ends the agent with /exit and finishes the task. The stop is older
 # than the merge the pass records before it ends the agent, which no turn of
-# the agent's follows, so it still counts then. Before this change the watch
-# left the card for as long as the shell ran, as it left LAB-448's merge for
-# two and a half hours.
+# the agent's follows, so it still counts then. /exit is read as the command,
+# and Claude Code shows its "Background work is running" dialog, while hc
+# says the agent started on /exit: the pass chooses "Exit and stop tasks",
+# and the agent exits. Before this change the watch left the card for as
+# long as the shell ran, as it left LAB-448's merge for two and a half
+# hours, and then, at the dialog, said its agent did not exit.
 case_task_merges_records_a_merge_while_a_shell_of_an_ended_turn_runs() {
   merges_demo api web
   local herdr what
@@ -561,7 +558,8 @@ case_task_merges_records_a_merge_while_a_shell_of_an_ended_turn_runs() {
     merges_reset
     rm -f "$TMP/hc-ls.json" "$TMP"/hc-get-t1*.json
     herdr_tabs 1:t5
-    core_terminals abc-1-x:t1; hc_term t1 working; close_term t1 shell after-send; herdr_tabs abc-1-x:t1
+    core_terminals abc-1-x:t1; hc_term t1 working; close_term t1 shell after-keys; herdr_tabs abc-1-x:t1
+    : > "$TMP/hc-send-starts"; exit_dialog_screen "$TMP/hc-read-t1.txt"
     turn_at ABC-1 build stop t1 60
     herdr_as "$herdr"; app_in_hc_log; : > "$TMP/herdr-calls.log"
     both_merged
@@ -570,8 +568,9 @@ case_task_merges_records_a_merge_while_a_shell_of_an_ended_turn_runs() {
     merge_recorded_once "$what"
     task_finished "$what"
     [ -n "$(hc_line_of '^send t1 /exit$')" ] || fail "$what: did not end the agent whose turn had ended with /exit: $(hc_calls)"
+    [ -n "$(hc_line_of '^keys t1 1$')" ] || fail "$what: did not choose Exit and stop tasks: $(hc_calls)"
     case $(store_q "select flags from handoffs where card = 'ABC-1' and next = 'merged'") in
-      *'task not finished'*) fail "$what: the merge says the task was not finished: $(store_q "select flags from handoffs where card = 'ABC-1' and next = 'merged'")" ;;
+      *'task not finished'* | *'did not exit'*) fail "$what: the merge says the task was not finished: $(store_q "select flags from handoffs where card = 'ABC-1' and next = 'merged'")" ;;
     esac
   done
 }
@@ -759,7 +758,7 @@ case_task_new_start_and_build_wake_the_merges_watch() {
   [ "$(merges_runs)" = "$(merges_run_want)" ] || fail "task start did not wake the watch once: $(merges_runs)"
   hc_forget
   stub claude
-  "$E" install >/dev/null
+  claude_links_made
   "$E" task new demo ABC-2 >/dev/null 2>"$TMP/err" || fail "task new exited non-zero: $(cat "$TMP/err")"
   [ "$(merges_runs)" = "$(merges_run_want)" ] || fail "task new did not wake the watch once: $(merges_runs)"
   hc_forget
@@ -778,7 +777,7 @@ case_task_new_starts_a_new_run_after_the_merge() {
   merges --once
   merge_recorded_once 'before task new'
   stub claude
-  "$E" install >/dev/null
+  claude_links_made
   "$E" task new demo ABC-1 >/dev/null 2>"$TMP/err" || fail "task new exited non-zero: $(cat "$TMP/err")"
   start_logged ABC-1 || fail "the new run was not recorded: $("$E" task log demo ABC-1 2>&1)"
   printf 'step: define\nstatus: done\nnext: plan\nsummary: Set the type.\n' | "$E" task handoff demo ABC-1 >/dev/null ||
@@ -830,8 +829,8 @@ card_saw() {
 case_task_merges_asks_github_once_a_pass() {
   merges_demo api web
   herdr_as stopped
-  "$E" space new other >/dev/null || fail "could not make the space other"
-  "$E" space add other "$HOME/Dev/web" >/dev/null || fail "could not add web to other"
+  space_made other
+  space_repo_made other "$HOME/Dev/web"
   card_waits_in demo ABC-2 abc-2-y api
   card_waits_in other ABC-3 abc-3-z web
   gh_answers api "$(pr_all "$(pr_on feat/abc-1-x "$(pr_answer OPEN "$API_PR" 600)")" \
@@ -896,7 +895,7 @@ case_task_merges_marks_only_the_card_github_could_not_answer() {
   merges_demo api web
   herdr_as stopped
   make_git_repo "$HOME/Dev/ops"
-  "$E" space add demo "$HOME/Dev/ops" >/dev/null || fail "could not add ops to demo"
+  space_repo_made demo "$HOME/Dev/ops"
   card_waits_in demo ABC-2 abc-2-y api
   card_waits_in demo ABC-3 abc-3-z ops
   local before not_github how
@@ -1026,8 +1025,31 @@ case_task_merges_leaves_what_it_saw_for_task_log() {
   out=$("$E" task log demo ABC-1 2>&1)
   grep -Eq '^    now: nothing watching its pull requests: api: To get started with GitHub CLI, please run:  gh auth login, for ' <<<"$(tail -n 1 <<<"$out")" ||
     fail "task log does not say that nothing is watching them: $out"
+  # api's checks still run, then one has failed: the card's file names the
+  # pull request, and its .checks file has its line, which task log reads.
+  local f=$HOME/.config/ocnus/merges/demo/ABC-1.checks
+  merges_reset
+  gh_answers api "$(pr_with_checks "$(pr_answer OPEN "$API_PR" 600)" - "$(check_run tests IN_PROGRESS - 60 11)")"
+  gh_answers web "$(pr_answer OPEN "$WEB_PR" 600)"
+  merges --once
+  abc1_saw "checking $API_PR" 'checks running'
+  [ "$(cat "$f" 2>&1)" = "running $API_PR" ] || fail "checks running: the .checks file is not api's line: $(cat "$f" 2>&1)"
+  out=$("$E" task log demo 2>&1)
+  grep -Eq '^ABC-1 +acme/api#7: checks running +for ' <<<"$out" ||
+    fail "task log does not say that api's checks are running: $out"
+  merges_reset
+  gh_answers api "$(pr_with_checks "$(pr_answer OPEN "$API_PR" 600 '' FAILURE)" - "$(check_run tests COMPLETED FAILURE 60 11)")"
+  gh_answers web "$(pr_with_checks "$(pr_answer OPEN "$WEB_PR" 600)" - "$(check_run tests IN_PROGRESS - 60 21)")"
+  merges --once
+  abc1_saw "failing $API_PR" 'a check failed'
+  [ "$(cat "$f" 2>&1)" = "failed $API_PR
+running $WEB_PR" ] || fail "a check failed: the .checks file is not api's and web's lines: $(cat "$f" 2>&1)"
+  out=$("$E" task log demo 2>&1)
+  grep -Eq '^ABC-1 +acme/api#7: a check failed, no agent running +for ' <<<"$out" ||
+    fail "task log does not name the pull request whose check failed: $out"
   wake_pass OPEN
   abc1_saw open 'open'
+  [ ! -e "$f" ] || fail "left the .checks file once no checks run or failed: $(cat "$f")"
   no_gh_left 'the call after gh was signed in again'
   merges_reset
   gh_refused_at api 1
@@ -1367,9 +1389,10 @@ gitlab_pass() {
 # the card's task in one glab api graphql call to gitlab.com, naming each
 # project by its full path, in a subgroup, and its branch, each as a
 # variable of type ID! or String!, and asks GitHub nothing. It reads
-# GitLab's states as it reads GitHub's: none with no merge request; open
-# while one is opened and its pipeline runs or failed, GitLab cannot merge
-# it yet, or it is locked as GitLab merges it; ready once each is opened,
+# GitLab's states as it reads GitHub's: none with no merge request;
+# checking while the pipeline of one opened runs, and failing once it has
+# failed, naming it; open while GitLab cannot merge one yet, or it is
+# locked as GitLab merges it; ready once each is opened,
 # GitLab can merge it and its pipeline passed or it has none; conflict for
 # one GitLab says conflicts, which task log names by its short name,
 # acme/sub/api!7; and closed for one closed, whatever else GitLab says of
@@ -1388,15 +1411,15 @@ case_task_merges_reads_each_state_on_gitlab() {
   case $out in *'$p0: ID!, $b0: String!, $p1: ID!, $b1: String!'*) ;; *) fail "the query does not take each path and branch as a variable: $out" ;; esac
   case $out in *acme/sub*) fail "the query holds a project's path: $out" ;; esac
   gitlab_pass "$(mr_answer opened "$GL_API" 600)" "$(mr_answer opened "$GL_WEB" 600)"
-  abc1_saw open 'both opened, pipelines running'
+  abc1_saw "checking $GL_API $GL_WEB" 'both opened, pipelines running'
   gitlab_pass "$(mr_answer opened "$GL_API" 600 false none)" "$(mr_answer opened "$GL_WEB" 600 false none)"
   abc1_saw ready 'both opened, no pipelines'
   gitlab_pass "$(mr_answer opened "$GL_API" 600 false SUCCESS)" "$(mr_answer opened "$GL_WEB" 600 false SUCCESS)"
   abc1_saw ready 'both opened, pipelines passed'
   gitlab_pass "$(mr_answer opened "$GL_API" 600 false SUCCESS)" "$(mr_answer opened "$GL_WEB" 600 false RUNNING)"
-  abc1_saw open "web's pipeline running"
+  abc1_saw "checking $GL_WEB" "web's pipeline running"
   gitlab_pass "$(mr_answer opened "$GL_API" 600 false SUCCESS)" "$(mr_answer opened "$GL_WEB" 600 false FAILED)"
-  abc1_saw open "web's pipeline failed"
+  abc1_saw "failing $GL_WEB" "web's pipeline failed"
   gitlab_pass "$(mr_answer opened "$GL_API" 600 false SUCCESS)" "$(mr_answer opened "$GL_WEB" 600 false SUCCESS CHECKING)"
   abc1_saw open 'GitLab still checking whether web can merge'
   gitlab_pass "$(mr_answer opened "$GL_API" 600 false SUCCESS)" "$(mr_answer locked "$GL_WEB" 600 false SUCCESS)"
@@ -1467,9 +1490,9 @@ case_task_merges_waits_for_a_merge_below_on_gitlab() {
     fail "the merge does not name the merge request: $(store_q "select summary from handoffs where next = 'merged'")"
 }
 
-# A pass asks about 15 projects' branches a call at most, as GitLab caps a
-# query's complexity: 16 worktrees take two calls, the first of 15.
-case_task_merges_asks_about_15_worktrees_a_call_on_gitlab() {
+# A pass asks about 10 projects' branches a call at most, as GitLab caps a
+# query's complexity: 16 worktrees take two calls, the first of 10.
+case_task_merges_asks_about_10_worktrees_a_call_on_gitlab() {
   gitlab_demo api web
   herdr_as stopped
   local n
@@ -1485,12 +1508,13 @@ case_task_merges_asks_about_15_worktrees_a_call_on_gitlab() {
   merges --once
   [ "$MERGES_CODE" = 0 ] || fail "exited $MERGES_CODE: $MERGES_OUT"
   [ "$(glab_count)" = 2 ] || fail "asked GitLab $(glab_count) times about 16 worktrees, not twice: $(glab_calls)"
-  [ "$(glab_calls | awk '{ print NF - 1 }' | tr '\n' ' ')" = '15 1 ' ] ||
-    fail "did not ask about 15 worktrees, then 1: $(glab_calls | awk '{ print NF - 1 }' | tr '\n' ' ')"
+  [ "$(glab_calls | awk '{ print NF - 1 }' | tr '\n' ' ')" = '10 6 ' ] ||
+    fail "did not ask about 10 worktrees, then 6: $(glab_calls | awk '{ print NF - 1 }' | tr '\n' ' ')"
   # The task's worktrees are asked about in the order of their names, so
   # api-9 is the last.
-  [ "$(glab_calls | tail -n 1)" = 'graphql acme/sub/api:feat/abc-2-y-9' ] || fail "the second call is not for the last worktree: $(glab_calls | tail -n 1)"
-  abc1_saw open 'ABC-1, in the first call'
+  [ "$(glab_calls | tail -n 1 | awk '{ print $NF }')" = 'acme/sub/api:feat/abc-2-y-9' ] ||
+    fail "the second call does not end with the last worktree: $(glab_calls | tail -n 1)"
+  abc1_saw "checking $GL_API $GL_WEB" 'ABC-1, in the first call'
   card_saw demo ABC-2 'closed https://gitlab.com/acme/sub/api/-/merge_requests/9' 'ABC-2, its last in the second call'
 }
 
@@ -1509,7 +1533,7 @@ case_task_merges_says_what_gitlab_could_not_answer() {
   local before out saw
   before=$(abc1_rows)
   gitlab_pass "$(mr_answer opened "$GL_API" 600)" "$(mr_answer opened "$GL_WEB" 600)"
-  abc1_saw open 'both opened'
+  abc1_saw "checking $GL_API $GL_WEB" 'both opened'
   saw=$(cat "$HOME/.config/ocnus/merges/demo/ABC-1")
   rm -f "$TMP/bin/glab"
   merges --once
@@ -1536,7 +1560,7 @@ case_task_merges_says_what_gitlab_could_not_answer() {
   merges --once
   [ "$MERGES_CODE" = 0 ] || fail "with web's project null, exited $MERGES_CODE: $MERGES_OUT"
   abc1_saw "failed web: GitLab cannot find acme/sub/web, or glab's sign-in cannot see it. Check the repo's path in the worktree's origin, or sign glab in with: glab auth login" 'no project'
-  card_saw demo ABC-2 open 'ABC-2, beside a project GitLab cannot find'
+  card_saw demo ABC-2 'checking https://gitlab.com/acme/sub/api/-/merge_requests/9' 'ABC-2, beside a project GitLab cannot find'
   no_gh_left 'no project'
   git -C "$HOME/Dev/web" remote set-url origin https://github.com/acme/web.git
   merges_reset
@@ -1843,7 +1867,7 @@ case_task_merges_asks_each_gitlab_in_calls_of_its_own() {
 --hostname gitlab.example.com graphql team/sub/web:feat/abc-1-x' ] ||
     fail "did not ask each host in a call of its own: $(glab_calls)"
   abc1_saw ready 'ABC-1, on both hosts'
-  card_saw demo ABC-2 open 'ABC-2, on gitlab.com'
+  card_saw demo ABC-2 'checking https://gitlab.com/acme/sub/api/-/merge_requests/9' 'ABC-2, on gitlab.com'
   no_gh_left 'both hosts answered'
 
   merges_reset
@@ -1854,7 +1878,7 @@ case_task_merges_asks_each_gitlab_in_calls_of_its_own() {
   merges --once
   abc1_saw "failed web: GitLab at gitlab.example.com refused glab's sign-in: Invalid token. Sign glab in with: glab auth login --hostname gitlab.example.com" \
     'that host signed out'
-  card_saw demo ABC-2 open 'ABC-2, on gitlab.com, beside a host signed out'
+  card_saw demo ABC-2 'checking https://gitlab.com/acme/sub/api/-/merge_requests/9' 'ABC-2, on gitlab.com, beside a host signed out'
   gh_left sign-in "GitLab at gitlab.example.com refused glab's sign-in: Invalid token" 'that host signed out'
   [ "$(sed -n 2p "$HOME/.config/ocnus/merges/.gh")" = 'glab auth login --hostname gitlab.example.com' ] ||
     fail "did not leave status the command that signs glab in to that host: $(cat "$HOME/.config/ocnus/merges/.gh")"
@@ -1885,7 +1909,7 @@ case_task_merges_names_the_version_a_gitlab_of_your_own_needs() {
   glab_answers gitlab.example.com_team_sub_web "$(mr_answer opened "$GL_OWN_WEB" 600)"
   merges --once
   [ "$MERGES_CODE" = 0 ] || fail "with both opened, exited $MERGES_CODE: $MERGES_OUT"
-  abc1_saw open 'both opened, on a GitLab new enough'
+  abc1_saw "checking $GL_OWN_API $GL_OWN_WEB" 'both opened, on a GitLab new enough'
   [ "$(glab_calls)" = '--hostname gitlab.example.com graphql team/sub/api:feat/abc-1-x team/sub/web:feat/abc-1-x' ] ||
     fail "did not ask both repos in one call to their host, and nothing else: $(glab_calls)"
   pulls=$(cat "$f" 2>/dev/null) || fail "left no merge requests for task asks"

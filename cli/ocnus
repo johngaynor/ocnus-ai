@@ -58,6 +58,9 @@ Usage:
                                        once it serves, printing its address
   ocnus web status [--json]            say whether ocnus web is serving the page, at what address
                                        and port (--json for programs)
+  ocnus web machines [--json]          list the other machines whose ocnus page is on the tailnet,
+                                       found now or before, and whether each one's page serves
+                                       (--json for programs)
   ocnus web stop                       stop the page ocnus web serves, from any terminal, as
                                        Ctrl-C in its own terminal would
   ocnus profile ls [--json]             show the model and effort each agent profile runs on
@@ -267,6 +270,9 @@ Usage:
   ocnus pr view <url> [--json]         show a pull request: its title, state, branches, whether it
                                        is in conflict, its commits and its description (--json
                                        for programs)
+  ocnus pr checks <url> [--json]       show the checks on a pull request's newest commit: each
+                                       one's state and link, and the end of the log of each that
+                                       failed (--json for programs)
   ocnus pr diff <url>                  print a pull request's diff
   ocnus pr close <url>                 close a pull request without merging it, keeping its branch
   ocnus brainstorm <space> [--new | --close <chat> | --show <chat>] [--json]

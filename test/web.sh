@@ -23,8 +23,9 @@ WEB_PIDS=''
 SERVER_PORT=''
 
 # web_repo: the case's repo with web/, the card list's order.js, which the
-# server serves as /order.js, and the repo's package.json, as a clone has
-# them, so that node reads the server as it does there, the real node on
+# server serves as /order.js, the CPU and Memory mods' reading.js, which it
+# serves as /cpu.js and /memory.js and works this machine's readings out
+# with, and the repo's package.json, as a clone has them, so that node reads the server as it does there, the real node on
 # the case's PATH, the case's machine named mac-a, as `ocnus install` names
 # it, which ocnus web needs, and OCNUS_TAILSCALE_APP at a place in the
 # case's folder with nothing there, so that no case finds the Tailscale app
@@ -35,8 +36,10 @@ web_repo() {
     { fail "there is no node on the PATH the tests started with, and it takes one to run ocnus web's server"; return 1; }
   machine_named mac-a
   cp -R "$WEB" "$REPO/web"
-  mkdir -p "$REPO/herdr/mods/card-list"
+  mkdir -p "$REPO/herdr/mods/card-list" "$REPO/herdr/mods/cpu" "$REPO/herdr/mods/memory"
   cp "$ROOT/herdr/mods/card-list/order.js" "$REPO/herdr/mods/card-list/order.js"
+  cp "$ROOT/herdr/mods/cpu/reading.js" "$REPO/herdr/mods/cpu/reading.js"
+  cp "$ROOT/herdr/mods/memory/reading.js" "$REPO/herdr/mods/memory/reading.js"
   cp "$ROOT/package.json" "$REPO/package.json"
   ln -s "$NODE" "$TMP/bin/node"
   export OCNUS_TAILSCALE_APP=$TMP/no-app/Tailscale
@@ -79,6 +82,98 @@ EOF
   chmod +x "$at"
 }
 tailscale_calls() { cat "$TMP/tailscale-calls.log" 2>/dev/null; }
+
+# tailscale_peers <folder> <peer>...: give the stand-in tailscale whose files
+# are in the folder the peers, in status --json's Peer, as Tailscale gives
+# them, each by its name on the tailnet, which Tailscale ends with a dot, and
+# online, or offline for a name followed by :offline. Each call gives the
+# peers anew; with none, there are none.
+tailscale_peers() {
+  local dir=$1 peer name on peers='[]'
+  shift
+  for peer in "$@"; do
+    name=${peer%:offline}
+    if [ "$name" = "$peer" ]; then on=true; else on=false; fi
+    peers=$(jq -c --arg n "$name" --argjson on "$on" '. + [{DNSName: $n, Online: $on, OS: "macOS"}]' <<< "$peers")
+  done
+  jq --argjson p "$peers" '.Peer = ([range($p | length)] | map({key: "nodekey:\(.)", value: $p[.]}) | from_entries)' \
+    "$dir/tailscale-status.json" > "$dir/tailscale-status.json.new"
+  mv -f "$dir/tailscale-status.json.new" "$dir/tailscale-status.json"
+}
+
+# stub_peer_curl: a stand-in for curl, at $TMP/bin/curl, for what `ocnus web
+# machines` asks each peer on the tailnet, at https://<its name>/<path>.
+# Each call's arguments are logged on a line of $TMP/curl-calls.log, each in
+# square brackets. A peer that peer_serves gave a port is asked there, on
+# 127.0.0.1, by node, with its name as the Host, and the page's header when
+# curl was given it, as tailscale serve passes the request on. Any other
+# peer answers as peer_answers gave it, or refuses the connection, as a
+# phone does, with curl's exit code for each: 22 for 400 or more, which -f
+# asks for, and 7 for a connection refused.
+stub_peer_curl() {
+  mkdir -p "$TMP/peers"
+  rm -f "$TMP/bin/curl"
+  { printf '#!/usr/bin/env bash\nT=%q\nNODE=%q\n' "$TMP" "$NODE"; cat <<'EOF'; } > "$TMP/bin/curl"
+printf -v args '[%s]' "$@"
+printf '%s\n' "$args" >> "$T/curl-calls.log"
+url=${!#}
+name=${url#https://}
+name=${name%%/*}
+path=${url#https://"$name"}
+header=''
+case $args in *'[-H][X-Ocnus-Web: 1]'*) header=1 ;; esac
+if [ -f "$T/peers/$name.port" ]; then
+  exec "$NODE" -e '
+    const http = require("node:http");
+    const [port, path, host, header] = process.argv.slice(1);
+    const headers = { Host: host, ...(header ? { "X-Ocnus-Web": header } : {}) };
+    const req = http.request({ host: "127.0.0.1", port: Number(port), path, headers }, (res) => {
+      let body = "";
+      res.setEncoding("utf8");
+      res.on("data", (d) => (body += d));
+      res.on("end", () => {
+        if (res.statusCode >= 400) {
+          process.stderr.write(`curl: (22) The requested URL returned error: ${res.statusCode}\n`);
+          process.exit(22);
+        }
+        process.stdout.write(body);
+      });
+    });
+    req.on("error", () => { process.stderr.write("curl: (7) Failed to connect\n"); process.exit(7); });
+    req.end();' "$(cat "$T/peers/$name.port")" "$path" "$name" "$header"
+fi
+if [ ! -f "$T/peers/$name.status" ]; then
+  echo "curl: (7) Failed to connect to $name port 443" >&2
+  exit 7
+fi
+status=$(cat "$T/peers/$name.status")
+if [ "$status" -ge 400 ]; then
+  echo "curl: (22) The requested URL returned error: $status" >&2
+  exit 22
+fi
+cat "$T/peers/$name.body"
+EOF
+  chmod +x "$TMP/bin/curl"
+}
+curl_peer_calls() { cat "$TMP/curl-calls.log" 2>/dev/null; }
+
+# peer_answers <name> <status> [<body>]: what the peer of that name on the
+# tailnet answers the stand-in curl, from stub_peer_curl, or with the status
+# refused, that it refuses the connection.
+peer_answers() {
+  mkdir -p "$TMP/peers"
+  rm -f "$TMP/peers/$1.status" "$TMP/peers/$1.body" "$TMP/peers/$1.port"
+  [ "$2" = refused ] && return 0
+  printf '%s\n' "$2" > "$TMP/peers/$1.status"
+  printf '%s\n' "${3:-}" > "$TMP/peers/$1.body"
+}
+
+# peer_serves <name> <port>: the peer of that name on the tailnet is the
+# server listening on 127.0.0.1 at the port, for the stand-in curl.
+peer_serves() {
+  peer_answers "$1" refused
+  printf '%s\n' "$2" > "$TMP/peers/$1.port"
+}
 
 # tailscale_serving [<folder>]: wait, for 10 seconds at most, until the
 # stand-in tailscale whose files are in the folder, or $TMP, has logged its
@@ -349,6 +444,33 @@ view_order_js() {
 $1"
 }
 
+# view_host_js <checks>: what view_js prints for the checks, with cpu and
+# memory the CPU and Memory mods' reading.js, as app.js imports them, served
+# as /cpu.js and /memory.js, and gives them to view.js. Each is imported as
+# a copy that ends in .mjs, as view_order_js imports order.js.
+view_host_js() {
+  local mod at
+  for mod in cpu memory; do
+    cp "$ROOT/herdr/mods/$mod/reading.js" "$TMP/$mod.mjs" || { echo "there is no herdr/mods/$mod/reading.js"; return 1; }
+  done
+  at=$(jq -rn --arg c "$TMP/cpu.mjs" --arg m "$TMP/memory.mjs" '[$c, $m] | @json')
+  view_js "const [cpu, memory] = await Promise.all($at.map(async (p) => import((await import(\"node:url\")).pathToFileURL(p).href)));
+$1"
+}
+
+# page_code: a copy of the page's code in $TMP/page, for a case that runs
+# app.js in node, with what it imports: view.js, the card list's order.js,
+# and the CPU and Memory mods' reading.js, which the server serves as
+# /cpu.js and /memory.js. node reads them as the browser does, as modules,
+# with no warning that the repo's package.json says no type.
+page_code() {
+  mkdir -p "$TMP/page"
+  cp "$WEB/page/app.js" "$WEB/page/view.js" "$ROOT/herdr/mods/card-list/order.js" "$TMP/page/"
+  cp "$ROOT/herdr/mods/cpu/reading.js" "$TMP/page/cpu.js"
+  cp "$ROOT/herdr/mods/memory/reading.js" "$TMP/page/memory.js"
+  printf '{"type": "module"}\n' > "$TMP/page/package.json"
+}
+
 # What `task log --all --json` gives for two spaces, and `task ls --all
 # --json` for three: in shop, ABC-9 stuck, ABC-2 parked and asking, ABC-4
 # waiting on its merge with its agent in its tab, and ABC-5 working, built
@@ -516,7 +638,8 @@ case_web_runs_the_server_on_the_port_it_is_given() {
 # and tailscale, which gives each its own name on the tailnet, each run ocnus
 # web at once. Each prints its own address, both pages are served at once,
 # each server gives its own machine's name at /api/machine and refuses the
-# other's name in its Host, and Ctrl-C to one leaves the other's page
+# other's name in its Host, each one's /api/machines finds the other's
+# page, with nothing set up, and Ctrl-C to one leaves the other's page
 # served.
 case_web_serves_two_machines_at_once() {
   local a b port_a port_b out
@@ -554,6 +677,21 @@ case_web_serves_two_machines_at_once() {
   [ "$(answer_status "$out")" = 403 ] || fail "machine A's server answered to machine B's name: $out"
   out=$(web_ask GET "$port_b" / 'Host: mac-a.example.ts.net')
   [ "$(answer_status "$out")" = 403 ] || fail "machine B's server answered to machine A's name: $out"
+
+  # Each finds the other's page on the tailnet, with nothing set up, through
+  # its own tailscale's peers and the stand-in curl, which asks each real
+  # server as tailscale serve would.
+  stub_peer_curl
+  tailscale_peers "$TMP" mac-b.example.ts.net.
+  tailscale_peers "$TMP/b" mac-a.example.ts.net.
+  peer_serves mac-a.example.ts.net "$port_a"
+  peer_serves mac-b.example.ts.net "$port_b"
+  out=$(web_ask GET "$port_a" /api/machines 'X-Ocnus-Web: 1' 'Host: mac-a.example.ts.net')
+  [ "$(answer_body "$out")" = '{"machines":[{"machine":"mac-b","url":"https://mac-b.example.ts.net/","serving":true}]}' ] ||
+    fail "machine A's page did not find machine B's: $out"
+  out=$(web_ask GET "$port_b" /api/machines 'X-Ocnus-Web: 1' 'Host: mac-b.example.ts.net')
+  [ "$(answer_body "$out")" = '{"machines":[{"machine":"mac-a","url":"https://mac-a.example.ts.net/","serving":true}]}' ] ||
+    fail "machine B's page did not find machine A's: $out"
 
   WEB_PID=$a
   stop_web
@@ -986,6 +1124,16 @@ case_web_server_runs_ocnus_for_the_page_alone() {
   out=$(web_ask GET "$SERVER_PORT" /api/cards 'X-Ocnus-Web: 1' "Host: mac.example.ts.net")
   [ "$(answer_status "$out")" = 200 ] && [ "$(answer_body "$out")" = "$want" ] || fail "/api/cards did not give what ocnus printed: $out"
   [ "$(ocnus_calls | sed -n 2p)" = 'task ls --all --json' ] || fail "/api/cards did not run task ls --all --json: $(ocnus_calls)"
+  printf '%s\n' '{"machines":[{"machine":"mac-b","url":"https://mac-b.example.ts.net/","serving":true}]}' > "$TMP/ocnus-says.web-machines"
+  out=$(web_ask GET "$SERVER_PORT" /api/machines 'X-Ocnus-Web: 1')
+  [ "$(answer_status "$out")" = 200 ] && [ "$(answer_body "$out")" = "$(cat "$TMP/ocnus-says.web-machines")" ] ||
+    fail "/api/machines did not give what ocnus printed: $out"
+  [ "$(ocnus_calls | sed -n 3p)" = 'web machines --json' ] || fail "/api/machines did not run web machines --json: $(ocnus_calls)"
+  printf 'ocnus: Tailscale is not connected: its state is Stopped\n' > "$TMP/ocnus-fails.web-machines"
+  out=$(web_ask GET "$SERVER_PORT" /api/machines 'X-Ocnus-Web: 1')
+  [ "$(answer_status "$out")" = 502 ] && [ "$(answer_body "$out" | jq -r .error)" = 'Tailscale is not connected: its state is Stopped' ] ||
+    fail "/api/machines did not give 502 and what ocnus said when web machines failed: $out"
+  rm -f "$TMP/ocnus-fails.web-machines"
 
   : > "$TMP/ocnus-calls.log"
   for h in '' 'X-Ocnus-Web: 0' 'X-Ocnus-Web: yes'; do
@@ -1026,7 +1174,7 @@ case_web_server_runs_ocnus_for_the_page_alone() {
   case $(answer_headers "$(web_ask GET "$SERVER_PORT" /view.js)") in
     *'"text/javascript'*) ;; *) fail "view.js is not served as JavaScript" ;;
   esac
-  for path in /server.mjs /server.js /../server.mjs /%2e%2e/server.mjs /page/view.js /web/server.mjs /..%2fserver.js /Index.html /.hidden.js; do
+  for path in /server.mjs /server.js /host.mjs /host.js /../server.mjs /%2e%2e/server.mjs /page/view.js /web/server.mjs /..%2fserver.js /Index.html /.hidden.js; do
     out=$(web_ask GET "$SERVER_PORT" "$path")
     [ "$(answer_status "$out")" = 404 ] || fail "$path did not get 404: $out"
   done
@@ -1080,12 +1228,16 @@ case_web_server_gives_its_machines_name() {
 }
 
 # GET /api/host gives the machine's readings for the strip under its name:
-# {"machine", "tests"}, the name ocnus web gave the server, and what `ocnus
-# tests ls --json` printed, as it is. When tests ls fails, or does not answer
-# with JSON, it still answers 200, with what was wrong as tests's error, as
-# /api/card gives a part that failed, so that the page shows the rest. Like
-# every /api/ route, it is refused without the page's header, and for any
-# method but GET, running nothing.
+# {"machine", "cpu", "memory", "tests"}, the name ocnus web gave the server,
+# its CPU and its memory, each a reading or {"error"}, as web/host.mjs reads
+# them from macOS's tools, which the page reads again every 5 seconds, and
+# what `ocnus tests ls --json` printed, as it is. It runs the real tools, so
+# on a machine that is not a Mac each part is an error, and the page still
+# shows the rest. When tests ls fails, or does not answer with JSON, it
+# still answers 200, with what was wrong as tests's error, as /api/card
+# gives a part that failed, so that the page shows the rest. Like every
+# /api/ route, it is refused without the page's header, and for any method
+# but GET, running nothing.
 case_web_server_reads_the_host() {
   local out want='{"file":"/u/settings.json","tests":"queue","cpus":10,"note":null,"runs":[{"number":1,"pid":101,"name":"LAB-248","card":"LAB-248","folder":"/t/lab-248","state":"turn","doing":"its turn","mark":null,"tip":null,"age":"4m 10s","slots":10,"holds":"10/10"}]}'
   web_repo || return
@@ -1097,6 +1249,13 @@ case_web_server_reads_the_host() {
   [ "$(answer_status "$out")" = 200 ] || fail "/api/host did not answer 200: $out"
   [ "$(answer_body "$out" | jq -r .machine)" = mac-a ] || fail "/api/host did not give the machine's name: $out"
   [ "$(answer_body "$out" | jq -c .tests)" = "$want" ] || fail "/api/host did not give what tests ls --json printed, as it is: $out"
+  [ "$(answer_body "$out" | jq -c keys_unsorted)" = '["machine","cpu","memory","tests"]' ] ||
+    fail "/api/host does not give the machine, its CPU, its memory and its test runs: $out"
+  [ "$(answer_body "$out" | jq '
+    def problem: (keys == ["error"]) and (.error | type == "string" and length > 0);
+    (.cpu | problem or ((keys == ["sys", "user"]) and (.user | type == "number") and (.sys | type == "number"))) and
+    (.memory | problem or ((.total | type == "number") and .total > 0 and (.used | type == "number")))')" = true ] ||
+    fail "/api/host does not give the CPU and the memory each as a reading or as why it could not be read: $out"
   [ "$(ocnus_args)" = '[tests][ls][--json]' ] || fail "/api/host did not run tests ls --json: $(ocnus_args)"
   case $(answer_headers "$out") in *'"application/json'*) ;; *) fail "/api/host is not JSON: $out" ;; esac
 
@@ -1110,7 +1269,7 @@ case_web_server_reads_the_host() {
   printf 'ocnus: cannot read the test runs going in /x: check its owner and permissions.\n' > "$TMP/ocnus-fails.tests-ls"
   out=$(web_ask GET "$SERVER_PORT" /api/host 'X-Ocnus-Web: 1')
   [ "$(answer_status "$out")" = 200 ] &&
-    [ "$(answer_body "$out" | jq -c .)" = '{"machine":"mac-a","tests":{"error":"cannot read the test runs going in /x: check its owner and permissions."}}' ] ||
+    [ "$(answer_body "$out" | jq -c '{machine, tests}')" = '{"machine":"mac-a","tests":{"error":"cannot read the test runs going in /x: check its owner and permissions."}}' ] ||
     fail "a tests ls that failed does not give the machine, with what ocnus said as the test runs' error: $out"
   rm -f "$TMP/ocnus-fails.tests-ls"
   printf 'not JSON\n' > "$TMP/ocnus-says.tests-ls"
@@ -1120,6 +1279,79 @@ case_web_server_reads_the_host() {
     fail "a tests ls that did not answer with JSON does not say so as the test runs' error: $out"
   [ ! -s "$TMP/server.err" ] || fail "the server printed on stderr: $(cat "$TMP/server.err")"
   web_cleanup
+}
+
+# web/host.mjs reads this machine's CPU and memory as Herdr's CPU and Memory
+# sections do: it runs the tools their main.js runs, by the same full paths,
+# with the same arguments, each with a 10 s timeout, and perl only for the
+# claude pids ps lists, and works the reading out with their own reading.js.
+# So, given the same output, it gives what cpuUsage and reading() give for
+# it. A tool it cannot run counts as one that printed nothing, as in the
+# Memory mod, but top, which counts as the CPU mod counts it. A part that
+# gives no reading is {error} with why, and the other part is still read. It
+# does not read fseventsd.
+case_web_host_reads_as_the_cpu_and_memory_mods_do() {
+  local out mod want ps
+  [ -n "$NODE" ] || { fail "there is no node on the PATH the tests started with, and it takes one to run web/host.mjs"; return; }
+  [ -f "$WEB/host.mjs" ] || { fail "there is no web/host.mjs"; return; }
+  for mod in cpu memory; do cp "$ROOT/herdr/mods/$mod/reading.js" "$TMP/$mod.mjs"; done
+  ps=$(printf '    1 launchd\n  501 claude\n  505 node\n  506 claude\n  507 fseventsd')
+  out=$(HOST_TOP=$(printf 'Processes: 512 total\nCPU usage: 5.0%% user, 3.0%% sys, 92.0%% idle\nProcesses: 512 total\nCPU usage: 12.5%% user, 8.25%% sys, 79.25%% idle') \
+    HOST_SYSCTL=$(printf 'hw.memsize: 17179869184\nkern.memorystatus_vm_pressure_level: 2\nvm.swapusage: total = 2048.00M  used = 1536.00M  free = 512.00M  (encrypted)') \
+    HOST_VM=$(vm_stat_out 100000 4000 50000 10048 1012 503) HOST_PS=$ps HOST_FOOT=$(printf '501 734003200\n506 943718400') \
+    "$NODE" --input-type=module -e '
+    import { pathToFileURL } from "node:url";
+    const [readHost, cpu, memory] = await Promise.all(process.argv.slice(1).map((p) => import(pathToFileURL(p).href)))
+      .then(([h, c, m]) => [h.readHost, c, m]);
+    const e = process.env;
+    const said = { "/usr/bin/top": e.HOST_TOP, "/usr/sbin/sysctl": e.HOST_SYSCTL, "/usr/bin/vm_stat": e.HOST_VM, "/bin/ps": e.HOST_PS, "/usr/bin/perl": e.HOST_FOOT };
+    let calls = [];
+    const runner = (over = {}) => async (path, args, opts) => {
+      calls.push([path, args, opts]);
+      const v = path in over ? over[path] : said[path];
+      if (v instanceof Error) throw v;
+      return v;
+    };
+    const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    let h = await readHost(runner());
+    console.log(same(h.cpu, cpu.cpuUsage(e.HOST_TOP)), same(h.memory, memory.reading(e.HOST_SYSCTL, e.HOST_VM, e.HOST_PS, e.HOST_FOOT)));
+    console.log(JSON.stringify(h));
+    console.log(calls.map(([p]) => p).sort().join(" "), calls.every(([, , o]) => o?.timeout === 10000));
+    const perl = calls.find(([p]) => p === "/usr/bin/perl");
+    console.log(same(perl?.[1], ["-e", memory.FOOTPRINT, "501", "506"]));
+    calls = [];
+    h = await readHost(runner({ "/bin/ps": "    1 launchd\n  505 node", "/usr/bin/perl": new Error("perl ran") }));
+    console.log(calls.some(([p]) => p === "/usr/bin/perl"), h.memory.claude);
+    h = await readHost(runner({ "/usr/sbin/sysctl": "" }));
+    console.log(JSON.stringify(h.memory), same(h.cpu, { user: 12.5, sys: 8.25 }));
+    h = await readHost(runner({ "/usr/sbin/sysctl": new Error("there is no /usr/sbin/sysctl"), "/usr/bin/top": "" }));
+    console.log(JSON.stringify(h));
+    h = await readHost(runner({ "/usr/bin/top": new Error("/usr/bin/top did not answer within 10s") }));
+    console.log(JSON.stringify(h.cpu), typeof h.memory.used);' "$WEB/host.mjs" "$TMP/cpu.mjs" "$TMP/memory.mjs" 2>&1) ||
+    { fail "web/host.mjs did not run: $out"; return; }
+  [ "$(sed -n 1p <<< "$out")" = 'true true' ] || fail "readHost does not give what the CPU and Memory mods' reading.js give for the same output: $out"
+  [ "$(sed -n 2p <<< "$out")" = '{"cpu":{"user":12.5,"sys":8.25},"memory":{"total":17179869184,"used":2556690432,"pressure":"warning","swap":1610612736,"claude":1677721600}}' ] ||
+    fail "readHost does not read the CPU from top's last line, and the memory from sysctl, vm_stat, ps and perl: $(sed -n 2p <<< "$out")"
+  [ "$(sed -n 3p <<< "$out")" = '/bin/ps /usr/bin/perl /usr/bin/top /usr/bin/vm_stat /usr/sbin/sysctl true' ] ||
+    fail "readHost does not run top, sysctl, vm_stat, ps and perl once each, with a 10 s timeout: $(sed -n 3p <<< "$out")"
+  [ "$(sed -n 4p <<< "$out")" = true ] || fail "readHost does not run the Memory mod's perl for the claude pids alone: $out"
+  [ "$(sed -n 5p <<< "$out")" = 'false 0' ] || fail "readHost runs perl with no claude process, or does not count none as 0: $(sed -n 5p <<< "$out")"
+  [ "$(sed -n 6p <<< "$out")" = '{"error":"no reading from sysctl"} true' ] ||
+    fail "a sysctl that printed nothing does not give the memory as an error, with the CPU still read: $(sed -n 6p <<< "$out")"
+  [ "$(sed -n 7p <<< "$out")" = '{"cpu":{"error":"no CPU reading from top"},"memory":{"error":"no reading from sysctl"}}' ] ||
+    fail "a sysctl that could not be run, and a top that printed no CPU line, do not say so as the CPU mod and the Memory mod say it: $(sed -n 7p <<< "$out")"
+  [ "$(sed -n 8p <<< "$out")" = '{"error":"/usr/bin/top did not answer within 10s"} number' ] ||
+    fail "a top that could not be run does not give the CPU as what it said, with the memory still read: $(sed -n 8p <<< "$out")"
+  # The same tools, paths and arguments as the mods' main.js, but the top
+  # that reads fseventsd.
+  for mod in cpu memory; do
+    while IFS= read -r want; do
+      case $want in ''|*'"-pid"'*) continue ;; esac
+      grep -qF -- "run(${want#exec(}" "$WEB/host.mjs" || fail "web/host.mjs does not run, as herdr/mods/$mod/main.js does: $want"
+    done <<< "$(grep -o 'exec("[^"]*", \[[^]]*\]' "$ROOT/herdr/mods/$mod/main.js")"
+  done
+  [ "$(grep -o 'run("[^"]*"' "$WEB/host.mjs" | LC_ALL=C sort | tr '\n' ' ')" = 'run("/bin/ps" run("/usr/bin/perl" run("/usr/bin/top" run("/usr/bin/vm_stat" run("/usr/sbin/sysctl" ' ] ||
+    fail "web/host.mjs runs other tools than top, sysctl, vm_stat, ps and perl, once each: $(grep -o 'run("[^"]*"' "$WEB/host.mjs")"
 }
 
 # POST /api/answer runs `ocnus task answer <space> <card> <question>
@@ -1385,8 +1617,9 @@ case_web_server_says_which_machine_holds_a_card_it_was_refused() {
 # what it printed, or 502 with what ocnus said. A command that exits
 # non-zero with its answer on stdout as JSON, as task brief --json does with
 # why there is no brief, gave that answer, which is passed through as it is,
-# not taken for what went wrong. /order.js is the card list's order.js, as
-# JavaScript, and no other file of herdr/ is served.
+# not taken for what went wrong. /order.js is the card list's order.js, and
+# /cpu.js and /memory.js the CPU and Memory mods' reading.js, byte for byte,
+# as JavaScript, and no other file of herdr/ is served.
 case_web_server_reads_the_cards_and_a_card() {
   local out item path
   web_repo || return
@@ -1453,11 +1686,13 @@ case_web_server_reads_the_cards_and_a_card() {
     fail "a command that failed with what is not JSON on stdout does not say what it printed: $out"
   rm -f "$TMP/ocnus-exits.task-log"
 
-  out=$(web_ask GET "$SERVER_PORT" /order.js)
-  [ "$(answer_status "$out")" = 200 ] && [ "$(answer_body "$out")" = "$(cat "$ROOT/herdr/mods/card-list/order.js")" ] ||
-    fail "/order.js is not the card list's order.js: $(answer_status "$out")"
-  case $(answer_headers "$out") in *'"text/javascript'*) ;; *) fail "/order.js is not served as JavaScript: $out" ;; esac
-  for path in /main.js /show.js /herdr/mods/card-list/order.js /card-list/order.js /order.json /Order.js; do
+  for path in /order.js:card-list/order.js /cpu.js:cpu/reading.js /memory.js:memory/reading.js; do
+    out=$(web_ask GET "$SERVER_PORT" "${path%%:*}")
+    [ "$(answer_status "$out")" = 200 ] && [ "$(answer_body "$out")" = "$(cat "$ROOT/herdr/mods/${path#*:}")" ] ||
+      fail "${path%%:*} is not herdr/mods/${path#*:}: $(answer_status "$out")"
+    case $(answer_headers "$out") in *'"text/javascript'*) ;; *) fail "${path%%:*} is not served as JavaScript: $out" ;; esac
+  done
+  for path in /main.js /show.js /herdr/mods/card-list/order.js /card-list/order.js /order.json /Order.js /reading.js /cpu/reading.js /herdr/mods/memory/reading.js; do
     out=$(web_ask GET "$SERVER_PORT" "$path")
     [ "$(answer_status "$out")" = 404 ] || fail "$path did not get 404: $out"
   done
@@ -1920,8 +2155,9 @@ case_web_needs_node() {
 # The page names the machine that serves it: its title starts with the name
 # `ocnus install` gave the machine, so that two machines' pages show
 # different names in a browser's tabs, and is the page's own until the name
-# is read. index.html has a #machine line at the top of header.top, above
-# the questions, the cards and a card's view alike. app.js reads
+# is read. index.html has a #machine line at the top of header.top, with
+# #machines beside it, above the questions, the cards and a card's view
+# alike. app.js reads
 # /api/machine before anything else, and again within 5 seconds while it
 # does not have the name; then it shows the name in #machine and the title,
 # and keeps them while a card's view is open.
@@ -1934,20 +2170,21 @@ case_web_page_names_its_machine() {
   html=$(cat "$WEB/page/index.html")
   case $html in
     *'<title>ocnus: Needs you</title>'*'<header class="top">
+<div class="machine-row">
 <p id="machine" hidden></p>
+<nav id="machines" aria-label="Other machines" hidden></nav>
+</div>
 <section id="host" hidden></section>
 <h1 id="heading">'*'</header>
 <main id="list">'*'<section id="card" class="column" hidden></section>'*) ;;
-    *) fail "index.html has no #machine line at the top of header.top, above the list and a card's view: $html" ;;
+    *) fail "index.html has no #machine line, with #machines beside it, at the top of header.top, above the list and a card's view: $html" ;;
   esac
   case $(awk '/^#machine \{/,/^\}/' "$WEB/page/style.css") in
     *'overflow-wrap: anywhere;'*) ;;
     *) fail "a long machine name does not wrap" ;;
   esac
   [ -n "$NODE" ] || { fail "there is no node on the PATH the tests started with, and it takes one to run app.js"; return; }
-  mkdir -p "$TMP/page"
-  cp "$WEB/page/app.js" "$WEB/page/view.js" "$ROOT/herdr/mods/card-list/order.js" "$TMP/page/"
-  printf '{"type": "module"}\n' > "$TMP/page/package.json"
+  page_code
   out=$("$NODE" --input-type=module -e '
     import { pathToFileURL } from "node:url";
     const reads = [];
@@ -1968,7 +2205,7 @@ case_web_page_names_its_machine() {
     const on = {};
     const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, contains: () => false, querySelectorAll: () => [],
       addEventListener: (type, f) => { on[`${id} ${type}`] = f; } });
-    const els = Object.fromEntries(["machine", "host", "heading", "status", "list", "cards", "cards-status", "card-list", "card"].map((id) => [id, el(id)]));
+    const els = Object.fromEntries(["machine", "machines", "host", "heading", "status", "list", "cards", "cards-status", "card-list", "card"].map((id) => [id, el(id)]));
     els.machine.hidden = true;
     els.card.hidden = true;
     globalThis.document = { title: "ocnus: Needs you", getElementById: (id) => els[id], activeElement: null, visibilityState: "visible",
@@ -2141,12 +2378,7 @@ case_web_page_confirms_a_merge_and_allow_from_now_on() {
 case_web_page_sends_merge_and_allow_from_now_on_only_once_confirmed() {
   local out
   [ -n "$NODE" ] || { fail "there is no node on the PATH the tests started with, and it takes one to run app.js"; return; }
-  # A copy of the page's code, with the card list's order.js, which it
-  # imports, which node reads as the browser does, as modules, with no
-  # warning that the repo's package.json says no type.
-  mkdir -p "$TMP/page"
-  cp "$WEB/page/app.js" "$WEB/page/view.js" "$ROOT/herdr/mods/card-list/order.js" "$TMP/page/"
-  printf '{"type": "module"}\n' > "$TMP/page/package.json"
+  page_code
   out=$("$NODE" --input-type=module -e '
     import { pathToFileURL } from "node:url";
     const pulls = ["https://github.com/acme/api/pull/7", "https://github.com/acme/web/pull/3"];
@@ -2169,7 +2401,7 @@ case_web_page_sends_merge_and_allow_from_now_on_only_once_confirmed() {
     const docOn = {};
     const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, contains: () => false, querySelectorAll: () => [],
       addEventListener: (type, f) => { if (id === "list") on[type] = f; } });
-    const els = Object.fromEntries(["machine", "host", "heading", "status", "list", "cards", "cards-status", "card-list", "card"].map((id) => [id, el(id)]));
+    const els = Object.fromEntries(["machine", "machines", "host", "heading", "status", "list", "cards", "cards-status", "card-list", "card"].map((id) => [id, el(id)]));
     globalThis.document = { getElementById: (id) => els[id], activeElement: null, visibilityState: "visible",
       addEventListener: (type, f) => { docOn[type] = f; } };
     globalThis.window = { addEventListener: () => {}, scrollTo: () => {} };
@@ -2350,7 +2582,8 @@ case_web_page_posts_an_answer_and_reads_again() {
 # in it is given a width or a least width above nothing, and long words wrap.
 # What answers a question is 16 pixels, so that a phone does not zoom in on
 # the box for the human's own words, and at least 44 pixels high, to tap, and
-# so is a card's row. The cards and a card's view are columns of their own,
+# so is a card's row, and a button to another machine's page, and those
+# buttons wrap onto more lines. The cards and a card's view are columns of their own,
 # below the questions, and a part the page hides shows nothing, whatever its
 # rule says.
 case_web_page_fits_a_phone() {
@@ -2374,10 +2607,31 @@ case_web_page_fits_a_phone() {
     *'font-size: 16px;'*'min-height: 44px;'*) ;;
     *) fail "the tests line is not 16 pixels, and 44 pixels high at least: $rule" ;;
   esac
+  rule=$(awk '/^\.machine-link \{/,/^\}/' "$WEB/page/style.css")
+  case $rule in
+    *'font-size: 16px;'*'min-height: 44px;'*'overflow-wrap: anywhere;'*) ;;
+    *) fail "a button to another machine's page is not 16 pixels, 44 pixels high at least, and wrapping: $rule" ;;
+  esac
+  for rule in '\.machine-row' '#machines'; do
+    case $(awk "/^$rule \\{/,/^\\}/" "$WEB/page/style.css") in
+      *'flex-wrap: wrap;'*) ;;
+      *) fail "$rule does not wrap the buttons to the other machines' pages onto more lines" ;;
+    esac
+  done
   rule=$(awk '/^\.test-run \{/,/^\}/' "$WEB/page/style.css")
   case $rule in
     *'flex-wrap: wrap;'*'overflow-wrap: anywhere;'*) ;;
     *) fail "a test run's row does not wrap: $rule" ;;
+  esac
+  rule=$(awk '/^\.host-figures \{/,/^\}/' "$WEB/page/style.css")
+  case $rule in
+    *'flex-wrap: wrap;'*) ;;
+    *) fail "the CPU and memory figures do not wrap between each other: $rule" ;;
+  esac
+  rule=$(awk '/^\.figure \{/,/^\}/' "$WEB/page/style.css")
+  case $rule in
+    *'white-space: nowrap;'*) ;;
+    *) fail "a CPU or memory figure may wrap inside itself: $rule" ;;
   esac
   css=$(grep -nE '(^|[^-])(min-)?width: *[1-9]' "$WEB/page/style.css")
   [ -z "$css" ] || fail "style.css gives something a width: $css"
@@ -2695,9 +2949,7 @@ case_web_page_reads_the_cards_every_5_seconds() {
 case_web_page_opens_a_card_and_goes_back() {
   local out
   [ -n "$NODE" ] || { fail "there is no node on the PATH the tests started with, and it takes one to run app.js"; return; }
-  mkdir -p "$TMP/page"
-  cp "$WEB/page/app.js" "$WEB/page/view.js" "$ROOT/herdr/mods/card-list/order.js" "$TMP/page/"
-  printf '{"type": "module"}\n' > "$TMP/page/package.json"
+  page_code
   out=$("$NODE" --input-type=module -e "$CARDS_SAMPLE$CARD_SAMPLE"'
     import { pathToFileURL } from "node:url";
     const reads = [];
@@ -2715,7 +2967,7 @@ case_web_page_opens_a_card_and_goes_back() {
     const on = {};
     const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, contains: () => false, querySelectorAll: () => [],
       addEventListener: (type, f) => { on[`${id} ${type}`] = f; } });
-    const els = Object.fromEntries(["machine", "host", "heading", "status", "list", "cards", "cards-status", "card-list", "card"].map((id) => [id, el(id)]));
+    const els = Object.fromEntries(["machine", "machines", "host", "heading", "status", "list", "cards", "cards-status", "card-list", "card"].map((id) => [id, el(id)]));
     els.card.hidden = true;
     globalThis.document = { getElementById: (id) => els[id], activeElement: null, visibilityState: "visible", addEventListener: () => {} };
     const winOn = {};
@@ -2735,7 +2987,7 @@ case_web_page_opens_a_card_and_goes_back() {
     };
     await import(pathToFileURL(process.argv[1]).href);
     await settle();
-    console.log(reads.filter((p) => p !== "/api/asks" && p !== "/api/machine" && p !== "/api/host").sort().join(" "));
+    console.log(reads.filter((p) => p !== "/api/asks" && p !== "/api/machine" && p !== "/api/host" && p !== "/api/machines").sort().join(" "));
     const logTimer = timers.find(([f]) => f.name === "readLog");
     console.log(Boolean(logTimer) && logTimer[1] <= 5000, els["card-list"].innerHTML.includes("data-card=\"ABC-5\""),
       els.card.hidden, els.list.hidden, els.cards.hidden);
@@ -2990,9 +3242,7 @@ case_web_page_says_which_machine_holds_a_card_it_was_refused() {
 case_web_page_starts_a_card_one_at_a_time_and_reads_again() {
   local out
   [ -n "$NODE" ] || { fail "there is no node on the PATH the tests started with, and it takes one to run app.js"; return; }
-  mkdir -p "$TMP/page"
-  cp "$WEB/page/app.js" "$WEB/page/view.js" "$ROOT/herdr/mods/card-list/order.js" "$TMP/page/"
-  printf '{"type": "module"}\n' > "$TMP/page/package.json"
+  page_code
   out=$("$NODE" --input-type=module -e "$ACTS_SAMPLE"'
     import { pathToFileURL } from "node:url";
     const reads = [];
@@ -3022,7 +3272,7 @@ case_web_page_starts_a_card_one_at_a_time_and_reads_again() {
     const on = {};
     const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, contains: () => false, querySelectorAll: () => [],
       addEventListener: (type, f) => { on[`${id} ${type}`] = f; } });
-    const els = Object.fromEntries(["machine", "host", "heading", "status", "list", "cards", "cards-status", "card-list", "card"].map((id) => [id, el(id)]));
+    const els = Object.fromEntries(["machine", "machines", "host", "heading", "status", "list", "cards", "cards-status", "card-list", "card"].map((id) => [id, el(id)]));
     globalThis.document = { getElementById: (id) => els[id], activeElement: null, visibilityState: "visible", addEventListener: () => {} };
     globalThis.window = { addEventListener: () => {}, scrollTo: () => {} };
     globalThis.location = { hash: "", pathname: "/", search: "" };
@@ -3080,9 +3330,7 @@ case_web_page_starts_a_card_one_at_a_time_and_reads_again() {
 case_web_page_keeps_what_ocnus_said_of_a_card_another_machine_took() {
   local out
   [ -n "$NODE" ] || { fail "there is no node on the PATH the tests started with, and it takes one to run app.js"; return; }
-  mkdir -p "$TMP/page"
-  cp "$WEB/page/app.js" "$WEB/page/view.js" "$ROOT/herdr/mods/card-list/order.js" "$TMP/page/"
-  printf '{"type": "module"}\n' > "$TMP/page/package.json"
+  page_code
   out=$("$NODE" --input-type=module -e "$HOLDER_SAMPLE"'
     import { pathToFileURL } from "node:url";
     const took = "H-1 was taken by mac-b at 2026-12-08T10:00:00Z, and Linear has it held by mac-b now.";
@@ -3114,7 +3362,7 @@ case_web_page_keeps_what_ocnus_said_of_a_card_another_machine_took() {
     const on = {};
     const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, contains: () => false, querySelectorAll: () => [],
       addEventListener: (type, f) => { on[`${id} ${type}`] = f; } });
-    const els = Object.fromEntries(["machine", "host", "heading", "status", "list", "cards", "cards-status", "card-list", "card"].map((id) => [id, el(id)]));
+    const els = Object.fromEntries(["machine", "machines", "host", "heading", "status", "list", "cards", "cards-status", "card-list", "card"].map((id) => [id, el(id)]));
     globalThis.document = { getElementById: (id) => els[id], activeElement: null, visibilityState: "visible", addEventListener: () => {} };
     globalThis.window = { addEventListener: () => {}, scrollTo: () => {} };
     globalThis.location = { hash: "", pathname: "/", search: "" };
@@ -3218,30 +3466,104 @@ case_web_page_shows_the_test_runs() {
   html=$(cat "$WEB/page/index.html")
   case $html in
     *'<header class="top">
+<div class="machine-row">
 <p id="machine" hidden></p>
+<nav id="machines" aria-label="Other machines" hidden></nav>
+</div>
 <section id="host" hidden></section>
 <h1 id="heading">'*) ;;
-    *) fail "index.html has no #host directly under #machine at the top of header.top: $html" ;;
+    *) fail "index.html has no #host directly under #machine's row at the top of header.top: $html" ;;
   esac
 }
 
+# Above the tests line, the strip gives this machine's CPU in use and its
+# memory, as figures, with no history, in the words Herdr's CPU and Memory
+# sections say them in, from their own reading.js, which app.js gives
+# view.js: CPU and the share in use, MEM and memory used out of the Mac's
+# total, claude and what the claude processes hold, and swap and the swap in
+# use, each in GB to one decimal. MEM is coloured by macOS's memory
+# pressure, as Herdr colours it: green, yellow and red for normal, warning
+# and critical, and muted for a pressure it cannot name. A part that could
+# not be read says so, and why, in its place, once for both when the two
+# could not be read for the same reason, and the other part and the tests
+# line still show. A reading with neither part, as slice 1's server gave,
+# shows no figures.
+case_web_page_shows_the_hosts_cpu_and_memory() {
+  local out pressure rule
+  out=$(view_host_js "$HOST_SAMPLE"'
+    const GB = 1024 ** 3;
+    const read = { cpu: { user: 15.2, sys: 7.6 },
+      memory: { total: 16 * GB, used: 9.4 * GB, pressure: "normal", swap: 0, claude: 3.3 * GB } };
+    const strip = (more, machine = "mac-a") => hostStrip({ ...host, ...read, ...more }, machine, false, cpu, memory);
+    const figures = (html) => { const at = html.indexOf("<p class=\"host-figures\">"); return at < 0 ? "-" : html.slice(at, html.indexOf("</p>", at) + 4); };
+    console.log(strip({}));
+    for (const [pressure, swap, claude] of [["warning", 1.5 * GB, 4.2 * GB], ["critical", 6 * GB, null], [null, null, 0], ["high", 0, 0]])
+      console.log(figures(strip({ memory: { ...read.memory, pressure, swap, claude } })));
+    console.log(strip({ machine: "mac-b" }).split("<button")[0]);
+    console.log(figures(strip({ cpu: { error: "no CPU reading from top" } })));
+    console.log(figures(strip({ memory: { error: "no reading from <vm_stat>" } })));
+    console.log(figures(strip({ cpu: { error: "could not reach it." }, memory: { error: "could not reach it." } })));
+    console.log(figures(strip({ cpu: null })));
+    console.log(figures(strip({ memory: { pressure: "normal" } })));
+    console.log(strip({ cpu: { error: "x" }, memory: { error: "y" } }).includes("Tests: 1 going, 2 waiting · queue</button>"));
+    console.log(figures(hostStrip(host, "mac-a", false, cpu, memory)));') || { fail "$out"; return; }
+  local cpu='<span class="figure"><span class="what">CPU</span> 23%</span>'
+  local mem='<span class="figure pressure-normal"><span class="what">MEM</span> 9.4 / 16 GB</span>'
+  local rest='<span class="figure"><span class="what">claude</span> 3.3</span> <span class="figure"><span class="what">swap</span> 0</span>'
+  [ "$(sed -n 1p <<< "$out")" = "<p class=\"host-figures\">$cpu $mem $rest</p><button type=\"button\" class=\"tests-line\" data-tests=\"\" aria-expanded=\"false\">Tests: 1 going, 2 waiting · queue</button>" ] ||
+    fail "the strip does not give the CPU in use, memory used out of the total, claude and swap, above the tests line: $(sed -n 1p <<< "$out")"
+  [ "$(sed -n 2p <<< "$out")" = "<p class=\"host-figures\">$cpu <span class=\"figure pressure-warning\"><span class=\"what\">MEM</span> 9.4 / 16 GB</span> <span class=\"figure\"><span class=\"what\">claude</span> 4.2</span> <span class=\"figure\"><span class=\"what\">swap</span> 1.5</span></p>" ] ||
+    fail "memory at warning pressure, with swap in use, does not read so: $(sed -n 2p <<< "$out")"
+  [ "$(sed -n 3p <<< "$out")" = "<p class=\"host-figures\">$cpu <span class=\"figure pressure-critical\"><span class=\"what\">MEM</span> 9.4 / 16 GB</span> <span class=\"figure\"><span class=\"what\">claude</span> –</span> <span class=\"figure\"><span class=\"what\">swap</span> 6.0</span></p>" ] ||
+    fail "memory at critical pressure, with what claude holds not known, does not read so: $(sed -n 3p <<< "$out")"
+  for pressure in 4 5; do
+    case $(sed -n "${pressure}p" <<< "$out") in
+      *'<span class="figure pressure-unknown"><span class="what">MEM</span> 9.4 / 16 GB</span>'*) ;;
+      *) fail "a pressure Herdr cannot name is not muted: $(sed -n "${pressure}p" <<< "$out")" ;;
+    esac
+  done
+  [ "$(sed -n 6p <<< "$out")" = "<p class=\"host-name\">mac-b</p><p class=\"host-figures\">$cpu $mem $rest</p>" ] ||
+    fail "the strip of another machine does not name it above its figures: $(sed -n 6p <<< "$out")"
+  [ "$(sed -n 7p <<< "$out")" = "<p class=\"host-figures\"><span class=\"figure-problem\">Could not read the CPU: no CPU reading from top</span> $mem $rest</p>" ] ||
+    fail "a CPU that could not be read does not say so, and why, with the memory still shown: $(sed -n 7p <<< "$out")"
+  [ "$(sed -n 8p <<< "$out")" = "<p class=\"host-figures\">$cpu <span class=\"figure-problem\">Could not read the memory: no reading from &#60;vm_stat&#62;</span></p>" ] ||
+    fail "memory that could not be read does not say so, and why, with the CPU still shown: $(sed -n 8p <<< "$out")"
+  [ "$(sed -n 9p <<< "$out")" = '<p class="host-figures"><span class="figure-problem">Could not read the CPU or the memory: could not reach it.</span></p>' ] ||
+    fail "a CPU and memory that could not be read for one reason do not say so once: $(sed -n 9p <<< "$out")"
+  [ "$(sed -n 10p <<< "$out")" = "<p class=\"host-figures\"><span class=\"figure-problem\">Could not read the CPU: the page&#39;s server did not give it.</span> $mem $rest</p>" ] ||
+    fail "a CPU part that is no reading does not say it could not be read: $(sed -n 10p <<< "$out")"
+  [ "$(sed -n 11p <<< "$out")" = "<p class=\"host-figures\">$cpu <span class=\"figure-problem\">Could not read the memory: the page&#39;s server did not give it.</span></p>" ] ||
+    fail "a memory part that is no reading does not say it could not be read: $(sed -n 11p <<< "$out")"
+  [ "$(sed -n 12p <<< "$out")" = true ] || fail "the tests line does not show while the CPU and memory cannot be read: $out"
+  [ "$(sed -n 13p <<< "$out")" = - ] || fail "a reading with no CPU or memory part shows figures: $(sed -n 13p <<< "$out")"
+  for pressure in normal:done warning:blocked critical:problem unknown:muted; do
+    rule=$(awk "/^\\.pressure-${pressure%%:*} \\{/,/^\\}/" "$WEB/page/style.css")
+    case $rule in
+      *"color: var(--${pressure#*:});"*) ;;
+      *) fail "memory at ${pressure%%:*} pressure is not coloured --${pressure#*:}: $rule" ;;
+    esac
+  done
+}
+
 # The page's app.js, run in node on a stand-in page and server: it reads
-# /api/host with the page, and shows the strip once it has. A tap on the
-# tests line opens a row for each run, and a second tap folds them. It reads
-# /api/host again within 5 seconds of the last read's start, and at once when
-# the page shows again: a run that starts or ends shows or goes at that read,
-# and rows that were opened stay open. A read that fails shows that the test
-# runs could not be read, and why, and the questions still show.
+# /api/host with the page, and shows the strip once it has, the CPU and
+# memory figures with it. A tap on the tests line opens a row for each run,
+# and a second tap folds them. It reads /api/host again within 5 seconds of
+# the last read's start, and at once when the page shows again: the figures
+# it gives then show, a run that starts or ends shows or goes at that read,
+# and rows that were opened stay open. A read that fails shows that the CPU,
+# the memory and the test runs could not be read, and why, and the
+# questions still show.
 case_web_page_opens_and_folds_the_test_runs() {
   local out
   [ -n "$NODE" ] || { fail "there is no node on the PATH the tests started with, and it takes one to run app.js"; return; }
-  mkdir -p "$TMP/page"
-  cp "$WEB/page/app.js" "$WEB/page/view.js" "$ROOT/herdr/mods/card-list/order.js" "$TMP/page/"
-  printf '{"type": "module"}\n' > "$TMP/page/package.json"
+  page_code
   out=$("$NODE" --input-type=module -e "$HOST_SAMPLE"'
     import { pathToFileURL } from "node:url";
     const reads = [];
-    let shown = host;
+    const GB = 1024 ** 3;
+    let shown = { ...host, cpu: { user: 15.2, sys: 7.6 },
+      memory: { total: 16 * GB, used: 9.4 * GB, pressure: "normal", swap: 0, claude: 3.3 * GB } };
     let down = false;
     const asks = { spaces: [{ space: "shop", questions: [{ id: "1", card: "ABC-1", kind: "choice", seconds: 5, text: "Which?", options: ["a"] }] }] };
     globalThis.fetch = async (path) => {
@@ -3258,7 +3580,7 @@ case_web_page_opens_and_folds_the_test_runs() {
     const docOn = {};
     const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, contains: () => false, querySelectorAll: () => [],
       addEventListener: (type, f) => { on[`${id} ${type}`] = f; } });
-    const els = Object.fromEntries(["machine", "host", "heading", "status", "list", "cards", "cards-status", "card-list", "card"].map((id) => [id, el(id)]));
+    const els = Object.fromEntries(["machine", "machines", "host", "heading", "status", "list", "cards", "cards-status", "card-list", "card"].map((id) => [id, el(id)]));
     els.host.hidden = true;
     globalThis.document = { title: "ocnus: Needs you", getElementById: (id) => els[id], activeElement: null, visibilityState: "visible",
       addEventListener: (type, f) => { docOn[type] = f; } };
@@ -3274,18 +3596,26 @@ case_web_page_opens_and_folds_the_test_runs() {
     };
     const strip = () => els.host.innerHTML;
     const names = () => [...strip().matchAll(/<span class="name">([^<]*)<\/span>/g)].map((m) => m[1]).join(",") || "-";
+    const figures = () => [...strip().matchAll(/<span class="figure[^"]*"><span class="what">([^<]*)<\/span> ([^<]*)<\/span>/g)]
+      .map((m) => `${m[1]} ${m[2]}`).join(",") || "-";
     const line = () => (strip().match(/data-tests="" aria-expanded="(true|false)"[^>]*>([^<]*)</) ?? []).slice(1).join(" ");
     await import(pathToFileURL(process.argv[1]).href);
     await settle();
+    // The code that writes the figures is imported apart from app.js, so it
+    // may load after the first read of the strip has ended.
+    for (let i = 0; i < 1000 && figures() === "-"; i++) await new Promise((r) => setImmediate(r));
     console.log(reads.includes("/api/host"), els.host.hidden, line(), names());
+    const shownFirst = figures();
     await tap();
     console.log(line(), names());
     const again = timers.filter(([f]) => f.name === "readHost");
     console.log(again.length, again.every(([, ms]) => ms <= 5000));
     const [first, , last] = host.tests.runs;
-    shown = { ...host, tests: { ...host.tests, runs: [first, last, { ...first, number: 4, pid: 104, name: "LAB-9" }] } };
+    shown = { ...shown, cpu: { user: 40, sys: 10.4 }, memory: { ...shown.memory, used: 12.4 * GB, pressure: "warning" },
+      tests: { ...host.tests, runs: [first, last, { ...first, number: 4, pid: 104, name: "LAB-9" }] } };
     await again[0][0]();
     await settle();
+    const shownNext = figures();
     console.log(line(), names());
     await tap();
     console.log(line(), names());
@@ -3297,7 +3627,9 @@ case_web_page_opens_and_folds_the_test_runs() {
     await timers.filter(([f]) => f.name === "readHost").pop()[0]();
     await settle();
     console.log(strip());
-    console.log(els.list.innerHTML.includes("data-card=\"ABC-1\""), els.heading.textContent);' "$TMP/page/app.js" 2>&1) ||
+    console.log(els.list.innerHTML.includes("data-card=\"ABC-1\""), els.heading.textContent);
+    console.log(shownFirst);
+    console.log(shownNext);' "$TMP/page/app.js" 2>&1) ||
     { fail "app.js did not run: $out"; return; }
   [ "$(sed -n 1p <<< "$out")" = 'true false false Tests: 1 going, 2 waiting · queue -' ] ||
     fail "the page does not read /api/host and show its tests line, folded: $out"
@@ -3308,9 +3640,300 @@ case_web_page_opens_and_folds_the_test_runs() {
     fail "a read again does not show a run that started, or still shows one that ended, or does not keep the rows open: $out"
   [ "$(sed -n 5p <<< "$out")" = 'false Tests: 2 going, 1 waiting · queue -' ] || fail "a second tap does not fold the rows away: $out"
   [ "$(sed -n 6p <<< "$out")" = 1 ] || fail "the page does not read /api/host at once when it shows again: $out"
-  [ "$(sed -n 7p <<< "$out")" = '<p class="tests-problem">Could not read the test runs: could not reach the page&#39;s server: Load failed</p>' ] ||
-    fail "a read of /api/host that failed does not say the test runs could not be read, and why: $out"
+  [ "$(sed -n 7p <<< "$out")" = '<p class="host-figures"><span class="figure-problem">Could not read the CPU or the memory: could not reach the page&#39;s server: Load failed</span></p><p class="tests-problem">Could not read the test runs: could not reach the page&#39;s server: Load failed</p>' ] ||
+    fail "a read of /api/host that failed does not say the CPU, the memory and the test runs could not be read, and why: $out"
   [ "$(sed -n 8p <<< "$out")" = 'true 1 question waits on you' ] || fail "the questions do not show while the test runs cannot be read: $out"
+  [ "$(sed -n 9p <<< "$out")" = 'CPU 23%,MEM 9.4 / 16 GB,claude 3.3,swap 0' ] || fail "the page does not show the CPU and memory /api/host gave: $out"
+  [ "$(sed -n 10p <<< "$out")" = 'CPU 50%,MEM 12.4 / 16 GB,claude 3.3,swap 0' ] ||
+    fail "a read again does not show the CPU and memory it gave: $out"
+}
+
+# A server that `ocnus web start` began before `ocnus update` brought this
+# change serves the new app.js from disk, but not /cpu.js or /memory.js, and
+# its /api/host gives no cpu or memory. The page still runs on it: it shows
+# the questions and the tests line, and the strip says the CPU and the
+# memory could not be read, and to restart ocnus web. Once the server serves
+# them, as after that restart, the next read of the strip shows the
+# figures, with no reload.
+case_web_page_runs_on_a_server_from_before_the_update() {
+  local out
+  [ -n "$NODE" ] || { fail "there is no node on the PATH the tests started with, and it takes one to run app.js"; return; }
+  page_code
+  mkdir "$TMP/away"
+  mv "$TMP/page/cpu.js" "$TMP/page/memory.js" "$TMP/away/"
+  out=$(AWAY=$TMP/away "$NODE" --input-type=module -e "$HOST_SAMPLE"'
+    import { pathToFileURL } from "node:url";
+    import { rename } from "node:fs/promises";
+    import { dirname, join } from "node:path";
+    const GB = 1024 ** 3;
+    let shown = host;
+    const asks = { spaces: [{ space: "shop", questions: [{ id: "1", card: "ABC-1", kind: "choice", seconds: 5, text: "Which?", options: ["a"] }] }] };
+    globalThis.fetch = async (path) => {
+      const body = path === "/api/machine" ? { machine: "mac-a" } : path === "/api/host" ? shown : path === "/api/asks" ? asks : { spaces: [] };
+      return { ok: true, status: 200, json: async () => body };
+    };
+    const timers = [];
+    globalThis.setTimeout = (f, ms) => { timers.push([f, ms]); return timers.length; };
+    globalThis.clearTimeout = () => {};
+    globalThis.HTMLTextAreaElement = class {};
+    const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, contains: () => false, querySelectorAll: () => [],
+      addEventListener: () => {} });
+    const els = Object.fromEntries(["machine", "machines", "host", "heading", "status", "list", "cards", "cards-status", "card-list", "card"].map((id) => [id, el(id)]));
+    globalThis.document = { title: "ocnus: Needs you", getElementById: (id) => els[id], activeElement: null, visibilityState: "visible",
+      addEventListener: () => {} };
+    globalThis.window = { addEventListener: () => {}, scrollTo: () => {} };
+    globalThis.location = { hash: "", pathname: "/", search: "" };
+    globalThis.history = { state: null, pushState: () => {}, replaceState: () => {}, back: () => {} };
+    const until = async (done) => { for (let i = 0; i < 1000 && !done(); i++) await new Promise((r) => setImmediate(r)); };
+    const strip = () => els.host.innerHTML;
+    await import(pathToFileURL(process.argv[1]).href);
+    await until(() => strip().includes("figure-problem") && els.list.innerHTML.includes("data-card"));
+    console.log(strip());
+    console.log(els.list.innerHTML.includes("data-card=\"ABC-1\""), els.heading.textContent);
+    for (const name of ["cpu.js", "memory.js"]) await rename(join(process.env.AWAY, name), join(dirname(process.argv[1]), name));
+    shown = { ...host, cpu: { user: 15.2, sys: 7.6 },
+      memory: { total: 16 * GB, used: 9.4 * GB, pressure: "normal", swap: 0, claude: 3.3 * GB } };
+    await timers.filter(([f]) => f.name === "readHost").pop()[0]();
+    await until(() => strip().includes("pressure-"));
+    console.log([...strip().matchAll(/<span class="figure[^"]*"><span class="what">([^<]*)<\/span> ([^<]*)<\/span>/g)]
+      .map((m) => `${m[1]} ${m[2]}`).join(",") || "-", strip().includes("figure-problem"));' "$TMP/page/app.js" 2>&1) ||
+    { fail "app.js did not run without /cpu.js and /memory.js: $out"; return; }
+  [ "$(sed -n 1p <<< "$out")" = '<p class="host-figures"><span class="figure-problem">Could not read the CPU or the memory: the page could not load the code that writes them, which a server started before ocnus update does not give: restart ocnus web.</span></p><button type="button" class="tests-line" data-tests="" aria-expanded="false">Tests: 1 going, 2 waiting · queue</button>' ] ||
+    fail "on a server from before the update, the strip does not say the CPU and the memory could not be read, and to restart ocnus web, above the tests line: $(sed -n 1p <<< "$out")"
+  [ "$(sed -n 2p <<< "$out")" = 'true 1 question waits on you' ] || fail "the questions do not show on a server from before the update: $out"
+  [ "$(sed -n 3p <<< "$out")" = 'CPU 23%,MEM 9.4 / 16 GB,claude 3.3,swap 0 false' ] ||
+    fail "once the server serves /cpu.js and /memory.js, the next read does not show the figures: $(sed -n 3p <<< "$out")"
+}
+
+# --- the other machines' pages -----------------------------------------------
+
+# machines_case: the case's machine named mac-a, with a stand-in tailscale
+# that runs, at the name mac-a.example.ts.net, and the stand-in curl for its
+# peers, and no Tailscale app found.
+machines_case() {
+  machine_named mac-a
+  export OCNUS_TAILSCALE_APP=$TMP/no-app/Tailscale
+  stub_tailscale Running mac-a.example.ts.net.
+  stub_peer_curl
+}
+
+# web_machines_file: what `ocnus web machines` remembers.
+web_machines_file() { printf '%s\n' "$HOME/.config/ocnus/web-machines.json"; }
+
+# `ocnus web machines` asks each online peer on the tailnet for its ocnus
+# page's /api/machine, with the page's header and a limit of 3 seconds, and
+# lists the peers that answer with a machine's name, by that name, at their
+# address on the tailnet: one row per kind of peer. A phone that refuses the
+# connection, a Mac that answers 404, one that answers something that is not
+# JSON, one whose name a machine may not have, and one that names this
+# machine are not listed; an offline peer, or one whose name an address
+# cannot use, is never asked. With no peers it lists none, and says so
+# without --json. When Tailscale cannot be read, it exits non-zero, saying
+# why, and anything else on the line gives the usage.
+case_web_machines_finds_the_pages_on_the_tailnet() {
+  local out row name want
+  machines_case
+  out=$("$E" web machines --json 2>&1) || fail "web machines --json failed with no peers: $out"
+  [ "$out" = '{"machines":[]}' ] || fail "web machines --json did not list none with no peers: $out"
+  out=$("$E" web machines 2>&1) || fail "web machines failed with no peers: $out"
+  [ "$out" = "No other machine's ocnus page has been found on the tailnet." ] || fail "web machines did not say it found none: $out"
+  [ ! -e "$(web_machines_file)" ] || fail "web machines remembered something with nothing found: $(cat "$(web_machines_file)")"
+
+  tailscale_peers "$TMP" mac-b.example.ts.net. phone.example.ts.net. nas.example.ts.net. html.example.ts.net. \
+    odd.example.ts.net. self.example.ts.net. gone.example.ts.net.:offline 'bad/name.example.ts.net.'
+  while IFS='|' read -r name row; do
+    case $row in
+      refused) peer_answers "$name" refused ;;
+      *) peer_answers "$name" "${row%% *}" "${row#* }" ;;
+    esac
+  done <<'ROWS'
+mac-b.example.ts.net|200 {"machine":"mac-b"}
+phone.example.ts.net|refused
+nas.example.ts.net|404 {"error":"there is no /api/machine."}
+html.example.ts.net|200 <html>Hello</html>
+odd.example.ts.net|200 {"machine":"bad name!"}
+self.example.ts.net|200 {"machine":"mac-a"}
+gone.example.ts.net|200 {"machine":"mac-g"}
+ROWS
+  : > "$TMP/curl-calls.log"
+  out=$("$E" web machines --json 2>&1) || fail "web machines --json failed: $out"
+  [ "$out" = '{"machines":[{"machine":"mac-b","url":"https://mac-b.example.ts.net/","serving":true}]}' ] ||
+    fail "web machines --json did not list mac-b's page alone: $out"
+  for name in mac-b phone nas html odd self; do
+    want="[-q][-sS][-f][--max-time][3][-H][X-Ocnus-Web: 1][https://$name.example.ts.net/api/machine]"
+    grep -qxF -- "$want" "$TMP/curl-calls.log" || fail "web machines did not ask $name for its page's machine as it should: $(curl_peer_calls)"
+  done
+  ! grep -q 'gone\.' "$TMP/curl-calls.log" || fail "web machines asked an offline peer: $(curl_peer_calls)"
+  ! grep -q 'bad/name' "$TMP/curl-calls.log" || fail "web machines asked a peer whose name an address cannot use: $(curl_peer_calls)"
+  [ "$(wc -l < "$TMP/curl-calls.log" | tr -d ' ')" = 6 ] || fail "web machines did not ask each online peer once: $(curl_peer_calls)"
+  out=$("$E" web machines 2>&1) || fail "web machines failed: $out"
+  [ "$out" = 'mac-b  https://mac-b.example.ts.net/  serving' ] || fail "web machines did not give a line for mac-b: $out"
+
+  for row in 'Stopped|Tailscale is not connected: its state is Stopped' '-|Tailscale is not running' \
+    'NeedsLogin|Tailscale is not connected: its state is NeedsLogin' 'none|Tailscale is not installed'; do
+    if [ "${row%%|*}" = none ]; then rm -f "$TMP/bin/tailscale"; else stub_tailscale "${row%%|*}" mac-a.example.ts.net.; fi
+    "$E" web machines --json > "$TMP/out" 2> "$TMP/err" && fail "web machines exited zero with Tailscale ${row%%|*}: $(cat "$TMP/out")"
+    grep -qF -- "${row#*|}" "$TMP/err" || fail "web machines did not say why with Tailscale ${row%%|*}: $(cat "$TMP/err")"
+    [ ! -s "$TMP/out" ] || fail "web machines printed a list with Tailscale ${row%%|*}: $(cat "$TMP/out")"
+  done
+  for row in '--nonsense' '--json --json' 'now'; do
+    # shellcheck disable=SC2086
+    "$E" web machines $row > "$TMP/out" 2> "$TMP/err" && fail "web machines $row exited zero"
+    grep -qF 'usage: ocnus web machines [--json]' "$TMP/err" || fail "web machines $row did not give the usage: $(cat "$TMP/err")"
+  done
+}
+
+# `ocnus web machines` remembers each machine it has found, in
+# web-machines.json in ocnus's folder, so that each run, a new process as
+# after a restart of ocnus web, still lists a machine found before, as not
+# serving, while its page refuses the connection or it is offline, with the
+# address it was found at, and as serving again once its page answers. It
+# asks every online peer at each run, and writes the file only when what it
+# remembers changes. A file it cannot read is taken for none.
+case_web_machines_remembers_a_machine_found_before() {
+  local out both inode
+  machines_case
+  tailscale_peers "$TMP" mac-c.example.ts.net. mac-b.example.ts.net.
+  peer_answers mac-b.example.ts.net 200 '{"machine":"mac-b"}'
+  peer_answers mac-c.example.ts.net 200 '{"machine":"mac-c"}'
+  both='{"machines":[{"machine":"mac-b","url":"https://mac-b.example.ts.net/","serving":true},{"machine":"mac-c","url":"https://mac-c.example.ts.net/","serving":true}]}'
+  out=$("$E" web machines --json 2>&1)
+  [ "$out" = "$both" ] || fail "web machines did not list both pages, by name: $out"
+  [ "$(jq -c . "$(web_machines_file)" 2>&1)" = '{"machines":[{"machine":"mac-b","url":"https://mac-b.example.ts.net/"},{"machine":"mac-c","url":"https://mac-c.example.ts.net/"}]}' ] ||
+    fail "web machines did not remember both machines: $(cat "$(web_machines_file)")"
+  inode=$(ls -i "$(web_machines_file)" | awk '{print $1}')
+  out=$("$E" web machines --json 2>&1)
+  [ "$out" = "$both" ] || fail "a second run did not list both pages: $out"
+  [ "$(ls -i "$(web_machines_file)" | awk '{print $1}')" = "$inode" ] || fail "web machines wrote what it remembers though nothing changed"
+
+  peer_answers mac-b.example.ts.net refused
+  : > "$TMP/curl-calls.log"
+  out=$("$E" web machines --json 2>&1)
+  [ "$out" = '{"machines":[{"machine":"mac-b","url":"https://mac-b.example.ts.net/","serving":false},{"machine":"mac-c","url":"https://mac-c.example.ts.net/","serving":true}]}' ] ||
+    fail "a machine found before whose page refuses the connection is not listed as not serving: $out"
+  grep -qF 'https://mac-b.example.ts.net/api/machine' "$TMP/curl-calls.log" || fail "web machines did not ask mac-b again: $(curl_peer_calls)"
+  tailscale_peers "$TMP" mac-c.example.ts.net. mac-b.example.ts.net.:offline
+  out=$("$E" web machines 2>&1)
+  [ "$out" = 'mac-b  https://mac-b.example.ts.net/  not serving
+mac-c  https://mac-c.example.ts.net/  serving' ] || fail "an offline machine found before is not listed as not serving: $out"
+
+  tailscale_peers "$TMP" mac-c.example.ts.net. mac-b.example.ts.net.
+  peer_answers mac-b.example.ts.net 200 '{"machine":"mac-b"}'
+  out=$("$E" web machines --json 2>&1)
+  [ "$out" = "$both" ] || fail "a machine whose page serves again is not listed as serving: $out"
+
+  printf 'not JSON\n' > "$(web_machines_file)"
+  peer_answers mac-b.example.ts.net refused
+  out=$("$E" web machines --json 2>&1)
+  [ "$out" = '{"machines":[{"machine":"mac-c","url":"https://mac-c.example.ts.net/","serving":true}]}' ] ||
+    fail "a file that cannot be read was not taken for none: $out"
+}
+
+# Beside the machine's name, a button for each other machine, ordered by
+# name, and none for the page's own. A machine whose page serves is a link
+# to its address on the tailnet, in the same tab; one whose page does not is
+# its name, dimmed, with not serving under it, and no link. Only an address
+# https://<tailnet name>/ becomes a link, and a name with HTML in it shows
+# as text. With no machine, or no answer, there is no button.
+case_web_page_shows_a_button_for_each_other_machine() {
+  local out
+  out=$(view_js '
+    const at = (m) => `https://${m}.example.ts.net/`;
+    console.log(MACHINES_MS);
+    console.log(machineLinks({ machines: [
+      { machine: "mac-c", url: at("mac-c"), serving: true }, { machine: "mac-a", url: at("mac-a"), serving: true },
+      { machine: "mac-b", url: at("mac-b"), serving: true }] }, "mac-a"));
+    console.log(machineLinks({ machines: [{ machine: "mac-d", url: at("mac-d"), serving: false }] }, "mac-a"));
+    console.log(machineLinks({ machines: [{ machine: "<b>x", url: at("x"), serving: true },
+      { machine: "js", url: "javascript:alert(1)", serving: true }, { machine: "plain", url: "http://plain.example.ts.net/", serving: true },
+      { machine: "q", url: "https://q.example.ts.net/\"x", serving: true }] }, "mac-a"));
+    console.log(JSON.stringify([machineLinks({ machines: [] }, "mac-a"), machineLinks(null, "mac-a"), machineLinks({ error: "x" }, null),
+      machineLinks({ machines: [{ machine: "mac-a", url: at("mac-a"), serving: true }] }, "mac-a")]));') || { fail "$out"; return; }
+  [ "$(sed -n 1p <<< "$out")" = 30000 ] || fail "the other machines are not read every 30 seconds: $out"
+  [ "$(sed -n 2p <<< "$out")" = '<a class="machine-link" href="https://mac-b.example.ts.net/"><span class="machine-name">mac-b</span></a><a class="machine-link" href="https://mac-c.example.ts.net/"><span class="machine-name">mac-c</span></a>' ] ||
+    fail "the buttons are not links to each other machine's page, by name, without the page's own: $(sed -n 2p <<< "$out")"
+  case $(sed -n 2p <<< "$out") in *target*) fail "a button opens its page in another tab: $out" ;; esac
+  [ "$(sed -n 3p <<< "$out")" = '<span class="machine-link off"><span class="machine-name">mac-d</span><span class="machine-off">not serving</span></span>' ] ||
+    fail "a machine whose page is not serving is not dimmed, with not serving and no link: $(sed -n 3p <<< "$out")"
+  [ "$(sed -n 4p <<< "$out")" = '<a class="machine-link" href="https://x.example.ts.net/"><span class="machine-name">&#60;b&#62;x</span></a><span class="machine-link"><span class="machine-name">js</span></span><span class="machine-link"><span class="machine-name">plain</span></span><span class="machine-link"><span class="machine-name">q</span></span>' ] ||
+    fail "a name is not shown as text, or an address that is not https://<tailnet name>/ became a link: $(sed -n 4p <<< "$out")"
+  [ "$(sed -n 5p <<< "$out")" = '["","","",""]' ] || fail "the page shows a button with no other machine: $(sed -n 5p <<< "$out")"
+}
+
+# The page's app.js, run in node on a stand-in page and server: it reads
+# /api/machines with the page and puts the buttons beside the name, reads it
+# again within 30 seconds of the last read's start, and at once when the
+# page shows again, so that a machine whose page stops serving turns to not
+# serving, and back, with no reload. A read that fails, or no other machine,
+# leaves #machines hidden, the name shown, and the questions read.
+case_web_page_reads_the_other_machines_every_30_seconds() {
+  local out
+  [ -n "$NODE" ] || { fail "there is no node on the PATH the tests started with, and it takes one to run app.js"; return; }
+  page_code
+  out=$("$NODE" --input-type=module -e '
+    import { pathToFileURL } from "node:url";
+    const reads = [];
+    const at = (m) => `https://${m}.example.ts.net/`;
+    let shown = { machines: [{ machine: "mac-b", url: at("mac-b"), serving: true }] };
+    let down = false;
+    const asks = { spaces: [{ space: "shop", questions: [{ id: "1", card: "ABC-1", kind: "choice", seconds: 5, text: "Which?", options: ["a"] }] }] };
+    globalThis.fetch = async (path) => {
+      reads.push(path);
+      if (path === "/api/machines" && down) return { ok: false, status: 502, json: async () => ({ error: "Tailscale is not connected" }) };
+      const body = path === "/api/machine" ? { machine: "mac-a" } : path === "/api/machines" ? shown : path === "/api/asks" ? asks : { spaces: [] };
+      return { ok: true, status: 200, json: async () => body };
+    };
+    const timers = [];
+    globalThis.setTimeout = (f, ms) => { timers.push([f, ms]); return timers.length; };
+    globalThis.clearTimeout = () => {};
+    globalThis.HTMLTextAreaElement = class {};
+    const docOn = {};
+    const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, contains: () => false, querySelectorAll: () => [],
+      addEventListener: () => {} });
+    const els = Object.fromEntries(["machine", "machines", "host", "heading", "status", "list", "cards", "cards-status", "card-list", "card"].map((id) => [id, el(id)]));
+    els.machine.hidden = true;
+    els.machines.hidden = true;
+    globalThis.document = { title: "ocnus: Needs you", getElementById: (id) => els[id], activeElement: null, visibilityState: "visible",
+      addEventListener: (type, f) => { docOn[type] = f; } };
+    globalThis.window = { addEventListener: () => {}, scrollTo: () => {} };
+    globalThis.location = { hash: "", pathname: "/", search: "" };
+    globalThis.history = { state: null, pushState: () => {}, replaceState: () => {}, back: () => {} };
+    const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); };
+    const buttons = () => (els.machines.hidden ? "hidden" : els.machines.innerHTML.replace(/<span class="machine-name">([^<]*)<\/span>/g, "$1"));
+    const again = () => timers.filter(([f]) => f.name === "readMachines");
+    await import(pathToFileURL(process.argv[1]).href);
+    await settle();
+    console.log(reads.includes("/api/machines"), buttons());
+    console.log(again().length, again().every(([, ms]) => ms <= 30000));
+    shown = { machines: [{ machine: "mac-b", url: at("mac-b"), serving: false }] };
+    await again().pop()[0]();
+    await settle();
+    console.log(buttons());
+    shown = { machines: [{ machine: "mac-b", url: at("mac-b"), serving: true }] };
+    reads.length = 0;
+    docOn.visibilitychange();
+    await settle();
+    console.log(reads.filter((p) => p === "/api/machines").length, buttons());
+    down = true;
+    await again().pop()[0]();
+    await settle();
+    console.log(buttons(), els.machine.textContent, els.machine.hidden, els.list.innerHTML.includes("data-card=\"ABC-1\""));
+    down = false;
+    shown = { machines: [] };
+    await again().pop()[0]();
+    await settle();
+    console.log(buttons());' "$TMP/page/app.js" 2>&1) ||
+    { fail "app.js did not run: $out"; return; }
+  [ "$(sed -n 1p <<< "$out")" = 'true <a class="machine-link" href="https://mac-b.example.ts.net/">mac-b</a>' ] ||
+    fail "the page does not read /api/machines and show a button to mac-b's page: $out"
+  [ "$(sed -n 2p <<< "$out")" = '1 true' ] || fail "the page does not read /api/machines again within 30 seconds: $out"
+  [ "$(sed -n 3p <<< "$out")" = '<span class="machine-link off">mac-b<span class="machine-off">not serving</span></span>' ] ||
+    fail "a read again does not turn the button of a page that stopped to not serving: $out"
+  [ "$(sed -n 4p <<< "$out")" = '1 <a class="machine-link" href="https://mac-b.example.ts.net/">mac-b</a>' ] ||
+    fail "the page does not read /api/machines at once when it shows again, or the button does not come back: $out"
+  [ "$(sed -n 5p <<< "$out")" = 'hidden mac-a false true' ] ||
+    fail "a read of /api/machines that failed does not hide the buttons alone, leaving the name and the questions: $out"
+  [ "$(sed -n 6p <<< "$out")" = hidden ] || fail "the page shows the buttons with no other machine: $out"
 }
 
 # The npm package has web/, which ocnus web serves from on an install from

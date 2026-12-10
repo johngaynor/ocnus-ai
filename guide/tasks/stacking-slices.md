@@ -30,7 +30,8 @@ It pushes a branch GitHub has with `--force-with-lease`, against the commit this
 A rebase that conflicts stops there, under way, for the slice's agent to settle, and once it has, `task restack` again pushes the branch and records where it sits.
 A change pushed to the branch a repo sits on after the slice started, such as one you asked for in that slice's tab, reaches the slice at the watch's next pass, whatever step the slice is in, and every slice above it the same way, from the bottom of the stack up.
 So does a change in a repo the slice started on the default branch: once a slice below commits there, the slice below or one further down, the watch, or `task restack`, stacks the repo on the branch of the nearest slice down that has, rebasing the slice's own commits onto it, pushes it with lease once GitHub has that branch, moves its open pull request there, and `task stack` names that branch as its base from then on.
-A repo on the branch of a slice further down than the slice below moves the same way onto the branch of a nearer slice, once that slice commits there, so that it always sits on the nearest slice down that has, but for one whose pull request is in a stack on GitHub, which stays in it.
+A repo on the branch of a slice further down than the slice below moves the same way onto the branch of a nearer slice, once that slice commits there, so that it always sits on the nearest slice down that has.
+Where its pull request is in a stack on GitHub, the move takes it off that stack, and the watch puts it in a stack with the nearer slice's pull request once that one is open, holding the nearer slice's pull request back from the old stack until the move has taken it apart.
 A repo whose pull request has merged is left as it is.
 The watch runs while a stack is open, whether or not a card waits on its merge, and rebases each slice onto the newest commit of the slice below it as `task restack` does, pushing a branch GitHub has with lease.
 It never does so while the slice's agent is at work, or in a worktree with changes not committed: the agent takes the change in its own turn, with `task restack`, which the pr step of a stacked slice begins with, as the build step and the review step do until its branch is on GitHub.
@@ -75,8 +76,8 @@ When GitLab has moved it there already, as GitLab moves the merge requests into 
 A move that GitLab refuses is made again at the watch's next pass, as one GitHub refuses is, and the watch says GitLab's words.
 What a stack on GitHub gives is not there:
 
-- `task answer`'s `merge` merges a slice's own merge requests alone, never the ones below them.
-- A slice whose merge request merged into the slice below's branch reaches merged only once its commits are in the default branch, so not when the slice below then merges by squash.
+- `task answer`'s `merge` never merges the merge requests below a slice's, and merges none of a slice's own while one goes into the slice below's branch, since it merges by squash: it says to merge the slice below first, and once the watch has moved it into the default branch, it merges it there.
+- A slice whose merge request merged into the slice below's branch, as on GitLab's own page, reaches merged only once its commits are in the default branch, so not when the slice below then merges by squash, as `task answer`'s `merge` merges it.
 
 Closing a slice's pull request without merging it keeps its branch, on GitHub and in its task: ocnus deletes neither.
 At each pass, the watch's one call to GitHub also asks about the branch below each slice whose stack is open, and the branches below that one, so it sees the closed pull request whatever the closed slice's own agent is doing.

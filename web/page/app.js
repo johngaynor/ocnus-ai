@@ -5,12 +5,30 @@
 // in the page's title (view.js's pageTitle), so that pages from two
 // machines are not taken for each other.
 //
-// Under the name, the machine's strip: one line of its test runs, from
-// /api/host, which a tap opens to a row for each run and a second tap folds
+// Under the name, the machine's strip, from /api/host: its CPU and memory,
+// which view.js writes with the CPU and Memory mods' reading.js, served as
+// /cpu.js and /memory.js, as Herdr writes them, and one line of its test
+// runs, which a tap opens to a row for each run and a second tap folds
 // (view.js's hostStrip). It is read every HOST_MS from when the last read
 // started, as the questions are, and at once when the page shows again, and
 // what was opened stays open across the reads. A read that fails says so in
-// the strip's place, and leaves the rest of the page alone.
+// the strip's place, for the CPU, the memory and the test runs alike, and
+// leaves the rest of the page alone.
+//
+// /cpu.js and /memory.js are imported once the page runs, not with its own
+// code: a server that `ocnus web start` began before `ocnus update` brought
+// them still serves this page from disk, but not them, and an import of
+// them with the page's code would stop all of it. Without them the strip
+// says the CPU and the memory could not be read, and to restart ocnus web,
+// and each read of the strip tries them again until they load.
+//
+// Beside the name, a button for each other machine whose ocnus page has
+// been found on the tailnet, from /api/machines (view.js's machineLinks),
+// which goes to that page in the same tab, or, while that page does not
+// serve, shows the machine dimmed and goes nowhere. It is read as the page
+// starts, every MACHINES_MS from when the last read started, and at once
+// when the page shows again. A read that fails, or no other machine, shows
+// no buttons, and leaves the rest of the page alone.
 //
 // It shows this machine's work alone: the questions and the cards of a card
 // that another machine holds in Linear, or has released there, as
@@ -72,6 +90,7 @@ import { ACTS, actKey, goneActs } from "./view.js";
 import { pageTitle } from "./view.js";
 import { awayOf, isAway } from "./view.js";
 import { HOST_MS, hostStrip } from "./view.js";
+import { MACHINES_MS, machineLinks } from "./view.js";
 
 // Every request to /api/ carries it, or the server refuses it (server.mjs).
 const HEADERS = { "X-Ocnus-Web": "1" };
@@ -137,6 +156,24 @@ let hostBusy = false;
 let hostAgain = false; // read the strip again once the read under way ends
 let hostOpen = false;
 let hostShown = null;
+// The CPU and Memory mods' reading.js, {cpu, memory}, once they are loaded,
+// or null; why they could not be, once a try has failed; the try under way;
+// and how many tries there have been.
+let figures = null;
+let figuresProblem = null;
+let figuresLoading = null;
+let figuresTries = 0;
+// What the strip says of the CPU and the memory while their code cannot be
+// loaded.
+const NO_FIGURES = "the page could not load the code that writes them, which a server started before ocnus update does not give: restart ocnus web.";
+// The buttons to the other machines' pages: what /api/machines gave last, or
+// null until it is read or when the last read failed, and the buttons' HTML
+// as it was last put in the page.
+let machines = null;
+let machinesTimer = null;
+let machinesBusy = false;
+let machinesAgain = false; // read them again once the read under way ends
+let machinesShown = null;
 
 // The card whose view is open, {space, card}, or null, and what was read for
 // it, its text, log and events and its brief, each {state, data, error}, as
@@ -181,16 +218,86 @@ async function readMachine() {
   draw();
   drawCards();
   drawHost();
+  drawMachines();
+}
+
+// The buttons to the other machines' pages, put in the page only when they
+// have changed, and hidden while there are none.
+function drawMachines() {
+  const html = machines ? machineLinks(machines, machine) : "";
+  const el = document.getElementById("machines");
+  if (html !== machinesShown) {
+    el.innerHTML = html;
+    machinesShown = html;
+  }
+  el.hidden = html === "";
+}
+
+// The other machines, every MACHINES_MS from when the last read started, or
+// at once when it took longer, or when it was asked for while it ran.
+async function readMachines() {
+  if (machinesBusy) {
+    machinesAgain = true;
+    return;
+  }
+  machinesBusy = true;
+  clearTimeout(machinesTimer);
+  const start = Date.now();
+  try {
+    machines = (await read("/api/machines")) ?? null;
+  } catch {
+    machines = null;
+  } finally {
+    machinesBusy = false;
+  }
+  drawMachines();
+  if (machinesAgain) {
+    machinesAgain = false;
+    machinesTimer = setTimeout(readMachines, 0);
+  } else {
+    machinesTimer = setTimeout(readMachines, Math.max(0, MACHINES_MS - (Date.now() - start)));
+  }
+}
+
+// The code that writes the CPU and memory figures, /cpu.js and /memory.js,
+// unless it is loaded or a try is under way. A try after one that failed
+// asks for them under a new query, so that the browser does not give back
+// the failure it met before; the server serves them whatever the query.
+// The strip is drawn again once the try has ended.
+function loadFigures() {
+  if (figures || figuresLoading) return;
+  const n = figuresTries++;
+  const at = (name) => `./${name}.js${n ? `?${n}` : ""}`;
+  figuresLoading = Promise.all([import(at("cpu")), import(at("memory"))])
+    .then(([cpu, memory]) => {
+      figures = { cpu, memory };
+      figuresProblem = null;
+    }, () => {
+      figuresProblem = NO_FIGURES;
+    })
+    .finally(() => {
+      figuresLoading = null;
+      drawHost();
+    });
 }
 
 // The machine's strip, once a read of it has ended: what /api/host gave, or
-// when the last read failed, that the test runs could not be read, and why.
+// when the last read failed, that the CPU, the memory and the test runs
+// could not be read, and why. Until the code that writes the figures has
+// loaded, they are left out, and once a try to load it has failed, the CPU
+// and the memory say so.
 // It is put in the page only when it has changed, so that a tap is not lost
 // to a redraw.
 function drawHost() {
   if (!host && !hostProblem) return;
-  const reading = hostProblem ? { machine: host?.machine ?? null, tests: { error: hostProblem } } : host;
-  const html = hostStrip(reading, machine, hostOpen);
+  const failed = { error: hostProblem };
+  let reading = hostProblem ? { machine: host?.machine ?? null, cpu: failed, memory: failed, tests: failed } : host;
+  if (!hostProblem && !figures) {
+    const { cpu: _cpu, memory: _memory, ...rest } = reading;
+    const unread = { error: figuresProblem };
+    reading = figuresProblem ? { ...rest, cpu: unread, memory: unread } : rest;
+  }
+  const html = hostStrip(reading, machine, hostOpen, figures?.cpu, figures?.memory);
   const el = document.getElementById("host");
   if (html !== hostShown) {
     el.innerHTML = html;
@@ -206,6 +313,7 @@ async function readHost() {
     hostAgain = true;
     return;
   }
+  loadFigures();
   hostBusy = true;
   clearTimeout(hostTimer);
   const start = Date.now();
@@ -580,11 +688,13 @@ document.addEventListener("visibilitychange", () => {
     readAsks();
     readLog();
     readHost();
+    readMachines();
   }
 });
 
 readMachine();
 readHost();
+readMachines();
 readAsks();
 readTitles();
 readLog();

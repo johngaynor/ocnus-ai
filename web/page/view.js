@@ -6,12 +6,16 @@
 // space's open cards, from that and `ocnus task log --all --json`; and a
 // card's view, from `task log`, `task events` and `linear read` for the card
 // and its `task brief`; beside a card's row, what starts, resumes or closes
-// it; and the strip under the machine's name, its test runs from
-// `ocnus tests ls --json`. app.js reads them from the server, puts this text
-// in the page and sends the answers, the starts, the resumes and the closes.
+// it; the strip under the machine's name, its CPU and memory, as the
+// server reads them, and its test runs from `ocnus tests ls --json`; and the
+// buttons beside the name that go to the other machines' pages, from
+// `ocnus web machines --json`. app.js reads them from the server, puts this
+// text in the page and sends the answers, the starts, the resumes and the
+// closes.
 // It imports nothing, so node runs it in the tests (test/web.sh), as a
-// browser does: the card list's order.js, which orders the cards, is given
-// to it by app.js.
+// browser does: the card list's order.js, which orders the cards, and the
+// CPU and Memory mods' reading.js, which write the figures, are given to it
+// by app.js.
 //
 // Like the Needs you mod, it holds no rules about questions: which questions
 // wait, their kinds, their options and whether they take the human's own
@@ -782,6 +786,38 @@ export function cardView(at, row, detail, brief, now = Date.now(), away = new Ma
   ].join("");
 }
 
+// --- the other machines' pages -----------------------------------------------
+
+// How often app.js reads the other machines again, so that a page that
+// starts or stops serving on one shows within a minute.
+export const MACHINES_MS = 30000;
+
+// The address of another machine's page, as `ocnus web machines` gives it:
+// https at its name on the tailnet, and nothing after the slash. Nothing else
+// becomes a link, such as a javascript: or an http:// address.
+const PAGE_URL = /^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)*\/$/;
+
+// The buttons beside the machine's name at the top of the page, one for each
+// other machine whose ocnus page has been found on the tailnet, from what
+// /api/machines gives, `machines` {machines: [{machine, url, serving}]},
+// ordered by name, and none for the page's own, `machine`. A machine whose
+// page serves is a link to it, in the same tab. One whose page does not is
+// its name, dimmed, with "not serving" under it, and no link, so that a tap
+// on it opens nothing. Empty when there is no other machine.
+export function machineLinks(machines, machine) {
+  const all = isObject(machines) && Array.isArray(machines.machines) ? machines.machines : [];
+  return all
+    .filter((m) => isObject(m) && has(m.machine) && m.machine !== machine)
+    .sort((a, b) => (a.machine < b.machine ? -1 : a.machine > b.machine ? 1 : 0))
+    .map((m) => {
+      const name = `<span class="machine-name">${escape(m.machine)}</span>`;
+      if (m.serving !== true) return `<span class="machine-link off">${name}<span class="machine-off">not serving</span></span>`;
+      if (typeof m.url !== "string" || !PAGE_URL.test(m.url)) return `<span class="machine-link">${name}</span>`;
+      return `<a class="machine-link" href="${escape(m.url)}">${name}</a>`;
+    })
+    .join("");
+}
+
 // --- this machine's strip -----------------------------------------------------
 
 // How often app.js reads this machine's strip again, as it reads the
@@ -800,12 +836,64 @@ function testRun(r) {
     ` <span class="age">${escape(r.age)} ago</span> <span class="holds">${escape(r.holds)} processors</span></li>`;
 }
 
+// The pressures macOS has, which Herdr's Memory section colours green,
+// yellow and red: style.css gives each class its colour, and pressure-unknown
+// is muted, as Herdr draws a reading whose pressure it cannot name.
+const PRESSURES = new Set(["normal", "warning", "critical"]);
+
+// One figure of the strip: what it is, then its value, which wraps as one.
+const figure = (what, value, kind = "") =>
+  `<span class="figure${kind ? ` ${kind}` : ""}"><span class="what">${escape(what)}</span> ${escape(value)}</span>`;
+
+// A part of the strip that could not be read, and why.
+const figureProblem = (what, why) => `<span class="figure-problem">Could not read the ${escape(what)}: ${escape(why)}</span>`;
+
+// A part of /api/host's reading: "read" when it is a reading, with the
+// numbers given, "error" with why when it is {error}, and "none" when it is
+// neither.
+function hostPart(part, ...numbers) {
+  if (isObject(part) && has(part.error)) return { state: "error", why: part.error };
+  if (isObject(part) && numbers.every((n) => Number.isFinite(part[n]))) return { state: "read" };
+  return { state: "none", why: "the page's server did not give it." };
+}
+
+// The CPU and memory figures of a strip, as Herdr's CPU and Memory sections
+// write them, with the same code, the two mods' reading.js, `cpu` and
+// `memory`, which the server serves as /cpu.js and /memory.js: CPU and the
+// share in use, then MEM and memory used out of the Mac's total, coloured by
+// the pressure, then what the claude processes hold and the swap in use, in
+// GB. A part that could not be read says so, and why, in its place: once for
+// both, when both could not be read for the same reason. Nothing when the
+// reading has neither part.
+function hostFigures(host, cpu, memory) {
+  if (!isObject(host) || (!("cpu" in host) && !("memory" in host))) return "";
+  const c = hostPart(host.cpu, "user", "sys");
+  const m = hostPart(host.memory, "total", "used");
+  const parts = [];
+  if (c.state !== "read" && m.state !== "read" && c.why === m.why) {
+    parts.push(figureProblem("CPU or the memory", c.why));
+  } else {
+    parts.push(c.state === "read" ? figure("CPU", `${cpu.inUse(host.cpu)}%`) : figureProblem("CPU", c.why));
+    if (m.state === "read") {
+      const r = host.memory;
+      const pressure = PRESSURES.has(r.pressure) ? r.pressure : "unknown";
+      parts.push(figure("MEM", `${memory.gb(r.used)} ${memory.outOf(r.total)}`, `pressure-${pressure}`),
+        figure("claude", memory.gb(r.claude)), figure("swap", memory.gb(r.swap)));
+    } else {
+      parts.push(figureProblem("memory", m.why));
+    }
+  }
+  return `<p class="host-figures">${parts.join(" ")}</p>`;
+}
+
 // A machine's strip, under its name at the top of the page, from what
-// /api/host gives, `host` {machine, tests}. It names the reading's machine
-// only when that is not the page's own, `machine`, as /api/machine gives it,
-// or null before it is read, since the top of the page names that one
-// already: so a strip of another machine's can go under this one. Then one
-// line of its test runs, from `tests ls --json`: how many are going and how
+// /api/host gives, `host` {machine, cpu, memory, tests}. It names the
+// reading's machine only when that is not the page's own, `machine`, as
+// /api/machine gives it, or null before it is read, since the top of the
+// page names that one already: so a strip of another machine's can go under
+// this one. Then its CPU and memory figures (hostFigures), written with
+// `cpu` and `memory`, the CPU and Memory mods' reading.js. Then one line of
+// its test runs, from `tests ls --json`: how many are going and how
 // many wait for a turn, with how `ocnus tests` is set, share or queue, or
 // tests ls's note when none is going. A run is waiting while its state is
 // wait, and going in any other: share, jobs, turn or fast. The line is a
@@ -814,20 +902,22 @@ function testRun(r) {
 // started. With no run going there is nothing to open, so it takes no tap.
 // When the test runs could not be read, the line says so, and why, in
 // place of the button.
-export function hostStrip(host, machine, open = false) {
+export function hostStrip(host, machine, open = false, cpu = null, memory = null) {
   const named = has(host?.machine) && has(machine) && host.machine !== machine
     ? `<p class="host-name">${escape(host.machine)}</p>` : "";
+  const figures = hostFigures(host, cpu, memory);
   const tests = host?.tests;
   const runs = isObject(tests) && Array.isArray(tests.runs) ? tests.runs.filter(isObject) : null;
   if (!runs) {
     const why = isObject(tests) && has(tests.error) ? tests.error : "ocnus did not give them.";
-    return `${named}<p class="tests-problem">Could not read the test runs: ${escape(why)}</p>`;
+    return `${named}${figures}<p class="tests-problem">Could not read the test runs: ${escape(why)}</p>`;
   }
   const waiting = runs.filter((r) => r.state === "wait").length;
   const said = runs.length ? `Tests: ${runs.length - waiting} going, ${waiting} waiting` : has(tests.note) ? tests.note : "No test runs going";
   const line = has(tests.tests) ? `${said} · ${tests.tests}` : said;
   return [
     named,
+    figures,
     `<button type="button" class="tests-line" data-tests="" aria-expanded="${Boolean(open && runs.length)}"${runs.length ? "" : " disabled"}>`,
     `${escape(line)}</button>`,
     open && runs.length ? `<ol class="test-runs">${runs.map(testRun).join("")}</ol>` : "",

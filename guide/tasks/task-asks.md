@@ -38,6 +38,7 @@ A question has one of four kinds:
 | `permission` | Claude Code, before it runs a tool, in the tab of an agent `task new` or `task build` started | `allow`, `refuse` and, where the prompt came with suggestions for it, `allow from now on` |
 
 - `merge`: It comes with the links of its open pull requests, one in conflict among them, as ocnus's watch last saw them, in `~/.config/ocnus/merges/<space>/<card>.pulls`, or as the question names them in its own text before the watch's first pass.
+  On its `pull requests:` line, a link whose checks the watch last saw still running is followed by `(checks running)`, and one with a check that failed, once none of them runs, by `(a check failed)`, as the watch keeps them in `~/.config/ocnus/merges/<space>/<card>.checks`.
 - `permission`: The text names the tool and what it would do: the command, the file or the address, such as `Allow Bash to run: npm test` or `Allow Edit on the file: /repo/app.ts`.
   Its rules are what `allow from now on` would add, as text, from the suggestions Claude Code made with the prompt, which ocnus does not keep as they came.
   A rule is its tool and what it covers, such as `Bash(npm test:*)`, or its tool alone, such as `WebFetch`, with `deny` or `ask` first when the suggestion is not to allow.
@@ -66,6 +67,7 @@ A permission prompt's id is `p` and eight hex digits.
   | `running` | Whether the card's agent is running, in its tab, to take an answer: false with the tab closed, or its own shell alone in it, and always true for the watch's question, which needs none |
   | `parked` | Whether the card is parked, with its agent not running and a session that `task answer` resumes with the answer, and false for a permission prompt and for the watch's question |
   | `pulls` | For a merge only: the links of its open pull requests, as above |
+  | `checks` | For a merge only: an object from the link of each of those pull requests whose checks still run or have failed to `running` or `failed`, as above, and `{}` when there is none |
   | `used` | For a merge only: what its card's agents have used in all, from `~/.config/ocnus/cost.db`, as `{"tokens", "cost", "partial", "text"}`, where `tokens`, `cost` and `partial` are the card's total as `task log <space> --json` gives it and `text` is that total in words as `task log <space>` gives it, such as `1.2M tokens, ≈$3.10 at API prices` or `60.0M tokens, ≈$24.75 at API prices, not the whole card`, or null when ocnus has no figures for the card, when they add up to no tokens, or when they cannot be read |
   | `tool` | For a permission prompt only: the tool's name |
   | `rules` | For a permission prompt only: the rules `allow from now on` would add, a list of strings, as above, and empty when the prompt came with no suggestions |

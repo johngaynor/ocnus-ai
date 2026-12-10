@@ -1216,11 +1216,12 @@ shard_ran() {
   echo "$ran"
 }
 
-# OCNUS_TEST_SHARD=<i>/<n> runs the i-th of n shards: of the cases a whole
-# run would run, numbered in its order, those whose number is i, i+n, i+2n
-# and so on. So each case is in exactly one shard, the n shards together run
-# every case once, and each shard counts only its own cases, and shows only
-# its own that fail.
+# OCNUS_TEST_SHARD=<i>/<n> runs the i-th of n shards. With no stored list
+# of case times, as here, every case weighs the same, so the cases of a whole
+# run, numbered in its order, are dealt out to the shards in turn. So each
+# case is in exactly one shard, the n shards together run every case once,
+# and each shard counts only its own cases, and shows only its own that
+# fail.
 case_runner_runs_only_its_own_shard() {
   fake_suite
   shard_cases
@@ -1255,6 +1256,95 @@ case_runner_runs_only_its_own_shard() {
   run_suite install task
   [ "$code" = 0 ] && [ "$out" = '0 passed' ] || fail "shard 9/9 of 7 cases did not run none (exit $code): $out"
   [ -z "$(shard_ran)" ] || fail "shard 9/9 of 7 cases ran a case"
+}
+
+# The total of the times in $R/test/case-times of the cases named, in
+# milliseconds.
+shard_total() {
+  local c total=0 ms
+  for c in "$@"; do
+    ms=$(awk -v c="$c" '$3 == c { printf "%d", $1 * 1000 + 0.5 }' "$R/test/case-times")
+    total=$((total + ${ms:-0}))
+  done
+  echo "$total"
+}
+
+# How many cases a run counted, from its last line: those that passed and
+# those that failed.
+shard_count() {
+  local last
+  last=$(tail -n 1 <<<"$out")
+  case $last in
+    *' passed, '*' failed') echo $((${last%% passed*} + $(sed 's/.*passed, \([0-9]*\) failed/\1/' <<<"$last"))) ;;
+    *' passed') echo "${last%% passed}" ;;
+    *) echo "?" ;;
+  esac
+}
+
+# With a stored list of case times, test/case-times, the cases are split
+# among the shards by their times: slowest first, each to the shard with the
+# least time so far, the lowest of those that tie. Here case_a alone takes
+# as long as any two shards' others, so it has a shard to itself, which the
+# split with no list, every third case, would not give it. Each shard shows
+# its cases in the run's order, and no two shards' totals differ by more than
+# the longest case.
+case_runner_splits_its_shards_by_case_time() {
+  fake_suite
+  shard_cases
+  printf '%s\n' '9.0 install case_a' '1.0 install case_b' '1.0 install case_c' '4.0 install case_d' \
+    '5.0 install case_e' '3.0 task case_f' '2.0 task case_g' > "$R/test/case-times"
+  export OCNUS_TEST_JOBS=4 OCNUS_TEST_TIMES=$TMP/times
+  local i want ran order totals= lo= hi=
+  for i in 1 2 3; do
+    export OCNUS_TEST_SHARD=$i/3
+    run_suite install task
+    case $i in
+      1) want='case_a' ;;
+      2) want='case_b case_e case_g' ;;
+      3) want='case_c case_d case_f' ;;
+    esac
+    ran=$(shard_ran)
+    [ "$ran" = "$want" ] || fail "shard $i/3 ran '$ran', not '$want'"
+    order=$(awk '{ print $6 }' "$TMP/times" | tr '\n' ' ')
+    [ "$order" = "$want " ] || fail "shard $i/3 did not count its cases in the run's order: $order"
+    totals="$totals $(shard_total $ran)"
+  done
+  for i in $totals; do
+    [ -n "$lo" ] && [ "$lo" -le "$i" ] || lo=$i
+    [ -n "$hi" ] && [ "$hi" -ge "$i" ] || hi=$i
+  done
+  [ $((hi - lo)) -le 9000 ] || fail "the shards' totals,$totals, differ by more than the longest case"
+}
+
+# A case with no time in the list, such as a new one, weighs the median of
+# the times the list has for the run's cases, and a line that is not a time,
+# or for a case the run does not have, counts for nothing. Still each case
+# runs in exactly one shard, and the shards' counts add up to the whole
+# run's.
+case_runner_gives_a_case_with_no_time_a_shard() {
+  fake_suite
+  shard_cases
+  printf '%s\n' '9.0 install case_a' '1.0 install case_b' '1.0 install case_c' '4.0 install case_d' \
+    '50.0 install case_gone' '3.0 task case_f' '- task case_g' > "$R/test/case-times"
+  export OCNUS_TEST_JOBS=4
+  local i want ran all= count=0
+  for i in 1 2 3; do
+    export OCNUS_TEST_SHARD=$i/3
+    run_suite install task
+    # The median of 1, 1, 3, 4 and 9 is 3, which case_e and case_g weigh.
+    case $i in
+      1) want='case_a' ;;
+      2) want='case_c case_d case_g' ;;
+      3) want='case_b case_e case_f' ;;
+    esac
+    ran=$(shard_ran)
+    [ "$ran" = "$want" ] || fail "shard $i/3 ran '$ran', not '$want'"
+    all="$all $ran"
+    count=$((count + $(shard_count)))
+  done
+  [ "$(tr ' ' '\n' <<<"$all" | sed '/^$/d' | sort | tr '\n' ' ')" = 'case_a case_b case_c case_d case_e case_f case_g ' ] ||
+    fail "the three shards together did not run each case once:$all"
+  [ "$count" = 7 ] || fail "the three shards counted $count cases, not the whole run's 7"
 }
 
 # A stand-in for xargs that does what GNU xargs, which CI's Linux runners
@@ -1376,6 +1466,97 @@ case_setup_links_the_read_only_trees_in_a_run_of_its_own() {
   run_suite install
   [ "$code" = 0 ] || fail "exited $code: $out"
   [ "$out" = "3 passed" ] || fail "the cases did not find what setup gave them: $out"
+}
+
+# Each stand-in program that setup or a helper writes is written once a run,
+# with no case's folder in it, and each case that writes the same one runs
+# the same file: hc from stub_core, a tool from stub, and the herdr-app and
+# launchctl setup gives every case. Each case notes the inode of each, and
+# the second looks for both cases' folders in the run's programs/. Before
+# this, each case wrote its own, with its folder in it.
+case_cases_of_a_run_share_each_stand_in() {
+  fake_suite
+  cat > "$R/test/install.sh" <<'CASES'
+inodes() {
+  local p
+  stub_core
+  stub x 3
+  for p in hc x herdr-app launchctl; do ls -i "$TMP/bin/$p" | awk '{print $1}'; done > "$FAKE/inodes.$1"
+  echo "$TMP" >> "$FAKE/folders"
+  "$TMP/bin/x"; [ "$?" = 3 ] || fail "x did not exit 3"
+  "$TMP/bin/hc" ls --json > /dev/null 2>&1
+  grep -qx 'ls --json' "$TMP/hc-calls.log" || fail "hc did not log to the case's folder"
+}
+case_1() { inodes 1; }
+case_2() {
+  local f
+  inodes 2
+  [ -d "$PROGRAMS" ] || fail "there is no folder of the run's programs"
+  while IFS= read -r f; do
+    ! grep -rqF "$f" "$PROGRAMS" || fail "the run's programs name the case's folder $f"
+  done < "$FAKE/folders"
+}
+CASES
+  export OCNUS_TEST_JOBS=1
+  run_suite install
+  [ "$code" = 0 ] || fail "exited $code: $out"
+  [ "$out" = "2 passed" ] || fail "the cases did not pass: $out"
+  [ "$(grep -c '' "$FAKE/folders" 2>/dev/null)" = 2 ] || fail "the cases did not note their folders"
+  [ -s "$FAKE/inodes.1" ] && cmp -s "$FAKE/inodes.1" "$FAKE/inodes.2" ||
+    fail "the cases' stand-ins are not the same files: $(paste "$FAKE/inodes.1" "$FAKE/inodes.2" 2>&1 | tr '\n' ' ')"
+}
+
+# A case that changes a stand-in for itself writes it again with stand_in,
+# and the case after it still has the stand-in as the helper wrote it:
+# writing over the run's one copy the old way fails, with Permission denied.
+# A stand-in that names the case's folder in single quotes, where it could
+# not be found as the program runs, fails its case, saying so, and is a file
+# of the case's own, which still works.
+case_a_case_s_own_stand_in_reaches_no_other_case() {
+  fake_suite
+  cat > "$R/test/install.sh" <<'CASES'
+case_1_changes() {
+  stub x 3
+  ! { echo 'exit 7' >> "$TMP/bin/x"; } 2>/dev/null || fail "wrote over the run's copy of x"
+  printf '#!/usr/bin/env bash\nexit 7\n' | stand_in "$TMP/bin/x"
+  "$TMP/bin/x"; [ "$?" = 7 ] || fail "x written again did not exit 7"
+}
+case_2_reads() {
+  stub x 3
+  [ "$(tail -n 1 "$TMP/bin/x")" = 'exit 3' ] || fail "x is not as stub wrote it: $(cat "$TMP/bin/x")"
+  "$TMP/bin/x"; [ "$?" = 3 ] || fail "x did not exit 3"
+}
+case_3_quotes() {
+  printf "#!/usr/bin/env bash\\necho hi > '%s/q.log'\\n" "$TMP" | stand_in "$TMP/bin/q"
+  "$TMP/bin/q" && [ -f "$TMP/q.log" ] || fail "q did not write its log"
+}
+CASES
+  export OCNUS_TEST_JOBS=1
+  run_suite install
+  [ "$code" = 1 ] || fail "exited $code, not 1: $out"
+  case $out in
+    "FAIL: case_3_quotes: the stand-in "*"/bin/q names the case's folder in single quotes, where \${STAND_IN_CASE} would not be read: quote it with double quotes
+2 passed, 1 failed") ;;
+    *) fail "wrong output: $out" ;;
+  esac
+}
+
+# A case run alone, with run.sh --case and no run's folder, writes each
+# stand-in as a file of its own, which it can write to, and passes.
+case_a_case_run_alone_writes_its_own_stand_ins() {
+  fake_suite
+  cat > "$R/test/install.sh" <<'CASES'
+case_alone() {
+  [ -z "$PROGRAMS" ] || fail "has the run's programs $PROGRAMS"
+  stub_core
+  [ "$(ls -l "$TMP/bin/hc" | awk '{print $2}')" = 1 ] || fail "hc is linked: $(ls -l "$TMP/bin/hc")"
+  [ -x "$TMP/bin/hc" ] && [ -w "$TMP/bin/hc" ] || fail "hc is not a program of the case's own: $(ls -l "$TMP/bin/hc")"
+  "$TMP/bin/hc" ls --json > /dev/null 2>&1
+  grep -qx 'ls --json' "$TMP/hc-calls.log" || fail "hc did not log to the case's folder"
+}
+CASES
+  out=$("$R/test/run.sh" --case install case_alone "$TMP/alone.count" 2>&1) || fail "run.sh --case exited non-zero: $out"
+  [ "$(cat "$TMP/alone.count" 2>/dev/null)" = 0 ] || fail "the case failed alone: $out"
 }
 
 # A copy of the runner, as fake_suite makes, whose trees are copies of the

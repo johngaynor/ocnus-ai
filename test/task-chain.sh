@@ -18,7 +18,7 @@
 # the chain's question about the cards ABC-1 blocks.
 chain_demo() {
   merges_demo api
-  "$E" space team demo ABC >/dev/null || fail "could not set demo's team"
+  space_team_made demo ABC
   chain_answers "$@"
 }
 # What a pass finds: ABC-1's pull request merged, a catch-up that has just
@@ -503,9 +503,9 @@ case_task_merges_starts_each_card_in_the_space_of_its_team() {
   chain_demo "$(blocks_answer ABC-1 Done "[$(waiting_card ABC-5 Todo "$done"), $(waiting_card XYZ-5 Todo "$done"),
     $(waiting_card QRS-5 Todo "$done")]")" "${STARTS[@]}"
   make_git_repo "$HOME/Dev/web"
-  "$E" space new other >/dev/null && "$E" space add other "$HOME/Dev/web" >/dev/null &&
-    "$E" space team other XYZ ABC QRS >/dev/null || fail "could not make the space other"
-  "$E" space new third >/dev/null && "$E" space team third QRS >/dev/null || fail "could not make the space third"
+  space_made other && space_repo_made other "$HOME/Dev/web" &&
+    space_team_made other XYZ ABC QRS
+  space_made third && space_team_made third QRS
   chain_pass 'cards of other teams'
   chain_started ABC-5 abc-5-next-slice 'a card of a team the merged card'"'"'s space lists'
   chain_started XYZ-5 xyz-5-elsewhere 'a card of a team one other space lists' other web
@@ -540,7 +540,7 @@ case_task_merges_starts_no_card_with_the_chain_off() {
 # move says no key is saved already.
 case_task_merges_looks_for_no_card_without_a_key() {
   merges_demo api
-  "$E" space team demo ABC >/dev/null || fail "could not set demo's team"
+  space_team_made demo ABC
   gh_answers api "$(pr_answer MERGED "$API_PR" 600)"
   rm -rf "$TMP/linear" "$TMP/curl-calls.log"
   unset LINEAR_API_KEY
@@ -626,7 +626,7 @@ case_task_merges_goes_by_the_status_in_a_team_with_no_map() {
 case_task_merges_starts_the_cards_a_mapped_merge_frees() {
   local deploy='{"ABC-1":"Ready to Deploy"}'
   merges_demo api
-  "$E" space team demo ABC >/dev/null || fail "could not set demo's team"
+  space_team_made demo ABC
   team_map ABC merged 'Ready to Deploy'
   approval_recorded ABC-5
   approval_recorded ABC-6
@@ -662,7 +662,7 @@ case_task_merges_starts_the_cards_a_mapped_merge_frees() {
 case_task_merges_starts_what_a_sliced_card_blocks_once_its_last_slice_merges() {
   local above='{"ABC-40":"Ready to Deploy"}'
   merges_demo api
-  "$E" space team demo ABC >/dev/null || fail "could not set demo's team"
+  space_team_made demo ABC
   team_map ABC merged 'Ready to Deploy'
   merged_in_store ABC-2
   approval_recorded ABC-50
@@ -753,7 +753,7 @@ case_task_merges_starts_what_an_archived_card_frees() {
 case_task_merges_starts_what_an_archived_family_frees() {
   local blocks
   merges_demo api
-  "$E" space team demo ABC >/dev/null || fail "could not set demo's team"
+  space_team_made demo ABC
   STARTS=()
   archived_start ABC-5 'Next slice' '{"ABC-1":"Done"}' ABC-1
   archived_start ABC-50 'After the parts' '{"ABC-40":"Done"}' ABC-40
@@ -837,7 +837,7 @@ case_task_merges_leaves_out_cards_in_linears_trash() {
 # answer, then what each start asks.
 ready_demo() {
   task_demo api
-  "$E" space team demo ABC >/dev/null || fail "could not set demo's team"
+  space_team_made demo ABC
   ready_answers "$@"
 }
 # Forget what Linear was asked, and have it answer what is given from now on.
@@ -925,7 +925,7 @@ case_task_ready_leaves_what_the_watch_leaves() {
     $(waiting_card ABC-50 Todo "$done" both '' '' '[["ABC-51","Todo","both",1]]'),
     $(waiting_card ABC-51 Todo '{"ABC-3":"In Progress"}' both ABC-50 "$done"),
     $(waiting_card ABC-20 Todo "$done")]")" "${STARTS[@]}"
-  "$E" space new other >/dev/null && "$E" space team other ABC >/dev/null || fail "could not make the space other"
+  space_made other && space_team_made other ABC
   mkdir -p "$T/abc-11-made-before"
   # A hand-off makes the store, for the merge of ABC-12 to go in as the watch
   # records one.
@@ -1061,7 +1061,7 @@ case_task_ready_asks_for_each_team_its_own_way() {
   STARTS=()
   start_answers XYZ-5 'Other team' ''
   start_answers ABC-31 'First part' '' ABC-30 "$done"
-  "$E" space team demo ABC XYZ >/dev/null || fail "could not set demo's teams"
+  space_team_made demo ABC XYZ
   ready_answers "$(waiting_page "[$(waiting_card XYZ-5 Todo)]")" \
     "$(waiting_page "[$(waiting_card ABC-30 Todo "$done" both '' '' '[["ABC-31","Todo","both",1],["ABC-32","Todo","both",2]]'),
       $(waiting_card ABC-31 Todo '' both ABC-30 "$done"), $(waiting_card ABC-32 Todo '{"ABC-31":"Todo"}' both ABC-30 "$done")]")" \
@@ -1103,7 +1103,7 @@ case_task_ready_reads_only_the_approved_cards_in_a_team_with_a_map() {
     $(waiting_card ABC-6 Todo "$done" both '' '' '[["ABC-40","Todo","both",1]]'),
     $(waiting_card ABC-40 Todo '' both ABC-6 "$done"), $(waiting_card ABC-41 Todo '' both ABC-9)]")" "${STARTS[@]}"
   linear_reads_filters
-  "$E" space team demo ABC XYZ >/dev/null || fail "could not set demo's teams"
+  space_team_made demo ABC XYZ
   team_map ABC approved leave
   team_map XYZ approved leave
   approval_recorded ABC-6
@@ -1204,7 +1204,7 @@ case_task_ready_says_what_it_lacks() {
   [ "$(curl_count)" = 0 ] || fail "asked Linear before the arguments were checked: $(curl_calls)"
 
   : > "$TMP/core-stopped"
-  printf '#!/usr/bin/env bash\necho "$*" >> "%s"\ncase $1 in server) echo "hc: no server" >&2; exit 1 ;; esac\n' "$TMP/hc-calls.log" > "$TMP/bin/hc"
+  printf '#!/usr/bin/env bash\necho "$*" >> "%s"\ncase $1 in server) echo "hc: no server" >&2; exit 1 ;; esac\n' "$TMP/hc-calls.log" | stand_in "$TMP/bin/hc"
   out=$("$E" task ready demo 2>&1) && fail "exited zero with herdr-core stopped: $out"
   case $out in *'herdr-core is not running'*) ;; *) fail "did not say herdr-core is not running: $out" ;; esac
   [ "$(curl_count)" = 0 ] || fail "asked Linear with herdr-core stopped: $(curl_calls)"
@@ -1238,7 +1238,7 @@ case_task_ready_says_what_it_lacks() {
 # wait, then what each start asks.
 catch_up_demo() {
   merges_demo api
-  "$E" space team demo ABC >/dev/null || fail "could not set demo's team"
+  space_team_made demo ABC
   catch_up_answers "$@"
 }
 catch_up_answers() {
@@ -1312,7 +1312,7 @@ case_task_merges_wake_starts_the_watch_for_a_look_that_is_due() {
   STARTS=()
   start_answers ABC-5 'Next slice' '{"ABC-4":"Done"}'
   watch_demo api
-  "$E" space team demo ABC >/dev/null || fail "could not set demo's team"
+  space_team_made demo ABC
   ready_answers "$(waiting_page "[$(waiting_card ABC-5 Todo '{"ABC-4":"Done"}')]")" "${STARTS[@]}"
   local out
   wake() {
@@ -1374,10 +1374,10 @@ case_task_merges_looks_in_every_space() {
   catch_up_demo "$(waiting_page "[$(waiting_card ABC-5 Todo), $(waiting_card QRS-5 Todo)]")" \
     "$(waiting_page "[$(waiting_card XYZ-5 Todo), $(waiting_card QRS-6 Todo)]")" "${STARTS[@]}"
   make_git_repo "$HOME/Dev/web"
-  "$E" space new other >/dev/null && "$E" space add other "$HOME/Dev/web" >/dev/null &&
-    "$E" space team other XYZ QRS >/dev/null || fail "could not make the space other"
-  "$E" space team demo ABC QRS >/dev/null || fail "could not set demo's teams"
-  "$E" space new empty >/dev/null || fail "could not make the space empty"
+  space_made other && space_repo_made other "$HOME/Dev/web" &&
+    space_team_made other XYZ QRS
+  space_team_made demo ABC QRS
+  space_made empty
   linear_status_at 1 500
   ready_ran 3600
   local before

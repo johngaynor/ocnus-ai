@@ -5,7 +5,7 @@
 # records misses and replays them (review.sh), reads the log's pull request
 # links (trace.sh), stacks a slice's pull request on the one below it
 # (stack.sh), and the `ocnus pr` commands that the skills and prompts open,
-# read and close pull requests with (pr.sh) ask the forge through the
+# read and close pull requests and read their checks with (pr.sh) ask the forge through the
 # operations here, never the host itself. Each operation is a line that
 # calls the back end of the forge FORGE names, <forge>_<operation>, which
 # sets the operation's FORGE_* results. There are two back ends, each a file
@@ -59,6 +59,10 @@ FORGE=github
 #                    takes every stacked slice's pull request as one in no
 #                    stack, which goes into the slice below's branch and is
 #                    moved into the default branch by ocnus (stack.sh)
+#   FORGE_SQUASH_ON  how to let a repo merge by squash, the one way ocnus
+#                    merges, in its settings on the forge: GitHub's "Allow
+#                    squash merging", and GitLab's "Squash commits when
+#                    merging" set to anything but "Do not allow"
 #   forge_words
 forge_words() {
   case "$FORGE" in
@@ -73,6 +77,7 @@ forge_words() {
       FORGE_CLI_URL=https://gitlab.com/gitlab-org/cli
       FORGE_PULL_RE='https?://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._~-]+)+/-/merge_requests/[0-9]+'
       FORGE_STACKS=0
+      FORGE_SQUASH_ON='set "Squash commits when merging" to anything but "Do not allow" in its settings on GitLab, under Merge requests'
       ;;
     *)
       FORGE_NAME=GitHub
@@ -85,6 +90,7 @@ forge_words() {
       FORGE_CLI_URL=https://cli.github.com
       FORGE_PULL_RE='https?://[A-Za-z0-9.-]+(/[A-Za-z0-9._~-]+)+/pull/[0-9]+'
       FORGE_STACKS=1
+      FORGE_SQUASH_ON='turn on "Allow squash merging" in its settings on GitHub, under Pull Requests'
       ;;
   esac
 }
@@ -137,40 +143,58 @@ forge_repo() { "${FORGE}_repo" "$@"; }
 # by fast-forward or semi-linear history only once it is rebased, is open on
 # its line, and its line goes into the file behind, in the folder given,
 # too, which the call empties first: <key> <the pull request's URL>. ocnus's
-# watch brings each up to date (forge_update, by behind.sh). With merge, it
+# watch brings each up to date (forge_update, by behind.sh). The checks on
+# each open pull request's newest commit go into the file checks, in the
+# same folder, which the call empties first too, a line each:
+#   <the pull request's URL> <checks> <head commit> <the names of those that failed>
+# The checks are running while one has not ended, as on GitLab a pipeline
+# created, waiting, preparing, pending, running, scheduled or manual; failed
+# when none runs and one ended as failure, timed out, cancelled, startup
+# failure or action required, or a status says error or failure, as on
+# GitLab a pipeline failed or canceled; passed when none runs and none
+# failed, with at least one check; and none with no check on that commit.
+# Only the newest run of each check counts, so that one cancelled by a
+# later run on the same commit does not. The names are those of the checks
+# that failed, or on GitLab of the pipeline's jobs that failed, by a comma,
+# and only for failed; they may be none, as for a GitLab pipeline canceled.
+# ocnus's watch wakes the card's agent for a check that failed (merges.sh).
+# A pull request whose checks the forge did not give, as for a token that
+# may not read them, has no line. With merge, it
 # asks what the merge of each needs instead, and an open pull request's line
 # is:
-#   <key> open <status> <method> <id> <head commit> <checks> <base> <URL>
+#   <key> open <status> <method> <base> <id> <head commit> <checks> <URL>
 # The status says whether the forge would merge it as it stands: clean, or why
 # not, dirty for a conflict, blocked, as for a required check or review,
 # behind its base branch, draft, or unknown while the forge works it out. The
-# method is the one the forge's merge button would use for the human in its
-# repo: merge, squash or rebase on GitHub, and on GitLab squash, where GitLab
-# squashes that merge request when it merges, or project, as GitLab has no
-# method to choose for a merge: the project's own applies. The id and the
-# head commit are what forge_merge takes. The checks are passed when there is
-# at least one check on its newest commit and every one passed, none when
-# there is none, and pending otherwise, a failed one too, or when the forge
-# would not say. The base is default when it goes into its repo's default
-# branch, and other otherwise. A call that fails as a whole fails every line it asked
-# about, with why in FORGE_CALL_WHY, and FORGE_SIGN_IN is 1 then when the
-# forge's tool needs signing in. FORGE_SIGN_IN_WITH is the command that
-# signs it in then, when that is not FORGE_LOGIN, as for a GitLab of your
-# own, which glab signs in to by its host, and is empty otherwise: callers
-# name ${FORGE_SIGN_IN_WITH:-$FORGE_LOGIN}. A repo the forge answers with an
-# error fails only its own lines, and a worktree whose origin is not on the
-# forge is not asked about.
+# method is squash, the one way ocnus merges, or none where its repo does not
+# allow squash merging: on GitHub, where the repo's squashMergeAllowed is
+# false, and on GitLab, where the project's squashReadOnly is true and the
+# merge request's squashOnMerge false, as for "Do not allow". The base is -
+# for a pull request into its repo's default branch, and the branch it goes
+# into otherwise, as a stacked slice's goes into the slice below's. The id
+# and the head commit are what forge_merge takes. The checks are passed when
+# there is at least one check on its newest commit and every one passed,
+# none when there is none, and pending otherwise, a failed one too, or when
+# the forge would not say: auto merge (automerge.sh) merges only passed. A
+# call that fails as a whole fails every line it asked about, with why in
+# FORGE_CALL_WHY, and FORGE_SIGN_IN is 1 then when the forge's tool needs
+# signing in. FORGE_SIGN_IN_WITH is the command that signs it in then, when
+# that is not FORGE_LOGIN, as for a GitLab of your own, which glab signs in
+# to by its host, and is empty otherwise: callers name
+# ${FORGE_SIGN_IN_WITH:-$FORGE_LOGIN}. A repo the forge answers with an error
+# fails only its own lines, and a worktree whose origin is not on the forge
+# is not asked about.
 #   forge_pulls <a folder for the forge's answers> [merge]
 forge_pulls() { "${FORGE}_pulls" "$@"; }
 
 # Merge one open pull request, as forge_pulls with merge saw it: by the method
-# given, merge, squash, rebase or project, and only while the commit at its
-# head is still the one given, so that a push since is not merged unseen. With
-# stacked, it is a pull request in a stack on the forge, merged with every
-# open one below it in the stack. It succeeds only once the forge says it has
+# given, squash, and only while the commit at its head is still the one
+# given, so that a push since is not merged unseen. With stacked, it is a
+# pull request in a stack on the forge, merged with every open one below it
+# in the stack. It succeeds only once the forge says it has
 # merged, and fails with why in FORGE_MERGE_WHY. Nothing is forced past what
 # protects the branch, and no auto-merge is turned on.
-#   forge_merge <a folder for the forge's answers> <id> <URL> <method> <head commit> [stacked]
+#   forge_merge <a folder for the forge's answers> <id> <URL> squash <head commit> [stacked]
 forge_merge() { "${FORGE}_merge" "$@"; }
 
 # Bring an open pull request up to date with its base branch, as
@@ -294,6 +318,24 @@ forge_view() { "${FORGE}_view" "$@"; }
 # A pull request's diff, on stdout, or it fails with why in FORGE_WHY.
 #   forge_diff <URL>
 forge_diff() { "${FORGE}_diff" "$@"; }
+
+# The most lines of a failed check's log that forge_checks gives: its last.
+FORGE_LOG_LINES=200
+
+# The checks on a pull request's newest commit, as one line of JSON on
+# stdout, the same shape on every forge:
+#   {"url":"<URL>","head":"<commit>","checks":[{"name":"<name>",
+#    "state":"passed|running|failed|skipped","link":"<URL>","log":"<text>"},...]}
+# Each is the newest of its name, as forge_pulls counts them, sorted by name:
+# on GitHub each check run and status, and on GitLab each job of the head
+# pipeline. link is its page, and log, for one that failed, the last
+# FORGE_LOG_LINES lines of its log, or what the forge says of it when it has
+# no log there, as a check of another app's on GitHub, and empty for any
+# other. A pull request with no check on its newest commit has none. It
+# prints nothing and fails with why in FORGE_WHY, as for a URL that is not a
+# pull request on the forge.
+#   forge_checks <URL>
+forge_checks() { "${FORGE}_checks" "$@"; }
 
 # Close a pull request without merging it, and never delete its branch. It
 # fails with why in FORGE_WHY.

@@ -60,45 +60,6 @@ case_task_start_says_when_linear_rejects_the_key() {
 
 # --- reading a card: linear read --------------------------------------------
 
-# Linear's answer when card ABC-122 is read whole, for linear read: its type
-# and another label, a parent, a Linear project, a description with a
-# folded section and an open one, two comments, the newer first and the older
-# made by an app, two sub-issues, oldest first, each with when it was made,
-# and no relations to other cards. $1, a jq filter, changes the card before
-# it is sent.
-READ_DESCRIPTION='Managers keep asking for the order list.
-
-+++ ## Specification
-**Why:** A manager can download the order list.
-+++
-
-## Breakdown
-One piece.'
-read_answer() {
-  jq -cn --arg description "$READ_DESCRIPTION" '
-    {identifier: "ABC-122", title: "Export orders as CSV",
-     url: "https://linear.app/x/issue/ABC-122/export-orders-as-csv",
-     description: $description,
-     state: {name: "In Progress", type: "started"},
-     labels: {nodes: [{name: "feat", parent: {name: "Type"}}, {name: "urgent", parent: null}],
-              pageInfo: {hasNextPage: false}},
-     parent: {identifier: "ABC-100", title: "Orders"},
-     project: {name: "Shop"},
-     comments: {nodes: [
-       {body: "Approved.", createdAt: "2024-03-02T10:00:00.000Z", user: {name: "Ada Lovelace"}, botActor: null},
-       {body: "Opened a pull request.\n\nhttps://github.com/x/y/pull/1", createdAt: "2024-03-01T09:30:00.000Z",
-        user: null, botActor: {name: "GitHub"}}],
-       pageInfo: {hasNextPage: false}},
-     children: {nodes: [
-       {identifier: "ABC-123", title: "Slice one", createdAt: "2024-02-20T08:00:00.000Z", state: {name: "Todo", type: "unstarted"}},
-       {identifier: "ABC-124", title: "Slice two", createdAt: "2024-02-20T08:00:01.000Z", state: {name: "Backlog", type: "backlog"}}],
-       pageInfo: {hasNextPage: false}},
-     relations: {nodes: [], pageInfo: {hasNextPage: false}},
-     inverseRelations: {nodes: [], pageInfo: {hasNextPage: false}}}
-    | '"${1:-.}"'
-    | {data: {issues: {nodes: [.]}}}'
-}
-
 # The card laid out as it is in Linear: its head, the description as written,
 # its comments oldest first, and its sub-issues. Linear is asked once, for
 # the card by its team and number, with the key on stdin.
@@ -204,22 +165,48 @@ case_linear_read_says_when_linear_has_more_than_it_read() {
   esac
 }
 
-case_linear_read_refuses_a_card_linear_does_not_have() {
-  saved_key; stub_linear; linear_answers "$NO_CARD"
-  out=$("$E" linear read ABC-999 2>&1) && fail "exited zero for a card Linear does not have"
-  case $out in *"Linear has no card ABC-999"*) ;; *) fail "did not say Linear has no such card: $out" ;; esac
+# Asked for a card Linear does not have, linear read and linear place each
+# exit non-zero, saying so.
+case_linear_read_and_place_refuse_a_card_linear_does_not_have() {
+  local cmd
+  saved_key; stub_linear
+  for cmd in read place; do
+    fresh_answers "$NO_CARD"
+    out=$("$E" linear "$cmd" ABC-999 2>&1) && fail "linear $cmd exited zero for a card Linear does not have"
+    case $out in *"Linear has no card ABC-999"*) ;; *) fail "linear $cmd did not say Linear has no such card: $out" ;; esac
+  done
 }
 
-# An answer with no card in a form ocnus knows is not one it prints.
-case_linear_read_refuses_an_answer_it_cannot_read() {
+# An answer with no card in a form ocnus knows is not one linear read prints,
+# and nor is one with a blocker with no status, or no ID. An answer that is
+# not in a form ocnus knows is not one linear place lists, and nor is one
+# whose parent's sub-issues do not hold the card, which no answer from Linear
+# is. Each row is the command and the answer Linear gives it.
+case_linear_read_and_place_refuse_an_answer_they_cannot_read() {
+  local i cmd answer rows=(
+    read '{"data":{"issues":null}}'
+    read "$(read_answer '.comments.nodes = null')"
+    read "$(read_answer '.state = null')"
+    read "$(read_answer '.project.name = 7')"
+    read "$(read_answer 'del(.children.nodes[0].createdAt)')"
+    read "$(read_answer "$READ_BLOCKS | .inverseRelations.nodes[0].issue.state = null")"
+    read "$(read_answer "$READ_BLOCKS | del(.relations.nodes[1].relatedIssue.identifier)")"
+    read "$(read_answer '.relations.nodes = null')"
+    place '{"data":{"issues":null}}'
+    place "$(place_answer '.parent.children.nodes = null')"
+    place "$(place_answer '.parent.children.nodes[0].state = null')"
+    place "$(place_answer 'del(.parent.children.nodes[1].createdAt)')"
+    place "$(place_answer '.parent.title = 7')"
+    place "$(place_answer '.children = null')"
+    place "$(place_answer '.parent.children.nodes |= map(select(.identifier != "ABC-122"))')"
+  )
   saved_key; stub_linear
-  for answer in '{"data":{"issues":null}}' "$(read_answer '.comments.nodes = null')" "$(read_answer '.state = null')" \
-      "$(read_answer '.project.name = 7')" "$(read_answer 'del(.children.nodes[0].createdAt)')"; do
-    rm -f "$TMP/linear/"*.json
-    linear_answers "$answer"
-    out=$("$E" linear read ABC-122 2>"$TMP/err") && fail "exited zero on the answer: $answer"
-    [ -z "$out" ] || fail "printed on the answer $answer: $out"
-    grep -q 'not one ocnus can read' "$TMP/err" || fail "did not say the answer cannot be read: $(cat "$TMP/err")"
+  for ((i = 0; i < ${#rows[@]}; i += 2)); do
+    cmd=${rows[i]} answer=${rows[i + 1]}
+    fresh_answers "$answer"
+    out=$("$E" linear "$cmd" ABC-122 2>"$TMP/err") && fail "linear $cmd exited zero on the answer: $answer"
+    [ -z "$out" ] || fail "linear $cmd printed on the answer $answer: $out"
+    grep -q 'not one ocnus can read' "$TMP/err" || fail "linear $cmd did not say the answer $answer cannot be read: $(cat "$TMP/err")"
   done
 }
 
@@ -446,20 +433,6 @@ case_linear_read_says_when_linear_has_more_relations_than_it_read() {
   done
 }
 
-# A blocker with no status, or no ID, is not one ocnus prints.
-case_linear_read_refuses_a_blocker_it_cannot_read() {
-  local answer
-  saved_key; stub_linear
-  for answer in "$(read_answer "$READ_BLOCKS | .inverseRelations.nodes[0].issue.state = null")" \
-      "$(read_answer "$READ_BLOCKS | del(.relations.nodes[1].relatedIssue.identifier)")" \
-      "$(read_answer '.relations.nodes = null')"; do
-    fresh_answers "$answer"
-    out=$("$E" linear read ABC-122 2>"$TMP/err") && fail "exited zero on the answer: $answer"
-    [ -z "$out" ] || fail "printed on the answer $answer: $out"
-    grep -q 'not one ocnus can read' "$TMP/err" || fail "did not say the answer cannot be read: $(cat "$TMP/err")"
-  done
-}
-
 # Linear leaves an archived card out of its lists unless asked for it, so the
 # read asks for archived cards, and for archived sub-issues, since archiving
 # a card archives its sub-issues with it. An archived card is printed as any
@@ -544,20 +517,4 @@ case_linear_read_keeps_its_question_within_linears_cap() {
   "$E" linear read ABC-122 >/dev/null 2>"$TMP/err" || fail "linear read exited non-zero: $(cat "$TMP/err")"
   cost=$(sent_body 1 | question_cost 2>&1) || fail "could not count the cost of the question: $cost"
   [ "$cost" -le 10000 ] || fail "the question would cost $cost, over Linear's cap of 10,000: $(sent_body 1 | jq -r .query)"
-}
-
-# The skills fall back to the Linear tools on the words these two say.
-case_linear_read_without_a_key_says_how_to_save_one() {
-  stub_linear; linear_answers "$(read_answer)"
-  out=$("$E" linear read ABC-122 --json 2>"$TMP/err") && fail "exited zero with no key saved"
-  [ -z "$out" ] || fail "printed on stdout: $out"
-  case $(cat "$TMP/err") in *"no Linear key is saved"*"ocnus linear key"*) ;; *) fail "did not say how to save a key: $(cat "$TMP/err")" ;; esac
-  [ "$(curl_count)" = 0 ] || fail "asked Linear with no key: $(curl_calls)"
-}
-
-case_linear_read_with_a_rejected_key_says_so() {
-  saved_key; stub_linear; linear_answers "$REJECTED"; linear_status 401
-  out=$("$E" linear read ABC-122 2>&1) && fail "exited zero with a rejected key"
-  case $out in *"Linear rejected the key"*) ;; *) fail "did not say Linear rejected the key: $out" ;; esac
-  case $out in *"$KEY"*) fail "printed the key: $out" ;; esac
 }

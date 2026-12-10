@@ -2,7 +2,7 @@
 # requests it opens and the card it moves, its wait for the merge, which
 # ocnus's watch records, a change asked for in the tab, and bringing a
 # branch up to date, before its first push and once it is in conflict. No
-# agent merges a pull request.
+# agent merges a pull request, nor runs a failed check again.
 # No agent runs here: these only read the text. Sourced by test/run.sh.
 
 # What the skills areas share.
@@ -234,6 +234,25 @@ case_no_agent_merges_a_pull_request() {
   done < <(grep -E 'pr merge|mr merge' "$skill")
   ! grep -qE '^ +merge\)' "$REPO/cli/lib/pr.sh" || fail "ocnus pr has a merge command"
   case $(grep -E '^  ocnus pr ' "$REPO/cli/ocnus") in *'pr merge'*) fail "ocnus help lists an ocnus pr merge" ;; esac
+}
+
+# A failed check is fixed, never run again to get past it: not by any
+# command, nor by an edit, an empty commit or closing and reopening the pull
+# request, each of which runs it again. The skill says so where it says never
+# to merge, in its opening and in its wait for the merge, and no line of it
+# names a command that runs a check again without saying never.
+case_no_agent_runs_a_check_again() {
+  local skill=$REPO/skills/sdlc-pr/SKILL.md line part
+  local never='Never run a failed check again to get past it, by any command, by an edit made for it, by an empty commit, or by closing and reopening its pull request'
+  part=$(sed -n '1,/^## Before you push anything/p' "$skill")
+  grep -qF "$never" <<< "$part" || fail "sdlc-pr's opening does not say never to run a failed check again"
+  part=$(sed -n '/^## 5\. /,/^## 6\. /p' "$skill")
+  grep -qF "$never" <<< "$part" || fail "sdlc-pr's wait for the merge does not say never to run a failed check again"
+  grep -qF 'a flaky test is fixed on a card of its own' "$skill" ||
+    fail "sdlc-pr does not say a flaky test is fixed rather than run again"
+  while IFS= read -r line; do
+    case $line in *[Nn]ever*) ;; *) fail "sdlc-pr names a command that runs a check again without saying never: $line" ;; esac
+  done < <(grep -E 'run rerun|ci retry|ci run|/rerun|/retry|rerequest' "$skill")
 }
 
 # While the pull requests wait to be merged, the human can ask in the tab for a
@@ -841,4 +860,86 @@ case_pr_goes_on_when_the_card_cannot_be_moved() {
   grep -q 'not moved' <<<"$(grep -A5 -F "ocnus task handoff <space> <card ID> <<'EOF'" "$skill" | grep -A3 -x 'status: needs-human' |
     grep -E '^summary: ')" ||
     fail "sdlc-pr's hand-off that waits does not say a card that was not moved goes in its summary"
+}
+
+# sdlc-pr's section on a check that failed, from its heading to the next.
+pr_check_failed_section() {
+  awk '/^## / { if (on) exit } /^## [0-9]+\. A check that failed/ { on = 1 } on' "$REPO/skills/sdlc-pr/SKILL.md"
+}
+
+# Woken by ocnus's watch for a check that failed, the agent records what it
+# saw as the answer, reads the failed job with `ocnus pr checks`, and runs the
+# failed cases' areas on the task's branch and on the default branch, in a
+# throwaway worktree. A failure the card's change caused it fixes in the same
+# pull request: committed, with nothing pushed until the review step has
+# checked it, then pushed, never forced, with a line under **Fixed after a
+# failed check:** in the description. The message the skill takes is the one
+# ocnus's watch sends, and the answer it records the one that keeps the watch
+# from waking it again.
+case_pr_fixes_a_check_its_change_broke() {
+  local skill=$REPO/skills/sdlc-pr/SKILL.md section wait fixed want row
+  section=$(pr_check_failed_section)
+  [ -n "$section" ] || { fail "sdlc-pr has no section on a check that failed"; return; }
+  for want in "answer: check failed on <forge>, seen by ocnus's watch, <its link> at <its commit>" 'status: answered' \
+    'ocnus task take <space> <card ID>' 'ocnus pr checks <its link>' 'ocnus tests run' \
+    'once in the task'"'"'s worktree, on the task'"'"'s branch, and once on the default branch' \
+    'git worktree add --detach' 'never in the task'"'"'s worktree'; do
+    case $section in *"$want"*) ;; *) fail "sdlc-pr's section on a check that failed does not say: $want" ;; esac
+  done
+  fixed=$(printf '%s\n' "$section" | awk '/^- \*\*The change explains the failure\.\*\*/ { on = 1; print; next }
+    on && /^- \*\*/ { exit } on')
+  [ -n "$fixed" ] || { fail "sdlc-pr does not say what to do when the change explains the failure"; return; }
+  for want in 'fails on the task'"'"'s branch and not on the default branch' 'in the same pull request' \
+    "section 8's item 3" 'Push nothing yet' '**Fixed after a failed check:**' 'never forced' 'asks for the merge again'; do
+    case $fixed in *"$want"*) ;; *) fail "sdlc-pr's fix for a check its change broke does not say: $want" ;; esac
+  done
+  grep -qx 'next: review' <<<"$(grep -A3 -F "ocnus task handoff <space> <card ID> <<'EOF'" <<<"$fixed" | grep -A1 -x '  status: done' | sed 's/^  //')" ||
+    fail "sdlc-pr's fix for a check its change broke does not hand off done with review next"
+  case $(pr_section 4) in *'**Fixed after a failed check:**'*'section 10'*) ;;
+    *) fail "sdlc-pr's section 4 does not add the fix for a failed check to the description, back from the review step" ;; esac
+  wait=$(pr_wait_section)
+  case $wait in *'- **A check that failed.** Read the failed job, then fix it or tell the human, as section 10'*) ;;
+    *) fail "sdlc-pr's wait does not send a check that failed to section 10" ;; esac
+  case $wait in *"\`check failed on <forge>, seen by ocnus's watch, <its link> at <its commit>\`"*) ;;
+    *) fail "sdlc-pr's wait does not name the answer for a check that failed" ;; esac
+  row=$(grep -E '^\| A message from `ocnus-merges` in the tab says a pull request has a check that failed' "$skill")
+  case $row in *"\`check failed on <forge>, seen by ocnus's watch, <its link> at <its commit>\`"*'ocnus pr checks'*'section 10'*'Start no watch'*) ;;
+    *) fail "sdlc-pr's 'If something goes wrong' has no row for a check that failed: $row" ;; esac
+  case $(sed -n '/^description: /p' "$skill") in *'a check that failed'*) ;;
+    *) fail "sdlc-pr's description does not say it sees to a check that failed" ;; esac
+  # The message the skill takes is the one ocnus's watch sends, and the
+  # answer it records is the one the watch knows.
+  grep -qF 'msg="ocnus-merges: $target has a check that failed${at:+ on its commit $at}${failed:+: ${failed//,/, }}. Read the failed job, then fix it or tell the human, as sdlc-pr says."' \
+    "$REPO/cli/lib/merges.sh" || fail "ocnus's watch does not send the message for a check that failed that sdlc-pr takes"
+  grep -qF 'said="check failed on $FORGE_NAME"' "$REPO/cli/lib/merges.sh" ||
+    fail "ocnus's watch does not know the answer sdlc-pr records for a check that failed"
+  grep -qF 'once it has fixed a check that failed on one' <<<"$(grep -F '`review` is the sdlc-review skill' "$REPO/prompts/task-build.md")" ||
+    fail "the task-build prompt does not say review may come next from sdlc-pr after a fix for a check that failed"
+}
+
+# A failure the card's change does not explain, such as a flaky case, is the
+# human's: the agent changes and pushes nothing for it, and asks as
+# needs-human, naming the case, the job it failed in and why the change does
+# not explain it, with the options to wait for the check to pass or to stop.
+# A flaky case is fixed on a card of its own, never in the card's pull
+# request, and one it cannot tell about it asks the same way.
+case_pr_tells_the_human_of_a_check_its_change_does_not_explain() {
+  local section part block want
+  section=$(pr_check_failed_section)
+  part=$(printf '%s\n' "$section" | awk '/^- \*\*It does not\.\*\*/ { on = 1; print; next } on && /^- \*\*/ { exit } on')
+  [ -n "$part" ] || { fail "sdlc-pr does not say what to do when the change does not explain the failure"; return; }
+  for want in 'fails the same way on the default branch' 'change nothing and push nothing for it, in any repo' \
+    'naming the case, the job it failed in and why the change does not explain it' \
+    'A flaky case is fixed on a card of its own, never in this card'"'"'s pull request' 'record the answer first' \
+    'ask for the merge again' 'hand off as `failed`'; do
+    case $part in *"$want"*) ;; *) fail "sdlc-pr's part on a failure the change does not explain does not say: $want" ;; esac
+  done
+  block=$(grep -A6 -F "ocnus task handoff <space> <card ID> <<'EOF'" <<<"$part" | sed 's/^  //')
+  grep -qx 'status: needs-human' <<<"$block" || fail "sdlc-pr does not ask about a failure the change does not explain as needs-human"
+  grep -qF 'question: <the case> failed in <the job> on <its link>, and the card'"'"'s change does not explain it: <why>.' <<<"$block" ||
+    fail "sdlc-pr's question does not name the case, the job and why: $block"
+  grep -qx 'options: wait for the check to pass | stop here' <<<"$block" ||
+    fail "sdlc-pr's question does not offer to wait for the check to pass or to stop: $block"
+  case $section in *'- **It cannot tell.** Ask the human the same way, changing and pushing nothing, saying in the question why'*) ;;
+    *) fail "sdlc-pr does not ask the same way when it cannot tell" ;; esac
 }

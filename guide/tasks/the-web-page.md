@@ -21,6 +21,19 @@ A space whose questions could not be listed shows what ocnus said for it.
 The page reads the questions again every 5 seconds, and at once when it shows again, as when the phone is woken, so a question asked or answered anywhere, or its card's being parked or resumed, shows within 10 seconds, with no reload.
 It reads the cards' titles every minute.
 
+## The machine's CPU and memory
+
+Under the machine's name, above its test runs, the page shows how that machine's CPU and memory are doing, in the figures [the CPU section](../../herdr/guide/mods/cpu.md) and [the Memory section](../../herdr/guide/mods/memory.md) show in Herdr, such as `CPU 23%  MEM 9.4 / 16 GB  claude 3.3  swap 0`.
+`CPU` is the share of the CPU in use, and `MEM` the memory in use out of the Mac's total, in GB, coloured by macOS's memory pressure as Herdr colours it: green for normal, yellow for warning and red for critical.
+`claude` is what the `claude` processes hold, and `swap` the swap in use, both in GB.
+They are worked out as Herdr's CPU and Memory sections work them out, with the same code: the page's server runs the macOS tools the two mods run, works the readings out with the mods' own `reading.js`, and the page writes them with the same two files.
+They are figures alone, with no history, and the page does not show the warning the Memory section gives while `fseventsd` holds too much memory.
+On a phone held upright they wrap onto another line between figures, never inside one, so each shows whole without scrolling sideways.
+The page reads them again every 5 seconds, with the test runs, and at once when it shows again.
+When the CPU or the memory cannot be read, its place says so, and why, and the other figures, the test runs and the rest of the page show as before.
+A server that `ocnus web start` began before the `ocnus update` that brought these figures serves the new page but not the code that writes them, so the strip says the CPU and the memory could not be read, and to restart `ocnus web`, and the rest of the page works as before.
+They are the readings of the machine that serves the page alone, and they need macOS: on another machine, each says it could not be read.
+
 ## The test runs
 
 Under the machine's name, one line gives the test runs of ocnus's own tests going on that machine, as [`ocnus tests ls`](../setting-up/test-runs.md) lists them, and whether `ocnus tests` is set to share or queue, such as `Tests: 1 going, 2 waiting · queue`.
@@ -109,6 +122,22 @@ It leaves out each card that another machine holds in Linear, or has released th
 An open card that no machine holds, such as one in Backlog that no machine has written up, still shows, with Start.
 Until the page has read which machine holds each card, which takes a read of Linear, it leaves nothing out.
 On a machine with no name, no card is another machine's, as ocnus there asks Linear nothing of who holds a card.
+
+Beside the machine's name, at the top of the page, there is a button for each other machine whose ocnus page has been found on your tailnet, named as `ocnus install` named that machine, in order of name.
+A tap on one opens that machine's page, at its address on the tailnet, in the same browser tab, so you go from one machine's page to another's without typing a link.
+The machine that serves the page has no button of its own.
+
+Nothing is set up for it.
+The page's server runs `ocnus web machines`, which asks each device that Tailscale gives as online for an ocnus page, and finds every machine on the tailnet that runs `ocnus web`.
+A device that serves no ocnus page, such as a phone or a Mac without ocnus, gets no button.
+The page reads the machines again every 30 seconds, and at once when it shows again, so a page that starts or stops serving on another machine shows within a minute, with no reload.
+
+A machine found before keeps its button while its page is not serving, or while it is offline, with its name dimmed and `not serving` under it, and a tap on it opens nothing.
+Its button turns back to normal once its page serves again.
+The machines found are remembered in `~/.config/ocnus/web-machines.json`, so a machine found before still has its button after `ocnus web` restarts.
+A machine that is gone for good keeps its dimmed button, since nothing forgets it yet.
+
+With no other machine ever found, or when Tailscale cannot be read, the top of the page shows the machine's name alone, with no buttons, and the rest of the page works as before.
 
 ## The cards
 
@@ -247,6 +276,25 @@ The tailnet is the only gate: the page has no login of its own, so any device yo
   - The page is serving while the process the record names is running and started when the record says it did.
   - A record whose process has ended, or whose process started at another time, as when `ocnus web` was killed with `kill -9` and its process number was given to another, is off, and is removed.
   - A worktree's copy runs it, since it only reads, and leaves a record that is off as it is.
+- **`ocnus web machines [--json]`** lists the other machines whose ocnus page has been found on the tailnet, now or before, and whether each one's page serves.
+
+  ```sh
+  ocnus web machines [--json]
+  ```
+
+  ```
+  mac-b  https://mac-b.example.ts.net/  serving
+  mac-c  https://mac-c.example.ts.net/  not serving
+  ```
+
+  - It takes the peers that `tailscale status --json` gives as online, and asks each one's `https://<its name on the tailnet>/api/machine` with `curl`, all at once, with the page's header and a limit of 3 seconds each.
+    A peer that answers with a name a machine may have serves an ocnus page, and is listed by that name, at its address on the tailnet.
+  - It remembers each machine it finds in `~/.config/ocnus/web-machines.json`, by its name with its address, and lists a machine found before that does not answer now as not serving.
+    It writes the file only when what it remembers changes, in one rename, so that no reader sees half of it.
+  - It never lists the machine it runs on, by its name.
+  - With `--json`, it prints `{"machines": [{"machine", "url", "serving"}]}`, ordered by name, which the page's server gives as `/api/machines`.
+  - When Tailscale is not installed, not running or not signed in, it exits 1, saying why, and remembers nothing new.
+  - A worktree's copy refuses it, since it writes what it remembers.
 - **`ocnus web stop`** ends the page the record names.
 
   ```sh
@@ -262,13 +310,16 @@ The tailnet is the only gate: the page has no login of its own, so any device yo
 
   | Path | What it answers |
   |---|---|
-  | `/` | The page, from `web/page/`, which with `/order.js` is all it serves of the files on the Mac |
+  | `/` | The page, from `web/page/`, which with `/order.js`, `/cpu.js` and `/memory.js` is all it serves of the files on the Mac |
   | `/order.js` | The card list's `herdr/mods/card-list/order.js`, which the page orders the running and parked cards with, as the card list does |
+  | `/cpu.js` | The CPU mod's `herdr/mods/cpu/reading.js`, which the page writes the CPU figure with, as the CPU section does |
+  | `/memory.js` | The Memory mod's `herdr/mods/memory/reading.js`, which the page writes the memory figures with, as the Memory section does |
   | `/api/machine` | `{"machine": "<name>"}`, the name `ocnus install` gave the machine, which the page shows at its top and in its title, with no ocnus run for it |
-  | `/api/host` | `{"machine", "tests"}`, the machine's name and what `ocnus tests ls --json` prints, for the strip under the machine's name |
+  | `/api/host` | `{"machine", "cpu", "memory", "tests"}`, the machine's name, its CPU and its memory, as Herdr's CPU and Memory sections read them, and what `ocnus tests ls --json` prints, for the strip under the machine's name |
   | `/api/asks` | What `ocnus task asks --all --json` prints, as it is |
   | `/api/cards` | What `ocnus task ls --all --json` prints, as it is, for the cards' titles and the open cards |
   | `/api/log` | What `ocnus task log --all --json` prints, as it is, for where each card stands |
+  | `/api/machines` | What `ocnus web machines --json` prints, as it is, for the buttons to the other machines' pages beside the machine's name |
   | `/api/card?space=<space>&card=<card>` | `{"log", "events", "linear"}`, what `ocnus task log <space> <card> --json`, `ocnus task events <space> <card> --json` and `ocnus linear read <card> --json` print |
   | `/api/brief?space=<space>&card=<card>` | What `ocnus task brief <space> <card> --json` prints, with `--refresh` only for `refresh=1` |
   | `/api/answer` | A `POST` of `{"space", "card", "question", "answer"}`, with `"confirmed": true` for `merge` and `allow from now on`, which runs `ocnus task answer <space> <card> <question> <answer>` and answers `{"said": "<what ocnus said>"}` |
@@ -284,7 +335,10 @@ The tailnet is the only gate: the page has no login of its own, so any device yo
   - `/api/card` and `/api/brief`: Each takes a space only when `ocnus space ls --json` lists it, and a card only when it is a card's ID, and refuses anything else with 400 and why, having run nothing more.
     `/api/card` runs its three commands side by side, and gives `{"error": "<what it said>"}` in place of what one printed when it failed, so that the page shows the rest.
     `/api/brief` waits up to 3 minutes for a brief, as Needs you does, since a new one is a model call.
-  - `/api/host`: When `tests ls` fails, it still answers 200, with `{"error": "<what it said>"}` as `tests`, so that the page says so in the strip and shows the rest.
+  - `/api/host`: It reads the CPU and the memory with `web/host.mjs`, side by side with `tests ls`.
+    `host.mjs` runs `top`, `sysctl`, `vm_stat`, `ps` and `perl` as the two mods run them, by their full paths and with the same arguments, with no shell, each for up to 10 seconds, and works the readings out with the mods' own `reading.js`.
+    It imports the two files through a `data:` URL, so that every Node from 16 on loads them as modules, from a clone as from npm.
+    A part that cannot be read, as on a machine that is not a Mac, is `{"error": "<why>"}`, and when `tests ls` fails, `tests` is `{"error": "<what it said>"}`: it still answers 200, so that the page says so in the strip and shows the rest.
   - `/api/answer`: The answer goes to `task answer` as one argument, with no shell, and the server waits for it up to 2 minutes, as Needs you does.
     It takes a space only when `ocnus space ls --json` lists it, a card only when it is a card's ID, such as `ABC-122`, and a question only when it is an id of letters and digits.
     It refuses, with 4xx and why, and runs no `task answer` for: an answer that is empty or has a control character in it, `merge` or `allow from now on` without `"confirmed": true`, which the page sends only once you confirm, a body that is not JSON or over 64 KB, and an `Origin` that is not the page's own.
@@ -302,5 +356,6 @@ The tailnet is the only gate: the page has no login of its own, so any device yo
 - **The page, in `web/page/`, is one column, for a phone first.**
   It reads at 390 pixels wide without zooming or scrolling sideways, and follows the device's light or dark mode.
   It needs nothing built and no framework: `view.js` makes the page's title and the HTML of the strip under the machine's name, the questions, the cards and a card's view from what ocnus prints, with what answers each question and each confirm, and what starts, resumes or closes each card, and `app.js` reads it, and the machine's name, from the server, draws it, opens and closes the confirms and a card's view and sends the answers, the starts, the resumes and the closes.
+  `view.js`'s `machineLinks` makes the buttons to the other machines' pages, and makes a link only of an address of the form `https://<name on the tailnet>/`.
   `view.js`'s `awayOf` takes the cards another machine holds from `/api/cards`, each card whose `holder` names a machine other than the page's, as `/api/machine` gives it, and the questions, rows and view it makes leave them out.
   The buttons, rows and cards are at least 44 pixels high, and the box's text is 16 pixels, so that the phone does not zoom in on it.

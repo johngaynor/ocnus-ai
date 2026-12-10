@@ -49,6 +49,13 @@
 # its task finished, as below. It wakes the agent once for each closed or
 # conflicting pull request, which it notes in the card's .woke file, and never
 # for one the agent has recorded itself and is asking the human about.
+# After them, an open pull request whose checks failed, once none of them
+# runs (forge_pulls's checks file), wakes the agent the same way, told to
+# read the failed job, then fix it or tell the human, as sdlc-pr says. It
+# wakes it once for each failure, noted with the commit at the pull
+# request's head, so that a check that fails on a later commit wakes it
+# again, and never once the agent has recorded that it saw it. A pass that
+# wakes it so does no more for the card.
 # Else, a pull request that GitHub says is behind its default branch, as
 # where the default branch takes one only once it is up to date with it, is
 # brought up to date by a merge GitHub makes, and the task's worktree takes
@@ -161,11 +168,14 @@
 # saw (merges_saw). What it asked of GitHub to bring a pull request up to
 # date it keeps in merges/<space>/<card>.update (behind.sh). A card's turn also keeps the pull requests it saw in
 # merges/<space>/<card>.pulls, a line each, its state then its URL, for `task
-# asks`, which lists the open ones with the card's question (asks.sh). A
-# card the watch merged itself has merges/<space>/<card>.auto, naming each
-# pull request it merged, a line each, for merge_record. A pass
-# that could ask GitHub about none of them leaves the file as the last pass
-# that could wrote it. A pass whose call to GitHub failed as a whole writes
+# asks`, which lists the open ones with the card's question (asks.sh), and
+# in merges/<space>/<card>.checks, those of the open ones whose checks still
+# run or have failed, a line each, running or failed then its URL, which
+# `task asks` marks them with; with none, the file goes. A card the watch
+# merged itself has merges/<space>/<card>.auto, naming each pull request it
+# merged, a line each, for merge_record. A pass
+# that could ask GitHub about none of them leaves the .pulls and .checks
+# files as the last pass that could wrote them. A pass whose call to GitHub failed as a whole writes
 # merges/.gh: the time, sign-in when gh needs signing in or else failed, then
 # gh's words, and, on a second line, the command that signs the forge's tool
 # in, when it is not FORGE_LOGIN, as for a GitLab of your own (forge_pulls).
@@ -563,8 +573,11 @@ merge_record() {
 }
 
 # What ocnus's watch woke a card's agent for, a line each: closed or
-# conflict, then the pull request's URL. A state already there wakes nothing.
-# A line is dropped once its pull request shows another state, so that a new
+# conflict, then the pull request's URL, or failing, its URL and the commit
+# at its head, for its checks that failed. A line already there wakes
+# nothing. A failing line is dropped once that pull request's checks have
+# not failed, and any other once its pull request shows another state, so
+# that a check that fails again, or a new
 # conflict after it was brought up to date wakes the agent again. The file
 # goes once the card no longer waits on its merge, as when its agent has
 # recorded what it was woken for: the agent has taken it up by then.
@@ -581,24 +594,36 @@ woke_forget() {
 }
 
 # Drop each line of a card's .woke file whose pull request the check saw in
-# another state. One that GitHub could not be asked about is kept.
-#   woke_keep <the card's .woke file> <the check's lines>
+# another state, and each failing line whose pull request's checks, in the
+# checks file of forge_pulls, have not failed. One that GitHub could not be
+# asked about is kept.
+#   woke_keep <the card's .woke file> <the check's lines> [<the checks file>]
 woke_keep() {
-  local woke=$1 check=$2 state url s u now kept=''
+  local woke=$1 check=$2 checks=${3:-} state url rest s u now sum kept=''
   [ -f "$woke" ] || return 0
-  while read -r state url; do
+  while read -r state url rest; do
     [ -n "$url" ] || continue
     now=''
     while read -r s u; do [ "$u" != "$url" ] || now=$s; done < "$check"
-    [ -z "$now" ] || [ "$now" = "$state" ] || continue
-    kept="$kept$state $url"$'\n'
+    if [ "$state" = failing ]; then
+      if [ -n "$now" ]; then
+        sum=''
+        if [ -f "$checks" ]; then
+          while read -r u s _; do [ "$u" != "$url" ] || sum=$s; done < "$checks"
+        fi
+        [ "$sum" = failed ] || continue
+      fi
+    else
+      [ -z "$now" ] || [ "$now" = "$state" ] || continue
+    fi
+    kept="$kept$state $url${rest:+ $rest}"$'\n'
   done < "$woke"
   if [ -n "$kept" ]; then printf '%s' "$kept" > "$woke"; else woke_forget "$woke"; fi
 }
 
-# Remove the .woke file, the .pulls file, the .update file, the .auto file,
-# and the file of what the watch saw, of each card that no longer waits on
-# its merge. With none waiting,
+# Remove the .woke file, the .pulls file, the .checks file, the .update file,
+# the .auto file, and the file of what the watch saw, of each card that no
+# longer waits on its merge. With none waiting,
 # .alive and .gh go too, as the watch ends then, but while a stack is open,
 # when its pass writes .alive again and asks GitHub only about the branches
 # below the open stacks; then each folder left with nothing in it goes.
@@ -612,6 +637,7 @@ merges_tidy() {
     case $card in
       *.woke) card=${card%.woke} ;;
       *.pulls) card=${card%.pulls} ;;
+      *.checks) card=${card%.checks} ;;
       *.update) card=${card%.update} ;;
       *.auto) card=${card%.auto} ;;
       *.*) continue ;;
@@ -683,7 +709,10 @@ ready_pass() {
 # comes first; else conflict and each in conflict; else failed and why
 # GitHub could not be asked about one; else behind, the URL and why, for one
 # still behind its default branch that the forge would not bring up to date, as
-# the card's .update file says (behind.sh); else ready when every pull request of
+# the card's .update file says (behind.sh); else failing and the URL of each
+# open one whose checks failed, once none of them runs, as the checks file of
+# forge_pulls says; else checking and each open one whose checks still run;
+# else ready when every pull request of
 # the card is open and ready to merge, as GitHub said of each (forge_pulls),
 # or open while one is open and that does not hold, as when another has
 # merged, or one is merged into another branch whose head is not in the
@@ -691,16 +720,23 @@ ready_pass() {
 # none. It is
 # none too for a card the pass did not check, as one whose task is not on
 # this machine.
-#   merges_saw <the check's lines> [<the card's lines of the behind file> <the card's .update file>]
+#   merges_saw <the check's lines> [<the card's lines of the behind file> <the card's .update file> [<the checks file>]]
 MERGES_SAW=none
 merges_saw() {
-  local state url closed='' conflict='' refused='' kind u head tip why
+  local state url closed='' conflict='' refused='' failing='' checking='' kind u head tip why
   while read -r state url; do
     case $state in
       closed) closed=${closed:+$closed }$url ;;
       conflict) conflict=${conflict:+$conflict }$url ;;
     esac
   done < "$1"
+  merges_checks "$1" "${4:-}"
+  while read -r state url; do
+    case $state in
+      failed) failing=${failing:+$failing }$url ;;
+      running) checking=${checking:+$checking }$url ;;
+    esac
+  done <<< "$MERGES_CHECKS"
   if [ -n "${3:-}" ] && [ -f "$3" ]; then
     while read -r kind u head tip why; do
       [ "$kind" = refused ] && [ -z "$refused" ] || continue
@@ -712,12 +748,37 @@ merges_saw() {
   elif [ -n "$conflict" ]; then MERGES_SAW="conflict $conflict"
   elif [ "$CHECK_FAILED" -gt 0 ]; then MERGES_SAW="failed $(plain_note "$CHECK_WHY")"
   elif [ -n "$refused" ]; then MERGES_SAW="behind $refused"
+  elif [ -n "$failing" ]; then MERGES_SAW="failing $failing"
+  elif [ -n "$checking" ]; then MERGES_SAW="checking $checking"
   elif [ "$CHECK_OPEN" -gt 0 ] && [ "$CHECK_READY" = "$CHECK_OPEN" ] && [ "$CHECK_MERGED" = 0 ] &&
     [ "$CHECK_BELOW" = 0 ]; then MERGES_SAW=ready
   elif [ "$CHECK_OPEN" -gt 0 ] || [ "$CHECK_BELOW" -gt 0 ]; then MERGES_SAW=open
   elif [ "$CHECK_MERGED" -gt 0 ]; then MERGES_SAW=merged
   else MERGES_SAW=none
   fi
+}
+
+# The card's open pull requests whose checks still run or have failed, from
+# the check's lines and the checks file of forge_pulls, as MERGES_CHECKS, a
+# line each: running or failed, then the URL, in the order of the check's
+# lines, for the card's .checks file and its file (merges_saw). One whose
+# checks passed or that has none is not among them, nor one the forge did not
+# give the checks of. It is empty with no checks file.
+#   merges_checks <the check's lines> [<the checks file>]
+MERGES_CHECKS=''
+merges_checks() {
+  local state url u sum
+  MERGES_CHECKS=''
+  [ -n "${2:-}" ] && [ -f "$2" ] || return 0
+  while read -r state url; do
+    [ "$state" = open ] && [ -n "$url" ] || continue
+    sum=''
+    while read -r u sum _; do [ "$u" != "$url" ] || break; sum=''; done < "$2"
+    case $sum in
+      failed | running) MERGES_CHECKS="$MERGES_CHECKS$sum $url"$'\n' ;;
+    esac
+  done < "$1"
+  MERGES_CHECKS=${MERGES_CHECKS%$'\n'}
 }
 
 # Write a file for `task log` and `status` in the merges folder: the line
@@ -757,6 +818,10 @@ MERGES_NOW='' MERGES_CORE=''
 #   closed, conflict   ocnus's watch is running and, within MERGES_FRESH
 #                      seconds, saw one closed without merging or in
 #                      conflict: MERGES_PULLS are their URLs, a space between
+#   failing, checking  ocnus's watch is running and, within MERGES_FRESH
+#                      seconds, saw the checks of an open one failed, once
+#                      none of them runs, or still running: MERGES_PULLS are
+#                      their URLs
 #   behind             ocnus's watch is running and, within MERGES_FRESH
 #                      seconds, saw one behind its default branch that
 #                      the forge would not bring up to date: MERGES_PULLS is
@@ -792,7 +857,7 @@ merges_seen() {
   merges_fresh "$at" || return 0
   rest=${rest//[[:cntrl:]]/ }
   case $what in
-    closed | conflict) [ -z "$rest" ] || MERGES_SEEN=$what MERGES_PULLS=$rest ;;
+    closed | conflict | failing | checking) [ -z "$rest" ] || MERGES_SEEN=$what MERGES_PULLS=$rest ;;
     failed) MERGES_SEEN=unwatched MERGES_WHY=${rest:-gh failed} ;;
     behind)
       [ -z "$rest" ] || MERGES_SEEN=behind MERGES_PULLS=${rest%% *}
@@ -900,18 +965,35 @@ merges_status() {
 # card's latest hand-off of another step, it recorded the pr step's answer
 # naming that state and that pull request, as sdlc-pr does when this watch
 # has woken it, and as it did before when its own watch ended with 3 or 4.
-# It is bringing it up to date then, or asking the human about it.
-#   agent_saw <space> <card ID, in upper case> <closed|conflict> <the pull request's URL>
+# It is bringing it up to date then, fixing what failed, or asking the human
+# about it. For a check that failed, the answer counts only for the commit
+# it names after the URL, `<url> at <commit>`, the whole commit or 7 of its
+# characters at least, so that a check that fails on a later commit wakes
+# the agent again; with no commit given, as where the forge gave none, any
+# answer naming the URL counts.
+#   agent_saw <space> <card ID, in upper case> <closed|conflict|failing> <the pull request's URL> [<its commit>]
 agent_saw() {
-  local s c said answers answer
+  local s c said answers answer head=${5:-} h
+  [ "$head" != - ] || head=''
   s=$(sql_str "$1") c=$(sql_str "$2")
   # The answers naming the forge, as sdlc-pr names them, as merges_answer does.
-  case $3 in closed) said="closed on $FORGE_NAME" ;; *) said="in conflict on $FORGE_NAME" ;; esac
+  case $3 in
+    closed) said="closed on $FORGE_NAME" ;;
+    failing) said="check failed on $FORGE_NAME" ;;
+    *) said="in conflict on $FORGE_NAME" ;;
+  esac
   answers=$(store "$STORE" "select coalesce(answer, '') from handoffs
     where space = $s and card = $c and step = 'pr' and status = 'answered'
       and id > coalesce((select max(id) from handoffs where space = $s and card = $c and step <> 'pr'), 0);") ||
     return 1
   while IFS= read -r answer; do
+    if [ "$3" = failing ] && [ -n "$head" ]; then
+      case $answer in "$said, "*"$4 at "?*) ;; *) continue ;; esac
+      h=${answer##* at }
+      [ "$h" = "$head" ] && return 0
+      [ "${#h}" -ge 7 ] && [ "${head#"$h"}" != "$head" ] && return 0
+      continue
+    fi
     case $answer in "$said, "*"$4") return 0 ;; esac
   done <<< "$answers"
   return 1
@@ -937,44 +1019,77 @@ wake_terminal() {
   return 1
 }
 
-# Wake a card's agent for a pull request closed without merging, or in
-# conflict with its default branch: it is told what was seen, and to bring
-# it up to date or to ask the human whether to stop, as sdlc-pr says. A
+# Wake a card's agent for a pull request closed without merging, in
+# conflict with its default branch, or whose checks failed: it is told what
+# was seen, and to bring it up to date, to ask the human whether to stop, or
+# to read the failed job, then fix it or tell the human, as sdlc-pr says. A
 # closed one comes first: while one is closed, the human is asked about it
-# before any conflict. It wakes the agent for the first one it has not woken
-# it for already (.woke) and that the agent has not seen itself (agent_saw),
+# before any conflict, and a conflict comes before a check that failed. With
+# neither closed nor in conflict, it takes the failed checks' lines given,
+# failing, the URL, the commit at its head and the names of the checks that
+# failed, by a comma (merges_failing). It wakes the agent for the first one
+# it has not woken it for already (.woke), at that commit for a check, and
+# that the agent has not seen itself (agent_saw),
 # by what card_seen finds in the task's tab (agent_wake): an agent busy or
 # not known, or a closed tab whose card is not parked, is not woken this
 # pass, and a parked card is resumed with the message. A wake is noted in
 # the .woke file only once hc has taken it, or the card was resumed, so that
 # a send hc refuses, or a resume that fails, is made again at the next pass.
-# It records and pushes nothing.
-#   merge_wake_agent <space> <card ID, in upper case> <the check's lines> <the card's .woke file>
+# It records and pushes nothing, and fails when it woke no agent.
+#   merge_wake_agent <space> <card ID, in upper case> <the check's lines> <the card's .woke file> [<the failed checks' lines>]
 merge_wake_agent() {
-  local space=$1 card=$2 check=$3 woke=$4 want=closed state url target='' low t msg text how
-  [ "$CHECK_CLOSED" -gt 0 ] || want=conflict
-  while read -r state url; do
+  local space=$1 card=$2 woke=$4 lines=$3 want=closed state url head names target='' at='' failed='' low msg
+  if [ "$CHECK_CLOSED" -gt 0 ]; then
+    :
+  elif [ "$CHECK_CONFLICT" -gt 0 ]; then
+    want=conflict
+  else
+    want=failing lines=${5:-}
+  fi
+  [ -n "$lines" ] && [ -f "$lines" ] || return 1
+  while read -r state url head names; do
     [ "$state" = "$want" ] && [ -n "$url" ] || continue
-    ! grep -qxF "$state $url" "$woke" 2>/dev/null || continue
-    ! agent_saw "$space" "$card" "$state" "$url" || continue
-    target=$url
+    [ "$want" = failing ] || head=''
+    ! grep -qxF "$state $url${head:+ $head}" "$woke" 2>/dev/null || continue
+    ! agent_saw "$space" "$card" "$state" "$url" "$head" || continue
+    target=$url at=$head failed=$names
     break
-  done < "$check"
-  [ -n "$target" ] && [ "$AGENTS_ON" = 1 ] || return 0
+  done < "$lines"
+  [ -n "$target" ] && [ "$AGENTS_ON" = 1 ] || return 1
   low=$(printf '%s' "$card" | tr '[:upper:]' '[:lower:]')
   card_seen "$card" "$low" pr
-  if [ "$want" = closed ]; then
-    msg="ocnus-merges: $target was closed without merging. Ask the human whether to stop, as sdlc-pr says."
-  else
-    msg="ocnus-merges: $target is in conflict with its default branch. Bring it up to date, as sdlc-pr says."
-  fi
-  agent_wake "$space" "$card" "$low" "$msg" || return 0
-  mkdir -p "${woke%/*}" && printf '%s %s\n' "$want" "$target" >> "$woke" ||
+  case $want in
+    closed) msg="ocnus-merges: $target was closed without merging. Ask the human whether to stop, as sdlc-pr says." ;;
+    conflict) msg="ocnus-merges: $target is in conflict with its default branch. Bring it up to date, as sdlc-pr says." ;;
+    *)
+      [ "$at" != - ] || at=''
+      msg="ocnus-merges: $target has a check that failed${at:+ on its commit $at}${failed:+: ${failed//,/, }}. Read the failed job, then fix it or tell the human, as sdlc-pr says."
+      ;;
+  esac
+  agent_wake "$space" "$card" "$low" "$msg" || return 1
+  mkdir -p "${woke%/*}" && printf '%s %s%s\n' "$want" "$target" "${head:+ $head}" >> "$woke" ||
     say "could not note in $woke that $card's agent was woken for $target"
   case $want in
     closed) say "$card in '$space': $target was closed without merging, so its agent is $WAKE_HOW" ;;
-    *) say "$card in '$space': $target is in conflict, so its agent is $WAKE_HOW" ;;
+    conflict) say "$card in '$space': $target is in conflict, so its agent is $WAKE_HOW" ;;
+    *) say "$card in '$space': $target has a check that failed, so its agent is $WAKE_HOW" ;;
   esac
+}
+
+# The card's open pull requests whose checks failed, from the check's lines
+# and the checks file of forge_pulls, a line each: failing, the URL, the
+# commit at its head, and the names of the checks that failed, by a comma,
+# as merge_wake_agent takes them. One whose checks still run is not among
+# them, nor one the forge did not give the checks of.
+#   merges_failing <the check's lines> <the checks file>
+merges_failing() {
+  local url sum head names
+  [ -f "$2" ] || return 0
+  while read -r url sum head names; do
+    [ "$sum" = failed ] && [ -n "$url" ] || continue
+    grep -qxF "open $url" "$1" || continue
+    printf 'failing %s %s %s\n' "$url" "${head:--}" "$names"
+  done < "$2"
 }
 
 # Wake a card's agent with a message, by what card_seen last found in the
@@ -1091,10 +1206,10 @@ merges_pulls() {
 
 # One card's turn in a pass, once GitHub has been asked about every card:
 # record its merge when every pull request has merged and its agent is not
-# busy, wake its agent when one is closed or in conflict, merge them when
-# every one is ready, or the rest of a card half merged are, and its space
-# has auto merge on (automerge_card, in automerge.sh), or leave it for a
-# later pass. A stacked card whose slice below has merged is the stack
+# busy, wake its agent when one is closed or in conflict, or when the checks
+# of an open one failed, merge them when every one is ready, or the rest of
+# a card half merged are, and its space has auto merge on (automerge_card,
+# in automerge.sh), or leave it for a later pass. A stacked card whose slice below has merged is the stack
 # pass's (stack_move, in stack.sh): it moves its pull requests onto the
 # default branch, or wakes its agent to, and the card is left for the next
 # pass, but for a pull request closed. So is a conflict of a stacked card
@@ -1116,10 +1231,18 @@ merges_check() {
   update=$(behind_file "$space" "$card")
   [ -s "$pulls" ] || return 0
   merges_pulls "$pulls" "$behind" > "$scratch/check"
-  merges_saw "$scratch/check" "$behind" "$update"
-  # The pull requests seen, for `task asks`.
-  [ ! -s "$scratch/check" ] || merges_write "$space/$card.pulls" "$(cat "$scratch/check")"
-  woke_keep "$woke" "$scratch/check"
+  merges_saw "$scratch/check" "$behind" "$update" "$scratch/checks"
+  # The pull requests seen, and those whose checks run or failed, for `task
+  # asks`.
+  if [ -s "$scratch/check" ]; then
+    merges_write "$space/$card.pulls" "$(cat "$scratch/check")"
+    if [ -n "$MERGES_CHECKS" ]; then
+      merges_write "$space/$card.checks" "$MERGES_CHECKS"
+    else
+      rm -f "$ENT_HOME/merges/$space/$card.checks"
+    fi
+  fi
+  woke_keep "$woke" "$scratch/check" "$scratch/checks"
   # A stacked card whose slice below has merged is the stack pass's: it moves
   # its pull requests into the default branch, or wakes its agent to, so a
   # conflict that comes of the old base wakes it no more than once. One still
@@ -1130,14 +1253,20 @@ merges_check() {
     [ "$STACK_TOOK" = 0 ] || [ "$CHECK_CLOSED" -gt 0 ] || return 0
   fi
   if [ "$CHECK_CLOSED" -gt 0 ] || [ "$CHECK_CONFLICT" -gt 0 ]; then
-    merge_wake_agent "$space" "$card" "$scratch/check" "$woke"
+    merge_wake_agent "$space" "$card" "$scratch/check" "$woke" || true
     return 0
+  fi
+  # An open pull request whose checks failed, once none of them runs: a pass
+  # that wakes the agent for it does no more for the card.
+  if [ "$CHECK_OPEN" -gt 0 ]; then
+    merges_failing "$scratch/check" "$scratch/checks" > "$scratch/failing"
+    ! merge_wake_agent "$space" "$card" "$scratch/check" "$woke" "$scratch/failing" || return 0
   fi
   # Each pull request behind its default branch, and each merge GitHub made
   # for one that the worktree has not taken yet.
   if [ "$CHECK_BEHIND" -gt 0 ] || [ -s "$update" ]; then
     behind_pass "$space" "$dir" "$card" "$pulls" "$behind"
-    merges_saw "$scratch/check" "$behind" "$update"
+    merges_saw "$scratch/check" "$behind" "$update" "$scratch/checks"
   fi
   # Every pull request open and ready, or the rest of a card half merged,
   # ready: in a space with auto merge on, the watch merges them itself, and

@@ -4,8 +4,7 @@
 
 # A stub command that logs its arguments and exits with the given code.
 stub() {
-  printf '#!/usr/bin/env bash\necho "$*" >> "%s"\nexit %s\n' "$TMP/$1-calls.log" "${2:-0}" > "$TMP/bin/$1"
-  chmod +x "$TMP/bin/$1"
+  printf '#!/usr/bin/env bash\necho "$*" >> "%s"\nexit %s\n' "$TMP/$1-calls.log" "${2:-0}" | stand_in "$TMP/bin/$1"
 }
 
 # A stand-in for `just`, for tests that want it installed. It answers
@@ -15,7 +14,7 @@ stub() {
 # whose body is @echo lines, by printing what they echo, and fails for a
 # recipe the file does not have. Every call is logged.
 stub_just() {
-  cat > "$TMP/bin/just" <<EOF
+  stand_in "$TMP/bin/just" <<EOF
 #!/usr/bin/env bash
 echo "\$*" >> "$TMP/just-calls.log"
 [ "\$1" = --justfile ] && [ -n "\${3:-}" ] || exit 2
@@ -33,7 +32,6 @@ awk -v r="\$3" '
   { on = 0 }
   END { exit !found }' "\$2" || { echo "error: justfile does not contain recipe \$3" >&2; exit 1; }
 EOF
-  chmod +x "$TMP/bin/just"
 }
 
 # A PATH with every command but $1, for a machine that does not have it, such
@@ -51,21 +49,19 @@ hide_cmd() {
 old_jq() {
   local real
   real=$(command -v jq)
-  cat > "$TMP/bin/jq" <<EOF
+  stand_in "$TMP/bin/jq" <<EOF
 #!/usr/bin/env bash
 "$real" "\$@"
 code=\$?
 [ "\$code" = 4 ] && exit 0
 exit "\$code"
 EOF
-  chmod +x "$TMP/bin/jq"
 }
 
 # A stand-in for `sleep` that returns at once, logging the seconds it was
 # given, one call to a line.
 stub_sleep() {
-  printf '#!/usr/bin/env bash\necho "$*" >> "%s"\n' "$TMP/sleep-calls.log" > "$TMP/bin/sleep"
-  chmod +x "$TMP/bin/sleep"
+  printf '#!/usr/bin/env bash\necho "$*" >> "%s"\n' "$TMP/sleep-calls.log" | stand_in "$TMP/bin/sleep"
 }
 # The seconds each sleep was given, in order, on one line.
 sleeps() { cat "$TMP/sleep-calls.log" 2>/dev/null | tr '\n' ' ' | sed 's/ $//'; }
@@ -74,12 +70,11 @@ sleeps() { cat "$TMP/sleep-calls.log" 2>/dev/null | tr '\n' ' ' | sed 's/ $//'; 
 # does, and fails at its call number $1, as a sleep that is stopped does, so
 # that whatever sleeps between checks ends there.
 stub_sleep_ends_at() {
-  cat > "$TMP/bin/sleep" <<EOF
+  stand_in "$TMP/bin/sleep" <<EOF
 #!/usr/bin/env bash
 echo "\$*" >> "$TMP/sleep-calls.log"
 [ "\$(grep -c '' "$TMP/sleep-calls.log")" -lt $1 ]
 EOF
-  chmod +x "$TMP/bin/sleep"
 }
 
 # A stand-in for `ps` that answers `ps -A -o args=`, the command line of
@@ -87,18 +82,16 @@ EOF
 # one for anything else.
 stub_ps() {
   printf '%s\n' "$@" > "$TMP/ps-lines"
-  cat > "$TMP/bin/ps" <<EOF
+  stand_in "$TMP/bin/ps" <<EOF
 #!/usr/bin/env bash
 if [ "\$*" = '-A -o args=' ]; then cat "$TMP/ps-lines"; exit 0; fi
 PATH=/usr/bin:/bin exec ps "\$@"
 EOF
-  chmod +x "$TMP/bin/ps"
 }
 
 # The machine has this many processors, as test/run.sh and `tests ls` see it.
 stub_getconf() {
-  printf '#!/usr/bin/env bash\necho %s\n' "$1" > "$TMP/bin/getconf"
-  chmod +x "$TMP/bin/getconf"
+  printf '#!/usr/bin/env bash\necho %s\n' "$1" | stand_in "$TMP/bin/getconf"
 }
 
 # A stand-in for macOS's /usr/bin/time, which `ocnus tests run` runs the
@@ -111,7 +104,7 @@ stub_getconf() {
 # While $TMP/time-waits is there, it runs the command only once ps has
 # printed its process, so that the sampler has seen the run.
 stub_time() {
-  { printf '#!/usr/bin/env bash\nT=%q\nREAL=%q USER_S=%q SYS_S=%q PEAK=%q\n' "$TMP" "$1" "$2" "$3" "$4"; cat <<'STUB'; } > "$TMP/bin/time"
+  { printf '#!/usr/bin/env bash\nT=%q\nREAL=%q USER_S=%q SYS_S=%q PEAK=%q\n' "$TMP" "$1" "$2" "$3" "$4"; cat <<'STUB'; } | stand_in "$TMP/bin/time"
 echo "$$" > "$T/time-pid"
 echo "$*" >> "$T/time-calls.log"
 out=
@@ -132,7 +125,6 @@ printf '%13s real %12s user %12s sys\n%20s  maximum resident set size\n%20s  ave
   "$REAL" "$USER_S" "$SYS_S" "$PEAK" 0 "$PEAK" > "$out"
 exit "$code"
 STUB
-  chmod +x "$TMP/bin/time"
 }
 # The calls made to the stand-in time.
 time_calls() { cat "$TMP/time-calls.log" 2>/dev/null; }
@@ -145,7 +137,7 @@ time_calls() { cat "$TMP/time-calls.log" 2>/dev/null; }
 # gone, as caffeinate -w does, then writes <pid> to caffeinate-ended.log and
 # exits. It sleeps with the real sleep, whatever stand-in a case has.
 stub_caffeinate() {
-  { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'STUB'; } > "$TMP/bin/caffeinate"
+  { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'STUB'; } | stand_in "$TMP/bin/caffeinate"
 echo "$*" >> "$T/caffeinate-calls.log"
 echo "$PPID" >> "$T/caffeinate-parents.log"
 pid=
@@ -160,7 +152,6 @@ if [ -n "$pid" ]; then
 fi
 echo "$pid" >> "$T/caffeinate-ended.log"
 STUB
-  chmod +x "$TMP/bin/caffeinate"
 }
 # The calls made to the stand-in caffeinate.
 caffeinate_calls() { cat "$TMP/caffeinate-calls.log" 2>/dev/null; }

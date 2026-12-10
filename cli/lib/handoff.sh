@@ -1043,9 +1043,11 @@ stand_sql() {
 #                  dismissed, is not running, can't be read, is still
 #                  working 10 minutes after it asked or waits on a subagent
 #                  that has run for 30 minutes (overdue, in agents.sh), or a
-#                  pull request of the card's is closed, in conflict,
-#                  unwatched, or behind its default branch and not brought
-#                  up to date; or its step failed
+#                  pull request of the card's is closed, in conflict, has
+#                  a check that failed, is unwatched, or is behind its
+#                  default branch and not brought up to date; or its step
+#                  failed. Checks still running (checking) are no state
+#                  here, so such a card is marked as the marks below say
 #   - ready        it waits on the human at pr, and ocnus's watch says its
 #                  pull requests are ready to merge (the agents table's ready)
 #   - needs-human  it waits on the human
@@ -1068,7 +1070,7 @@ counts_sql() {
         case when stand = 'start' then null
           when doing = 'blocked' then 'needs-human'
           when doing = 'delegating' then 'working'
-          when doing is not null or status = 'failed' then 'stuck'
+          when (doing is not null and doing <> 'checking') or status = 'failed' then 'stuck'
           when status = 'needs-human' and stand = 'pr' and ready = 1 then 'ready'
           when status = 'needs-human' then 'needs-human'
           else 'working' end as mark
@@ -1130,8 +1132,9 @@ counts_none() {
 # word is the card's status in the list, the first of these that holds, with
 # its mark, the colour the counts give it, and its need, its place in the
 # order of need, from 0, the most urgent:
-#   Stuck       stuck        0  its agent has any state but blocked, asked or
-#                               delegating, as the log says it, one that
+#   Stuck       stuck        0  its agent has any state but blocked, asked,
+#                               delegating or checking, checks still
+#                               running, as the log says it, one that
 #                               can't be read and overdue, a subagent that
 #                               has run for 30 minutes (agents.sh), among
 #                               them, or its step failed
@@ -1193,7 +1196,7 @@ cards_sql() {
         closing
       from (
         select *,
-          case when (doing is not null and doing not in ('blocked', 'asked', 'delegating')) or status = 'failed' then 'Stuck'
+          case when (doing is not null and doing not in ('blocked', 'asked', 'delegating', 'checking')) or status = 'failed' then 'Stuck'
             when doing = 'blocked' and prompt = 'permission' then 'Permission'
             when asked = 'approval' then 'Approve?'
             when doing = 'blocked' or asked = 'choice' then 'Asking'

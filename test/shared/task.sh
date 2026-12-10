@@ -10,8 +10,8 @@
 # The space "demo" on a machine that is set up: skills linked, an agent on PATH,
 # and herdr-core running.
 card_demo() {
-  "$E" install >/dev/null
-  "$E" space new demo >/dev/null
+  claude_links_made
+  space_made demo
   stub claude
   stub_core
   : > "$TMP/herdr-calls.log"
@@ -101,10 +101,10 @@ has_branch() { git -C "$1" show-ref --verify --quiet "refs/heads/$2"; }
 # herdr-core running.
 task_demo() {
   local r
-  "$E" space new demo >/dev/null
+  space_made demo
   for r in "$@"; do
     make_git_repo "$HOME/Dev/$r"
-    "$E" space add demo "$HOME/Dev/$r" >/dev/null
+    space_repo_made demo "$HOME/Dev/$r"
   done
   API=$HOME/Dev/api T=$P/demo/tasks
   linear_has_card ABC-1 X feat
@@ -239,7 +239,7 @@ research_demo() {
   card_demo
   for r in "$@"; do
     make_git_repo "$HOME/Dev/$r"
-    "$E" space add demo "$HOME/Dev/$r" >/dev/null
+    space_repo_made demo "$HOME/Dev/$r"
   done
   API=$HOME/Dev/api WEB=$HOME/Dev/web T=$P/demo/tasks RT=$P/demo/tasks/abc-1-how-are-orders-exported
   linear_has_card ABC-1 'How are orders exported' research
@@ -302,8 +302,8 @@ EOF
 # linked, the task's folder with a worktree's folder in it, and an agent on
 # PATH that notes where it ran and what it was told.
 build_demo() {
-  "$E" install >/dev/null
-  "$E" space new demo >/dev/null
+  claude_links_made
+  space_made demo
   agent_stub claude
   WT=$P/demo/tasks/abc-1-x/api
   mkdir -p "$WT"
@@ -324,7 +324,7 @@ agent_ran() { [ -e "$TMP/agent-folder" ]; }
 # arguments there were with it, in agent-session-at, as `7 8` for the seventh
 # of eight. An agent given none leaves neither file.
 agent_stub() {
-  cat > "$TMP/bin/$1" <<EOF
+  stand_in "$TMP/bin/$1" <<EOF
 #!/usr/bin/env bash
 pwd -P > "$TMP/agent-folder"
 env > "$TMP/agent-environ"
@@ -345,7 +345,6 @@ done
 echo "\$n" > "$TMP/agent-argc"
 printf '%s' "\$a" > "$TMP/agent-message"
 EOF
-  chmod +x "$TMP/bin/$1"
 }
 agent_arg() { cat "$TMP/agent-arg.$1" 2>/dev/null; }
 
@@ -421,6 +420,26 @@ close_term() {
   labels=$(jq -c --arg t "$t" 'first(.terminals[]? | select(.address == $t) | .labels) // {}' "$TMP/hc-ls.json")
   printf '{"address":"%s","pid":9904200,"state":"live","argv":["/bin/zsh","-lic","\\"$@\\"; exec \\"$0\\" -li"],"labels":%s,"foreground":{"pid":%s,"name":"2.1.332"%s},"status":%s,"status_ms":null}\n' \
     "$t" "$labels" "$fgpid" "$argv" "$status" > "$file"
+}
+
+# Write into the file $1 the screen of a Claude Code session that holds at
+# its exit dialog after /exit, since background work still runs there, as
+# `hc read` prints it (stub_core): a turn of the transcript, then the dialog
+# at the bottom, as Claude Code 2.1.330 draws it, with three choices. With
+# two as $2, it has two, as with agent view off, which leaves out Move to
+# background and exit.
+#   exit_dialog_screen <file> [two]
+exit_dialog_screen() {
+  local bg='    2. Move to background and exit' stay='    3. Stay'
+  [ "${2:-}" != two ] || bg='' stay='    2. Stay'
+  {
+    printf '%s\n' '⏺ The question is recorded, and the card waits on the human.' ''
+    printf '%s\n' '▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔' \
+      '  Background work is running' '  The following will stop when you exit:' '' \
+      '  shell · ocnus tests run npm test' '' '  ❯ 1. Exit and stop tasks'
+    [ -z "$bg" ] || printf '%s\n' "$bg"
+    printf '%s\n' "$stay" '' '  Enter to confirm · Esc to cancel' ''
+  } > "$1"
 }
 
 # A real process tree for a terminal of a card's tab, made in the case's

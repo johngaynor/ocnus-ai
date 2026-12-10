@@ -29,7 +29,7 @@ stub_short_sleep() {
 # The space demo, with a stand-in for herdr-core that runs no terminal yet,
 # and a sleep that is over at once.
 asks_demo() {
-  "$E" space new demo >/dev/null
+  space_made demo
   stub_core
   stub_short_sleep
   T=$P/demo/tasks
@@ -180,7 +180,7 @@ merge_task() {
     git clone -q --bare "$repo.seed" "$repo.origin.git"
     git clone -q "$repo.origin.git" "$repo"
     rm -rf "$repo.seed"
-    "$E" space add demo "$repo" >/dev/null || fail "could not add the repo $r to demo"
+    space_repo_made demo "$repo"
     git -C "$repo" worktree add -q --no-track -b feat/abc-3-x "$T/abc-3-x/$r" main ||
       fail "could not make the task's worktree of $r"
     git -C "$repo" config "url.$repo.origin.git.insteadOf" "https://github.com/acme/$r.git"
@@ -361,8 +361,8 @@ case_asks_all_lists_every_space() {
   out=$("$E" task asks --all --json) || fail "task asks --all --json exited non-zero with no space"
   [ "$out" = '{"spaces":[]}' ] || fail "with no space, the JSON is: $out"
   asks_demo
-  "$E" space new other >/dev/null
-  "$E" space new quiet >/dev/null
+  space_made other
+  space_made quiet
   out=$("$E" task asks --all) || fail "task asks --all exited non-zero with none waiting"
   [ "$out" = 'No questions waiting on you in any space.' ] || fail "with none waiting, it said: $out"
   approval_waits
@@ -414,7 +414,7 @@ Answer one with: ocnus task answer <space> <card> <question> <answer>, where <sp
 case_asks_all_reads_the_spaces_at_once() {
   local name start one all form
   for name in alpha beta gamma; do
-    "$E" space new "$name" >/dev/null
+    space_made "$name"
     hand_in "$name" ABC-1 "$EXPORT_BLOCK"
   done
   stub_core
@@ -634,11 +634,12 @@ answer: build again'
   [ "$(printf '%s' "$ASKS" | jq -c '[.questions[] | [.card, .kind, .step]] | sort')" = \
     '[["ABC-1","approval","breakdown"],["ABC-2","choice","plan"],["ABC-3","merge","pr"],["ABC-4","permission","review"],["ABC-5","permission","review"],["ABC-6","permission","start"],["ABC-7","permission",null]]' ] ||
     fail "wrong steps: $(printf '%s' "$ASKS" | jq -c '[.questions[] | [.card, .kind, .step]]')"
-  # Only the step is new, with a merge's used and dismiss
-  # (case_asks_gives_an_agents_choice_its_dismiss_row): what only task
-  # answer reads is still left out.
+  # Only the step is new, with a merge's used, checks and dismiss
+  # (case_asks_gives_an_agents_choice_its_dismiss_row,
+  # case_asks_gives_each_pull_request_its_checks): what only task answer
+  # reads is still left out.
   [ "$(printf '%s' "$ASKS" | jq -c '[.questions[] | select(.kind != "permission") | keys] | add | unique')" = \
-    '["at","card","dismiss","id","kind","options","parked","pulls","running","seconds","step","summary","text","used","words"]' ] ||
+    '["at","card","checks","dismiss","id","kind","options","parked","pulls","running","seconds","step","summary","text","used","words"]' ] ||
     fail "a hand-off's question has other fields than the list's: $ASKS"
   out=$("$E" task asks demo 2>&1) || fail "task asks exited non-zero: $out"
   grep -Eq '^ABC-4  permission  p[0-9a-f]{8}  asked [0-9T:Z-]+, [0-9]+s ago$' <<<"$out" ||
@@ -1353,11 +1354,12 @@ answer: asked for a change'
 }
 
 # Answering a merge with merge merges each of the card's open pull requests
-# on GitHub, by the method GitHub's merge button would use for the human in
-# that repo and at the commit it saw, with one call that asks and one
-# mutation each. The watch is woken, and its next pass records the merge, as
-# it does when the human merges on GitHub. It merges with the card's tab
-# closed, nothing is sent to an agent, and no call names auto-merge.
+# on GitHub, by squash, whatever method GitHub's merge button would use for
+# the human in that repo, and at the commit it saw, with one call that asks
+# and one mutation each. The watch is woken, and its next pass records the
+# merge, as it does when the human merges on GitHub. It merges with the
+# card's tab closed, nothing is sent to an agent, and no call names
+# auto-merge.
 case_answer_merges_the_pull_requests() {
   asks_demo
   merge_task api web
@@ -1366,8 +1368,8 @@ case_answer_merges_the_pull_requests() {
   m=$(row_id ABC-3)
   gh_answers api "$(pr_merge_state "$(pr_answer OPEN "$API_PR" 600)" CLEAN aaa111)"
   gh_answers web "$(pr_merge_state "$(pr_answer OPEN "$WEB_PR" 600)" UNSTABLE bbb222)"
-  gh_method api SQUASH
-  gh_method web MERGE
+  gh_method api MERGE
+  gh_method web REBASE
   # No tab is open for the card: the list marks it, and merge still merges.
   asks_json
   [ "$(ask_of ABC-3 .running)" = false ] || fail "the merge's agent is not marked as not running: $ASKS"
@@ -1376,8 +1378,8 @@ case_answer_merges_the_pull_requests() {
   [ "$CODE" = 0 ] || fail "answering the merge exited $CODE: $OUT"
   [ "$(gh_calls)" = "graphql mergeable acme/api:feat/abc-3-x acme/web:feat/abc-3-x
 graphql merge PR_api_7 SQUASH aaa111
-graphql merge PR_web_8 MERGE bbb222" ] || fail "did not ask once, then merge each by its method at its commit: $(gh_calls)"
-  case $OUT in *"merged   $API_PR by squash"*"merged   $WEB_PR with a merge commit"*) ;; *) fail "did not say what it merged, and how: $OUT" ;; esac
+graphql merge PR_web_8 SQUASH bbb222" ] || fail "did not ask once, then merge each by squash at its commit: $(gh_calls)"
+  case $OUT in *"merged   $API_PR by squash"*"merged   $WEB_PR by squash"*) ;; *) fail "did not say what it merged, and how: $OUT" ;; esac
   [ "$(watch_wakes)" = $((wakes + 1)) ] || fail "the watch was not woken once: $(watch_wakes) wakes, from $wakes"
   [ -z "$(hc_typed)" ] || fail "typed into a terminal: $(hc_typed)"
   ! grep -qi 'automerge' "$TMP/gh-queries.log" || fail "a call names auto-merge: $(grep -i automerge "$TMP/gh-queries.log")"
@@ -1403,9 +1405,9 @@ case_answer_merges_only_the_open_ones() {
   gh_method web REBASE
   answer demo ABC-3 "$m" merge
   [ "$CODE" = 0 ] || fail "merging the one open pull request exited $CODE: $OUT"
-  [ "$(gh_merges)" = 'PR_web_8 REBASE ccc333' ] || fail "did not merge the open one alone, by rebase: $(gh_calls)"
+  [ "$(gh_merges)" = 'PR_web_8 SQUASH ccc333' ] || fail "did not merge the open one alone, by squash: $(gh_calls)"
   [ "$(gh_count)" = 2 ] || fail "expected one call that asks and one merge: $(gh_calls)"
-  case $OUT in *"merged   $WEB_PR by rebase"*) ;; *) fail "did not say what it merged, and how: $OUT" ;; esac
+  case $OUT in *"merged   $WEB_PR by squash"*) ;; *) fail "did not say what it merged, and how: $OUT" ;; esac
 }
 
 # Record that the pull request $2 of the repo $1 of ABC-3 is in a stack on
@@ -1420,10 +1422,12 @@ in_github_stack() {
 }
 
 # A pull request in a stack on GitHub is merged with GitHub's asynchronous
-# merge, which GitHub asks for to merge one, at the commit it saw and by its
-# repo's method: the answer waits, asking what came of it, until GitHub says
-# it merged, and then merges the next as it does any. The watch is woken
-# once, and no call names auto-merge.
+# merge, which GitHub asks for to merge one, at the commit it saw and by
+# squash, whatever its repo's method: the answer waits, asking what came
+# of it, until GitHub says it merged, and then merges the next as it does
+# any. It goes into the slice below's branch, as a stacked one does, yet
+# merges, since the stack merges into the default branch. The watch is
+# woken once, and no call names auto-merge.
 case_answer_merges_a_pull_request_in_a_stack_on_github() {
   asks_demo
   merge_task api web
@@ -1431,9 +1435,9 @@ case_answer_merges_a_pull_request_in_a_stack_on_github() {
   local m wakes
   m=$(row_id ABC-3)
   in_github_stack api "$API_PR"
-  gh_answers api "$(pr_merge_state "$(pr_answer OPEN "$API_PR" 600)" CLEAN aaa111)"
+  gh_answers api "$(pr_merge_state "$(pr_base feat/abc-2-y "$(pr_answer OPEN "$API_PR" 600)")" CLEAN aaa111)"
   gh_answers web "$(pr_merge_state "$(pr_answer OPEN "$WEB_PR" 600)" CLEAN bbb222)"
-  gh_method api SQUASH
+  gh_method api MERGE
   gh_merge_async api 2 merged
   wakes=$(watch_wakes)
   answer demo ABC-3 "$m" merge
@@ -1443,10 +1447,10 @@ rest PUT repos/acme/api/pulls/7/merge-async {\"sha\":\"aaa111\",\"merge_method\"
 rest GET repos/acme/api/pulls/7/merge-async/uuid-api-7
 rest GET repos/acme/api/pulls/7/merge-async/uuid-api-7
 rest GET repos/acme/api/pulls/7/merge-async/uuid-api-7
-graphql merge PR_web_8 MERGE bbb222" ] ||
+graphql merge PR_web_8 SQUASH bbb222" ] ||
     fail "did not merge the pull request in a stack with the asynchronous merge, waiting till it merged, then the other: $(gh_calls)"
   case $OUT in
-    *"merged   $API_PR by squash, with each open pull request below it in its stack on GitHub"*"merged   $WEB_PR with a merge commit"*) ;;
+    *"merged   $API_PR by squash, with each open pull request below it in its stack on GitHub"*"merged   $WEB_PR by squash"*) ;;
     *) fail "did not say what it merged, and how: $OUT" ;;
   esac
   [ "$(watch_wakes)" = $((wakes + 1)) ] || fail "the watch was not woken once: $(watch_wakes) wakes, from $wakes"
@@ -1481,10 +1485,11 @@ case_answer_stops_at_a_merge_in_a_stack_that_does_not_merge() {
 
 # When GitHub would not merge one of the card's pull requests as it stands,
 # in conflict, blocked by a required check, behind, a draft, closed, or not
-# worked out yet, none is merged: the command names that pull request and
-# why, and exits non-zero. So it does when GitHub cannot be asked, when
-# every pull request has merged already, and when GitHub refuses the merge
-# itself. Nothing is forced, and no call names auto-merge.
+# worked out yet, or it is in a repo that does not allow squash merging,
+# none is merged: the command names that pull request and why, and exits
+# non-zero. So it does when GitHub cannot be asked, when every pull request
+# has merged already, and when GitHub refuses the merge itself. Nothing is
+# forced, and no call names auto-merge.
 case_answer_merges_nothing_github_would_not() {
   asks_demo
   merge_task api web
@@ -1508,6 +1513,29 @@ BLOCKED|GitHub blocks its merge, as with a required check not passed or a requir
 BEHIND|it is behind its base branch, and its repo wants it up to date first
 DRAFT|it is a draft
 UNKNOWN|GitHub has not worked out yet whether it can be merged; try again in a moment
+EOF
+  # One GitHub would merge, but ocnus would not: in a repo that does not
+  # allow squash merging, the one way ocnus merges, or into the slice below's
+  # branch, in no stack on GitHub, where a squash would keep its commits from
+  # the default branch for good.
+  local how web
+  while IFS='|' read -r how why; do
+    gh_reset
+    gh_answers api "$(pr_merge_state "$(pr_answer OPEN "$API_PR" 600)" CLEAN aaa111)"
+    web=$(pr_answer OPEN "$WEB_PR" 600)
+    case $how in
+      no-squash) gh_no_squash web ;;
+      *) web=$(pr_base "$how" "$web") ;;
+    esac
+    gh_answers web "$(pr_merge_state "$web" CLEAN bbb222)"
+    answer demo ABC-3 "$m" merge
+    refused_with "$how" "  $WEB_PR: $why"
+    case $OUT in *'None was merged'*) ;; *) fail "$how: did not say that none was merged: $OUT" ;; esac
+    case $OUT in *"$API_PR"*) fail "$how: named the pull request GitHub would merge: $OUT" ;; esac
+    [ -z "$(gh_merges)" ] || fail "$how: merged something: $(gh_calls)"
+  done <<'EOF'
+no-squash|its repo, acme/web, does not allow squash merging, the one way ocnus merges: turn on "Allow squash merging" in its settings on GitHub, under Pull Requests
+feat/abc-2-y|it goes into the slice below's branch, feat/abc-2-y, where a squash would keep its commits from the default branch: merge the slice below first, and ocnus's watch moves it into the default branch
 EOF
   # One closed without merging.
   gh_reset
@@ -1544,7 +1572,7 @@ EOF
   gh_head_moved api fff999
   answer demo ABC-3 "$m" merge
   refused_with 'a head commit that moved' "GitHub did not merge $API_PR: Head branch was modified. Review and try the merge again."
-  [ "$(gh_merges)" = 'PR_api_7 MERGE aaa111' ] || fail "did not ask for the merge at the commit GitHub gave: $(gh_calls)"
+  [ "$(gh_merges)" = 'PR_api_7 SQUASH aaa111' ] || fail "did not ask for the merge at the commit GitHub gave: $(gh_calls)"
   # GitHub refuses the second merge itself: the first has merged by then, and
   # the command says so.
   gh_reset
@@ -1595,8 +1623,9 @@ mr_merge_waits() { hand ABC-3 "$(skill_block sdlc-pr merged "$1" | sed 's/ on Gi
 # With the forge on GitLab, answering a merge with merge merges each of the
 # card's open merge requests, each on the GitLab of its repo's origin, with
 # one call a host that asks and one mutation each: at the commit GitLab gave
-# for its head, and by its project's own merge method, or by squash where
-# GitLab says it squashes the merge request when it merges. A GitLab that
+# for its head, and by squash, whether or not GitLab would squash the merge
+# request when it merges, the project's own merge method deciding whether a
+# merge commit comes beside the squash commit. A GitLab that
 # merges in the background, as gitlab.com does, answers the mutation with
 # the merge request opened: the answer looks at it once a second until
 # GitLab says it merged, and only then merges the next. No call names a
@@ -1619,13 +1648,13 @@ case_answer_merges_on_gitlab() {
   [ "$CODE" = 0 ] || fail "answering the merge exited $CODE: $OUT"
   [ "$(glab_calls)" = "graphql mergeable acme/sub/api:feat/abc-3-x
 --hostname gitlab.example.com graphql mergeable team/web:feat/abc-3-x
-graphql accept acme/sub/api!7 aaa111 false
+graphql accept acme/sub/api!7 aaa111 true
 graphql state acme/sub/api!7
 graphql state acme/sub/api!7
 --hostname gitlab.example.com graphql accept team/web!8 bbb222 true" ] ||
-    fail "did not ask each host once, then merge each at its head, squashing only where GitLab says to, waiting for the merge GitLab made in the background: $(glab_calls)"
+    fail "did not ask each host once, then merge each at its head by squash, waiting for the merge GitLab made in the background: $(glab_calls)"
   case $OUT in
-    *"merged   $API_MR by its project's merge method"*"merged   $OWN_MR by squash"*) ;;
+    *"merged   $API_MR by squash"*"merged   $OWN_MR by squash"*) ;;
     *) fail "did not say what it merged, and how: $OUT" ;;
   esac
   [ "$(watch_wakes)" = $((wakes + 1)) ] || fail "the watch was not woken once: $(watch_wakes) wakes, from $wakes"
@@ -1651,8 +1680,9 @@ graphql state acme/sub/api!7
 # rebase is behind, a draft is draft, one GitLab is still checking, or
 # locked while GitLab merges it, is not worked out yet, and every other
 # status, as for a pipeline that must pass or an approval missing, is
-# blocked. So it is for one closed without merging, when every one has
-# merged already, and when the branches have none.
+# blocked. So it is for one in a project that does not allow squash
+# merging, for one closed without merging, when every one has merged
+# already, and when the branches have none.
 case_answer_merges_nothing_gitlab_would_not() {
   asks_demo
   merge_task api web
@@ -1695,6 +1725,29 @@ EOF
   answer demo ABC-3 "$m" merge
   refused_with 'a locked merge request' "  $WEB_MR: $unknown"
   [ -z "$(glab_merges)" ] || fail "merged a locked merge request: $(glab_calls)"
+  # One GitLab would merge, but ocnus would not: in a project that does not
+  # allow squash merging, the one way ocnus merges, or into the slice below's
+  # branch, as every stacked slice's is on GitLab, where a squash would keep
+  # its commits from the default branch for good.
+  local how web
+  while IFS='|' read -r how why; do
+    glab_reset
+    glab_answers acme_sub_api "$(mr_merge_status "$(mr_answer opened "$API_MR" 600)" MERGEABLE aaa111)"
+    web=$(mr_answer opened "$WEB_MR" 600)
+    case $how in
+      no-squash) glab_squash_never acme_sub_web ;;
+      *) web=$(mr_into "$how" "$web" bbb222) ;;
+    esac
+    glab_answers acme_sub_web "$(mr_merge_status "$web" MERGEABLE bbb222)"
+    answer demo ABC-3 "$m" merge
+    refused_with "$how" "  $WEB_MR: $why"
+    case $OUT in *'None was merged'*) ;; *) fail "$how: did not say that none was merged: $OUT" ;; esac
+    case $OUT in *"$API_MR"*) fail "$how: named the merge request GitLab would merge: $OUT" ;; esac
+    [ -z "$(glab_merges)" ] || fail "$how: merged something: $(glab_calls)"
+  done <<'EOF'
+no-squash|its repo, acme/sub/web, does not allow squash merging, the one way ocnus merges: set "Squash commits when merging" to anything but "Do not allow" in its settings on GitLab, under Merge requests
+feat/abc-2-y|it goes into the slice below's branch, feat/abc-2-y, where a squash would keep its commits from the default branch: merge the slice below first, and ocnus's watch moves it into the default branch
+EOF
   # One closed without merging.
   glab_reset
   glab_answers acme_sub_api "$(mr_merge_status "$(mr_answer opened "$API_MR" 600)" MERGEABLE aaa111)"
@@ -1743,7 +1796,7 @@ case_answer_stops_where_gitlab_does_not_merge() {
   wakes=$(watch_wakes)
   answer demo ABC-3 "$m" merge
   refused_with 'a head commit that moved' "GitLab did not merge $API_MR: The merge-head is not at the anticipated SHA. Nothing was forced, and no auto-merge was turned on."
-  [ "$(glab_merges)" = 'acme/sub/api!7 aaa111 false' ] || fail "did not ask for the merge at the commit GitLab gave: $(glab_calls)"
+  [ "$(glab_merges)" = 'acme/sub/api!7 aaa111 true' ] || fail "did not ask for the merge at the commit GitLab gave: $(glab_calls)"
   [ "$(watch_wakes)" = "$wakes" ] || fail "woke the watch with nothing merged"
   # A merge GitLab makes in the background fails: GitLab's words, from the
   # merge request's mergeError, and nothing after it.
@@ -1754,7 +1807,7 @@ case_answer_stops_where_gitlab_does_not_merge() {
   glab_merge_fails acme_sub_api 'Something went wrong during merge pre-receive hook'
   answer demo ABC-3 "$m" merge
   refused_with 'a background merge that failed' "GitLab did not merge $API_MR: GitLab took the merge, but it failed: Something went wrong during merge pre-receive hook. Nothing was forced"
-  [ "$(glab_merges)" = 'acme/sub/api!7 aaa111 false' ] || fail "asked for another merge after one that failed: $(glab_calls)"
+  [ "$(glab_merges)" = 'acme/sub/api!7 aaa111 true' ] || fail "asked for another merge after one that failed: $(glab_calls)"
   [ "$(glab_calls | grep -c 'graphql state acme/sub/api!7')" = 3 ] ||
     fail "did not look at the merge request until its merge had failed: $(glab_calls)"
   # A merge GitLab makes within the mutation fails, as before 16.5: the
@@ -1774,8 +1827,8 @@ case_answer_stops_where_gitlab_does_not_merge() {
   glab_merge_train acme_sub_web
   ASKS_PAUSE=0 answer demo ABC-3 "$m" merge
   refused_with 'a merge train' "GitLab did not merge $WEB_MR: GitLab took the merge, but the merge request was still opened after 60 seconds, as in a project that merges through a merge train, so look on GitLab whether it merged. Merged before it: $API_MR. Nothing was forced"
-  [ "$(glab_merges)" = 'acme/sub/api!7 aaa111 false
-acme/sub/web!8 bbb222 false' ] || fail "did not merge the first, then ask for the second: $(glab_calls)"
+  [ "$(glab_merges)" = 'acme/sub/api!7 aaa111 true
+acme/sub/web!8 bbb222 true' ] || fail "did not merge the first, then ask for the second: $(glab_calls)"
   [ "$(glab_calls | grep -c 'graphql state acme/sub/web!8')" = 60 ] ||
     fail "did not look at the merge request once a second for a minute: $(glab_calls | grep -c 'graphql state')"
   # A GitLab of its own that refuses glab's sign-in.
@@ -1879,11 +1932,11 @@ PARKED_BUILD=55555555-5555-4555-8555-555555555555
 # ABC-1's write-up session and ABC-2's build session recorded, each with the
 # transcript Claude Code keeps of it, so that each card can be resumed while
 # its question waits with no agent running: ABC-2's in its task,
-# abc-2-fix-it, which holds a worktree of api. ocnus is installed, so that
-# the phase profiles are linked, and claude is on PATH, a stand-in that logs
+# abc-2-fix-it, which holds a worktree of api. The skills and phase profiles
+# are linked (claude_links_made), and claude is on PATH, a stand-in that logs
 # how it was started. Run it once the cards' hand-offs are recorded.
 sessions_kept() {
-  "$E" install >/dev/null || fail "install exited non-zero"
+  claude_links_made
   stub claude
   mkdir -p "$T/abc-2-fix-it/api"
   : > "$T/abc-2-fix-it/api/.git"
@@ -2478,6 +2531,39 @@ answer: stop here'
   [ ! -e "$HOME/.config/ocnus/merges" ] || fail "the pull requests' file was not removed: $(find "$HOME/.config/ocnus/merges")"
 }
 
+# ocnus's watch keeps, beside the pull requests it saw, those whose checks
+# still run or have failed, and the list marks each of the merge's pull
+# requests so: in its text, after its link, and in the JSON's checks, from
+# each such link to running or failed, which is {} with none. pulls stays the
+# list of links. Before this change, the list said nothing of the checks.
+case_asks_gives_each_pull_request_its_checks() {
+  asks_demo
+  merge_task api web
+  merge_waits
+  local out
+  # Before the watch's first pass, and with no checks running or failed.
+  asks_json
+  [ "$(ask_of ABC-3 .checks)" = '{}' ] || fail "a merge with no checks seen has checks: $ASKS"
+  merges_pulls_file demo ABC-3 "open $API_PR" "open $WEB_PR"
+  asks_json
+  [ "$(ask_of ABC-3 .checks)" = '{}' ] || fail "a merge whose checks neither run nor failed has checks: $ASKS"
+  printf 'failed %s\nrunning %s\n' "$API_PR" "$WEB_PR" > "$HOME/.config/ocnus/merges/demo/ABC-3.checks"
+  asks_json
+  [ "$(ask_of ABC-3 .checks)" = "{\"$API_PR\":\"failed\",\"$WEB_PR\":\"running\"}" ] ||
+    fail "the JSON does not give each pull request's checks: $ASKS"
+  [ "$(ask_of ABC-3 .pulls)" = "[\"$API_PR\",\"$WEB_PR\"]" ] || fail "pulls is not the list of links: $ASKS"
+  out=$("$E" task asks demo 2>&1) || fail "task asks exited non-zero: $out"
+  grep -qxF "    pull requests: $API_PR (a check failed) $WEB_PR (checks running)" <<<"$out" ||
+    fail "the list's text does not mark each pull request's checks: $out"
+  # A pull request no longer open is not marked.
+  merges_pulls_file demo ABC-3 "open $API_PR" "merged $WEB_PR"
+  asks_json
+  [ "$(ask_of ABC-3 .checks)" = "{\"$API_PR\":\"failed\"}" ] || fail "a merged pull request has checks: $ASKS"
+  out=$("$E" task asks demo 2>&1) || fail "task asks exited non-zero: $out"
+  grep -qxF "    pull requests: $API_PR (a check failed)" <<<"$out" ||
+    fail "the list's text does not give the open pull request alone, marked: $out"
+}
+
 # The question ocnus's watch asks about a card it could not start, as the
 # watch records it (chain.sh): ABC-12, which a canceled card blocks, waits on
 # the human at start, with the question and its options.
@@ -2558,7 +2644,7 @@ Start it now.'
 # it wait. Run as Claude Code runs it, beside a prompt, the command lists
 # the prompt and takes its answer.
 case_agents_start_with_the_permission_hook() {
-  "$E" install >/dev/null
+  claude_links_made
   asks_demo
   stub claude
   : > "$TMP/herdr-calls.log"
@@ -2573,8 +2659,7 @@ case_agents_start_with_the_permission_hook() {
   [ "$cmd" = "OCNUS_HOME='$HOME/.config/ocnus' '$REPO/cli/ocnus' task hold demo ABC-4" ] || fail "wrong command for the hook: $cmd"
   printf '%s' "$settings" | jq -e 'keys == ["hooks", "statusLine"]' >/dev/null || fail "the settings are not the hook and the statusLine: $settings"
   # The build agent gets the same, for its own card.
-  printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$@" > "%s"\n' "$TMP/agent-args" > "$TMP/bin/claude"
-  chmod +x "$TMP/bin/claude"
+  printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$@" > "%s"\n' "$TMP/agent-args" | stand_in "$TMP/bin/claude"
   mkdir -p "$T/abc-5-x/api"
   (cd "$T/abc-5-x/api" && "$E" task build demo abc-5 >/dev/null 2>"$TMP/err") || fail "task build exited non-zero: $(cat "$TMP/err")"
   [ "$(grep -c -e '^--settings=' "$TMP/agent-args")" = 1 ] || fail "task build did not give claude one --settings=: $(cat "$TMP/agent-args")"

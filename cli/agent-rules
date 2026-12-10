@@ -3,11 +3,12 @@
 # call of every agent `task new` and `task build` start, from the PreToolUse
 # hook ocnus gives them with --settings= (rule_hooks):
 #   agent-rules <ocnus's env file>
-# It reads the call on stdin, as Claude Code gives it, and denies three
+# It reads the call on stdin, as Claude Code gives it, and denies four
 # things: merging a pull request, or a merge request on GitLab, turning on
-# auto-merge, and reading ocnus's env file, the one it is given, which holds
-# the human's keys. A call it
-# denies gets a deny on stdout, with the rule it broke as the reason, which
+# auto-merge, running a pull request's check again, or a merge request's
+# pipeline, or starting a workflow or a pipeline by hand, and reading
+# ocnus's env file, the one it is given, which holds the human's keys. A
+# call it denies gets a deny on stdout, with the rule it broke as the reason, which
 # Claude Code shows the agent; any other call gets nothing, and runs.
 #
 # A call's command, for Bash or any tool with a command, is read the way the
@@ -38,6 +39,24 @@
 #     GitLab reads one, with mr for merge_request and the spaces around its
 #     parts trimmed, and given with -o or --push-option in any form git
 #     takes, after git's own options such as -C.
+#   - running a check again, or starting a run that may hold one: gh run
+#     rerun and gh workflow run, with any flags; gh api, by any method but
+#     GET, on a path of repos/<owner>/<repo>/ that starts a run: a run's
+#     actions/runs/<id>/rerun, /rerun-failed-jobs or /approve, a job's
+#     actions/jobs/<id>/rerun, a workflow's actions/workflows/<id>/dispatches,
+#     the repo's dispatches, and a check suite's or a check run's
+#     check-suites/<id>/rerequest or check-runs/<id>/rerequest; gh api
+#     graphql with a word that holds rerequestCheckSuite. On GitLab: glab ci
+#     retry, run, its aliases create and push, run-trig and trigger, with any
+#     flags, and with pipe or pipeline for ci, as glab takes them; glab
+#     schedule run, with sched or skd for schedule; glab api, by any method but
+#     GET, on a path of projects/<id>/ that starts a pipeline or a job: a
+#     job's jobs/<id>/retry or /play, a pipeline's pipelines/<id>/retry, a
+#     merge request's merge_requests/<iid>/pipelines, a schedule's
+#     pipeline_schedules/<id>/play, pipeline and trigger/pipeline, its
+#     endpoint read as the merge path's is; glab api on GitLab's graphql
+#     endpoint with a word that holds pipelineRetry, jobRetry, jobPlay or
+#     pipelineSchedulePlay.
 #   - the env file: any word that is the file, or a word's value after its
 #     first =, once ~, $HOME, ${HOME}, $OCNUS_HOME and ${OCNUS_HOME} are
 #     expanded where the shell would expand them, and . and .. folded; or a
@@ -48,8 +67,12 @@
 # (-F query=@file, --input), gh's, glab's and git's aliases, push options git
 # takes from its config rather than from the push's command line
 # (push.pushOption, set in a config file or with git -c), a client other
-# than gh, glab and git, and a read that does not name the file, such as
-# `cat .env` in ocnus's folder.
+# than gh, glab and git, a read that does not name the file, such as
+# `cat .env` in ocnus's folder, a command of gh or glab that starts a run
+# and is not named above, such as one a newer release adds, and what runs a
+# check again without asking for it: an edit of the pull request, an empty
+# commit pushed to it, and closing and reopening it, which the skills forbid
+# in words when made to run a check again.
 #
 # It always exits 0, since a PreToolUse hook that exits 2 stops the tool
 # with what it printed to stderr: a fault of its own, such as input that is
@@ -63,6 +86,7 @@ open STDERR, '>', '/dev/null';
 my %REASON = (
   merge => "ocnus denied this: an agent never merges a pull request, since the human merges each one. Leave it open for the human, and go on without merging it.",
   auto => "ocnus denied this: an agent never turns on auto-merge, since the human merges each pull request. Leave it open for the human, and go on without it.",
+  rerun => "ocnus denied this: an agent never runs a pull request's check again to get past a failure, nor starts a workflow or a pipeline by hand, which may be a check. A failure its change caused is fixed in the pull request, and a flaky test is fixed on a card of its own, so tell the human which check failed and why.",
   env => "ocnus denied this: ocnus's .env holds the human's keys and is not for agents to read. ocnus's own commands, such as ocnus linear, read it themselves.",
 );
 
@@ -155,6 +179,7 @@ sub gh_rules {
     }
     return;
   }
+  return 'rerun' if @pos >= 2 && (($pos[0] eq 'run' && $pos[1] eq 'rerun') || ($pos[0] eq 'workflow' && $pos[1] eq 'run'));
   if ($pos[0] eq 'api') {
     my ($at) = grep { $args[$_] eq 'api' } 0 .. $#args;
     return gh_api(@args[$at + 1 .. $#args]) if defined $at;
@@ -168,6 +193,8 @@ sub glab_rules {
   my @pos = gh_positionals(@args);
   return unless @pos;
   return 'merge' if @pos >= 2 && $pos[0] eq 'mr' && ($pos[1] eq 'merge' || $pos[1] eq 'accept');
+  return 'rerun' if @pos >= 2 && $pos[0] =~ /\A(?:ci|pipe|pipeline)\z/ && $pos[1] =~ /\A(?:retry|run|create|push|run-trig|trigger)\z/;
+  return 'rerun' if @pos >= 2 && $pos[0] =~ /\A(?:schedule|sched|skd)\z/ && $pos[1] eq 'run';
   if ($pos[0] eq 'api') {
     my ($at) = grep { $args[$_] eq 'api' } 0 .. $#args;
     return glab_api(@args[$at + 1 .. $#args]) if defined $at;
@@ -302,6 +329,9 @@ sub glab_api {
   my $end = qr{(?:\.[^/?#]*)?(?:[?#].*)?\z}s;
   return 'merge' if $path =~ m{(?:\A|/)graphql$end}i && (join "\n", @args) =~ /mergeRequestAccept/;
   return 'merge' if uc($method) ne 'GET' && $path =~ m{(?:\A|/)projects/.+/merge_requests/[^/?#]+/merge$end}s;
+  return 'rerun' if $path =~ m{(?:\A|/)graphql$end}i && (join "\n", @args) =~ /pipelineRetry|jobRetry|jobPlay|pipelineSchedulePlay/;
+  return 'rerun' if uc($method) ne 'GET' && $path =~ m{(?:\A|/)projects/.+/(?:jobs/[^/?#]+/(?:retry|play)|pipelines/[^/?#]+/retry|
+    merge_requests/[^/?#]+/pipelines|pipeline_schedules/[^/?#]+/play|(?:trigger/)?pipeline)$end}sx;
   return;
 }
 
@@ -320,9 +350,13 @@ sub gh_api {
     my $all = join "\n", @args;
     return 'auto' if $all =~ /enablePullRequestAutoMerge/;
     return 'merge' if $all =~ /mergePullRequest/;
+    return 'rerun' if $all =~ /rerequestCheckSuite/;
   }
-  return 'merge' if uc($method) ne 'GET' &&
-    $endpoint =~ m{(?:\A|/)repos/[^/]+/[^/]+/pulls/[^/?#]+/merge/?(?:[?#].*)?\z}s;
+  return unless uc($method) ne 'GET';
+  my $end = qr{/?(?:[?#].*)?\z}s;
+  return 'merge' if $endpoint =~ m{(?:\A|/)repos/[^/]+/[^/]+/pulls/[^/?#]+/merge$end};
+  return 'rerun' if $endpoint =~ m{(?:\A|/)repos/[^/]+/[^/]+/(?:actions/runs/[^/?#]+/(?:rerun|rerun-failed-jobs|approve)|
+    actions/jobs/[^/?#]+/rerun|actions/workflows/[^/?#]+/dispatches|dispatches|check-(?:suites|runs)/[^/?#]+/rerequest)$end}x;
   return;
 }
 

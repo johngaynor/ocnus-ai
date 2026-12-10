@@ -31,8 +31,11 @@
 # date before they merge, is open, never ready, and the call notes it in a
 # file of its own, behind, for ocnus's watch to bring up to date: it asks
 # GitHub to merge the default branch into it (github_update, by forge_update
-# in behind.sh). Asking GitHub sits here alone, so that
-# another host, such as GitLab, can sit beside it later.
+# in behind.sh). The same call asks for the checks on each open pull
+# request's newest commit, and notes what they came to in a file of their
+# own, checks (GITHUB_CHECKS_READ), from which ocnus's watch wakes the card's
+# agent for a check that failed (merges.sh). Asking GitHub sits here alone,
+# so that another host, such as GitLab, can sit beside it later.
 #
 # `gh search prs` asks across repos too, but it cannot say whether an open
 # pull request is in conflict.
@@ -42,9 +45,9 @@
 # space with auto merge on (automerge.sh). One call of the same shape asks
 # what the merge of each needs (github_pulls with merge): whether GitHub
 # would merge it as it stands, the commit at its head, what its checks came
-# to, whether it goes into its repo's default branch, and the method
-# GitHub's merge button would use for the human in its repo. Then one
-# mutation merges each (github_merge), by that method and only at that
+# to, and whether its repo allows squash merging, squashMergeAllowed. Then
+# one mutation merges each (github_merge), by squash, whatever method
+# GitHub's merge button would use for the human there, and only at that
 # commit. The stack pass moves
 # a stacked slice's pull request into its default branch once the slice below
 # has merged (github_retarget). Once one merges in a stack, its head, as
@@ -68,7 +71,9 @@
 # of gh, ask with gh's own commands: `gh auth status` whether gh is signed in
 # (github_auth), `gh repo view` a repo's default branch (github_default), `gh
 # pr list` a branch's newest pull request (github_newest), `gh pr view` and
-# `gh pr diff` one pull request (github_view and github_diff), `gh pr create`
+# `gh pr diff` one pull request (github_view and github_diff), `gh api
+# graphql` the checks on its newest commit and `gh run view --log-failed` the
+# log of each that failed (github_checks), `gh pr create`
 # or `gh pr edit` to open one or update it (github_open), and `gh pr close` to
 # close one, never with --delete-branch (github_close). Nothing else here
 # changes anything on GitHub, nothing merges a pull request but github_merge,
@@ -132,19 +137,20 @@ github_repo() {
 # holds no data, is an error, so that the whole call counts as failed. With
 # $merge, the answer is to github_pulls with merge, and an open pull
 # request's line is open, then what GitHub's mergeStateStatus for it says,
-# the repo's viewerDefaultMergeMethod, the pull request's id, the commit at
-# its head, what its checks came to, where it goes, and its URL: never ready
-# or conflict, which mergeStateStatus says better. The status and the method
-# are in ocnus's words (forge_pulls): CLEAN, and HAS_HOOKS and UNSTABLE,
-# which GitHub merges too, are clean, DIRTY, BLOCKED, BEHIND and DRAFT are
-# dirty, blocked, behind and draft, and any other, as UNKNOWN while GitHub
-# works it out, is unknown. MERGE, SQUASH and REBASE are merge, squash and
-# rebase, and none is merge. The checks are passed when its
-# statusCheckRollup is SUCCESS, none when it is null, as with no check on its
-# newest commit, and pending for any other, a failure too, and when GitHub
-# gave an error for them. Where it goes is default when its baseRefName is
-# the repo's default branch, and other otherwise, or when either is not
-# given.
+# the method, its base, the pull request's id, the commit at its head, what
+# its checks came to, and its URL:
+# never ready or conflict, which mergeStateStatus says better. The status
+# and the method are in ocnus's words (forge_pulls):
+# CLEAN, and HAS_HOOKS and UNSTABLE, which GitHub merges too, are clean,
+# DIRTY, BLOCKED, BEHIND and DRAFT are dirty, blocked, behind and draft, and
+# any other, as UNKNOWN while GitHub works it out, is unknown. The method is
+# squash, the one way ocnus merges, where the repo's squashMergeAllowed is
+# true, and none where it is not, so that nothing of the card is merged. The
+# base is - for a pull request into the repo's default branch, and the
+# branch it goes into otherwise, as a stacked slice's goes into the slice
+# below's. The checks are passed when its statusCheckRollup is SUCCESS, none
+# when it is null, as with no check on its newest commit, and pending for
+# any other, a failure too, and when GitHub gave an error for them.
 GITHUB_READ='input
   | if (.data | type) != "object" then error("no data") else . end
   | . as $all
@@ -166,12 +172,12 @@ GITHUB_READ='input
         elif $merge then
           ({"CLEAN": "clean", "HAS_HOOKS": "clean", "UNSTABLE": "clean", "DIRTY": "dirty", "BLOCKED": "blocked",
             "BEHIND": "behind", "DRAFT": "draft"}[$pr.mergeStateStatus // "" | tostring] // "unknown") as $status
-          | ($repo.viewerDefaultMergeMethod // "MERGE" | tostring | ascii_downcase) as $method
+          | (if $repo.squashMergeAllowed == true then "squash" else "none" end) as $method
+          | (if ($pr.baseRefName | type) == "string" and ($repo.defaultBranchRef.name | type) == "string"
+              and $pr.baseRefName != $repo.defaultBranchRef.name then $pr.baseRefName else "-" end) as $base
           | (if $unchecked then "pending" elif $pr.statusCheckRollup == null then "none"
              elif $pr.statusCheckRollup.state == "SUCCESS" then "passed" else "pending" end) as $checks
-          | (if ($pr.baseRefName | type) == "string" and ($repo.defaultBranchRef.name | type) == "string"
-               and $pr.baseRefName == $repo.defaultBranchRef.name then "default" else "other" end) as $base
-          | "open \($status) \($method) \($pr.id // "-") \($pr.headRefOid // "-") \($checks) \($base) \($pr.url)"
+          | "open \($status) \($method) \($base) \($pr.id // "-") \($pr.headRefOid // "-") \($checks) \($pr.url)"
         elif $pr.state == "OPEN" and $pr.mergeable == "CONFLICTING" then "conflict \($pr.url)"
         elif $pr.state == "OPEN" and $pr.mergeStateStatus == "BEHIND" and ($pr.baseRefName | type) == "string"
           and $pr.baseRefName == $repo.defaultBranchRef.name then "behind \($pr.url)"
@@ -179,6 +185,57 @@ GITHUB_READ='input
           and ($pr.statusCheckRollup == null or $pr.statusCheckRollup.state == "SUCCESS") then "ready \($pr.url)"
         else "open \($pr.url)" end
     end
+  | split("\r") | join(" ") | split("\n") | join(" ")'
+
+# What the checks on a pull request's newest commit came to, for
+# GITHUB_CHECKS_READ and github_checks, from the nodes of its
+# statusCheckRollup's contexts: each a check run, as a job of a GitHub
+# Actions workflow is, or a commit status, as another app may set.
+#   check_name     a check run's name, or a status's context
+#   check_state    passed, running, failed or skipped: a check run not
+#                  completed is running; one completed is passed for
+#                  SUCCESS or NEUTRAL, skipped for SKIPPED or STALE, and
+#                  failed for FAILURE, TIMED_OUT, CANCELLED, STARTUP_FAILURE,
+#                  ACTION_REQUIRED or any other. A status is passed for
+#                  SUCCESS, failed for ERROR or FAILURE, and running for
+#                  PENDING, EXPECTED or any other.
+#   newest_checks  the newest check of each name, by when it started, one
+#                  not started yet the newest: a run cancelled by a later
+#                  run of the same workflow on the same commit, as an edit
+#                  of the pull request starts, does not count, though its
+#                  jobs ended as cancelled or failed.
+#   checks_sum     running while one runs, failed when none runs and one
+#                  failed, passed when none of them did, and none with no
+#                  check at all.
+GITHUB_CHECK_DEFS='def check_name: (if .__typename == "StatusContext" then .context else .name end) // "" | tostring;
+  def check_state:
+    if .__typename == "StatusContext" then
+      ({"SUCCESS": "passed", "ERROR": "failed", "FAILURE": "failed"}[.state // "" | tostring] // "running")
+    elif .status != "COMPLETED" then "running"
+    else ({"SUCCESS": "passed", "NEUTRAL": "passed", "SKIPPED": "skipped", "STALE": "skipped"}[.conclusion // "" | tostring]
+      // "failed") end;
+  def newest_checks: [.[]? | select(type == "object")] | group_by(check_name) | map(sort_by(.startedAt // "9999") | last);
+  def checks_sum: [.[] | check_state] as $s
+    | if ($s | length) == 0 then "none" elif any($s[]; . == "running") then "running"
+      elif any($s[]; . == "failed") then "failed" else "passed" end;'
+
+# The checks of each open pull request in GitHub's answer to github_ask's
+# call, a line each, for the checks file (forge_pulls): its URL, what its
+# checks came to (checks_sum), running, failed, passed or none, the commit at
+# its head, and the names of those that failed, by a comma, when they
+# failed. A branch GitHub answered with an error, its checks' alone too, has
+# no line, nor has one whose newest pull request is not open.
+GITHUB_CHECKS_READ='input
+  | . as $all
+  | ($all.errors // []) as $errors
+  | range(0; $n) | "p\(.)" as $alias
+  | select(any($errors[]; (.path // [])[0] == $alias) | not)
+  | (($all.data[$alias] // {}).pullRequests.nodes // [])[0]
+  | select(type == "object" and .state == "OPEN" and (.url | type) == "string")
+  | ((.statusCheckRollup // {}).contexts.nodes // [] | newest_checks) as $checks
+  | ($checks | checks_sum) as $sum
+  | (if $sum == "failed" then [$checks[] | select(check_state == "failed") | check_name] | join(",") else "" end) as $failed
+  | "\(.url) \($sum) \(.headRefOid // "-") \($failed)"
   | split("\r") | join(" ") | split("\n") | join(" ")'
 
 # Ask GitHub for the newest pull request of each branch given, in one call,
@@ -194,7 +251,9 @@ GITHUB_READ='input
 # head is not in it yet (GITHUB_READ). An open one GitHub says is behind its
 # default branch is open, and the line <key> <the pull request's URL> goes
 # into the file behind, in the folder given, which the call empties first
-# (forge_pulls). A call that fails as a whole, such as with GitHub out of
+# (forge_pulls). The line of each open pull request's checks goes into the
+# file checks, in the same folder, which the call empties first too
+# (GITHUB_CHECKS_READ). A call that fails as a whole, such as with GitHub out of
 # reach, fails every line it asked about, with gh's words, which
 # FORGE_CALL_WHY keeps: the first such call's, or empty when none did.
 # FORGE_SIGN_IN is 1 then when gh needs signing in: it exits 4 when it has
@@ -204,21 +263,22 @@ GITHUB_READ='input
 # origin is not on GitHub is not asked about.
 # With merge, it asks what the merge of each branch's newest pull request
 # needs instead, and prints the same lines, but for an open pull request's:
-#   <key> open <status> <method> <id> <head commit> <checks> <base> <URL>
+#   <key> open <status> <method> <base> <id> <head commit> <checks> <URL>
 # The status is what GitHub's mergeStateStatus says, whether it would merge
 # it as it stands, in ocnus's words (GITHUB_READ): clean, or why not, dirty
 # for a conflict, blocked for a required check or review, behind, draft, or
-# unknown while GitHub works that out. The method is the repo's
-# viewerDefaultMergeMethod, the one GitHub's merge button would use for the
-# human, in ocnus's words: merge, squash or rebase. The checks are passed,
-# none or pending, from its statusCheckRollup, and the base default or
-# other, as GITHUB_READ says.
+# unknown while GitHub works that out. The method is squash where the repo's
+# squashMergeAllowed is true, and none where it does not allow squash
+# merging, the base - for a pull request into the default branch, or the
+# branch it goes into, and the checks passed, none or pending, from its
+# statusCheckRollup (GITHUB_READ).
 #   github_pulls <a folder for gh's answers> [merge]
 github_pulls() {
   local scratch=$1 merge=false sep=$'\x1f' key wt branch keys=() wts=() lines=() asks=() i n
   [ "${2:-}" != merge ] || merge=true
   FORGE_SIGN_IN=0 FORGE_CALL_WHY=''
   : > "$scratch/behind"
+  : > "$scratch/checks"
   while IFS=$sep read -r key wt branch; do
     [ -n "$key" ] || continue
     i=${#keys[@]}
@@ -245,18 +305,20 @@ github_pulls() {
 # variables, so that nothing in them is read as GraphQL. It sets
 # github_pulls's line for each, in its lines, adds the line of each that is
 # behind to the folder's behind file, by its key in github_pulls's keys,
-# reading its wts for the
+# and the line of each open pull request's checks to its checks file,
+# without merge (GITHUB_CHECKS_READ), reading its wts for the
 # worktree's folder, and FORGE_SIGN_IN and FORGE_CALL_WHY when the call
 # fails as a whole. The second argument is true for github_pulls's call with
-# merge, which asks of each pull request what its merge needs, what its checks
-# came to and the branch it goes into, and of each repo the method GitHub's
-# merge button would use for the human and its default branch.
+# merge, which asks of each pull request what its merge needs and what its
+# checks came to, and of each repo whether it allows squash merging, and its
+# default branch.
 #   github_ask <a folder for gh's answers> <true|false> <ask>...
 github_ask() {
   local scratch=$1 merge=$2 sep=$'\x1f' ask i owner name branch n=0 at=() args=() vars='' body='' code=0 why answer line
-  local fields='nodes { url state mergeable mergeStateStatus baseRefName headRefOid statusCheckRollup { state } } } defaultBranchRef { name }'
+  local checks='contexts(first: 100) { nodes { __typename ... on CheckRun { name status conclusion startedAt } ... on StatusContext { context state } } }'
+  local fields="nodes { url state mergeable mergeStateStatus baseRefName headRefOid statusCheckRollup { state $checks } } } defaultBranchRef { name }"
   [ "$merge" != true ] ||
-    fields='nodes { id url state mergeStateStatus headRefOid baseRefName statusCheckRollup { state } } } viewerDefaultMergeMethod defaultBranchRef { name }'
+    fields='nodes { id url state mergeStateStatus baseRefName headRefOid statusCheckRollup { state } } } squashMergeAllowed defaultBranchRef { name }'
   shift 2
   for ask in "$@"; do
     IFS=$sep read -r i owner name branch <<< "$ask"
@@ -272,6 +334,10 @@ github_ask() {
   gh api graphql -f "query=query(${vars#, }) {$body }" "${args[@]}" > "$scratch/answer" 2> "$scratch/err" ||
     code=$?
   if answer=$(jq -rn --argjson n "$n" --argjson merge "$merge" "$GITHUB_READ" "$scratch/answer" 2>/dev/null); then
+    if [ "$merge" != true ]; then
+      jq -rn --argjson n "$n" "$GITHUB_CHECK_DEFS $GITHUB_CHECKS_READ" "$scratch/answer" >> "$scratch/checks" 2>/dev/null ||
+        true
+    fi
     n=0
     while IFS= read -r line; do
       [ "$n" -lt "${#at[@]}" ] || break
@@ -483,20 +549,20 @@ github_stacks() {
 }
 
 # Merge one pull request, as GitHub's merge button does (forge_merge): by
-# the method given, merge, squash or rebase, which GitHub names in upper
-# case, and only while the commit at its head is still the one given, so that
-# a push since github_pulls asked is not merged unseen. One in a stack on
-# GitHub, with stacked, is merged by its URL with GitHub's asynchronous merge
-# (github_merge_async), which GitHub asks for to merge a stacked pull
-# request. Any other is merged by its id with one GraphQL mutation: the id,
-# the method and the commit are passed as variables, so that nothing in them
-# is read as GraphQL. It succeeds only when GitHub answers that the pull
-# request has merged. Else it fails, with why in FORGE_MERGE_WHY: GitHub's
-# own words when it refuses, as for a required check that has not passed, or
-# gh's when the call fails. GitHub is asked for the merge as it stands and no
-# more: nothing is forced past what protects the branch, and no auto-merge is
-# turned on.
-#   github_merge <a folder for gh's answers> <the pull request's id> <its URL> <merge|squash|rebase> <head commit> [stacked]
+# the method given, squash, the one way ocnus merges, which GitHub names in
+# upper case, and only while the commit at its head is still the one given,
+# so that a push since github_pulls asked is not merged unseen. One in a
+# stack on GitHub, with stacked, is merged by its URL with GitHub's
+# asynchronous merge (github_merge_async), which GitHub asks for to merge a
+# stacked pull request. Any other is merged by its id with one GraphQL
+# mutation: the id, the method and the commit are passed as variables, so
+# that nothing in them is read as GraphQL. It succeeds only when GitHub
+# answers that the pull request has merged. Else it fails, with why in
+# FORGE_MERGE_WHY: GitHub's own words when it refuses, as for a required
+# check that has not passed, or gh's when the call fails. GitHub is asked for
+# the merge as it stands and no more: nothing is forced past what protects
+# the branch, and no auto-merge is turned on.
+#   github_merge <a folder for gh's answers> <the pull request's id> <its URL> squash <head commit> [stacked]
 github_merge() {
   local scratch=$1 id=$2 url=$3 method oid=$5 state why
   FORGE_MERGE_WHY=''
@@ -535,7 +601,7 @@ github_merge() {
 # when it refuses the merge or it failed, and for one that went into the
 # merge queue, or was still under way after the wait, that it has not merged
 # yet. github_merge, with stacked, merges by it.
-#   github_merge_async <a folder for gh's answers> <the pull request's URL> <MERGE|SQUASH|REBASE> <head commit>
+#   github_merge_async <a folder for gh's answers> <the pull request's URL> SQUASH <head commit>
 GITHUB_ASYNC_WAIT=120
 github_merge_async() {
   local scratch=$1 url=$2 method body path status uuid n=0
@@ -738,6 +804,54 @@ github_diff() {
   FORGE_WHY=''
   github_pull "$1" || { FORGE_WHY="$1 is not a pull request on GitHub"; return 1; }
   github_gh --print pr diff "$1"
+}
+
+# The question github_checks asks of one pull request: its URL, the commit
+# at its head, and each check on that commit, with its link and what GitHub
+# says of it.
+GITHUB_CHECKS_QUERY='query($o: String!, $n: String!, $p: Int!) { repository(owner: $o, name: $n) { pullRequest(number: $p) { url headRefOid statusCheckRollup { contexts(first: 100) { nodes { __typename ... on CheckRun { name status conclusion startedAt detailsUrl title summary } ... on StatusContext { context state targetUrl description } } } } } } }'
+
+# The checks on a pull request's newest commit, in forge_checks's shape, by
+# `gh api graphql`: the newest check of each name (newest_checks), sorted by
+# name, with its state (check_state) and its link. A check run of a GitHub
+# Actions job that failed, whose link is its job's page,
+# /actions/runs/<run>/job/<job>, gets the last FORGE_LOG_LINES lines of the
+# log of its steps that failed, by `gh run view --job <job> --log-failed`,
+# or why gh could not give it. Any other that failed, as a check of another
+# app's, gets what GitHub says of it: a check run's title and summary, or a
+# status's description.
+#   github_checks <URL>
+github_checks() {
+  local url=$1 line ids i id log
+  FORGE_WHY=''
+  github_pull "$url" || { FORGE_WHY="$url is not a pull request on GitHub"; return 1; }
+  github_gh api graphql -f "query=$GITHUB_CHECKS_QUERY" -f "o=$GITHUB_PULL_OWNER" -f "n=${FORGE_PULL_REPO#*/}" \
+    -F "p=$GITHUB_PULL_NUMBER" || return 1
+  line=$(jq -c "$GITHUB_CHECK_DEFS"'
+      .data.repository.pullRequest | select(type == "object")
+      | {url, head: (.headRefOid // ""),
+         checks: [(.statusCheckRollup // {}).contexts.nodes // [] | newest_checks | sort_by(check_name)[]
+           | check_state as $state
+           | {name: check_name, state: $state,
+              link: ((if .__typename == "StatusContext" then .targetUrl else .detailsUrl end) // "" | tostring),
+              log: (if $state != "failed" then ""
+                elif .__typename == "StatusContext" then .description // ""
+                else [.title, .summary] | map(strings | select(length > 0)) | join("\n") end),
+              job: (if $state == "failed" and .__typename == "CheckRun"
+                then [.detailsUrl // "" | strings | capture("/actions/runs/[0-9]+/job/(?<j>[0-9]+)") | .j] | first // ""
+                else "" end)}]}' <<< "$GITHUB_OUT" 2>/dev/null) || line=''
+  [ -n "$line" ] || { FORGE_WHY="GitHub's answer for $url could not be read"; return 1; }
+  ids=$(jq -r '.checks | to_entries[] | select(.value.job != "") | "\(.key) \(.value.job)"' <<< "$line")
+  while read -r i id; do
+    [ -n "$id" ] || continue
+    if github_gh run view --job "$id" --log-failed -R "$FORGE_PULL_REPO"; then
+      log=$(printf '%s\n' "$GITHUB_OUT" | tail -n "$FORGE_LOG_LINES")
+    else
+      log="gh could not give its log: $FORGE_WHY"
+    fi
+    line=$(jq -c --argjson i "$i" --arg log "$log" '.checks[$i].log = $log' <<< "$line")
+  done <<< "$ids"
+  jq -c '.checks |= map(del(.job))' <<< "$line"
 }
 
 # Close a pull request without merging it, by `gh pr close`, never with

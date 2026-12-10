@@ -31,6 +31,11 @@ setup() {
   # the read-only trees is, for setup to link them to.
   SHARED=
   [ -z "${OCNUS_TEST_RUN_DIR:-}" ] || ! shared_copy "$OCNUS_TEST_RUN_DIR" || SHARED=${TMP%/*}/shared
+  # And where the run keeps its one copy of each stand-in program, which
+  # stand_in links the case's programs to (helpers/programs.sh). A case with
+  # none writes programs of its own.
+  PROGRAMS=
+  [ -z "${OCNUS_TEST_RUN_DIR:-}" ] || [ ! -d "$OCNUS_TEST_RUN_DIR/programs" ] || PROGRAMS=${TMP%/*}/programs
   # Where a run the case starts, as test/runner.sh's cases do, finds this
   # run's index of cli/lib, which it copies when its cli/lib is the same
   # (shared_build).
@@ -89,6 +94,10 @@ setup() {
   # starts would run only a part of its own, nor the run's folder
   # (OCNUS_TEST_RUN_DIR), which the case's folder is in.
   unset OCNUS_HOME OCNUS_TEST_TIMES OCNUS_TEST_SHARD OCNUS_TEST_RUN_DIR
+  # Nor may what ocnus update installs (OCNUS_NPM_SPEC), exported for a
+  # one-off install: it overrides the channel the install cases check, and
+  # the cases that need it set it themselves.
+  unset OCNUS_NPM_SPEC
   P=$HOME/.config/ocnus/spaces
   mkdir -p "$APP/mods" "$APP/layouts" "$TMP/bin"
   # Stub herdr-app: logs calls, and the environment each one sees in
@@ -97,7 +106,7 @@ setup() {
   # of a space, spnew. While
   # $TMP/herdr-closed exists it answers as the app does with its window
   # closed: status shows no layout, and ls and do fail.
-  cat > "$TMP/bin/herdr-app" <<EOF
+  stand_in "$TMP/bin/herdr-app" <<EOF
 #!/usr/bin/env bash
 echo "\$*" >> "$TMP/herdr-calls.log"
 { printf '@@ %s\n' "\${*:1:2}"; env; } >> "$TMP/herdr-env.log"
@@ -112,7 +121,6 @@ fi
 [ "\$2" = space.new ] && echo '  "space": "spnew",'
 exit 0
 EOF
-  chmod +x "$TMP/bin/herdr-app"
   # install and update load a launchd agent; no case may reach this
   # machine's launchd.
   stub_launchctl
@@ -228,7 +236,7 @@ own_copy() {
 #                          loaded
 # and fails for anything else.
 stub_launchctl() {
-  { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'EOF'; } > "$TMP/bin/launchctl"
+  { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'EOF'; } | stand_in "$TMP/bin/launchctl"
 printf '%s\n' "$*" >> "$T/launchctl-calls.log"
 case ${1:-} in
   print)
@@ -250,7 +258,6 @@ esac
 echo "Unrecognized subcommand: ${1:-}" >&2
 exit 64
 EOF
-  chmod +x "$TMP/bin/launchctl"
 }
 # Every call made to the stand-in launchctl, a line each.
 launchctl_calls() { cat "$TMP/launchctl-calls.log" 2>/dev/null; }

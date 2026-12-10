@@ -82,6 +82,12 @@ const SAMPLE = {
   ],
 };
 
+// Whether what `task log` says about a card's agent stands out: any state
+// but delegating, an agent that waits on subagents it runs in the
+// background, which is working, and checking, a pull request whose checks
+// are still running, which is no stall.
+const stuck = (agent) => Boolean(agent) && agent.state !== "delegating" && agent.state !== "checking";
+
 function find(node, id) {
   if (node?.id === id) return node;
   for (const child of node?.children ?? []) {
@@ -305,11 +311,12 @@ export default class Steps extends View {
   // then where that is. When `task log` says what its agent is doing, that is
   // shown in their place. A card waiting on the human stands out, and so does
   // one whose agent is stuck, but not one whose agent waits on subagents it
-  // runs in the background, which is working (delegating). A click shows its
+  // runs in the background, which is working (delegating), nor one whose
+  // checks still run (checking), which is no stall. A click shows its
   // steps. `space`: the card's space, on the Dashboard, or null.
   card(c, i, t, space = null) {
     const agent = c.agent ?? null;
-    const out = Boolean(c.waiting || (agent && agent.state !== "delegating"));
+    const out = Boolean(c.waiting || stuck(agent));
     return v_flex().id(space ? `card-${space}-${i}` : `card-${i}`).flex_none().px(8).py(4).gap(1).rounded(8)
       .hover((el) => el.bg(t.hover))
       .on_click((_e, cx) => this.pick(c.card, space, cx))
@@ -324,9 +331,10 @@ export default class Steps extends View {
   // What the card's agent is doing now, when `task log` says: a line after
   // its steps, as `task log` ends a card's log with `now:`. It stands out
   // when the agent is stuck or has stopped, but not when it waits on
-  // subagents it runs in the background (delegating).
+  // subagents it runs in the background (delegating) or its checks still
+  // run (checking).
   now(agent, t) {
-    const out = agent.state !== "delegating";
+    const out = stuck(agent);
     return h_flex().id("now").flex_none().px(8).py(4).gap(8).items_center()
       .child(div().w(38).flex_none().text_size(11.5).text_color(t.dim).child("now"))
       .child(div().flex_1().min_w(0).whitespace_normal().text_color(out ? t.blocked : t.foreground).child(agent.label ?? ""))

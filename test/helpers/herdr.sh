@@ -19,7 +19,7 @@ sends() { grep '^send ' "$TMP/hc-calls.log" 2>/dev/null || true; }
 # as hc does for any other terminal, or any other command. The environment
 # each call sees goes in hc-env.log, as stub_core's does.
 stub_hc_status() {
-  cat > "$TMP/bin/hc" <<EOF
+  stand_in "$TMP/bin/hc" <<EOF
 #!/usr/bin/env bash
 echo "\$*" >> "$TMP/hc-calls.log"
 { printf '@@ %s\n' "\${*:1:2}"; env; } >> "$TMP/hc-env.log"
@@ -30,7 +30,6 @@ fi
 echo '{"error":{"kind":"not_found","message":"no such terminal"}}' >&2
 exit 3
 EOF
-  chmod +x "$TMP/bin/hc"
 }
 
 # A stand-in for herdr-core's `hc`, for tests of the agents ocnus starts
@@ -51,11 +50,21 @@ EOF
 #                    "labels" have every --label given. As the real one does,
 #                    it shows no labels: `get` does.
 #   get <t> --json   with $TMP/hc-get-<t>.json, as stub_hc_status does
-#   send <t> <text>, wait <t>
-#                    by moving $TMP/hc-get-<t>.after-send.json, or
-#                    .after-wait.json, over $TMP/hc-get-<t>.json when it is
-#                    there: what hc shows once the agent has exited, or once
-#                    its turn has ended. A send ends first, with TERM, the
+#   read <t>         with $TMP/hc-read-<t>.txt, the terminal's screen, or
+#                    fails as for an unknown terminal when it is not there
+#   send <t> <text>, wait <t>, keys <t> <keys...>
+#                    by moving $TMP/hc-get-<t>.after-send.json,
+#                    .after-wait.json or .after-keys.json, over
+#                    $TMP/hc-get-<t>.json when it is there: what hc shows
+#                    once the agent has exited, once its turn has ended, or
+#                    once it has taken the keys. Each moves
+#                    $TMP/hc-read-<t>.after-<send|wait|keys>.txt over
+#                    $TMP/hc-read-<t>.txt the same way, for the screen then.
+#                    Keys end first, with TERM, the process whose pid
+#                    $TMP/hc-keys-ends-<t> holds, when it is there, as a
+#                    send does with hc-send-ends-<t>, and fail, as hc
+#                    refusing them, with hc's reason, while $TMP/hc-keys-fails
+#                    exists. A send ends first, with TERM, the
 #                    process whose pid $TMP/hc-send-ends-<t> holds, when it
 #                    is there, as the agent exits on /exit and leaves what it
 #                    started running. When $TMP/hc-send-turn-<t> is there,
@@ -77,7 +86,7 @@ EOF
 # in hc-env.log (see in_claude_session), and the HC_TERMINAL_ID it sees on a
 # line of hc-callers.log (hc_callers).
 stub_core() {
-  { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'EOF'; } > "$TMP/bin/hc"
+  { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'EOF'; } | stand_in "$TMP/bin/hc"
 printf '%s\n' "$*" >> "$T/hc-calls.log"
 { printf '@@ %s\n' "${*:1:2}"; env; } >> "$T/hc-env.log"
 printf '%s %s\n' "${*:1:2}" "${HC_TERMINAL_ID:--}" >> "$T/hc-callers.log"
@@ -144,13 +153,23 @@ case $1 in
       cat "$T/hc-get-$2.json"
       exit 0
     fi ;;
-  send | wait)
+  read)
+    if [ "$#" = 2 ] && [ -f "$T/hc-read-$2.txt" ]; then
+      cat "$T/hc-read-$2.txt"
+      exit 0
+    fi ;;
+  send | wait | keys)
     if [ "$1" = send ] && [ -e "$T/hc-send-fails" ]; then
       echo '{"error":{"kind":"busy","message":"the terminal did not take the text"}}' >&2
       exit 1
     fi
-    [ "$1" != send ] || [ ! -f "$T/hc-send-ends-${2:-}" ] || kill "$(cat "$T/hc-send-ends-$2")" 2>/dev/null
+    if [ "$1" = keys ] && [ -e "$T/hc-keys-fails" ]; then
+      echo '{"error":{"kind":"busy","message":"the terminal did not take the keys"}}' >&2
+      exit 1
+    fi
+    [ ! -f "$T/hc-$1-ends-${2:-}" ] || [ "$1" = wait ] || kill "$(cat "$T/hc-$1-ends-$2")" 2>/dev/null
     [ ! -f "$T/hc-get-${2:-}.after-$1.json" ] || mv "$T/hc-get-$2.after-$1.json" "$T/hc-get-$2.json"
+    [ ! -f "$T/hc-read-${2:-}.after-$1.txt" ] || mv "$T/hc-read-$2.after-$1.txt" "$T/hc-read-$2.txt"
     if [ "$1" = send ] && [ -f "$T/hc-send-turn-${2:-}" ]; then
       printf 'go %s %s\n' "$(date +%s)" "$2" > "$(cat "$T/hc-send-turn-$2")"
     fi
@@ -167,15 +186,13 @@ esac
 echo '{"error":{"kind":"not_found","message":"no such terminal"}}' >&2
 exit 3
 EOF
-  chmod +x "$TMP/bin/hc"
 }
 
 # herdr-core slow to answer: the stand-in for hc that is in place, whichever
 # it is, waits $1 seconds, with the real sleep, before each answer.
 hc_waits() {
   mv "$TMP/bin/hc" "$TMP/bin/hc-quick"
-  printf '#!/usr/bin/env bash\n/bin/sleep %s\nexec %q "$@"\n' "$1" "$TMP/bin/hc-quick" > "$TMP/bin/hc"
-  chmod +x "$TMP/bin/hc"
+  printf '#!/usr/bin/env bash\n/bin/sleep %s\nexec %q "$@"\n' "$1" "$TMP/bin/hc-quick" | stand_in "$TMP/bin/hc"
 }
 
 # The arguments of the last `hc run` after its --: the command it runs. The
@@ -333,7 +350,7 @@ close_ends() {
 # answers `ls` with the tabs herdr_tabs wrote, exiting with $2 (0 when left
 # out).
 herdr_as() {
-  cat > "$TMP/bin/herdr-app" <<EOF
+  stand_in "$TMP/bin/herdr-app" <<EOF
 #!/usr/bin/env bash
 echo "\$*" >> "$TMP/herdr-calls.log"
 { printf '@@ %s\n' "\${*:1:2}"; env; } >> "$TMP/herdr-env.log"
@@ -341,5 +358,4 @@ if [ "\$1" = status ] && [ "$1" = running ]; then echo '  "layout": "test",'; fi
 if [ "\$1" = ls ]; then cat "$TMP/herdr-ls.json"; exit ${2:-0}; fi
 exit 0
 EOF
-  chmod +x "$TMP/bin/herdr-app"
 }

@@ -72,7 +72,12 @@
 # branch in; but one that a slice below has come
 # to change, the slice below or one further down, is stacked on the nearest
 # such slice's branch, by the same rebase, of its own commits, and its pull
-# request moved there, unless its pull request has merged (stack_adopt). A
+# request moved there, unless its pull request has merged (stack_adopt). So
+# is one on the branch of a slice further down than the slice below, onto the
+# branch of a nearer slice once that slice has come to change it, so that a
+# repo only ever moves up; its pull request, where it is in a stack on GitHub,
+# is taken off that stack once its branch is pushed there (stack_unlink),
+# while GitHub has it going into the branch it sits on. A
 # rebase that conflicts stops there, under
 # way, for whoever ran `task restack` to settle, and the stacks table holds
 # what it was rebasing onto and the lease (stack_hold): once it is settled,
@@ -111,7 +116,11 @@
 # gets a row of its own in the stacks table, on the default branch with no
 # slice below. Where GitHub refuses, as where stacks are not turned on for the
 # repo, a note under merges/ says why (stack_unstacked), and the pull request
-# goes into the slice below's branch as with no stack on GitHub. Once the pull
+# goes into the slice below's branch as with no stack on GitHub. GitHub stacks
+# one pull request on each, so a slice's pull request is held back from the
+# stack of the one below while a slice above it holds the place, to move off
+# it onto that slice's branch (stack_above_moving): it is linked once the
+# move has taken that stack apart. Once the pull
 # request below merges, GitHub rebases the branch of the one above onto the
 # default branch and moves its pull request there itself: the stack pass, and
 # `task restack`, take the branch as GitHub pushed it, and record it on the
@@ -1013,9 +1022,8 @@ stack_fields() {
       fi
       # One on the branch of a slice further down than the slice below,
       # which a nearer slice has come to change, is to move onto that
-      # slice's branch.
+      # slice's branch, off its stack on GitHub where it is in one.
       if [ "$slice" != "$below" ] && [ "$building" = 0 ] && [ -z "$onto" ] &&
-        [ -z "$(stack_linked "$name" "$card" "$repo" 2>/dev/null)" ] &&
         stack_adopt "$name" "$dir" "$below" "$repo" "$wt" "$sha" "$card" "$slice" >/dev/null; then
         coming=true
         continue
@@ -1026,13 +1034,14 @@ stack_fields() {
     done <<< "$rows"
     # What ocnus's watch last saw of the card's pull requests, as it writes
     # it for each card that waits on its merge (merges_saw): a time, then
-    # ready, open or conflict while one is open and none closed, or else
-    # closed, failed, merged or none, as for a card with no pull request.
+    # ready, open, conflict, failing or checking while one is open and none
+    # closed, or else closed, failed, behind, merged or none, as for a card
+    # with no pull request.
     at='' seen=''
     { read -r at seen _ < "$ENT_HOME/merges/$name/$card"; } 2>/dev/null || true
     can=false
     if [ "$unmerged" = 0 ] && [ "$ondefault" = 1 ] &&
-      case $seen in ready | open | conflict) true ;; *) false ;; esac &&
+      case $seen in ready | open | conflict | failing | checking) true ;; *) false ;; esac &&
       printf '%s\n' "$latest" | awk -F "$sep" -v c="$card" '$1 == c && $2 == "pr" && $3 == "needs-human" { found = 1 } END { exit !found }'; then
       can=true
     fi
@@ -1132,7 +1141,8 @@ STACK_TOOK=0
 # merge is not recorded, whether or not the slice below's is. A repo on the
 # branch of a slice further down than the slice below moves so onto the
 # branch of a nearer slice, once that slice has changed it, from the commit
-# recorded, unless it is in a stack on GitHub. Its own
+# recorded, off its stack on GitHub where it is in one, while GitHub has its
+# pull request going into the branch it sits on. Its own
 # commits, those after where it meets the default branch, or the slice
 # below's branch where it sits on that already, go onto the newest commit of
 # that branch; it is pushed with lease, but only once GitHub has the slice
@@ -1208,6 +1218,7 @@ stack_restack_run() {
   local wt default newbase tipref tip lease old files merged=0 rebased settled err state url list=()
   local link remote from followed mainsha rebuild=0 pending drop finished=0 stacked=0 fresh=()
   local building=0 adopting adopt defref mb slice rowslice rmerged newslice aslice closed rb without='' nearer hslice
+  local unlink
   STACK_SAID=() STACK_WHY='' STACK_HOW='' STACK_REPO='' STACK_TIP='' STACK_WAIT=() STACK_REBUILT=''
   if [ "$mode" = rebuild ]; then rebuild=1 mode=command; fi
   rows=$(stack_rows "$name" "$card") || rows=''
@@ -1490,10 +1501,18 @@ stack_restack_run() {
     # any move of its base, once GitHub has that branch where GitHub has the
     # card's, and while its pull request has not merged; till then it is
     # brought up to date on the branch it sits on. One in a stack on GitHub
-    # is left in it.
-    nearer=0
+    # moves only while GitHub has its pull request going into the branch it
+    # sits on (stack_pull_into): once the one below it in its stack has
+    # merged, GitHub moves it and rewrites its branch itself, which is taken
+    # as for any repo in a stack. It is taken off its stack once its branch
+    # is pushed onto the nearer slice's (unlink), so that a rebase that
+    # conflicts, or a push GitHub refuses, leaves the stack as it was, and is
+    # handled as one in no stack from then on: its pull request is moved into
+    # that branch, and the stack pass links it with the nearer slice's
+    # (stack_link).
+    nearer=0 unlink=0
     if [ "$adopting" = 0 ] && [ "$pending" = 0 ] && [ "$rebuild" = 0 ] && [ "$building" = 0 ] &&
-      [ -n "$slice" ] && [ "$slice" != "$below" ] && [ "$rmerged" = 0 ] && [ -z "$link" ] &&
+      [ -n "$slice" ] && [ "$slice" != "$below" ] && [ "$rmerged" = 0 ] &&
       { [ -z "$onto" ] || [ "$settled" = 1 ]; } &&
       adopt=$(stack_adopt "$name" "$dir" "$below" "$repo" "$wt" "$sha" "$card" "$slice"); then
       aslice=${adopt%% *} adopt=${adopt#* } nearer=1
@@ -1522,7 +1541,13 @@ stack_restack_run() {
             ;;
         esac
       fi
+      if [ "$nearer" = 1 ] && [ -n "$link" ] && ! stack_pull_into "$link" "$base"; then
+        [ "$mode" = watch ] ||
+          STACK_SAID+=("$repo: on $base, $slice's branch, though $aslice has changed it since, since $FORGE_NAME does not have its $FORGE_PULL, $link, going into $base, as once the one below it in its stack has merged, or could not be asked: it is left to its stack")
+        nearer=0
+      fi
       [ "$nearer" = 1 ] || adopt='' aslice=''
+      [ "$nearer" = 0 ] || [ -z "$link" ] || unlink=1
     fi
     newbase=$base newslice=$slice
     [ "$rmerged" = 0 ] || newbase=$default newslice=''
@@ -1573,6 +1598,11 @@ stack_restack_run() {
         return 1
       fi
       followed=1 lease=$remote
+      # A move off its stack onto a nearer slice waits for a later pass,
+      # which counts its own commits from the branch as taken.
+      if [ "$unlink" = 1 ]; then
+        unlink=0 adopt='' aslice='' newbase=$base newslice=$slice
+      fi
     fi
     # Once the slice below has merged, GitHub moves a pull request in a stack
     # into the default branch itself, rebased there: it is recorded there once
@@ -1715,6 +1745,16 @@ stack_restack_run() {
     elif [ "$settled" = 1 ] && ! stack_hold "$name" "$card" "$repo" '' ''; then
       STACK_WHY="$repo's $branch is on $newbase now, but that its rebase is settled could not be recorded in $STORE."
       return 1
+    fi
+    # A repo moving off its stack on GitHub onto a nearer slice's branch is
+    # taken off it once its branch is pushed there, and before its pull
+    # request is moved (stack_unlink), so that nothing before it that fails
+    # leaves the stack taken apart. When GitHub cannot be asked, or keeps it
+    # in the stack, it stays as recorded above, and the next try takes it
+    # off and moves it then, with no rebase or push.
+    if [ "$unlink" = 1 ]; then
+      stack_unlink "$name" "$card" "$repo" || return 1
+      link=''
     fi
     # A pull request moved onto the default branch moves there on GitHub too,
     # but for one in a stack on GitHub, which GitHub moves. So does that of a
@@ -2436,6 +2476,15 @@ stack_link() {
       fi
       continue
     fi
+    # A slice above this one whose pull request is in the stack of the one
+    # below, and is to move off it onto this card's branch, holds the place
+    # this one would take there, which GitHub gives one pull request alone:
+    # this one waits for it to move (stack_above_moving), so that GitHub
+    # never refuses it a place it is about to have.
+    if [ "$bstack" != - ] && stack_above_moving "$name" "$dir" "$card" "$repo" "$bstack"; then
+      say "$card in '$name': $url waits to be put in a stack on $FORGE_NAME until the $FORGE_PULL of a slice above it moves off the stack of $burl"
+      continue
+    fi
     if ! forge_stacks add "$scratch/stack" "$url" "$bn" "$bstack"; then
       if [ "$FORGE_STACK_REFUSED" = 1 ]; then
         stack_unstack "$name" "$card" "$repo" "$url" "$FORGE_NAME would not stack it on $burl: $FORGE_STACK_WHY" "$base" || true
@@ -2453,6 +2502,56 @@ stack_link() {
     say "$card in '$name': $url is in a stack on $FORGE_NAME now, on $burl"
   done <<< "$rows"
   rm -rf "$scratch"
+}
+
+# Whether the stack on GitHub of the number given, in a repo, holds the pull
+# request of another card that is to move off it onto the branch of the card
+# given (stack_moving_onto), as a slice above that card does once that card
+# has come to change the repo, while it sits on a slice further down. Its
+# pull request is taken off the stack as it moves (stack_restack), and only
+# then has the card's pull request a place in a stack on the one below
+# (stack_link).
+#   stack_above_moving <space> <the space's folder> <card> <repo> <the stack's number>
+stack_above_moving() {
+  local re='^[0-9]+$' other=''
+  [[ $5 =~ $re ]] && stack_has_links || return 1
+  while IFS= read -r other; do
+    [ -n "$other" ] || continue
+    ! stack_moving_onto "$1" "$2" "$other" "$4" "$3" || return 0
+  done < <(store "$STORE" "select card from github_stacks where space = $(sql_str "$1") and repo = $(sql_str "$4")
+    and stack = $5 and card <> $(sql_str "$3") order by card;" 2>/dev/null)
+  return 1
+}
+
+# Whether a card's repo, on the branch of a slice further down than its
+# slice below, is to move onto the branch of the slice given, a nearer slice
+# that has come to change it (stack_adopt, given the slice it sits on), as
+# stack_restack moves it: not while the card is being rebuilt, nor once the
+# slice it sits on has merged. One whose rebase there is left to settle
+# counts while the slice given is nearer than the one it sits on
+# (stack_further), as it may move there once settled.
+#   stack_moving_onto <space> <the space's folder> <card> <repo> <the slice>
+stack_moving_onto() {
+  local space=$1 dir=$2 card=$3 repo=$4 want=$5 sep=$'\x1f' rows='' tdir='' r='' below='' base='' sha='' onto='' slice=''
+  local wt='' found=''
+  rows=$(stack_rows "$space" "$card" 2>/dev/null) && [ -n "$rows" ] || return 1
+  tdir=$(task_folder "$dir" "$card" 2>/dev/null) || return 1
+  ! stack_rebuilds "$space" "$card" "$tdir" "$rows" || return 1
+  while IFS=$sep read -r r below base sha _ onto _ slice; do
+    [ "$r" = "$repo" ] || continue
+    wt=$tdir/$repo
+    [ -e "$wt/.git" ] && [ -n "$below" ] && [ "$base" != "$(stack_default "$wt")" ] || return 1
+    slice=${slice:-$below}
+    [ "$slice" != "$below" ] && [ "$slice" != "$want" ] && ! chain_merged "$space" "$slice" || return 1
+    if [ -n "$onto" ]; then
+      stack_further "$space" "$want" "$slice"
+      return
+    fi
+    found=$(stack_adopt "$space" "$dir" "$below" "$repo" "$wt" "$sha" "$card" "$slice") || return 1
+    [ "${found%% *}" = "$want" ]
+    return
+  done <<< "$rows"
+  return 1
 }
 
 # Record the pull request below one that stack_link put in a stack on GitHub,
@@ -2482,7 +2581,7 @@ stack_link_below() {
 # card's task is finished (merge_finish, in merges.sh): GitHub's own rebase of
 # the stack may have rewritten its branch after the worktree last took it,
 # and `task finish` removes only a worktree whose commits are all in the
-# default branch. The head is fetched from GitHub's ref for the pull request
+# default branch or in that head (finish_landed, in finish.sh). The head is fetched from GitHub's ref for the pull request
 # (forge_head_ref), or else from its branch. A worktree is moved to it only
 # when it has no changes, and holds no commit of its own that GitHub's head
 # lacks, as git cherry tells by what each commit changes: so nothing is lost.
@@ -2580,8 +2679,10 @@ stack_follow() {
     # the nearest such slice's branch (stack_adopt), counts as one whose base
     # moved, but while the card is being rebuilt, and so does one on the
     # branch of a slice further down than the slice below, once a nearer
-    # slice has come to change it (stack_adopt, given the slice it sits on).
-    # under is the slice whose branch moved, as the pass says it.
+    # slice has come to change it (stack_adopt, given the slice it sits on),
+    # whether or not its pull request is in a stack on GitHub, which it is
+    # taken off then (stack_restack). under is the slice whose branch moved,
+    # as the pass says it.
     moved=0 under='' building=0 cbelow=''
     ! stack_rebuilds "$space" "$card" "$tdir" "$rows" || building=1
     while IFS=$sep read -r repo below base sha at onto held slice; do
@@ -2597,8 +2698,7 @@ stack_follow() {
         continue
       fi
       slice=${slice:-$below}
-      if [ "$building" = 0 ] && [ "$slice" != "$below" ] && [ -z "$(stack_linked "$space" "$card" "$repo" 2>/dev/null)" ] &&
-        ! chain_merged "$space" "$slice" &&
+      if [ "$building" = 0 ] && [ "$slice" != "$below" ] && ! chain_merged "$space" "$slice" &&
         found=$(stack_adopt "$space" "$dir" "$below" "$repo" "$wt" "$sha" "$card" "$slice"); then
         [ "$moved" = 1 ] || under=${found%% *}
         moved=1
@@ -3029,9 +3129,9 @@ stack_base_for() {
 # after the commit it was recorded at, as once its pull request has merged
 # with a merge commit: a repo whose pull request merged is left as it is.
 # One merged by squash, which git cannot tell, stack_restack finds from the
-# forge. Its callers ask it only of a repo in no stack on GitHub, with no
-# rebase left to settle, of a card that is not being rebuilt
-# (stack_rebuilds).
+# forge. Its callers ask it of a repo on its default branch only while it is
+# in no stack on GitHub, and of any repo only with no rebase left to settle,
+# or one settled, of a card that is not being rebuilt (stack_rebuilds).
 #   stack_adopt <space> <the space's folder> <the slice below> <repo> <the card's worktree of it> <the commit recorded> [<card>] [<the slice it sits on>]
 stack_adopt() {
   local space=$1 dir=$2 below=$3 repo=$4 wt=$5 sha=$6 card=${7:-} on=${8:-} found='' branch='' ref=''

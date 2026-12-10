@@ -32,6 +32,13 @@ Each says what goes wrong, what to do instead, and the commit that paid for it, 
   `case_hold_tidies_its_folders_when_stopped_as_it_ends` in `test/asks.sh` forces that timing with a stand-in for `rm` that sends the hook a TERM.
   (afe5a2f)
 
+- **A top-level name that two files of `cli/lib` each set is one variable, which holds whichever was set last.**
+  Every file of `cli/lib/` is sourced into one shell, so a name one file sets, as it loads or in a function, is the same variable as that name in every other file.
+  `HANDOVER_GROUP` was the Handover label group in `cli/lib/linear.sh` and the list of the cards a handover takes together in `cli/lib/handover.sh`.
+  `task_handover` filled the list before it called `handover_label_off`, which then looked for the before build label in a group named for a card, found none, and left the label on in Linear with no note.
+  Before you add a top-level name, `git grep -nw` it in `cli/`, and give it a word that says what it is for in its own file, as `HANDOVER_LABEL_GROUP` in `cli/lib/linear.sh` does.
+  (97fbb5b)
+
 - **Bash 3.2 has no `declare -A`, `mapfile` or `${x,,}`, and stops on `"${arr[@]}"` of an empty array under `set -u`.**
   These are the bash 3.2 rules of `.claude/profiles/ocnus-reviewer.md`, the reviewer's profile.
   Code that uses them passes on bash 5 and fails on a Mac's `/bin/bash`.
@@ -112,7 +119,9 @@ Each says what goes wrong, what to do instead, and the commit that paid for it, 
   ocnus's watch on the merges left a merged card alone the same way, while it read the agent as working.
   Tell that the turn has ended from the turn hooks instead, as `close_doing` in `cli/lib/close.sh` does with `turn_over` from `cli/lib/turns.sh`, which reads the stop that Claude Code's Stop hook wrote after the card's latest hand-off.
   Read a card's tab with `card_seen` in `cli/lib/agents.sh`, which does so while the card waits on its agent's question or on the pull request below.
-  (eabaad5, 0635178)
+  `hc send`'s `started` is true then too, and while Claude Code's "Background work is running" exit dialog is up, so `task restart` read an agent that took `/exit` as the command as one that took it as a message, and started no fresh session.
+  Tell a turn begun on a send from a `go` its hooks wrote since it was sent, in place of the line the file held before, from the subagent hooks' turn file where there is one, as `close_went` and `close_prompts` in `cli/lib/close.sh` do, and answer that dialog only by its text on the screen, as `close_confirm_exit` there does.
+  (eabaad5, 0635178, d7027a0, c2c0fc2)
 
 - **hc takes a terminal's name of 32 characters at most.**
   `hc run --name` refuses a longer name, or one with other characters than a-z, 0-9, `-`, `_` and `.`, so a name built from a card's ID or a space's name works for a short one and fails for a long one, and what it was to start never starts.
@@ -121,6 +130,12 @@ Each says what goes wrong, what to do instead, and the commit that paid for it, 
   (ed79baf)
 
 ## Tests
+
+- **A date from `date -u`, given to a command that reads a local day, is a day that has not started yet for hours each night west of UTC.**
+  `task digest` and `task report` read a day in local time, so between midnight UTC and local midnight west of UTC, UTC's date is tomorrow there, and the command refuses it.
+  `case_pickup_of_a_slice_picks_up_the_whole_stack` gave `task digest` the date from `date -u`: it passed on CI's runner, whose clock is in UTC, and on a Mac in UTC−5 by day, and failed there each evening from 7pm, with "'2026-12-10' has not started yet".
+  Give such a command the local date, `date +%Y-%m-%d`, and have the case set a zone of its own, so that it runs the same at any hour: that case sets `TZ=ZZZ+24`, a day behind UTC, and reads the day again under `TZ=ZZZ-24`, a day ahead, as `noon_zone` in `test/usage.sh` sets a zone of its own.
+  (decbf9d)
 
 - **A line a stand-in logs in two writes lets another call's line in between them.**
   `{ printf '[%s]' "$@"; printf '\n'; } >> log` writes the arguments, then the newline, so when the code under test runs the stand-in from several processes at once, one call's arguments can land between another's and its newline.

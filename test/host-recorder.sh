@@ -35,7 +35,7 @@ case_host_off_stops_the_recorder_and_deletes_every_reading() {
     fail "could not store a share, a test run, a split and a wait on the model to start from: $(host_sql "$counts")"
   # The recorder is live until hc kill has stopped it, which takes one wait.
   printf '%s\n' '{"address":"t3","name":"ocnus-host","state":"live"}' > "$TMP/hc-get-ocnus-host.json"
-  printf '#!/usr/bin/env bash\necho "$*" >> "%s"\nrm -f "%s"\n' "$TMP/sleep-calls.log" "$TMP/hc-get-ocnus-host.json" > "$TMP/bin/sleep"
+  printf '#!/usr/bin/env bash\necho "$*" >> "%s"\nrm -f "%s"\n' "$TMP/sleep-calls.log" "$TMP/hc-get-ocnus-host.json" | stand_in "$TMP/bin/sleep"
   local out
   out=$("$E" host off 2>&1) || fail "host off exited non-zero: $out"
   [ "$(hc_calls | head -n 2 | tr '\n' '|')" = 'kill ocnus-host|get ocnus-host --json|' ] ||

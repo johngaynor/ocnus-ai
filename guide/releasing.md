@@ -23,10 +23,11 @@ git push --follow-tags
 gh release create vX.Y.Z --generate-notes
 ```
 
-The version commit has no pull request and no `tests` check, so the `npm test` above is the only test run of what it releases.
+The version commit has no pull request, so the `npm test` above is the first test run of what it releases.
+Its push to `main` runs the whole suite on it again on GitHub, in the `Publish to npm` workflow's run for that push, which gives the commit its `tests` check.
 `git push --follow-tags` pushes the version commit straight to `main`, which the ruleset on `main` refuses to anyone but the admin.
 The admin's push gets past it as a bypass, and git prints "Bypassed rule violations" for it (see [Pull request checks](pull-request-checks.md)).
-Publishing the GitHub release starts the `Publish to npm` workflow, which checks the tag against `package.json` and publishes.
+Publishing the GitHub release starts the `Publish to npm` workflow, which runs no tests of its own: its `release` job waits for the suite to pass in the push run of the commit the tag names, then checks the tag against `package.json` and publishes.
 The push starts a run of its own, for a merge build, so name the release's run when you watch it:
 
 ```sh
@@ -45,7 +46,7 @@ The workflow signs in to npm by [trusted publishing](https://docs.npmjs.com/trus
 
 ## Merge builds
 
-Every push to `main` starts the same workflow, which publishes a merge build under the npm tag `next`.
+Every push to `main` starts the same workflow, which runs the whole suite on the push's commit and, once it has passed, publishes a merge build under the npm tag `next`.
 Its number is `X.Y.(Z+1)-next.N`, as in `0.4.1-next.3`: `X.Y.Z` is the version in `package.json`, and `N` is the number of commits since the tag `vX.Y.Z`.
 `.github/scripts/merge-build-version.sh` works it out in the workflow, and nothing is committed.
 The commit `npm version` makes is a push too, so a release also publishes `X.Y.(Z+1)-next.0`.
@@ -66,10 +67,13 @@ To try one once, without changing the channel, run `ocnus update --next`.
 In `publish.yml`, the merge build's `npm publish` must keep `--tag next`.
 Without a tag npm refuses it, since a prerelease needs one; under `latest` it would reach every machine installed through npm on the `release` channel.
 `test/release.sh` pins the workflow's lines that decide what is published, when and under which tag, so an edit to them fails the tests until the tests change too.
-The workflow runs no tests of its own: what a pull request lands on `main` has passed its `tests` check on a branch up to date with `main`, as [Pull request checks](pull-request-checks.md) says.
-A commit the admin pushes straight to `main`, past the ruleset, such as a release's version commit, is published untested, so the `npm test` before `npm version` is the only test it gets.
+A push's run first runs the whole suite on its commit, in the same `shard` jobs and `tests` job as a pull request's check (see [Pull request checks](pull-request-checks.md)), since a commit the admin pushes straight to `main`, past the ruleset, such as a release's version commit, has passed no pull request's check.
+The `publish` job needs `tests`, so when the suite fails GitHub skips `publish`, and the run shows it skipped under a failing `tests`: no merge build is published from that commit.
+A release's run runs no tests, since its tag names the version commit, which the run for its push has tested already.
+Its `release` job first waits, up to two hours, for that push run's `tests` job to end, with `.github/scripts/push-run-tested.sh`, and fails without publishing, saying the release is held, unless `tests` passed there.
+A release held this way is published once its run passes: re-run the push run's failed jobs when a case failed by chance, then the release's run, or fix `main` and release the next patch version.
 
-Runs wait their turn, so every push gets a merge build of its own.
+Runs wait their turn, tests and all, so a later push never cancels the run of an earlier one, and every push whose suite passes gets a merge build of its own.
 A merge build is never published over a newer one: when `next` is already on a merge build that contains the run's commit, the run fails without publishing (`.github/scripts/next-moves-forward.sh`).
 That is what re-running an old run does, so re-run a failed merge build only when it is for the newest commit on `main`; otherwise the next push publishes.
 A push whose `package.json` version has no tag also fails without publishing; that is what happens when a release commit is pushed without `--follow-tags`.

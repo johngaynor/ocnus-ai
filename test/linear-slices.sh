@@ -9,28 +9,6 @@
 
 # --- where a card sits among slices: linear place ---------------------------
 
-# Linear's answer when asked where card ABC-122 sits, for linear place: the
-# card, with no sub-issues of its own, and the card it was sliced from,
-# ABC-100 Orders, with its three sub-issues, each with its title, its status
-# and when it was made. Linear lists them in none of the orders their IDs,
-# their titles or when each was made give, and ABC-122 was made second. $1,
-# a jq filter, changes the card before it is sent.
-place_answer() {
-  jq -cn '
-    {identifier: "ABC-122",
-     parent: {identifier: "ABC-100", title: "Orders",
-       children: {nodes: [
-         {identifier: "ABC-124", title: "Order notes", createdAt: "2024-03-01T08:00:00.000Z",
-          state: {name: "Todo", type: "unstarted"}},
-         {identifier: "ABC-130", title: "Order list", createdAt: "2024-02-29T23:59:59.000Z",
-          state: {name: "Done", type: "completed"}},
-         {identifier: "ABC-122", title: "Export orders as CSV", createdAt: "2024-03-01T07:59:59.500Z",
-          state: {name: "In Progress", type: "started"}}],
-         pageInfo: {hasNextPage: false}}},
-     children: {nodes: [], pageInfo: {hasNextPage: false}}}
-    | '"${1:-.}"'
-    | {data: {issues: {nodes: [.]}}}'
-}
 # ABC-122's own sub-issues, for a slice that has slices of its own: two,
 # which Linear lists newest first.
 PLACE_OWN='.children.nodes = [
@@ -169,29 +147,6 @@ case_linear_place_says_when_linear_has_more_than_it_read() {
     fail "did not ask for 50 sub-issues of the card and of its parent: $(sent_body 1 | jq -r '.query')"
 }
 
-case_linear_place_refuses_a_card_linear_does_not_have() {
-  saved_key; stub_linear; linear_answers "$NO_CARD"
-  out=$("$E" linear place ABC-999 2>&1) && fail "exited zero for a card Linear does not have"
-  case $out in *"Linear has no card ABC-999"*) ;; *) fail "did not say Linear has no such card: $out" ;; esac
-}
-
-# An answer that is not in a form ocnus knows is not one it lists, and nor is
-# one whose parent's sub-issues do not hold the card, which no answer from
-# Linear is.
-case_linear_place_refuses_an_answer_it_cannot_read() {
-  local answer
-  saved_key; stub_linear
-  for answer in '{"data":{"issues":null}}' "$(place_answer '.parent.children.nodes = null')" \
-      "$(place_answer '.parent.children.nodes[0].state = null')" "$(place_answer 'del(.parent.children.nodes[1].createdAt)')" \
-      "$(place_answer '.parent.title = 7')" "$(place_answer '.children = null')" \
-      "$(place_answer '.parent.children.nodes |= map(select(.identifier != "ABC-122"))')"; do
-    fresh_answers "$answer"
-    out=$("$E" linear place ABC-122 2>"$TMP/err") && fail "exited zero on the answer: $answer"
-    [ -z "$out" ] || fail "printed on the answer $answer: $out"
-    grep -q 'not one ocnus can read' "$TMP/err" || fail "did not say the answer cannot be read: $(cat "$TMP/err")"
-  done
-}
-
 case_linear_place_refuses_what_is_not_a_place() {
   saved_key; stub_linear; linear_answers "$(place_answer)"
   "$E" linear place >/dev/null 2>&1 && fail "accepted no card"
@@ -199,25 +154,6 @@ case_linear_place_refuses_what_is_not_a_place() {
   "$E" linear place ABC-122 --yaml >/dev/null 2>&1 && fail "accepted --yaml"
   "$E" linear place ABC-122 --json extra >/dev/null 2>&1 && fail "accepted a third word"
   [ "$(curl_count)" = 0 ] || fail "asked Linear before refusing: $(curl_calls)"
-}
-
-# The opened agent shows what these say in the list's place, so that a slice
-# never looks like a card with no parent: each exits non-zero, with nothing
-# on stdout and why on stderr.
-case_linear_place_without_a_key_says_how_to_save_one() {
-  stub_linear; linear_answers "$(place_answer)"
-  out=$("$E" linear place ABC-122 --json 2>"$TMP/err") && fail "exited zero with no key saved"
-  [ -z "$out" ] || fail "printed on stdout: $out"
-  case $(cat "$TMP/err") in *"no Linear key is saved"*"ocnus linear key"*) ;; *) fail "did not say how to save a key: $(cat "$TMP/err")" ;; esac
-  [ "$(curl_count)" = 0 ] || fail "asked Linear with no key: $(curl_calls)"
-}
-
-case_linear_place_with_a_rejected_key_says_so() {
-  saved_key; stub_linear; linear_answers "$REJECTED"; linear_status 401
-  out=$("$E" linear place ABC-122 --json 2>"$TMP/err") && fail "exited zero with a rejected key"
-  [ -z "$out" ] || fail "printed on stdout: $out"
-  case $(cat "$TMP/err") in *"Linear rejected the key"*) ;; *) fail "did not say Linear rejected the key: $(cat "$TMP/err")" ;; esac
-  case $(cat "$TMP/err") in *"$KEY"*) fail "printed the key: $(cat "$TMP/err")" ;; esac
 }
 
 case_linear_place_says_when_linear_is_out_of_reach() {

@@ -44,14 +44,18 @@
 # A run can be one shard of the cases, so that several machines, such as the
 # jobs of the pull request check (.github/workflows/tests.yml), each run a
 # part of them side by side. OCNUS_TEST_SHARD=<i>/<n> runs the i-th of n
-# shards: of the cases the run would run, numbered in its order, those whose
-# number is i, i+n, i+2n and so on. So the n shards together run each case
-# once, a large area's cases go to every shard, and a new area or case needs
-# no change to how the shards are cut. A shard counts and shows only its own
-# cases. The run refuses a value that names no shard, i and n whole numbers
-# with i from 1 to n, before any case runs, with exit 2, as it refuses a bad
-# OCNUS_TEST_JOBS. Each case's setup unsets the setting, so that no run a
-# case starts is a shard.
+# shards of the cases the run would run, which are split among the shards by
+# how long each case takes, from the times in test/case-times, so that each
+# shard has about the same work. A case with no time there, such as a new
+# one, weighs the median, and with no times at all every case weighs the
+# same, so the cases are dealt out to the shards in turn, in the run's order,
+# as cards are. So the n shards together run each case once, and a new area
+# or case needs no change to how the shards are cut. scripts/refresh-case-times
+# brings the times up to date from a run. A shard counts and shows only its
+# own cases, in the run's order. The run refuses a value that names no shard,
+# i and n whole numbers with i from 1 to n, before any case runs, with exit
+# 2, as it refuses a bad OCNUS_TEST_JOBS. Each case's setup unsets the
+# setting, so that no run a case starts is a shard.
 #
 # The test runs going on a machine share its
 # processors: together they run one case per processor. A run alone runs one
@@ -120,7 +124,12 @@
 # process has gone and none of whose cases is going, and touches nothing else
 # in TMPDIR.
 #
-# The run's folder also holds shared, the run's one copy of the CLI, the
+# The run's folder also holds programs, the run's one copy of each stand-in
+# program its cases write, read-only, which stand_in in helpers/programs.sh
+# links each case's to, so that macOS checks each once a run rather than once
+# a case (test/TIMES.md).
+#
+# And it holds shared, the run's one copy of the CLI, the
 # skills, prompts, agents and the other read-only trees, which setup links
 # into each case's folder rather than copying them there, and shared.sum, the
 # checksum of all in it. The first case to reach setup makes them. A case
@@ -461,7 +470,8 @@ sweep
 
 # This run's folder, which holds all that it and its cases make: going, while
 # the run goes, workers/, where each worker notes itself while it runs a
-# case, and OUT, where each case's output waits until it is its turn to be
+# case, programs/, the run's one copy of each stand-in program its cases
+# write, and OUT, where each case's output waits until it is its turn to be
 # shown. The run removes its folder as it exits, unless a case of its own is
 # still going, whose worker then removes it, the last of them.
 RUN_DIR=$(mktemp -d "$BASE/ocnus-test-run.$$.XXXXXX" 2>/dev/null) && [ -d "$RUN_DIR" ] || {
@@ -479,7 +489,7 @@ finish() {
   cases_going "$RUN_DIR" || remove_run_folder "$RUN_DIR"
 }
 trap finish EXIT
-{ : > "$RUN_DIR/going" && mkdir "$RUN_DIR/workers" "$OUT"; } || exit 1
+{ : > "$RUN_DIR/going" && mkdir "$RUN_DIR/workers" "$RUN_DIR/programs" "$OUT"; } || exit 1
 export OCNUS_TEST_RUN_DIR=$RUN_DIR
 # Stopped with Ctrl-C, say which case the run was waiting for, and how many
 # cases had passed and failed before it, since nothing else shows how far it got.
@@ -543,15 +553,65 @@ awk -v areas="$*" -v known="$OUT/known" -v functions="$OUT/functions/" '
   }' "${files[@]}" "$HERE"/*.sh "$HERE"/*/*.sh > "$OUT/cases" || exit 1
 # The list is one case per line: its number, its area, its name. The areas
 # go in the order named, and each area's cases in the order of their names.
-# A shard keeps the cases whose number is its own, of those numbers: SHARD,
-# SHARD + SHARDS, and so on.
+# With more than one shard, the cases are split among the shards by how long
+# each takes, so that every shard has about the same work. Each case weighs
+# its time in test/case-times, a line for each case, <wall seconds> <area>
+# <case>, in whole milliseconds, which scripts/refresh-case-times rewrites
+# from a run's times. A case with no line there, such as a new one, weighs
+# the median of the times of the run's cases that have one, and a line for a
+# case the run does not have, or whose time is not a number, counts for
+# nothing. The cases go slowest first, those that weigh the same in the
+# order of their numbers, and each goes to the shard with the least time so
+# far, the lowest of those that tie. So every shard works out the same split
+# from the same commit and the same areas, each case lands in exactly one
+# shard, and no two shards' totals differ by more than the longest case.
+# With no list, every case weighs the same, so the cases are dealt out to
+# the shards in turn, in the order of their numbers. A shard keeps its own cases in the order
+# of their numbers. Of more shards than cases, only the first shards, one
+# for each case, can be given one, so the others are not weighed at all.
 LC_ALL=C sort -k1,1n -k3,3 -o "$OUT/cases" "$OUT/cases"
-n=0
-while read -r _ area c; do
-  n=$((n + 1))
-  [ $(((n - 1) % SHARDS)) = $((SHARD - 1)) ] || continue
-  echo "$n $area $c"
-done < "$OUT/cases" > "$OUT/list"
+if [ "$SHARDS" = 1 ]; then
+  awk '{ print NR, $2, $3 }' "$OUT/cases" > "$OUT/list"
+else
+  used=$(($(wc -l < "$OUT/cases")))
+  [ "$SHARDS" -ge "$used" ] || used=$SHARDS
+  awk -v times="$HERE/case-times" '
+    BEGIN {
+      while ((getline line < times) > 0) {
+        if (split(line, f, " ") == 3 && f[1] ~ /^[0-9]+(\.[0-9]+)?$/) stored[f[2] " " f[3]] = int(f[1] * 1000 + 0.5)
+      }
+    }
+    {
+      n++
+      area[n] = $2; name[n] = $3
+      if (($2 " " $3) in stored) { ms[n] = stored[$2 " " $3]; known[++k] = ms[n] }
+    }
+    END {
+      # The median of the known times, the lower of the middle two when
+      # there is an even number of them, by an insertion sort: a run has a
+      # thousand cases or so.
+      for (i = 2; i <= k; i++) {
+        v = known[i]
+        for (j = i - 1; j >= 1 && known[j] > v; j--) known[j + 1] = known[j]
+        known[j + 1] = v
+      }
+      median = k ? known[int((k + 1) / 2)] : 1
+      for (i = 1; i <= n; i++) {
+        w = i in ms ? ms[i] : median
+        print w, i, area[i], name[i]
+      }
+    }' "$OUT/cases" |
+    LC_ALL=C sort -k1,1nr -k2,2n |
+    awk -v shard="$SHARD" -v shards="$used" '
+      BEGIN { for (s = 1; s <= shards; s++) load[s] = 0 }
+      {
+        best = 1
+        for (s = 2; s <= shards; s++) if (load[s] < load[best]) best = s
+        load[best] += $1
+        if (best == shard) print $2, $3, $4
+      }' |
+    LC_ALL=C sort -k1,1n > "$OUT/list"
+fi
 
 # This run's entry in the pool, numbered after every run in it. A run that
 # waits its turn is a wait entry until its turn comes, and a run on the fast

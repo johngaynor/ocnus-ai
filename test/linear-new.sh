@@ -9,12 +9,6 @@
 
 # --- making a card: linear new ----------------------------------------------
 
-# A card the Brainstorm chat makes, its title and its description.
-NEW_TITLE='Export orders as CSV'
-NEW_BODY='Staff can download the orders they see as a CSV file.
-
-They work on them in a spreadsheet.'
-
 # A team's statuses, out of order as Linear may give them: two of the backlog
 # kind, Icebox after Backlog in the team's order, and others.
 NEW_STATES='[
@@ -163,7 +157,7 @@ case_linear_new_without_a_team_says_how_to_set_it() {
   out=$(printf '%s\n' "$NEW_BODY" | "$E" linear new demo "$NEW_TITLE" 2>&1) && fail "made a card in a space with no team: $out"
   case $out in *"ocnus space team demo "*) ;; *) fail "did not say how to set the team: $out" ;; esac
   [ "$(curl_count)" = 0 ] || fail "asked Linear with no team: $(curl_calls)"
-  "$E" space team demo ABC >/dev/null
+  space_team_made demo ABC
   linear_answers '{"data":{"teams":{"nodes":[]}}}'
   out=$(printf '%s\n' "$NEW_BODY" | "$E" linear new demo "$NEW_TITLE" 2>&1) && fail "made a card in a team Linear does not have: $out"
   case $out in *'Linear has no team with the key ABC'*) ;; *) fail "did not say Linear has no such team: $out" ;; esac
@@ -203,14 +197,6 @@ case_linear_new_when_linear_is_out_of_reach_says_so() {
   linear_status_at 2 400
   out=$(printf '%s\n' "$NEW_BODY" | "$E" linear new demo "$NEW_TITLE" 2>&1) && fail "exited zero when Linear refused the card"
   case $out in *'Linear answered with an error: Invalid scope: `write` required'*) ;; *) fail "did not say what Linear said: $out" ;; esac
-}
-
-# With no key saved it says how to save one, and asks Linear nothing.
-case_linear_new_without_a_key_says_how_to_save_one() {
-  listed_demo; rm "$(env_file)"
-  out=$(printf '%s\n' "$NEW_BODY" | "$E" linear new demo "$NEW_TITLE" 2>&1) && fail "exited zero with no key saved"
-  case $out in *"ocnus linear key"*) ;; *) fail "did not say how to save a key: $out" ;; esac
-  [ "$(curl_count)" = 0 ] || fail "asked Linear with no key: $(curl_calls)"
 }
 
 # A title, as one argument with something in it, and a description on

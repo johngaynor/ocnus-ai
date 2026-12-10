@@ -263,11 +263,74 @@ case_space_new_trusts_the_real_path() {
   no_trust_litter
 }
 
+# --- the space a case is given ------------------------------------------------
+
+# The cases' own spaces are made by space_made, space_repo_made and
+# space_team_made (test/helpers/space.sh), not by starting the CLI. Each way
+# makes the space demo in a home of its own: with no repo and no Claude Code
+# state file, then with a repo given to space new, a repo in the home and
+# one outside it added after, three team keys of which two are one, and a
+# state file. Both homes then hold the same files, with the same modes and
+# the same contents, and the same links to the same targets, with each
+# home's paths swapped for a word.
+case_space_made_matches_the_commands() {
+  local row way home out real=$HOME
+  for row in bare repos; do
+    for way in commands helpers; do
+      home=$TMP/$row-$way out=$TMP/$row-$way-out
+      mkdir -p "$home/Dev/api/.git" "$home/Dev/web/.git" "$out/lib/.git"
+      export HOME=$home
+      if [ "$row" = bare ]; then
+        if [ "$way" = commands ]; then
+          "$E" space new demo >/dev/null || fail "space new exited non-zero"
+        else
+          space_made demo
+        fi
+      else
+        echo '{"projects":{"/elsewhere":{"hasTrustDialogAccepted":true}}}' > "$home/.claude.json"
+        if [ "$way" = commands ]; then
+          "$E" space new demo "$home/Dev/api" >/dev/null || fail "space new with a repo exited non-zero"
+          "$E" space add demo "$home/Dev/web" >/dev/null || fail "space add exited non-zero"
+          "$E" space add demo "$out/lib" >/dev/null || fail "space add of a repo outside the home exited non-zero"
+          "$E" space team demo abc Def ABC >/dev/null || fail "space team exited non-zero"
+        else
+          space_made demo "$home/Dev/api"
+          space_repo_made demo "$home/Dev/web" "$out/lib"
+          space_team_made demo abc Def ABC
+        fi
+      fi
+      space_listing "$home" "$out" > "$TMP/$row-$way.list"
+    done
+    export HOME=$real
+    [ -s "$TMP/$row-commands.list" ] || fail "with $row, the commands' space listed nothing"
+    cmp -s "$TMP/$row-commands.list" "$TMP/$row-helpers.list" ||
+      fail "with $row, the helpers made another space than the commands:"$'\n'"$(diff "$TMP/$row-commands.list" "$TMP/$row-helpers.list")"
+  done
+  grep -q '^teams ' "$TMP/repos-commands.list" || fail "the commands' space has no teams file: $(cat "$TMP/repos-commands.list")"
+  grep -qF 'HOME/.config/ocnus/spaces/demo' "$TMP/repos-commands.list" || fail "the commands' space was not trusted: $(cat "$TMP/repos-commands.list")"
+}
+# Each path in the space demo in the home $1, as the line of its kind: a
+# folder, a link and its target, or a file and its mode, then its text; then
+# Claude Code's state file, with its mode, its keys sorted, or none. The home
+# reads HOME, and the folder $2, for a repo outside it, OUT.
+space_listing() {
+  local f state=$1/.claude.json
+  {
+    (cd "$1/.config/ocnus/spaces/demo" && find . | LC_ALL=C sort | while IFS= read -r f; do
+      if [ -L "$f" ]; then printf '%s -> %s\n' "${f#./}" "$(readlink "$f")"
+      elif [ -d "$f" ]; then printf '%s/\n' "${f#./}"
+      else printf '%s %s\n' "${f#./}" "$(ls -l "$f" | cut -c1-10)"; cat "$f"
+      fi
+    done)
+    if [ -e "$state" ]; then printf 'state %s\n' "$(ls -l "$state" | cut -c1-10)"; jq -S . "$state"; else echo 'no state'; fi
+  } | OUT=$2 HOMEDIR=$1 perl -pe 's/\Q$ENV{OUT}\E/OUT/g; s/\Q$ENV{HOMEDIR}\E/HOME/g'
+}
+
 case_space_ls_lists() {
   out=$("$E" space ls) || fail "ls exited non-zero with no spaces"
   case $out in *"No spaces yet"*) ;; *) fail "no hint when empty: $out" ;; esac
   make_repo "$HOME/code/api"
-  "$E" space new demo >/dev/null; "$E" space add demo "$HOME/code/api" >/dev/null
+  space_made demo; space_repo_made demo "$HOME/code/api"
   out=$("$E" space ls)
   case $out in *demo*"$HOME/code/api"*) ;; *) fail "ls did not list the space and repo: $out" ;; esac
 }
@@ -280,11 +343,11 @@ case_space_ls_json_lists() {
   dash=$(printf ',"dashboard":{"folder":"%s/.config/ocnus/dashboard"}' "$HOME")
   [ "$out" = "{\"spaces\":[]$dash}" ] || fail "empty listing is: $out"
   make_repo "$HOME/code/api"; make_repo "$HOME/code/we\"b"; make_repo "$HOME/code/back\\slash"
-  "$E" space new demo >/dev/null
-  "$E" space add demo "$HOME/code/api" >/dev/null
-  "$E" space add demo "$HOME/code/we\"b" >/dev/null
-  "$E" space add demo "$HOME/code/back\\slash" >/dev/null
-  "$E" space new alpha >/dev/null
+  space_made demo
+  space_repo_made demo "$HOME/code/api"
+  space_repo_made demo "$HOME/code/we\"b"
+  space_repo_made demo "$HOME/code/back\\slash"
+  space_made alpha
   rm "$P/alpha/repos"
   out=$("$E" space ls --json) || fail "ls --json exited non-zero"
   want=$(printf '{"spaces":[{"name":"alpha","folder":"%s/alpha","repos":[]},{"name":"demo","folder":"%s/demo","repos":["%s/code/api","%s/code/we\\"b","%s/code/back\\\\slash"]}]%s}' "$P" "$P" "$HOME" "$HOME" "$HOME" "$dash")
@@ -296,7 +359,7 @@ case_space_ls_json_lists() {
 # and paths that need no escaping must not each start helper programs.
 case_space_ls_json_starts_no_helpers_for_plain_paths() {
   make_repo "$HOME/code/api"
-  "$E" space new demo >/dev/null; "$E" space add demo "$HOME/code/api" >/dev/null
+  space_made demo; space_repo_made demo "$HOME/code/api"
   printf '#!/bin/sh\necho x >> "%s"\nexec /usr/bin/awk "$@"\n' "$TMP/awk-calls.log" > "$TMP/bin/awk"
   chmod +x "$TMP/bin/awk"
   out=$("$E" space ls --json) || fail "ls --json exited non-zero"
@@ -347,9 +410,9 @@ case_a_repo_can_be_in_two_spaces() {
 
 case_stale_link_removed_real_file_kept() {
   make_repo "$HOME/code/api"; make_repo "$HOME/code/web"
-  "$E" space new demo >/dev/null
-  "$E" space add demo "$HOME/code/api" >/dev/null
-  "$E" space add demo "$HOME/code/web" >/dev/null
+  space_made demo
+  space_repo_made demo "$HOME/code/api"
+  space_repo_made demo "$HOME/code/web"
   echo '~/code/web' > "$P/demo/repos"
   echo mine > "$P/demo/links/notes.txt"
   rm "$P/demo/links/web"; mkdir "$P/demo/links/web"
@@ -364,14 +427,14 @@ case_stale_link_removed_real_file_kept() {
 case_space_open_makes_space() {
   stub_core
   make_repo "$HOME/code/api"
-  "$E" space new demo >/dev/null; "$E" space add demo "$HOME/code/api" >/dev/null
+  space_made demo; space_repo_made demo "$HOME/code/api"
   "$E" space open demo >/dev/null || fail "open exited non-zero"
   grep -qF "do space.new {\"name\":\"demo\",\"folder\":\"$P/demo\"}" "$TMP/herdr-calls.log" || fail "did not make the space: $(cat "$TMP/herdr-calls.log")"
 }
 
 case_space_open_selects_existing() {
   stub_core
-  "$E" space new demo >/dev/null
+  space_made demo
   cat > "$TMP/herdr-ls.json" <<EOF
 {
   "spaces": [
@@ -409,7 +472,7 @@ EOF
 # A closed space is still listed under "recent"; it must not be mistaken for an open one.
 case_space_open_ignores_closed_spaces() {
   stub_core
-  "$E" space new demo >/dev/null
+  space_made demo
   cat > "$TMP/herdr-ls.json" <<EOF
 {
   "spaces": [
@@ -440,7 +503,7 @@ EOF
 # space holding another ocnus space's terminal is passed over.
 case_space_open_finds_the_space_by_its_terminals() {
   stub_core
-  "$E" space new demo >/dev/null
+  space_made demo
   jq -n --arg wt "$P/demo/tasks/abc-122-fix-it/api" --arg else "$HOME/somewhere/else" '{
     spaces: [
       {id: "spcothers", name: "other", folder: $else, tabs: [{id: "tb1", name: "1", terminals: [{terminal: "t4"}]}]},
@@ -468,7 +531,7 @@ case_space_open_finds_the_space_by_its_terminals() {
 case_space_open_needs_the_app() {
   stub_core
   make_repo "$HOME/code/api"
-  "$E" space new demo >/dev/null; "$E" space add demo "$HOME/code/api" >/dev/null
+  space_made demo; space_repo_made demo "$HOME/code/api"
   rm "$P/demo/CLAUDE.md" "$P/demo/AGENTS.md" "$P/demo/links/api"
   touch "$TMP/herdr-closed"
   rm -f "$TMP/herdr-calls.log"
@@ -484,7 +547,7 @@ case_space_open_needs_the_app() {
 case_space_open_warns_missing_repo() {
   stub_core
   make_repo "$HOME/code/api"
-  "$E" space new demo >/dev/null; "$E" space add demo "$HOME/code/api" >/dev/null
+  space_made demo; space_repo_made demo "$HOME/code/api"
   rm -rf "$HOME/code/api"
   out=$("$E" space open demo) || fail "open exited non-zero with a missing repo"
   case $out in *"missing or is not a git repo"*) ;; *) fail "no warning: $out" ;; esac
@@ -507,7 +570,7 @@ case_space_open_unknown_space() {
 case_dashboard_makes_its_space() {
   stub_core
   claude_state
-  "$E" space new demo >/dev/null
+  space_made demo
   local dir=$HOME/.config/ocnus/dashboard
   out=$("$E" dashboard 2>&1) || fail "dashboard exited non-zero: $out"
   [ -d "$dir" ] || fail "did not make $dir"
@@ -613,7 +676,7 @@ case_status_reports_space_problems() {
   stub_core
   "$E" install >/dev/null
   make_repo "$HOME/code/api"
-  "$E" space new demo >/dev/null; "$E" space add demo "$HOME/code/api" >/dev/null
+  space_made demo; space_repo_made demo "$HOME/code/api"
   out=$("$E" status) && fail "status exited zero with an unfinished doc"
   case $out in *"still the template"*) ;; *) fail "did not report the template doc: $out" ;; esac
   echo "# demo" > "$P/demo/SPACE.md"
@@ -638,11 +701,11 @@ status_demo() {
   local r
   stub_core
   "$E" install >/dev/null
-  "$E" space new demo >/dev/null
+  space_made demo
   echo "# demo" > "$P/demo/SPACE.md"
   for r in "$@"; do
     make_repo "$HOME/Dev/$r"
-    "$E" space add demo "$HOME/Dev/$r" >/dev/null
+    space_repo_made demo "$HOME/Dev/$r"
   done
 }
 
@@ -912,7 +975,7 @@ case_help_lists_space_commands() {
 case_project_is_not_a_command() {
   local before sub code
   make_repo "$HOME/code/api"
-  "$E" space new demo >/dev/null || fail "space new exited non-zero"
+  space_made demo
   rm -f "$TMP/herdr-calls.log"
   before=$(machine_snapshot)
   for sub in "new other" "add demo $HOME/code/api" "open demo" "ls" "ls --json" "team demo ABC" "team demo" ""; do

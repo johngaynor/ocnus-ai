@@ -126,13 +126,6 @@ case_task_ls_fetches_every_page() {
   esac
 }
 
-case_task_ls_without_a_key_says_how_to_save_one() {
-  listed_demo; rm "$(env_file)"
-  out=$("$E" task ls demo 2>&1) && fail "exited zero with no key saved"
-  case $out in *"ocnus linear key"*) ;; *) fail "did not say how to save a key: $out" ;; esac
-  [ "$(curl_count)" = 0 ] || fail "asked Linear with no key: $(curl_calls)"
-}
-
 # Linear also answers 400 to a key it does not know, and marks the error.
 case_task_ls_knows_a_rejected_key_by_its_error() {
   listed_demo; linear_answers "$REJECTED"; linear_status 400
@@ -165,13 +158,6 @@ case_task_ls_says_what_linear_said_was_wrong() {
   listed_demo; linear_answers '{"errors":[{"message":"Query too complex","extensions":{"type":"invalid input"}}]}'
   out=$("$E" task ls demo 2>&1) && fail "exited zero for an error from Linear"
   case $out in *"Query too complex"*) ;; *) fail "did not pass on what Linear said: $out" ;; esac
-}
-
-# A program reading --json must get JSON or nothing.
-case_task_ls_json_prints_nothing_when_it_fails() {
-  listed_demo; rm "$(env_file)"
-  out=$("$E" task ls demo --json 2>/dev/null) && fail "exited zero with no key saved"
-  [ -z "$out" ] || fail "printed on stdout: $out"
 }
 
 case_task_ls_unknown_space() {
@@ -911,7 +897,7 @@ case_task_ls_json_holds_the_card_task_start_holds() {
   answer=$(blocked_card_answer ABC-122 'Insert task here' feat Todo '{"ABC-121":"In Progress","ABC-120":"Done"}' \
     ABC-100 '{"ABC-90":"Canceled","ABC-91":"Done"}')
   card_asked "$answer"
-  "$E" space team demo ABC >/dev/null
+  space_team_made demo ABC
   "$E" task start demo ABC-122 >/dev/null 2>"$TMP/err" && fail "task start started a card that is blocked"
   grep -q 'ABC-122 is held' "$TMP/err" || fail "task start did not hold the card: $(cat "$TMP/err")"
   named=$(sed -n 's/^  blocker   \([A-Z]*-[0-9]*\),.*/\1/p' "$TMP/err" | tr '\n' ' ')
@@ -970,7 +956,7 @@ status: done
 next: pr
 summary: Every Done when item is met.'
   listed_demo
-  "$E" space new other >/dev/null
+  space_made other
   "$E" stack on >/dev/null || fail "could not turn stacking on"
   printf '%s\n' "$reviewed" | "$E" task handoff other ABC-12 >/dev/null || fail "could not record the hand-off in other"
   sliced_card_answers

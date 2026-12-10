@@ -277,17 +277,14 @@ case_usage_refuses_anything_else() {
   [ ! -e "$(cost_file)" ] || fail "a refusal made a cost file"
 }
 
-# Without jq, `usage` stops and says so. `usage record`, an agent's status
-# line command, still exits zero and prints nothing, and saves nothing.
-case_usage_needs_jq() {
+# Without jq, `usage record`, an agent's status line command, still exits
+# zero and prints nothing, and saves nothing. That `usage` itself stops and
+# says so is a row of case_commands_need_jq, in test/profile.sh.
+case_usage_record_runs_without_jq() {
   local now out json
   now=$(date +%s)
   json=$(status_json 1 $((now + 60)) 2 $((now + 120)))
   hide_cmd jq
-  out=$("$E" usage 2>&1) && fail "usage exited zero without jq: $out"
-  case $out in *"jq is not installed"*) ;; *) fail "usage did not say jq is missing: $out" ;; esac
-  out=$("$E" usage --json 2>&1) && fail "usage --json exited zero without jq: $out"
-  case $out in *"jq is not installed"*) ;; *) fail "usage --json did not say jq is missing: $out" ;; esac
   out=$(printf '%s' "$json" | "$E" usage record 2>&1) || fail "usage record exited non-zero without jq: $out"
   [ -z "$out" ] || fail "usage record printed something without jq: $out"
   [ ! -e "$(usage_file)" ] || fail "usage record saved a reading without jq"
@@ -521,7 +518,7 @@ case_usage_gives_the_spend_on_the_api_key() {
   spend_on g ABC-1 other 0.25 api "$today"
   # ABC-2 and ABC-4 have merged. ABC-1 waits on its pull request, and ABC-5
   # merged and was then written up again.
-  "$E" space new demo >/dev/null
+  space_made demo
   printf 'step: define\nstatus: done\nnext: plan\nsummary: Made the store.\n' | "$E" task handoff demo ABC-9 >/dev/null ||
     fail "could not make the hand-off store"
   handoffs_q "insert into handoffs (at, space, card, step, status, next) values
@@ -571,7 +568,7 @@ case_usage_counts_no_research_card_as_merged() {
   }
   spend_research a ABC-1 1.00
   spend_research b ABC-2 0.50
-  "$E" space new demo >/dev/null
+  space_made demo
   printf 'step: define\nstatus: done\nnext: plan\nsummary: Made the store.\n' | "$E" task handoff demo ABC-9 >/dev/null ||
     fail "could not make the hand-off store"
   handoffs_q "insert into handoffs (at, space, card, step, status, next) values
@@ -603,7 +600,7 @@ case_usage_counts_no_closed_card_as_merged() {
   spend_write_up b ABC-2 0.50
   spend_write_up c ABC-3 0.25
   spend_write_up d ABC-4 0.25
-  "$E" space new demo >/dev/null
+  space_made demo
   printf 'step: define\nstatus: done\nnext: plan\nsummary: Made the store.\n' | "$E" task handoff demo ABC-9 >/dev/null ||
     fail "could not make the hand-off store"
   handoffs_q "insert into handoffs (at, space, card, step, status, next) values

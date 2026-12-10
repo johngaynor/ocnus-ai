@@ -14,7 +14,7 @@
 case_task_new_starts_with_the_write_up_settings() {
   card_demo
   local mcp="--mcp-config=$REPO/agents/linear-mcp.json"
-  rm "$HOME/.config/ocnus/settings.json"
+  rm -f "$HOME/.config/ocnus/settings.json"
   "$E" task new demo ABC-122 >/dev/null || fail "task new exited non-zero with no settings file"
   [ "$(tab_argv)" = "[\"env\",\"-u\",\"ANTHROPIC_API_KEY\",\"-u\",\"ANTHROPIC_AUTH_TOKEN\",\"claude\",\"--agent=ocnus-write-up\",\"--strict-mcp-config\",\"$mcp\",\"--model=opus\",\"--effort=xhigh\",$(usage_settings_json demo ABC-122 write-up subscription)]" ] ||
     fail "with no settings file the write-up did not start on opus at xhigh: $(tab_argv)"
@@ -48,6 +48,7 @@ EOF
 # nothing to read, and it starts on the defaults.
 case_task_new_needs_jq_only_for_a_settings_file() {
   card_demo
+  settings_made
   hide_cmd jq
   "$E" task new demo ABC-122 >/dev/null 2>"$TMP/err" && fail "task new exited zero with a settings file and no jq"
   grep -q 'jq is not installed' "$TMP/err" || fail "did not say jq is missing: $(cat "$TMP/err")"
@@ -113,7 +114,7 @@ case_task_start_says_how_to_start_the_agent_when_the_tab_fails() {
   setup_on
   stub_just; task_demo api; give_setup api
   linear_answers "$(card_answer ABC-1 X feat)" "$(card_answer ABC-2 Y feat)"
-  cat > "$TMP/bin/herdr-app" <<EOF
+  stand_in "$TMP/bin/herdr-app" <<EOF
 #!/usr/bin/env bash
 [ -e "$TMP/herdr-closed" ] && exit 1
 [ "\$1" = status ] && echo '  "layout": "test",'

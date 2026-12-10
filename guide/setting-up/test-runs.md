@@ -34,6 +34,7 @@ ocnus tests fast <card> on    # put a card on the fast track; off takes it off
 - **Only you put a card on the fast track.**
   `tests fast <card> on` and `off` are refused in the session of an agent ocnus started, so an agent cannot put its own runs on it.
   The list is `"fast"` in the settings file, as `["LAB-548"]`, and a card stays on it until you take it off.
+  In Herdr, the card list marks each card on it with `fast track`, so you can see which are on it (see [The card list](../../herdr/guide/mods/card-list.md#the-card-list)).
   A `"fast"` that is not a list of card IDs makes the file not valid settings.
   `tests fast` lists the cards on it, and `--json` prints them as one line for programs: `{"file":"…/settings.json","tests":"queue","fast":["LAB-548"]}`.
 - **A run stopped part-way lets the next one start.**

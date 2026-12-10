@@ -59,9 +59,10 @@
 # the card, is the human's to do.
 #
 # A merge answered with merge is not sent to the agent: it merges each of the
-# card's open pull requests on GitHub (forge.sh), by the method GitHub's own
-# merge button would use for the human in that repo, and only when GitHub
-# would merge every one of them as it stands. Then ocnus's watch on the
+# card's open pull requests on the forge (forge.sh), by squash, whatever
+# method the forge's own merge button would use for the human in that repo,
+# and only when the forge would merge every one of them as it stands, in a
+# repo that allows squash merging. Then ocnus's watch on the
 # merges (merges.sh) records the merge and finishes the task, as it does when
 # the human merges on GitHub. Nothing is ever forced, and no auto-merge is
 # turned on.
@@ -441,7 +442,10 @@ asks_stands() {
 # permission prompt the step its card stands on (asks_stands), null for a
 # card with no hand-off. A choice has dismiss, ASK_DISMISS, but for the
 # watch's question, and every other question has it null. A merge has its
-# open pull requests (ask_pulls), and what its card's agents have used in
+# open pull requests (ask_pulls), checks, an object from the link of each of
+# them whose checks the watch last saw still running or failed to running or
+# failed, from the card's .checks file (merges_check, in merges.sh), {} with
+# none, and what its card's agents have used in
 # all (asks_used), which is read for a merge alone. It reads the store, the
 # cost file, the watch's files, the hooks' files and hc, and changes
 # nothing. The space's tabs are read only when an agent's hand-off waits,
@@ -453,7 +457,7 @@ asks_stands() {
 #   asks_collect <space> <the space's folder>
 asks_collect() {
   local space=$1 dir=$2 sep=$'\x1f' rows='' tabs=0 now
-  local id card step at asked seconds text options summary running parked pulls used dismiss
+  local id card step at asked seconds text options summary running parked pulls used dismiss checks
   if [ -e "$STORE" ]; then
     rows=$(store -separator "$sep" "$STORE" "select id, card, step, at,
         coalesce(cast(strftime('%s', at) as integer), 0),
@@ -474,10 +478,12 @@ asks_collect() {
       [ "$running" = true ] || ! card_parked "$space" "$card" "$dir" || parked=true
     fi
     ask_kind "$step" "$options"
-    pulls='' used=null
+    pulls='' used=null checks=''
     if [ "$ASK_KIND" = merge ]; then
       pulls=$(ask_pulls "$space" "$card" "$text")
       used=$(asks_used "$space" "$card")
+      # The watch's lines of the checks that run or failed (merges_check).
+      { checks=$(cat "$ENT_HOME/merges/$space/$card.checks"); } 2>/dev/null || checks=''
     fi
     # An agent's own list of options ends with the dismiss row, but for the
     # watch's question, which no agent waits on.
@@ -488,14 +494,17 @@ asks_collect() {
     jq -cn --arg id "$id" --arg card "$card" --arg kind "$ASK_KIND" --arg step "$step" --arg text "$text" \
       --arg options "$options" --arg at "$at" --argjson asked "$asked" --argjson seconds "$seconds" \
       --arg summary "$summary" --argjson running "$running" --argjson parked "$parked" --arg pulls "$pulls" --arg used "$used" \
-      --arg dismiss "$dismiss" '
+      --arg dismiss "$dismiss" --arg checks "$checks" '
       {id: $id, card: $card, kind: $kind, text: $text,
        options: ($options | split(" | ") | map(gsub("^\\s+|\\s+$"; "")) | map(select(. != ""))
          | if $kind == "merge" and length > 0 then .[0] = "merge" else . end),
        dismiss: (if $dismiss == "" then null else $dismiss end),
        at: $at, seconds: $seconds, summary: (if $summary == "" then null else $summary end),
        words: true, running: $running, parked: $parked}
-      + (if $kind == "merge" then {pulls: ($pulls | split("\n") | map(select(. != ""))),
+      + (if $kind == "merge" then ($pulls | split("\n") | map(select(. != ""))) as $links
+          | {pulls: $links,
+          checks: ($checks | split("\n") | map(split(" ") | select(length >= 2 and (.[0] == "running" or .[0] == "failed"))
+            | select(.[1] as $u | $links | index([$u])) | {key: .[1], value: .[0]}) | from_entries),
           used: ($used | try fromjson catch null | if type == "object" then . else null end)} else {} end)
       + {asked: $asked, step: $step}' ||
       die "could not put $card's question together with jq."
@@ -529,7 +538,8 @@ ASK_PUBLIC='del(.asked, .terminal, .pid)'
 
 # List the questions that wait on the human in a space, oldest first: each
 # with its card, its kind, its id, when it was asked, its text, any summary,
-# its options, for a merge its open pull requests, and for a permission
+# its options, for a merge its open pull requests, each followed by (checks
+# running) or (a check failed) when the watch saw so, and for a permission
 # prompt the rules allowing it from now on would add. One whose agent is not
 # running says so, and one that is parked says that an answer resumes it.
 # With --json, the same as one line of JSON, for programs, and for a merge
@@ -593,7 +603,10 @@ asks_space() {
   rows=$(printf '%s' "$list" | jq -r "$PLAIN_DEF"'
     .questions[] | [(.card | plain), .kind, (.id | plain), (.at | plain), (.seconds | tostring),
       (.running | tostring), (.parked | tostring), (.text | plain), (.summary // "" | plain),
-      (.options | join(" | ") | plain), ((.pulls // []) | join(" ") | plain), ((.rules // []) | join(", ") | plain)]
+      (.options | join(" | ") | plain),
+      ((.checks // {}) as $c | (.pulls // []) | map(. + ({failed: " (a check failed)", running: " (checks running)"}[$c[.] // ""] // ""))
+        | join(" ") | plain),
+      ((.rules // []) | join(", ") | plain)]
     | join("\u001f")') || die "could not put the questions together with jq."
   while IFS=$sep read -r card kind id at seconds running parked text summary options pulls rules; do
     [ -n "$card" ] || continue
@@ -878,18 +891,6 @@ answer_resume() {
   say "$how, and the agent took it: $answer"
 }
 
-# How a merge method reads in a sentence: project is GitLab's, whose
-# project's own method applies, a merge commit, semi-linear or fast-forward.
-#   merge_how <merge|squash|rebase|project>
-merge_how() {
-  case $1 in
-    squash) printf 'by squash' ;;
-    rebase) printf 'by rebase' ;;
-    project) printf "by its project's merge method" ;;
-    *) printf 'with a merge commit' ;;
-  esac
-}
-
 # Merge each open pull request of a card's task on the forge, for the
 # worktrees that task_worktrees found (TASK_WTS and TASK_BRANCHES), as
 # `task answer` merges them for the human (answer_merge) and ocnus's watch
@@ -897,15 +898,19 @@ merge_how() {
 # automerge.sh). One call asks what the merge of each branch's newest pull
 # request needs (forge_pulls with merge). Only when the forge would merge
 # every open one as it stands, clean, or with checks that are not required
-# still to pass, is each merged, by the method the forge's merge button would
-# use for the human in its repo and at the commit that call saw
-# (forge_merge): on GitLab, by its project's own method, or by squash where
-# GitLab says it squashes that merge request when it merges. One closed
-# without merging, in conflict, blocked, behind, a draft, or not worked out
-# yet stops it with none merged, naming it and why. With auto, so does one
-# with no check on its newest commit, a check there pending or failed, or
-# one that goes into another branch than its repo's default branch, as a
-# stacked slice's does until the slice below has merged.
+# still to pass, is each merged, by squash, whatever method the forge's merge
+# button would use for the human in its repo, and at the commit that call
+# saw (forge_merge). On GitLab, the project's own merge method decides
+# whether a merge commit comes beside the squash commit. One in a repo that
+# does not allow squash merging, one into the slice below's branch in no
+# stack on the forge, as every stacked slice's on GitLab, closed without
+# merging, in conflict, blocked, behind, a draft, or not worked out yet
+# stops it with none merged, naming it and why: for squash, the setting that
+# allows it (FORGE_SQUASH_ON), and for the slice below's branch, to merge the
+# slice below first. With auto, so does one with no check on its newest
+# commit, a check there pending or failed, or one that goes into another
+# branch than its repo's default branch, as a stacked slice's does until the
+# slice below has merged, in a stack on the forge too.
 # One in a stack on the forge (stack_linked, in stack.sh) is merged as a
 # stacked one instead, which merges every open one below it in the stack with
 # it, waiting for the forge to say it merged (forge_merge with stacked).
@@ -936,8 +941,8 @@ merge_open() {
 
   # What the forge said of each worktree's branch: the open pull requests it
   # would merge as they stand, and what stands in the way of any other.
-  local key state rest status method pull oid checks base url why merged=0 problems=''
-  local ids=() methods=() oids=() urls=() repos=()
+  local key state rest status method base pull oid checks url why merged=0 problems=''
+  local ids=() oids=() urls=() repos=()
   while read -r key state rest; do
     why='' url=$rest
     case $state in
@@ -945,9 +950,28 @@ merge_open() {
       merged) merged=$((merged + 1)) ;;
       closed) why='it was closed without merging' ;;
       open)
-        read -r status method pull oid checks base url <<< "$rest"
+        read -r status method base pull oid checks url <<< "$rest"
+        # A repo that does not allow squash merging, the one way ocnus
+        # merges, is named first, whatever else stands in the way. Then one
+        # into the slice below's branch, unless it is in a stack on the
+        # forge, which merges into the default branch with the stack: squashed
+        # there, its commits would never reach the default branch, nor its
+        # task finish.
+        if [ "$method" != squash ]; then
+          status=no-squash
+        elif [ "$base" != - ] &&
+          [ -z "$(stack_linked "$name" "$card" "${TASK_WTS[key]##*/}" 2>/dev/null)" ]; then
+          status=into-slice
+        fi
         case $status in
           clean) ;;
+          no-squash)
+            forge_pull "$url" || FORGE_PULL_REPO=${TASK_WTS[key]##*/}
+            why="its repo, $FORGE_PULL_REPO, does not allow squash merging, the one way ocnus merges: $FORGE_SQUASH_ON"
+            ;;
+          into-slice)
+            why="it goes into the slice below's branch, $base, where a squash would keep its commits from the default branch: merge the slice below first, and ocnus's watch moves it into the default branch"
+            ;;
           dirty) why='it is in conflict with its base branch' ;;
           blocked) why="$FORGE_NAME blocks its merge, as with a required check not passed or a required review missing" ;;
           behind) why='it is behind its base branch, and its repo wants it up to date first' ;;
@@ -960,11 +984,11 @@ merge_open() {
             none) why='it has no check on its newest commit, and auto merge needs at least one, passed' ;;
             *) why='a check on its newest commit is pending or failed' ;;
           esac
-          [ -n "$why" ] || [ "$base" = default ] ||
-            why="it goes into another branch than its repo's default branch"
+          [ -n "$why" ] || [ "$base" = - ] ||
+            why="it goes into another branch than its repo's default branch, $base"
         fi
         [ -n "$why" ] ||
-          ids+=("$pull") methods+=("$method") oids+=("$oid") urls+=("$url") repos+=("${TASK_WTS[key]##*/}")
+          ids+=("$pull") oids+=("$oid") urls+=("$url") repos+=("${TASK_WTS[key]##*/}")
         ;;
       *)
         # failed <the worktree's folder>: <why>
@@ -989,17 +1013,17 @@ merge_open() {
   for ((j = 0; j < ${#ids[@]}; j++)); do
     link=$(stack_linked "$name" "$card" "${repos[j]}" 2>/dev/null) || link=''
     if [ -n "$link" ]; then
-      if ! forge_merge "$scratch" "${ids[j]}" "${urls[j]}" "${methods[j]}" "${oids[j]}" stacked; then
+      if ! forge_merge "$scratch" "${ids[j]}" "${urls[j]}" squash "${oids[j]}" stacked; then
         MERGE_HOW=failed MERGE_WHY="$FORGE_NAME did not merge ${urls[j]}: $FORGE_MERGE_WHY"
         return 1
       fi
-      say "merged   ${urls[j]} $(merge_how "${methods[j]}"), with each open $FORGE_PULL below it in its stack on $FORGE_NAME"
+      say "merged   ${urls[j]} by squash, with each open $FORGE_PULL below it in its stack on $FORGE_NAME"
     else
-      if ! forge_merge "$scratch" "${ids[j]}" "${urls[j]}" "${methods[j]}" "${oids[j]}"; then
+      if ! forge_merge "$scratch" "${ids[j]}" "${urls[j]}" squash "${oids[j]}"; then
         MERGE_HOW=failed MERGE_WHY="$FORGE_NAME did not merge ${urls[j]}: $FORGE_MERGE_WHY"
         return 1
       fi
-      say "merged   ${urls[j]} $(merge_how "${methods[j]}")"
+      say "merged   ${urls[j]} by squash"
     fi
     MERGE_DONE="$MERGE_DONE ${urls[j]}"
   done
