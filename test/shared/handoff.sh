@@ -13,7 +13,7 @@ STORE() { printf '%s\n' "${OCNUS_HOME:-$HOME/.config/ocnus}/ocnus.db"; }
 q() { sqlite3 "$(STORE)" "$1" 2>/dev/null; }
 rows() { q 'select count(*) from handoffs' || true; }
 
-demo() { "$E" space new demo >/dev/null; }
+demo() { space_made demo; }
 # Hand the block in $1 off for ABC-122 in demo.
 hand() { printf '%s\n' "$1" | "$E" task handoff demo ABC-122; }
 
@@ -34,7 +34,7 @@ refused() {
 # A machine that is set up, as in the tests of the task-* areas: skills
 # linked, an agent on PATH, and herdr-core running.
 started_demo() {
-  "$E" install >/dev/null
+  claude_links_made
   demo
   stub claude
   stub_core

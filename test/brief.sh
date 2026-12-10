@@ -79,9 +79,9 @@ linear_has_the_cards() {
 # herdr-core running, a stand-in claude that answers a brief, and a Linear
 # that has ABC-122 and its parent.
 brief_machine() {
-  "$E" install >/dev/null
+  claude_links_made
   brief_repo "$HOME/Dev/api"
-  "$E" space new demo "$HOME/Dev/api" >/dev/null
+  space_made demo "$HOME/Dev/api"
   stub_core
   stub_brief_claude
   printf '%s\n' "$BRIEF_ANSWER" > "$TMP/brief-answer"

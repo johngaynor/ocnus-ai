@@ -8,15 +8,15 @@
 # that area's file.
 
 # The space demo, with two repos on this machine and one that is not, and
-# the Linear team ABC, on a machine set up by install, with the harness,
+# the Linear team ABC, with the skills and phase profiles linked, the harness,
 # herdr-core and the machine's boot stood in for and the Herdr app closed.
 # Every call to them so far is forgotten.
 chat_demo() {
   mkdir -p "$HOME/Dev/api/.git" "$HOME/Dev/web/.git"
-  "$E" install >/dev/null || fail "install exited non-zero"
-  "$E" space new demo "$HOME/Dev/api" "$HOME/Dev/web" >/dev/null 2>&1 || fail "space new exited non-zero"
+  claude_links_made
+  space_made demo "$HOME/Dev/api" "$HOME/Dev/web"
   printf '%s\n' '~/Dev/gone' >> "$P/demo/repos"
-  "$E" space team demo ABC >/dev/null || fail "space team exited non-zero"
+  space_team_made demo ABC
   stub claude
   chat_core
   chat_boot
