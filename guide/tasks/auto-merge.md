@@ -37,7 +37,10 @@ So it waits while a pull request has no check on its newest commit, as in a repo
 A failed check wakes no one: the card waits for you.
 It waits while GitHub would not merge one as it stands, as for a required review missing or a conflict, and while GitLab would not, as for an approval missing.
 It waits while the card's agent is at work in its tab, as when it makes a change you asked for, and is merged at a later pass once the agent's turn is over.
+It waits while the card's agent asks you something other than the merge, as before a change that would alter a Done when item, and is merged at a later pass once the agent asks for the merge again.
 When the commit at a pull request's head has moved since the watch asked, GitHub refuses the merge, and the watch tries again at the next pass, with what it sees then.
+When that happens after another of the card's pull requests has merged, the card is half merged, and a later pass merges the rest once each is ready again, as the watch's own terminal says.
+A later pass merges the rest too once a merge that GitHub or GitLab took but had not finished, as in a merge queue or a merge train, has merged.
 Nothing is forced past what protects a branch.
 
 ## Stacked slices
@@ -51,6 +54,7 @@ Once the slice below has merged and its pull request goes into the default branc
 A card that ocnus merged shows your answer as `merged by ocnus on GitHub once its checks passed`, and its merge as `Merged by ocnus on GitHub: <each pull request>.`, or on GitLab with GitLab's name.
 A card you merged shows `merged on GitHub, seen by ocnus's watch`, as it always has.
 Until the merge is recorded, the watch names each pull request it merged in `~/.config/ocnus/merges/<space>/<card>.auto`, which goes once the card no longer waits.
+A merge of the watch's that failed leaves that file too, so that a later pass merges the rest of the card.
 
 ## What it never does
 

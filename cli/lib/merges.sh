@@ -70,10 +70,13 @@
 # are every one open and ready to merge is merged by the watch itself
 # (automerge_card), once each has at least one check on its newest commit,
 # every one passed, goes into its repo's default branch, and the forge would
-# merge it as it stands, while its agent is not at work in its tab and, for a
-# stacked slice, once the merge below is recorded. It names each pull request
-# it merged in merges/<space>/<card>.auto, and the next pass records the
-# merge as merged by ocnus.
+# merge it as it stands, while the question the card waits on is the merge,
+# its agent is not at work in its tab and, for a stacked slice, once the
+# merge below is recorded. It names each pull request it merged in
+# merges/<space>/<card>.auto, and the next pass records the merge as merged
+# by ocnus. A card it began to merge, whose next merge failed, or whose
+# merge the forge took but had not finished, as in a merge queue, is merged
+# the rest of the way once the rest are ready (automerge_rest).
 #
 # With stacking on (stack.sh), a pass also runs the stack pass. Before the
 # cards that wait, it starts the slice above each card past its review step
@@ -149,7 +152,8 @@
 # merges/<space>/<card>.pulls, a line each, its state then its URL, for `task
 # asks`, which lists the open ones with the card's question (asks.sh). A
 # card the watch merged itself has merges/<space>/<card>.auto, naming each
-# pull request it merged, a line each, for merge_record. A pass
+# pull request it merged, a line each, for merge_record, and a card whose
+# merge by the watch failed has it too, for automerge_rest. A pass
 # that could ask GitHub about none of them leaves the file as the last pass
 # that could wrote it. A pass whose call to GitHub failed as a whole writes
 # merges/.gh: the time, sign-in when gh needs signing in or else failed, then
@@ -1086,9 +1090,10 @@ merges_check() {
     merge_wake_agent "$space" "$card" "$scratch/check" "$woke"
     return 0
   fi
-  # Every pull request open and ready: in a space with auto merge on, the
-  # watch merges them itself, and the next pass records the merge.
-  if [ "$MERGES_SAW" = ready ]; then
+  # Every pull request open and ready, or the rest of a card the watch began
+  # to merge, ready: in a space with auto merge on, the watch merges them
+  # itself, and the next pass records the merge.
+  if [ "$MERGES_SAW" = ready ] || automerge_rest "$space" "$card"; then
     automerge_card "$space" "$dir" "$card" "$scratch"
     return 0
   fi

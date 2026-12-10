@@ -25,7 +25,11 @@
 # Each pull request the watch merged is named in merges/<space>/<card>.auto,
 # a line each, until the card no longer waits (merges_tidy). The next pass
 # records the merge as it does any (merge_record), as merged by ocnus when
-# that file names every pull request it records.
+# that file names every pull request it records. A merge that failed leaves
+# the file too, naming those merged before it, or none, since the forge may
+# have taken the one that failed and merge it later, as in a merge queue:
+# while it is there, a later pass merges the rest of the card once each still
+# open is ready (automerge_rest).
 #
 # This file defines functions and sets variables alone as it loads.
 
@@ -116,19 +120,59 @@ automerge_merged() {
   done
 }
 
+# Whether the question the card waits on is the merge, as ask_kind (asks.sh)
+# tells it: the card's latest row is pr needs-human, and its first option is
+# merged. The pr step asks the human other things there too, with the card's
+# pull requests open, as before a change that would alter a Done when item,
+# and a merge then would leave out what the human answers.
+#   automerge_asked <space> <card ID, in upper case>
+automerge_asked() {
+  local s c row step='' status='' options=''
+  s=$(sql_str "$1") c=$(sql_str "$2")
+  row=$(store -separator $'\x1f' "$STORE" "select step, status, coalesce(options, '') from handoffs
+    where space = $s and card = $c order by id desc limit 1;") || return 1
+  IFS=$'\x1f' read -r step status options <<< "$row"
+  [ "$step $status" = 'pr needs-human' ] || return 1
+  ask_kind "$step" "$options"
+  [ "$ASK_KIND" = merge ]
+}
+
+# Whether the watch began to merge a card itself and can merge the rest of
+# it: it left the card's .auto file, and of the card's pull requests, as
+# merges_pulls counted them, at least one has merged, none is closed, in
+# conflict or below, none is one the forge could not be asked about, and each
+# still open is ready. A merge that failed after another of the card's had
+# merged leaves such a card, and so does one the forge took but had not
+# finished, as in a merge queue, once it merges: merges_saw calls it open,
+# not ready, since one has merged.
+#   automerge_rest <space> <card ID, in upper case>
+automerge_rest() {
+  [ -f "$(auto_file "$1" "$2")" ] || return 1
+  [ "$CHECK_OPEN" -gt 0 ] && [ "$CHECK_READY" = "$CHECK_OPEN" ] && [ "$CHECK_MERGED" -gt 0 ] &&
+    [ "$CHECK_BELOW" = 0 ] && [ "$CHECK_FAILED" = 0 ] && [ "$CHECK_CLOSED" = 0 ] && [ "$CHECK_CONFLICT" = 0 ]
+}
+
 # The watch's merge of a card that the pass saw ready to merge, every pull
-# request of it open, mergeable and its checks passed, in merges_check. Where
-# the card's space has auto merge on, it merges them with merge_open, with
-# auto, and names each it merged in the card's .auto file. It merges nothing
-# while the card is a stacked slice whose slice below's merge is not recorded
-# (stack_waits_on), nor while an agent is at work in the task's tab, or what
-# runs there is not known, as card_seen reads it: only while it is closed,
-# none, idle or done. What stood in the way of a merge is said, and the next
-# pass tries again. It records nothing: the next pass records the merge.
+# request of it open, mergeable and its checks passed, or of the rest of a
+# card it began to merge (automerge_rest), in merges_check. Where the card's
+# space has auto merge on, it merges them with merge_open, with auto, and
+# names each it merged in the card's .auto file, which a merge that failed
+# leaves too, naming none when none merged before it. It merges nothing
+# while the question the card waits on is not the merge (automerge_asked),
+# while the card is a stacked slice whose slice below's merge is not
+# recorded (stack_waits_on), nor while an agent is at work in the task's
+# tab, or what runs there is not known, as card_seen reads it: only while it
+# is closed, none, idle or done. What stood in the way of a merge is said,
+# and the next pass tries again, the rest of a card it began to merge too.
+# It records nothing: the next pass records the merge.
 #   automerge_card <space> <the space's folder> <card ID, in upper case> <a folder for its merge>
 automerge_card() {
-  local space=$1 dir=$2 card=$3 scratch=$4 below low tdir work f kept='' url
+  local space=$1 dir=$2 card=$3 scratch=$4 below low tdir work f kept='' url more=''
   automerge_on "$dir" || return 0
+  if ! automerge_asked "$space" "$card"; then
+    say "$card in '$space': its ${FORGE_PULL}s are ready, but its agent asks you something other than the merge, so auto merge waits for your answer"
+    return 0
+  fi
   if below=$(stack_waits_on "$space" "$card" 2>/dev/null); then
     say "$card in '$space': its ${FORGE_PULL}s are ready, but auto merge waits until the merge of $below, the slice below, is recorded"
     return 0
@@ -148,16 +192,17 @@ automerge_card() {
   # A folder of its own, so that the pass's own files are left as they are.
   work=$scratch/auto
   rm -rf "$work" && mkdir "$work" || return 0
+  f=$(auto_file "$space" "$card")
+  ! grep -q '[^[:space:]]' "$f" 2>/dev/null || more=' more'
   if merge_open "$space" "$card" "$work" auto; then
     say "$card in '$space': auto merge is on, and every $FORGE_PULL's checks passed, so ocnus merged them. The next pass records the merge."
   else
     case $MERGE_HOW in
-      refused) say "$card in '$space': auto merge is on, but nothing was merged, since not every $FORGE_PULL can be merged by it:$MERGE_WHY" ;;
+      refused) say "$card in '$space': auto merge is on, but nothing$more was merged, since not every $FORGE_PULL can be merged by it:$MERGE_WHY" ;;
       failed) say "$card in '$space': auto merge is on, but $MERGE_WHY${MERGE_DONE:+. Merged before it:$MERGE_DONE}" ;;
     esac
   fi
-  [ -n "$MERGE_DONE" ] || return 0
-  f=$(auto_file "$space" "$card")
+  [ -n "$MERGE_DONE" ] || [ "$MERGE_HOW" = failed ] || return 0
   [ ! -f "$f" ] || kept=$(cat "$f" 2>/dev/null) || kept=''
   for url in $MERGE_DONE; do
     grep -qxF -- "$url" <<< "$kept" || kept=${kept:+$kept$'\n'}$url
