@@ -273,7 +273,7 @@ EOF
 # whose names start alike still get names of their own.
 case_brainstorm_keeps_each_spaces_chat_apart() {
   chat_demo
-  "$E" space new other >/dev/null || fail "space new other exited non-zero"
+  space_made other
   chats t5:other:live:chO
   local out a b
   out=$(chat_json demo)
@@ -283,8 +283,8 @@ case_brainstorm_keeps_each_spaces_chat_apart() {
   out=$(chat_json other)
   [ "$out" = '{"space":"other","kind":"brainstorm","picked":null,"showing":"chO","chats":[{"id":"chO","terminal":"t5","name":"brainstorm: new"}]}' ] || fail "did not find other's chat: $out"
   [ "$(hc_runs)" = 1 ] || fail "started a chat for other, which has one: $(hc_calls)"
-  "$E" space new a-space-with-a-very-long-name-one >/dev/null || fail "space new exited non-zero"
-  "$E" space new a-space-with-a-very-long-name-two >/dev/null || fail "space new exited non-zero"
+  space_made a-space-with-a-very-long-name-one
+  space_made a-space-with-a-very-long-name-two
   chat_json a-space-with-a-very-long-name-one >/dev/null
   a=$(run_opt --name)
   chat_json a-space-with-a-very-long-name-two >/dev/null
@@ -438,7 +438,7 @@ EOF
 # see it.
 case_brainstorm_lists_each_chat_of_the_space() {
   chat_demo
-  "$E" space new other >/dev/null || fail "space new other exited non-zero"
+  space_made other
   chats t4:demo:live:chA t5:demo:live:chB t6:other:live:chO
   local out want='{"space":"demo","kind":"brainstorm","picked":null,"showing":"chA","chats":[{"id":"chA","terminal":"t4","name":"brainstorm: new"},{"id":"chB","terminal":"t5","name":"brainstorm: new"}]}'
   out=$(chat_json demo)
@@ -478,7 +478,7 @@ case_brainstorm_numbers_each_chat() {
   [ "$(chat_rows | cut -d '|' -f 2 | tr '\n' ' ')" = '1 3 2 ' ] ||
     fail "the chat started beside chats 1 and 3 is not number 2: $(chat_rows)"
   [ "$(run_opt --name)" = brainstorm-demo-2 ] || fail "chat 2 is not named brainstorm-demo-2: $(hc_run_opts)"
-  "$E" space new "$long" >/dev/null || fail "space new exited non-zero"
+  space_made "$long"
   out=$(chat_json "$long")
   first=$(run_opt --name)
   chats "t7:$long:live:$(jq -r '.chats[0].id' <<< "$out")"
@@ -617,7 +617,7 @@ $id|2|0|$session" ] || fail "did not record the new chat with its session: $(cha
 case_brainstorm_close_ends_a_chat_for_good() {
   chat_demo
   stub_sleep
-  "$E" space new other >/dev/null || fail "space new other exited non-zero"
+  space_made other
   chats t4:demo:live:chA t5:demo:live:chB t6:demo:live:chC t7:other:live:chO
   chat_doing t4 idle
   chat_doing t5 working
@@ -785,7 +785,7 @@ case_brainstorm_forgets_a_chat_that_ended() {
 case_brainstorm_shows_the_chat_it_is_told_to() {
   chat_demo
   stub_sleep
-  "$E" space new other >/dev/null || fail "space new other exited non-zero"
+  space_made other
   chats t4:demo:live:chA t5:demo:live:chB t6:demo:live:chC t7:other:live:chO
   local out c id
   [ "$(showing demo)" = chA ] || fail "with no chat shown yet, the first does not show: $(chat_json demo)"
@@ -911,7 +911,7 @@ chB|2|0|sB' ] || fail "did not keep the rows of the chats it brought back, and t
 # of an agent. It starts in the space's folder.
 case_brainstorm_tells_the_chat_its_space() {
   chat_demo
-  "$E" space team demo ABC XYZ >/dev/null || fail "space team exited non-zero"
+  space_team_made demo ABC XYZ
   SHELL=/bin/zsh "$E" brainstorm demo --json >/dev/null 2>"$TMP/err" || fail "brainstorm exited non-zero: $(cat "$TMP/err")"
   local prompt want
   prompt=$(chat_prompt)
@@ -943,12 +943,12 @@ case_brainstorm_tells_the_chat_its_space() {
 case_brainstorm_tells_the_dashboards_chat_every_space() {
   chat_demo
   claude_state
-  "$E" space team demo ABC XYZ >/dev/null || fail "space team exited non-zero"
+  space_team_made demo ABC XYZ
   mkdir -p "$HOME/Dev/ops/.git"
-  "$E" space new other "$HOME/Dev/ops" "$HOME/Dev/api" >/dev/null 2>&1 || fail "space new other exited non-zero"
-  "$E" space team other OPS >/dev/null || fail "space team exited non-zero"
-  "$E" space new bare >/dev/null 2>&1 || fail "space new bare exited non-zero"
-  "$E" space new broken >/dev/null 2>&1 || fail "space new broken exited non-zero"
+  space_made other "$HOME/Dev/ops" "$HOME/Dev/api"
+  space_team_made other OPS
+  space_made bare
+  space_made broken
   printf '%s\n' 'not a key!' > "$P/broken/teams"
   SHELL=/bin/zsh "$E" brainstorm --dashboard --json >/dev/null 2>"$TMP/err" || fail "brainstorm --dashboard exited non-zero: $(cat "$TMP/err")"
   local dash=$HOME/.config/ocnus/dashboard prompt want at last=-1
@@ -1694,7 +1694,7 @@ all_view() {
 # or questions.
 case_every_space_reads_the_same_with_a_dashboard_chat_running() {
   chat_demo
-  "$E" space new other >/dev/null 2>&1 || fail "space new other exited non-zero"
+  space_made other
   printf 'step: define\nstatus: done\nnext: plan\nsummary: Wrote the Specification.\n' |
     "$E" task handoff demo ABC-122 >/dev/null || fail "could not record a hand-off"
   printf 'step: plan\nstatus: needs-human\nquestion: Which export format?\noptions: CSV | JSON\n' |

@@ -20,8 +20,8 @@ REPORT_NOW=1795953600
 # by recording a hand-off of ABC-100, which never merges.
 report_spaces() {
   export TZ=UTC
-  "$E" space new demo >/dev/null || fail "could not make the space demo"
-  "$E" space new web >/dev/null || fail "could not make the space web"
+  space_made demo
+  space_made web
   printf '#!/usr/bin/env bash\n[ "$*" != +%%s ] || { echo %s; exit 0; }\nexec /bin/date "$@"\n' "$REPORT_NOW" > "$TMP/bin/date"
   chmod +x "$TMP/bin/date"
   "$E" task handoff demo ABC-100 >/dev/null <<< 'step: define
@@ -295,7 +295,7 @@ case_report_with_no_card_merged_says_so() {
   report_run --all 1h
   [ "$out" = "No card merged in any space from 2026-11-29 11:00 to 2026-11-29 12:00 (1h)." ] ||
     fail "every space with no merge did not say so: $out"
-  "$E" space new empty >/dev/null || fail "could not make the space empty"
+  space_made empty
   report_run empty
   [ "$out" = "No card merged in 'empty' from 2026-10-30 12:00 to 2026-11-29 12:00 (30d)." ] ||
     fail "a space with no hand-offs did not say so: $out"
@@ -305,7 +305,7 @@ case_report_with_no_card_merged_says_so() {
 # the report says no card merged.
 case_report_with_no_store_says_so() {
   export TZ=UTC
-  "$E" space new demo >/dev/null || fail "could not make the space demo"
+  space_made demo
   report_run demo 7d
   case $out in "No card merged in 'demo' from "*' (7d).') ;; *) fail "with no store it did not say no card merged: $out" ;; esac
   report_run demo --json
@@ -420,14 +420,14 @@ case_findings_lists_earlier_cards_findings_in_a_repo() {
 # changing nothing.
 case_findings_says_when_there_are_none() {
   export TZ=UTC
-  "$E" space new solo >/dev/null || fail "could not make the space solo"
+  space_made solo
   findings_run solo ocnus
   [ "$out" = "No findings recorded on any card in the repo ocnus of 'solo'." ] || fail "with no store it did not say so: $out"
   report_spaces
   findings_cards
   findings_run demo api
   [ "$out" = "No findings recorded on any card in the repo api of 'demo'." ] || fail "a repo with none did not say so: $out"
-  "$E" space new empty >/dev/null || fail "could not make the space empty"
+  space_made empty
   findings_run empty ocnus
   [ "$out" = "No findings recorded on any card in the repo ocnus of 'empty'." ] || fail "a space with none did not say so: $out"
   local db=$HOME/.config/ocnus/ocnus.db sum
@@ -494,7 +494,7 @@ miss_spaces() {
   for r in api web; do
     make_git_repo "$HOME/Dev/$r"
     on_github "$HOME/Dev/$r"
-    "$E" space add demo "$HOME/Dev/$r" >/dev/null || fail "could not add $r to demo"
+    space_repo_made demo "$HOME/Dev/$r"
   done
 }
 
@@ -662,7 +662,7 @@ case_miss_without_the_pull_request_says_so() {
   case $out in *"recorded without the pull request the bug came in by, since none was found in web: its merge names no pull request of acme/web."*) ;;
     *) fail "a sliced card's merge did not say it names no pull request: $out" ;; esac
   make_git_repo "$HOME/Dev/shop"
-  "$E" space add demo "$HOME/Dev/shop" >/dev/null || fail "could not add shop to demo"
+  space_repo_made demo "$HOME/Dev/shop"
   miss_run demo ABC-1 --at shop/app.py:3 --fix ABC-9
   case $out in *"since none was found in shop: its origin, "*", is not on GitHub."*) ;;
     *) fail "a repo whose origin is not on GitHub did not say so: $out" ;; esac
