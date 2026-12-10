@@ -75,10 +75,14 @@
 # its merge with merge (asks.sh). One call a host, of the watch's shape,
 # asks what the merge of each needs (gitlab_pulls with merge): whether
 # GitLab would merge it as it stands, its detailedMergeStatus, the commit at
-# its head, and whether GitLab squashes it when it merges. Then the
-# mergeRequestAccept mutation merges each (gitlab_merge), only at that
-# commit, by the project's own merge method, with that squash, and waits
-# for GitLab to say it merged, as GitLab from 16.5 merges in the background.
+# its head, and whether its project allows squash merging: not where the
+# project's squashReadOnly is true and the merge request's squashOnMerge
+# false, as for "Do not allow". Then the mergeRequestAccept mutation merges
+# each (gitlab_merge), only at that commit, by squash, with the project's
+# own merge method deciding whether a merge commit comes beside the squash
+# commit, and waits for GitLab to say it merged, as GitLab from 16.5 merges
+# in the background. GitLab would pass over the squash silently in a
+# project that does not allow it, which is why it is asked first.
 # It never passes a strategy, so it starts no merge train and turns on no
 # auto-merge.
 #
@@ -110,7 +114,8 @@ GITLAB_COM=gitlab.com
 # GitLab 15.0 already: mergeRequests(sourceBranches, state, sort:
 # CREATED_DESC), mergeStatusEnum, conflicts, diffHeadSha, targetBranch,
 # headPipeline { status }, repository { rootRef }, mergeRequest(iid),
-# commits, squashOnMerge, mergeError, mergeRequestCreate,
+# commits, squashOnMerge, Project.squashReadOnly, mergeError,
+# mergeRequestCreate,
 # mergeRequestUpdate(state: CLOSED, targetBranch) and
 # mergeRequestAccept(sha, squash). Pipeline.jobs(statuses, first) and the
 # CiJob fields id, name, status and webPath, which LAB-550 added for the
@@ -294,9 +299,10 @@ gitlab_said() {
 # APPROVALS_SYNCING, while GitLab works it out, and none, are unknown, and
 # so is one locked, as while GitLab merges it; and any other, such as
 # CI_MUST_PASS, NOT_APPROVED or BLOCKED_STATUS, is blocked. The method is
-# squash when GitLab squashes it when it merges, squashOnMerge, and project
-# otherwise, as GitLab has no method to choose for a merge: the project's
-# own applies, a merge commit, semi-linear or fast-forward.
+# squash, the one way ocnus merges, and none where the project does not
+# allow squash merging: its squashReadOnly true, with the merge request's
+# squashOnMerge false, as for "Do not allow", where the project's own
+# setting decides the squash and GitLab would merge without one.
 GITLAB_READ='input
   | if (.data | type) != "object" then error("no data") else . end
   | . as $all
@@ -319,7 +325,7 @@ GITLAB_READ='input
            else {"MERGEABLE": "clean", "CONFLICT": "dirty", "BROKEN_STATUS": "dirty", "NEED_REBASE": "behind",
              "DRAFT_STATUS": "draft", "UNCHECKED": "unknown", "CHECKING": "unknown", "PREPARING": "unknown",
              "APPROVALS_SYNCING": "unknown"}[$mr.detailedMergeStatus | tostring] // "blocked" end) as $status
-          | (if $mr.squashOnMerge == true then "squash" else "project" end) as $method
+          | (if $project.squashReadOnly == true and $mr.squashOnMerge != true then "none" else "squash" end) as $method
           | "open \($status) \($method) \($mr.iid // "-") \($mr.diffHeadSha // "-") \($mr.webUrl)"
         elif $mr.state == "opened" and $mr.conflicts == true then "conflict \($mr.webUrl)"
         elif $mr.state == "opened" and $mr.detailedMergeStatus == "NEED_REBASE" and ($root | type) == "string"
@@ -389,7 +395,7 @@ GITLAB_CHECKS_READ='input
 #   <key> open <status> <method> <iid> <head commit> <URL>
 # as GITLAB_READ says with $merge: the status is clean, dirty, blocked,
 # behind, draft or unknown, from what GitLab's detailedMergeStatus says, and
-# the method squash or project.
+# the method squash, or none where the project does not allow squash merging.
 #   gitlab_pulls <a folder for glab's answers> [merge]
 gitlab_pulls() {
   local scratch=$1 merge=false sep=$'\x1f' key wt branch keys=() wts=() lines=() asks=() hosts=() mine=() ask host on i n
@@ -452,7 +458,7 @@ gitlab_ask() {
   local scratch=$1 host=$2 merge=$3 sep=$'\x1f' ask i path branch n=0 at=() paths=() args=() vars='' body='' code=0
   local why answer line login=''
   local fields='nodes { webUrl state conflicts mergeStatusEnum detailedMergeStatus diffHeadSha targetBranch headPipeline { status jobs(statuses: [FAILED], first: 20) { nodes { name } } } } } repository { rootRef }'
-  [ "$merge" != true ] || fields='nodes { iid webUrl state detailedMergeStatus diffHeadSha squashOnMerge } }'
+  [ "$merge" != true ] || fields='nodes { iid webUrl state detailedMergeStatus diffHeadSha squashOnMerge } } squashReadOnly'
   shift 3
   for ask in "$@"; do
     IFS=$sep read -r i _ path branch <<< "$ask"
@@ -891,8 +897,9 @@ gitlab_close() {
 # Merge one merge request, as gitlab_pulls with merge saw it (forge_merge),
 # with the mutation mergeRequestAccept at the host of its link: only while
 # the commit at its head is still the one given, its sha, so that a push
-# since is not merged unseen, and by the project's own merge method, as
-# GitLab has no other to choose, squashing it only for squash. The merge
+# since is not merged unseen, and by squash, the one way ocnus merges, the
+# project's own merge method deciding whether a merge commit comes beside
+# the squash commit, as GitLab has no method to choose. The merge
 # request is the one its link names, whose iid is the id given. It never
 # passes a strategy, so it starts no merge train and turns on no auto-merge.
 # GitLab before 16.5 merges within the mutation, and answers the merge
@@ -910,7 +917,7 @@ gitlab_close() {
 # project that merges through a merge train, or was closed, or could not
 # be looked at. With stacked it fails too, as no merge request is ever in a
 # stack on GitLab, which has none.
-#   gitlab_merge <a folder> <id> <URL> <squash|project> <head commit> [stacked]
+#   gitlab_merge <a folder> <id> <URL> squash <head commit> [stacked]
 GITLAB_MERGE_WAIT=60
 gitlab_merge() {
   local url=$3 sha=$5 squash=false state='' error='' host='' n=0

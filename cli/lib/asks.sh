@@ -59,9 +59,10 @@
 # the card, is the human's to do.
 #
 # A merge answered with merge is not sent to the agent: it merges each of the
-# card's open pull requests on GitHub (forge.sh), by the method GitHub's own
-# merge button would use for the human in that repo, and only when GitHub
-# would merge every one of them as it stands. Then ocnus's watch on the
+# card's open pull requests on the forge (forge.sh), by squash, whatever
+# method the forge's own merge button would use for the human in that repo,
+# and only when the forge would merge every one of them as it stands, in a
+# repo that allows squash merging. Then ocnus's watch on the
 # merges (merges.sh) records the merge and finishes the task, as it does when
 # the human merges on GitHub. Nothing is ever forced, and no auto-merge is
 # turned on.
@@ -890,28 +891,18 @@ answer_resume() {
   say "$how, and the agent took it: $answer"
 }
 
-# How a merge method reads in a sentence: project is GitLab's, whose
-# project's own method applies, a merge commit, semi-linear or fast-forward.
-#   merge_how <merge|squash|rebase|project>
-merge_how() {
-  case $1 in
-    squash) printf 'by squash' ;;
-    rebase) printf 'by rebase' ;;
-    project) printf "by its project's merge method" ;;
-    *) printf 'with a merge commit' ;;
-  esac
-}
-
 # Answer a merge with merge: merge each open pull request of the card's task
 # on the forge. One call asks what the merge of each branch's newest pull
 # request needs (forge_pulls with merge). Only when the forge would merge
 # every open one as it stands, clean, or with checks that are not required
-# still to pass, is each merged, by the method the forge's merge button would
-# use for the human in its repo and at the commit that call saw
-# (forge_merge): on GitLab, by its project's own method, or by squash where
-# GitLab says it squashes that merge request when it merges. One closed
-# without merging, in conflict, blocked, behind, a draft, or not worked out
-# yet stops it with none merged, naming it and why.
+# still to pass, is each merged, by squash, whatever method the forge's merge
+# button would use for the human in its repo, and at the commit that call
+# saw (forge_merge). On GitLab, the project's own merge method decides
+# whether a merge commit comes beside the squash commit. One in a repo that
+# does not allow squash merging, closed without merging, in conflict,
+# blocked, behind, a draft, or not worked out yet stops it with none merged,
+# naming it and why, and for squash the setting that allows it
+# (FORGE_SQUASH_ON).
 # One in a stack on the forge (stack_linked, in stack.sh) is merged as a
 # stacked one instead, which merges every open one below it in the stack with
 # it, waiting for the forge to say it merged (forge_merge with stacked). Then
@@ -938,7 +929,7 @@ answer_merge() {
   # What the forge said of each worktree's branch: the open pull requests it
   # would merge as they stand, and what stands in the way of any other.
   local key state rest status method pull oid url why merged=0 problems=''
-  local ids=() methods=() oids=() urls=() repos=()
+  local ids=() oids=() urls=() repos=()
   while read -r key state rest; do
     why='' url=$rest
     case $state in
@@ -947,9 +938,16 @@ answer_merge() {
       closed) why='it was closed without merging' ;;
       open)
         read -r status method pull oid url <<< "$rest"
+        # A repo that does not allow squash merging, the one way ocnus
+        # merges, is named first, whatever else stands in the way.
+        [ "$method" = squash ] || status=no-squash
         case $status in
           clean)
-            ids+=("$pull") methods+=("$method") oids+=("$oid") urls+=("$url") repos+=("${TASK_WTS[key]##*/}")
+            ids+=("$pull") oids+=("$oid") urls+=("$url") repos+=("${TASK_WTS[key]##*/}")
+            ;;
+          no-squash)
+            forge_pull "$url" || FORGE_PULL_REPO=${TASK_WTS[key]##*/}
+            why="its repo, $FORGE_PULL_REPO, does not allow squash merging, the one way ocnus merges: $FORGE_SQUASH_ON"
             ;;
           dirty) why='it is in conflict with its base branch' ;;
           blocked) why="$FORGE_NAME blocks its merge, as with a required check not passed or a required review missing" ;;
@@ -980,15 +978,15 @@ None was merged, nothing was forced and no auto-merge was turned on."
   for ((j = 0; j < ${#ids[@]}; j++)); do
     link=$(stack_linked "$name" "$card" "${repos[j]}" 2>/dev/null) || link=''
     if [ -n "$link" ]; then
-      if ! forge_merge "$scratch" "${ids[j]}" "${urls[j]}" "${methods[j]}" "${oids[j]}" stacked; then
+      if ! forge_merge "$scratch" "${ids[j]}" "${urls[j]}" squash "${oids[j]}" stacked; then
         die "$FORGE_NAME did not merge ${urls[j]}: $FORGE_MERGE_WHY${done_urls:+. Merged before it:$done_urls}. Nothing was forced, and no auto-merge was turned on."
       fi
-      say "merged   ${urls[j]} $(merge_how "${methods[j]}"), with each open $FORGE_PULL below it in its stack on $FORGE_NAME"
+      say "merged   ${urls[j]} by squash, with each open $FORGE_PULL below it in its stack on $FORGE_NAME"
     else
-      if ! forge_merge "$scratch" "${ids[j]}" "${urls[j]}" "${methods[j]}" "${oids[j]}"; then
+      if ! forge_merge "$scratch" "${ids[j]}" "${urls[j]}" squash "${oids[j]}"; then
         die "$FORGE_NAME did not merge ${urls[j]}: $FORGE_MERGE_WHY${done_urls:+. Merged before it:$done_urls}. Nothing was forced, and no auto-merge was turned on."
       fi
-      say "merged   ${urls[j]} $(merge_how "${methods[j]}")"
+      say "merged   ${urls[j]} by squash"
     fi
     done_urls="$done_urls ${urls[j]}"
   done

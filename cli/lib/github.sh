@@ -43,10 +43,10 @@
 # `task answer` merges a card's pull requests here too, when the human
 # answers its merge with merge (asks.sh). One call of the same shape asks
 # what the merge of each needs (github_pulls with merge): whether GitHub
-# would merge it as it stands, the commit at its head, and the method
-# GitHub's merge button would use for the human in its repo. Then one
-# mutation merges each (github_merge), by that method and only at that
-# commit. The stack pass moves
+# would merge it as it stands, the commit at its head, and whether its repo
+# allows squash merging, squashMergeAllowed. Then one mutation merges each
+# (github_merge), by squash, whatever method GitHub's merge button would use
+# for the human there, and only at that commit. The stack pass moves
 # a stacked slice's pull request into its default branch once the slice below
 # has merged (github_retarget). Once one merges in a stack, its head, as
 # GitHub merged it, is fetched from GitHub's ref for it (github_head_ref).
@@ -135,13 +135,14 @@ github_repo() {
 # holds no data, is an error, so that the whole call counts as failed. With
 # $merge, the answer is to github_pulls with merge, and an open pull
 # request's line is open, then what GitHub's mergeStateStatus for it says,
-# the repo's viewerDefaultMergeMethod, the pull request's id, the commit at
-# its head, and its URL: never ready or conflict, which mergeStateStatus says
-# better. The status and the method are in ocnus's words (forge_pulls):
+# the method, the pull request's id, the commit at its head, and its URL:
+# never ready or conflict, which mergeStateStatus says better. The status
+# and the method are in ocnus's words (forge_pulls):
 # CLEAN, and HAS_HOOKS and UNSTABLE, which GitHub merges too, are clean,
 # DIRTY, BLOCKED, BEHIND and DRAFT are dirty, blocked, behind and draft, and
-# any other, as UNKNOWN while GitHub works it out, is unknown. MERGE, SQUASH
-# and REBASE are merge, squash and rebase, and none is merge.
+# any other, as UNKNOWN while GitHub works it out, is unknown. The method is
+# squash, the one way ocnus merges, where the repo's squashMergeAllowed is
+# true, and none where it is not, so that nothing of the card is merged.
 GITHUB_READ='input
   | if (.data | type) != "object" then error("no data") else . end
   | . as $all
@@ -163,7 +164,7 @@ GITHUB_READ='input
         elif $merge then
           ({"CLEAN": "clean", "HAS_HOOKS": "clean", "UNSTABLE": "clean", "DIRTY": "dirty", "BLOCKED": "blocked",
             "BEHIND": "behind", "DRAFT": "draft"}[$pr.mergeStateStatus // "" | tostring] // "unknown") as $status
-          | ($repo.viewerDefaultMergeMethod // "MERGE" | tostring | ascii_downcase) as $method
+          | (if $repo.squashMergeAllowed == true then "squash" else "none" end) as $method
           | "open \($status) \($method) \($pr.id // "-") \($pr.headRefOid // "-") \($pr.url)"
         elif $pr.state == "OPEN" and $pr.mergeable == "CONFLICTING" then "conflict \($pr.url)"
         elif $pr.state == "OPEN" and $pr.mergeStateStatus == "BEHIND" and ($pr.baseRefName | type) == "string"
@@ -254,9 +255,9 @@ GITHUB_CHECKS_READ='input
 # The status is what GitHub's mergeStateStatus says, whether it would merge
 # it as it stands, in ocnus's words (GITHUB_READ): clean, or why not, dirty
 # for a conflict, blocked for a required check or review, behind, draft, or
-# unknown while GitHub works that out. The method is the repo's
-# viewerDefaultMergeMethod, the one GitHub's merge button would use for the
-# human, in ocnus's words: merge, squash or rebase.
+# unknown while GitHub works that out. The method is squash where the repo's
+# squashMergeAllowed is true, and none where it does not allow squash
+# merging (GITHUB_READ).
 #   github_pulls <a folder for gh's answers> [merge]
 github_pulls() {
   local scratch=$1 merge=false sep=$'\x1f' key wt branch keys=() wts=() lines=() asks=() i n
@@ -294,14 +295,14 @@ github_pulls() {
 # without merge (GITHUB_CHECKS_READ), reading its wts for the
 # worktree's folder, and FORGE_SIGN_IN and FORGE_CALL_WHY when the call
 # fails as a whole. The second argument is true for github_pulls's call with
-# merge, which asks of each pull request what its merge needs, and of each repo the
-# method GitHub's merge button would use for the human.
+# merge, which asks of each pull request what its merge needs, and of each
+# repo whether it allows squash merging.
 #   github_ask <a folder for gh's answers> <true|false> <ask>...
 github_ask() {
   local scratch=$1 merge=$2 sep=$'\x1f' ask i owner name branch n=0 at=() args=() vars='' body='' code=0 why answer line
   local checks='contexts(first: 100) { nodes { __typename ... on CheckRun { name status conclusion startedAt } ... on StatusContext { context state } } }'
   local fields="nodes { url state mergeable mergeStateStatus baseRefName headRefOid statusCheckRollup { state $checks } } } defaultBranchRef { name }"
-  [ "$merge" != true ] || fields='nodes { id url state mergeStateStatus headRefOid } } viewerDefaultMergeMethod'
+  [ "$merge" != true ] || fields='nodes { id url state mergeStateStatus headRefOid } } squashMergeAllowed'
   shift 2
   for ask in "$@"; do
     IFS=$sep read -r i owner name branch <<< "$ask"
@@ -532,20 +533,20 @@ github_stacks() {
 }
 
 # Merge one pull request, as GitHub's merge button does (forge_merge): by
-# the method given, merge, squash or rebase, which GitHub names in upper
-# case, and only while the commit at its head is still the one given, so that
-# a push since github_pulls asked is not merged unseen. One in a stack on
-# GitHub, with stacked, is merged by its URL with GitHub's asynchronous merge
-# (github_merge_async), which GitHub asks for to merge a stacked pull
-# request. Any other is merged by its id with one GraphQL mutation: the id,
-# the method and the commit are passed as variables, so that nothing in them
-# is read as GraphQL. It succeeds only when GitHub answers that the pull
-# request has merged. Else it fails, with why in FORGE_MERGE_WHY: GitHub's
-# own words when it refuses, as for a required check that has not passed, or
-# gh's when the call fails. GitHub is asked for the merge as it stands and no
-# more: nothing is forced past what protects the branch, and no auto-merge is
-# turned on.
-#   github_merge <a folder for gh's answers> <the pull request's id> <its URL> <merge|squash|rebase> <head commit> [stacked]
+# the method given, squash, the one way ocnus merges, which GitHub names in
+# upper case, and only while the commit at its head is still the one given,
+# so that a push since github_pulls asked is not merged unseen. One in a
+# stack on GitHub, with stacked, is merged by its URL with GitHub's
+# asynchronous merge (github_merge_async), which GitHub asks for to merge a
+# stacked pull request. Any other is merged by its id with one GraphQL
+# mutation: the id, the method and the commit are passed as variables, so
+# that nothing in them is read as GraphQL. It succeeds only when GitHub
+# answers that the pull request has merged. Else it fails, with why in
+# FORGE_MERGE_WHY: GitHub's own words when it refuses, as for a required
+# check that has not passed, or gh's when the call fails. GitHub is asked for
+# the merge as it stands and no more: nothing is forced past what protects
+# the branch, and no auto-merge is turned on.
+#   github_merge <a folder for gh's answers> <the pull request's id> <its URL> squash <head commit> [stacked]
 github_merge() {
   local scratch=$1 id=$2 url=$3 method oid=$5 state why
   FORGE_MERGE_WHY=''
@@ -584,7 +585,7 @@ github_merge() {
 # when it refuses the merge or it failed, and for one that went into the
 # merge queue, or was still under way after the wait, that it has not merged
 # yet. github_merge, with stacked, merges by it.
-#   github_merge_async <a folder for gh's answers> <the pull request's URL> <MERGE|SQUASH|REBASE> <head commit>
+#   github_merge_async <a folder for gh's answers> <the pull request's URL> SQUASH <head commit>
 GITHUB_ASYNC_WAIT=120
 github_merge_async() {
   local scratch=$1 url=$2 method body path status uuid n=0

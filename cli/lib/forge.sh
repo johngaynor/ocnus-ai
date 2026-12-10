@@ -59,6 +59,10 @@ FORGE=github
 #                    takes every stacked slice's pull request as one in no
 #                    stack, which goes into the slice below's branch and is
 #                    moved into the default branch by ocnus (stack.sh)
+#   FORGE_SQUASH_ON  how to let a repo merge by squash, the one way ocnus
+#                    merges, in its settings on the forge: GitHub's "Allow
+#                    squash merging", and GitLab's "Squash commits when
+#                    merging" set to anything but "Do not allow"
 #   forge_words
 forge_words() {
   case "$FORGE" in
@@ -73,6 +77,7 @@ forge_words() {
       FORGE_CLI_URL=https://gitlab.com/gitlab-org/cli
       FORGE_PULL_RE='https?://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._~-]+)+/-/merge_requests/[0-9]+'
       FORGE_STACKS=0
+      FORGE_SQUASH_ON='set "Squash commits when merging" to anything but "Do not allow" in its settings on GitLab, under Merge requests'
       ;;
     *)
       FORGE_NAME=GitHub
@@ -85,6 +90,7 @@ forge_words() {
       FORGE_CLI_URL=https://cli.github.com
       FORGE_PULL_RE='https?://[A-Za-z0-9.-]+(/[A-Za-z0-9._~-]+)+/pull/[0-9]+'
       FORGE_STACKS=1
+      FORGE_SQUASH_ON='turn on "Allow squash merging" in its settings on GitHub, under Pull Requests'
       ;;
   esac
 }
@@ -160,10 +166,10 @@ forge_repo() { "${FORGE}_repo" "$@"; }
 # The status says whether the forge would merge it as it stands: clean, or why
 # not, dirty for a conflict, blocked, as for a required check or review,
 # behind its base branch, draft, or unknown while the forge works it out. The
-# method is the one the forge's merge button would use for the human in its
-# repo: merge, squash or rebase on GitHub, and on GitLab squash, where GitLab
-# squashes that merge request when it merges, or project, as GitLab has no
-# method to choose for a merge: the project's own applies. The id and the
+# method is squash, the one way ocnus merges, or none where its repo does not
+# allow squash merging: on GitHub, where the repo's squashMergeAllowed is
+# false, and on GitLab, where the project's squashReadOnly is true and the
+# merge request's squashOnMerge false, as for "Do not allow". The id and the
 # head commit are what forge_merge takes. A call that fails as a whole fails every line it asked
 # about, with why in FORGE_CALL_WHY, and FORGE_SIGN_IN is 1 then when the
 # forge's tool needs signing in. FORGE_SIGN_IN_WITH is the command that
@@ -176,13 +182,13 @@ forge_repo() { "${FORGE}_repo" "$@"; }
 forge_pulls() { "${FORGE}_pulls" "$@"; }
 
 # Merge one open pull request, as forge_pulls with merge saw it: by the method
-# given, merge, squash, rebase or project, and only while the commit at its
-# head is still the one given, so that a push since is not merged unseen. With
-# stacked, it is a pull request in a stack on the forge, merged with every
-# open one below it in the stack. It succeeds only once the forge says it has
+# given, squash, and only while the commit at its head is still the one
+# given, so that a push since is not merged unseen. With stacked, it is a
+# pull request in a stack on the forge, merged with every open one below it
+# in the stack. It succeeds only once the forge says it has
 # merged, and fails with why in FORGE_MERGE_WHY. Nothing is forced past what
 # protects the branch, and no auto-merge is turned on.
-#   forge_merge <a folder for the forge's answers> <id> <URL> <method> <head commit> [stacked]
+#   forge_merge <a folder for the forge's answers> <id> <URL> squash <head commit> [stacked]
 forge_merge() { "${FORGE}_merge" "$@"; }
 
 # Bring an open pull request up to date with its base branch, as
