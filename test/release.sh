@@ -207,6 +207,92 @@ case_next_is_not_moved_when_the_registry_cannot_be_asked() {
   [ -s "$TMP/npm-calls.log" ] || fail "never asked the registry"
 }
 
+# --- a release waits for its commit's push run -----------------------------
+
+TESTED=$ROOT/.github/scripts/push-run-tested.sh
+SHA=0123456789abcdef0123456789abcdef01234567
+
+# A stand-in for gh that answers the two questions the script asks GitHub,
+# as the API answers them, before jq reads them. The answers to the push
+# runs of the commit are the lines of $TMP/gh-runs, and to the jobs of a run
+# the lines of $TMP/gh-jobs, one line a call, the last line again once they
+# run out. Every call is logged.
+stub_actions() {
+  cat > "$TMP/bin/gh" <<EOF
+#!/usr/bin/env bash
+echo "\$*" >> "$TMP/gh-calls.log"
+[ "\$1" = api ] || exit 2
+case \$2 in
+  *'/actions/workflows/publish.yml/runs?'*) kind=runs ;;
+  */jobs) kind=jobs ;;
+  *) exit 2 ;;
+esac
+n=\$(( \$(cat "$TMP/gh-\$kind.n" 2>/dev/null || echo 0) + 1 ))
+echo "\$n" > "$TMP/gh-\$kind.n"
+line=\$(sed -n "\${n}p" "$TMP/gh-\$kind")
+[ -n "\$line" ] || line=\$(tail -n 1 "$TMP/gh-\$kind")
+echo "\$line"
+EOF
+  chmod +x "$TMP/bin/gh"
+}
+
+# The jobs of a push run whose tests job is at status $1, with conclusion $2.
+tests_job() {
+  local conclusion=null
+  [ -z "${2:-}" ] || conclusion="\"$2\""
+  printf '{"jobs":[{"name":"shard 1","status":"completed","conclusion":"success"},{"name":"tests","status":"%s","conclusion":%s}]}\n' "$1" "$conclusion"
+}
+
+# The push of the version commit runs the suite on the commit the release's
+# tag names, so the release waits for that run, through its start and its
+# tests, and publishes once tests has passed there.
+case_release_waits_for_the_suite_to_pass_in_its_commits_push_run() {
+  stub_actions
+  stub_sleep
+  printf '%s\n' '{"workflow_runs":[]}' '{"workflow_runs":[{"id":42}]}' > "$TMP/gh-runs"
+  { tests_job queued; tests_job in_progress; tests_job completed success; } > "$TMP/gh-jobs"
+  GITHUB_REPOSITORY=o/r "$TESTED" "$SHA" >"$TMP/out" 2>"$TMP/err" ||
+    fail "held a release whose suite passed: $(cat "$TMP/err")"
+  grep -qxF "api repos/o/r/actions/workflows/publish.yml/runs?event=push&head_sha=$SHA&per_page=1" "$TMP/gh-calls.log" ||
+    fail "did not ask for the push runs of the commit: $(cat "$TMP/gh-calls.log")"
+  grep -qxF 'api repos/o/r/actions/runs/42/jobs' "$TMP/gh-calls.log" ||
+    fail "did not ask for the jobs of run 42: $(cat "$TMP/gh-calls.log")"
+  [ "$(sleeps)" = '30 30 30' ] || fail "did not wait 30 seconds between each look: $(sleeps)"
+}
+
+# A tests job that ended in anything but success holds the release, and says
+# why, naming the commit, in the run on GitHub.
+case_release_is_held_when_the_suite_did_not_pass_in_its_push_run() {
+  local conclusion
+  stub_actions
+  stub_sleep
+  echo '{"workflow_runs":[{"id":42}]}' > "$TMP/gh-runs"
+  for conclusion in failure cancelled skipped timed_out; do
+    rm -f "$TMP/gh-jobs.n" "$TMP/gh-runs.n"
+    tests_job completed "$conclusion" > "$TMP/gh-jobs"
+    GITHUB_REPOSITORY=o/r "$TESTED" "$SHA" >/dev/null 2>"$TMP/err" &&
+      fail "published a release whose tests job was $conclusion"
+    grep -q "^Held: .*$SHA.*$conclusion" "$TMP/err" ||
+      fail "did not say it held the release on $SHA for $conclusion: $(cat "$TMP/err")"
+  done
+  [ -z "$(sleeps)" ] || fail "waited for a run that had ended: $(sleeps)"
+}
+
+# A commit no push run tests, as when the tag is on a commit that was never
+# the head of a push to main, or one whose run never ends, holds the release
+# once the script has waited its tries.
+case_release_is_held_when_no_push_run_ends_in_time() {
+  stub_actions
+  stub_sleep
+  echo '{"workflow_runs":[]}' > "$TMP/gh-runs"
+  WAIT_TRIES=3 GITHUB_REPOSITORY=o/r "$TESTED" "$SHA" >/dev/null 2>"$TMP/err" &&
+    fail "published a release that no push run tested"
+  grep -q "^Held: .*$SHA" "$TMP/err" || fail "did not say it held the release on $SHA: $(cat "$TMP/err")"
+  [ "$(grep -c 'runs?' "$TMP/gh-calls.log")" = 3 ] ||
+    fail "did not look 3 times: $(cat "$TMP/gh-calls.log")"
+  [ "$(sleeps)" = '30 30' ] || fail "did not wait between the looks alone: $(sleeps)"
+}
+
 # --- the workflow's own text ------------------------------------------------
 
 # The workflow cannot be run before it is merged, so its text is pinned: the
@@ -219,8 +305,8 @@ case_next_is_not_moved_when_the_registry_cannot_be_asked() {
 # are in test/helpers/workflow.sh, and read $WORKFLOW, set above.
 
 case_publish_workflow_publishes_in_two_places_only() {
-  local want='run: npm publish --access public
-npm publish --access public --tag next'
+  local want='npm publish --access public --tag next
+run: npm publish --access public'
   [ "$(workflow_code | grep 'npm publish' | sed 's/^[[:space:]]*//')" = "$want" ] ||
     fail "the workflow's npm publish lines are not exactly these two: $want"
 }
@@ -243,6 +329,9 @@ case_publish_workflow_queues_runs_for_each_way_in() {
   queue: max'
   [ "$(workflow_block concurrency:)" = "$want" ] ||
     fail "the workflow's concurrency block is not exactly: $want"
+  # A job's own group would let a later push cancel or drop it.
+  ! grep -qE '^    concurrency:' <<<"$(workflow_block jobs:)" ||
+    fail "a job sets a concurrency group of its own"
 }
 
 # Without the whole history and the tags, there is no release tag to count from.
@@ -251,19 +340,84 @@ case_publish_workflow_fetches_history_and_tags() {
     fail "the publish job's checkout does not set fetch-depth: 0"
 }
 
-# The workflow tests nothing itself: what a pull request lands on main has
-# passed its tests check on a branch up to date with main, which the ruleset
-# in .github/rulesets/main.json requires (test/pr-checks.sh). A commit the
-# admin pushes straight to main goes past the ruleset untested, so the admin
-# runs the tests before a release's version commit, as guide/releasing.md
-# says. So the publish job is its only job, and it waits
-# for nothing.
-case_publish_workflow_runs_no_tests_of_its_own() {
-  [ "$(workflow_block jobs: | grep -E '^  [^[:space:]]')" = '  publish:' ] ||
-    fail "the workflow has other jobs than publish: $(workflow_block jobs: | grep -E '^  [^[:space:]]')"
-  ! grep -q 'npm test' <<<"$(workflow_code)" || fail "the workflow runs npm test"
-  ! grep -qE '^[[:space:]]+needs:' <<<"$(workflow_job publish)" ||
-    fail "the publish job waits for another job"
+# Each push to main runs the whole suite, as a pull request's check does, so
+# the publish workflow's test jobs are those of the pull request check
+# (.github/workflows/tests.yml), line for line but for their own if, which
+# runs them on a push alone: a release's tag names the version commit, which
+# its push to main has tested already. A commit the admin pushes straight to
+# main goes past the pull request's check. Blank lines aside, as the job's
+# own comments are.
+case_publish_workflow_runs_the_pr_checks_suite() {
+  local job ours theirs
+  for job in shard tests; do
+    ours=$(workflow_job "$job" | grep -v '^[[:space:]]*$' | grep -v '^    if:')
+    theirs=$(WORKFLOW=$ROOT/.github/workflows/tests.yml workflow_job "$job" | grep -v '^[[:space:]]*$' | grep -v '^    if:')
+    [ -n "$theirs" ] || fail "tests.yml has no job $job"
+    [ "$ours" = "$theirs" ] ||
+      fail "the publish workflow's $job job is not the pull request check's: $(diff <(printf '%s\n' "$theirs") <(printf '%s\n' "$ours"))"
+  done
+  [ "$(workflow_job shard | grep -E '^    if:')" = "    if: \${{ github.event_name == 'push' }}" ] ||
+    fail "the shard job does not run on a push alone: $(workflow_job shard | grep -E '^    if:')"
+  [ "$(workflow_job tests | grep -E '^    if:')" = "    if: \${{ always() && github.event_name == 'push' }}" ] ||
+    fail "the tests job does not run on every push alone: $(workflow_job tests | grep -E '^    if:')"
+}
+
+# Nothing is published from a commit whose suite failed. The publish job,
+# which publishes a push's merge build, needs the tests job and has no if of
+# its own, so GitHub skips it unless tests passed, and the run shows it
+# skipped under a failing tests. The release job runs on a release alone,
+# and waits for the push run of its commit before anything else it does, so
+# a release whose suite failed there is held, saying so. Only those two jobs
+# can sign in to npm: the test jobs, which run the repo's code, get the
+# workflow's read-only token.
+case_publish_workflow_publishes_only_after_the_suite_passed() {
+  local jobs want_jobs='  shard:
+  tests:
+  publish:
+  release:'
+  jobs=$(workflow_block jobs: | grep -E '^  [^[:space:]]')
+  [ "$jobs" = "$want_jobs" ] || fail "the workflow's jobs are not exactly shard, tests, publish and release: $jobs"
+  [ "$(workflow_job publish | grep -E '^    needs:')" = '    needs: tests' ] ||
+    fail "the publish job does not need exactly tests: $(workflow_job publish | grep -E '^    needs:')"
+  ! grep -qE '^    if:' <<<"$(workflow_job publish)" ||
+    fail "the publish job has an if of its own: $(workflow_job publish | grep -E '^    if:')"
+  [ "$(release_job | grep -E '^    if:')" = "    if: github.event_name == 'release'" ] ||
+    fail "the release job does not run on a release alone: $(release_job | grep -E '^    if:')"
+  [ "$(release_job | grep -E '^      - (uses|name|run):' | head -n 2 | sed 's/^[[:space:]]*//')" = '- uses: actions/checkout@v7
+- name: Wait for the suite to pass in the push run of the release'"'"'s commit' ] ||
+    fail "the release job does not wait for its commit's push run before anything else"
+  step_has "Wait for the suite to pass in the push run of the release's commit" \
+    'GH_TOKEN: ${{ github.token }}' \
+    'run: .github/scripts/push-run-tested.sh "$GITHUB_SHA"'
+  step_runs_before_step "Wait for the suite to pass in the push run of the release's commit" 'Publish the release'
+  grep -qE '^      actions: read' <<<"$(release_job)" ||
+    fail "the release job cannot read the push run's jobs: it has no actions: read"
+  local want_permissions='permissions:
+  contents: read'
+  [ "$(workflow_block permissions:)" = "$want_permissions" ] ||
+    fail "the workflow's own permissions are not exactly: $want_permissions"
+  [ "$(workflow_code | grep -c 'id-token: write')" = 2 ] &&
+    grep -q 'id-token: write' <<<"$(workflow_job publish)" &&
+    grep -q 'id-token: write' <<<"$(release_job)" ||
+    fail "id-token: write is not given to the publish and release jobs alone"
+}
+
+# The lines of the release job, from the jobs block: workflow_job would find
+# the release trigger under on:, which has the same name and indentation.
+release_job() {
+  workflow_block jobs: | awk '
+    $0 == "  release:" { on = 1; print; next }
+    on && /^  [^[:space:]]/ { exit }
+    on'
+}
+
+# Fail unless, in the workflow, the step named $1 comes before the step named $2.
+step_runs_before_step() {
+  local first second
+  first=$(workflow_code | grep -nxF -- "      - name: $1" | head -n 1 | cut -d: -f1)
+  second=$(workflow_code | grep -nxF -- "      - name: $2" | head -n 1 | cut -d: -f1)
+  [ -n "$first" ] && [ -n "$second" ] && [ "$first" -lt "$second" ] ||
+    fail "the step '$1' does not come before the step '$2'"
 }
 
 case_publish_workflow_releases_only_a_stable_tagged_version() {
