@@ -46,7 +46,7 @@ mod_repo() {
 # real one does, saying so on stderr, with exit 1. Each call is logged in
 # check-calls.log.
 stub_check() {
-  { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'EOF'; } > "$TMP/bin/herdr-app"
+  { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'EOF'; } | stand_in "$TMP/bin/herdr-app"
 echo "$*" >> "$T/check-calls.log"
 [ "$1" = check ] && [ "$3" = --print-spec ] || exit 2
 dir=$2
@@ -63,7 +63,6 @@ fi
 cat "$dir/main.js"
 printf '\ncheck passed: %s\n' "$dir"
 EOF
-  chmod +x "$TMP/bin/herdr-app"
 }
 
 # Write the lines given as the worktree's main.js of the mod $1, with a
@@ -303,7 +302,7 @@ window_repo() {
 # status names the session's core, or, while $TMP/hc-other-core exists, a
 # core that is not the window's, and server stop ends the session's core.
 stub_window() {
-  { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'EOF'; } > "$TMP/bin/herdr-app"
+  { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'EOF'; } | stand_in "$TMP/bin/herdr-app"
 printf '%s | home=%s session=%s state=%s\n' "$*" "${HERDR_APP_HOME-}" "${HC_SESSION-}" "${XDG_STATE_HOME-}" >> "$T/window-calls.log"
 case ${1:-} in
   '')
@@ -331,7 +330,7 @@ case ${1:-} in
   *) exit 2 ;;
 esac
 EOF
-  { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'EOF'; } > "$TMP/bin/hc"
+  { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'EOF'; } | stand_in "$TMP/bin/hc"
 printf 'hc %s | session=%s state=%s\n' "$*" "${HC_SESSION-}" "${XDG_STATE_HOME-}" >> "$T/window-calls.log"
 core=${XDG_STATE_HOME-}/herdr-core/${HC_SESSION-}
 case "$*" in

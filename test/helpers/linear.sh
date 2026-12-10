@@ -37,7 +37,7 @@ key_given_to_curl() { sed -n 's/^header = "Authorization: \(.*\)"$/\1/p' "$TMP/c
 # $TMP/linear/judged-N.json (linear_reads_filters).
 stub_linear() {
   mkdir -p "$TMP/linear"
-  cat > "$TMP/bin/curl" <<EOF
+  stand_in "$TMP/bin/curl" <<EOF
 #!/usr/bin/env bash
 d="$TMP/linear"
 printf '%s\n' "\$*" >> "$TMP/curl-calls.log"
@@ -70,7 +70,6 @@ else
 fi
 printf '\n%s' "\$status"
 EOF
-  chmod +x "$TMP/bin/curl"
 }
 
 # A stand-in for `curl` that answers by the Linear teams a question asks
@@ -85,7 +84,7 @@ EOF
 # sleep (linear_waits).
 stub_linear_by_team() {
   mkdir -p "$TMP/linear"
-  { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'EOF'; } > "$TMP/bin/curl"
+  { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'EOF'; } | stand_in "$TMP/bin/curl"
 printf '%s\n' "$*" >> "$T/curl-calls.log"
 cat >> "$T/curl-stdin.log"
 body=''
@@ -99,7 +98,6 @@ cat "$T/linear/team-$teams.json" 2>/dev/null ||
   printf '%s' '{"data":{"teams":{"nodes":[]},"workflowStates":{"nodes":[]},"issues":{"nodes":[],"pageInfo":{"hasNextPage":false,"endCursor":null}}}}'
 printf '\n200'
 EOF
-  chmod +x "$TMP/bin/curl"
 }
 
 # What the stand-in that answers by team answers a question about the teams
@@ -374,7 +372,7 @@ comments_sent() {
 # counting from the case's first call, or from the last linear_afresh.
 stub_linear_holder() {
   mkdir -p "$TMP/linear"
-  { printf '#!/usr/bin/env bash\nT=%q\nPICKS=%q\n' "$TMP" "$LINEAR_FILTER_DEF"; cat <<'STUB'; } > "$TMP/bin/curl"
+  { printf '#!/usr/bin/env bash\nT=%q\nPICKS=%q\n' "$TMP" "$LINEAR_FILTER_DEF"; cat <<'STUB'; } | stand_in "$TMP/bin/curl"
 printf '%s\n' "$*" >> "$T/curl-calls.log"
 cat >> "$T/curl-stdin.log"
 body=''
@@ -468,7 +466,6 @@ case $body in
 esac
 printf '\n200'
 STUB
-  chmod +x "$TMP/bin/curl"
 }
 # The labels of the Machine group that stub_linear_holder has: one for each
 # name given, the workspace's, or none at all, as when Linear has no such

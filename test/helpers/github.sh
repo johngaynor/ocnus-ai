@@ -678,8 +678,7 @@ printf '%s\n' "$body"
 msg=$(printf '%s' "$body" | jq -r '.errors[0].message // empty')
 [ -z "$msg" ] || { echo "gh: $msg" >&2; exit 1; }
 EOF
-  } > "$TMP/bin/gh"
-  chmod +x "$TMP/bin/gh"
+  } | stand_in "$TMP/bin/gh"
 }
 
 # What GitHub answers for the repo $1: one argument for each check, in order.

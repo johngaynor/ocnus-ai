@@ -58,8 +58,7 @@ in_terminal() {
     printf '#!/usr/bin/env bash\nexec perl -e %q' "$IN_TERMINAL"
     printf ' %q' "$cols" "$rows" "$TMP/terminal.code" "$@"
     printf '\n'
-  } > "$TMP/in-terminal"
-  chmod +x "$TMP/in-terminal"
+  } | stand_in "$TMP/in-terminal"
   case $(script --version 2>&1) in
     *util-linux*) run=(script -qec "$(printf '%q' "$TMP/in-terminal")" /dev/null) ;;
     *) run=(script -q /dev/null "$TMP/in-terminal") ;;
@@ -92,8 +91,7 @@ pauses() { cat "$TMP/sleep-calls.log" 2>/dev/null | wc -l | tr -d ' '; }
 # beside it.
 stub_sleep_briefly() {
   { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"
-    printf '%s\n' 'echo "$*" >> "$T/sleep-calls.log"' 'PATH=/usr/bin:/bin exec sleep 0.02'; } > "$TMP/bin/sleep"
-  chmod +x "$TMP/bin/sleep"
+    printf '%s\n' 'echo "$*" >> "$T/sleep-calls.log"' 'PATH=/usr/bin:/bin exec sleep 0.02'; } | stand_in "$TMP/bin/sleep"
 }
 
 # Hold the command $1 when it is next called, until the drawing process has
@@ -130,8 +128,7 @@ if [ ! -e "$T/$NAME-held" ]; then
 fi
 exec "$REAL" "$@"
 EOF
-  } > "$TMP/bin/$1"
-  chmod +x "$TMP/bin/$1"
+  } | stand_in "$TMP/bin/$1"
 }
 
 # What a stand-in sleep runs to wait until the command has told the picture
@@ -160,8 +157,7 @@ done'
 stub_sleep_waits_for_the_end() {
   { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"
     printf '%s\n' 'echo "$*" >> "$T/sleep-calls.log"' '[ ! -e "$T/sleep-began" ] || exit 0' ': > "$T/sleep-began"'
-    printf '%s\n' "$SLEEP_UNTIL_TOLD"; } > "$TMP/bin/sleep"
-  chmod +x "$TMP/bin/sleep"
+    printf '%s\n' "$SLEEP_UNTIL_TOLD"; } | stand_in "$TMP/bin/sleep"
 }
 
 # A stand-in for `sleep` that pauses as stub_sleep_briefly's does, logging
@@ -174,8 +170,7 @@ stub_sleep_holds_once_held() {
     printf '%s\n' 'echo "$*" >> "$T/sleep-calls.log"' \
       '[ -e "$T/$NAME-held" ] && [ ! -e "$T/sleep-holding" ] || PATH=/usr/bin:/bin exec sleep 0.02' \
       ': > "$T/sleep-holding"'
-    printf '%s\n' "$SLEEP_UNTIL_TOLD"; } > "$TMP/bin/sleep"
-  chmod +x "$TMP/bin/sleep"
+    printf '%s\n' "$SLEEP_UNTIL_TOLD"; } | stand_in "$TMP/bin/sleep"
 }
 
 # Type Ctrl-C into the terminal in_terminal makes, for a case to pipe into

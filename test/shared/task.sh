@@ -324,7 +324,7 @@ agent_ran() { [ -e "$TMP/agent-folder" ]; }
 # arguments there were with it, in agent-session-at, as `7 8` for the seventh
 # of eight. An agent given none leaves neither file.
 agent_stub() {
-  cat > "$TMP/bin/$1" <<EOF
+  stand_in "$TMP/bin/$1" <<EOF
 #!/usr/bin/env bash
 pwd -P > "$TMP/agent-folder"
 env > "$TMP/agent-environ"
@@ -345,7 +345,6 @@ done
 echo "\$n" > "$TMP/agent-argc"
 printf '%s' "\$a" > "$TMP/agent-message"
 EOF
-  chmod +x "$TMP/bin/$1"
 }
 agent_arg() { cat "$TMP/agent-arg.$1" 2>/dev/null; }
 

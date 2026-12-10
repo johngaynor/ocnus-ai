@@ -235,7 +235,7 @@ case_task_start_that_stops_leaves_the_write_up_open() {
   HC_TERMINAL_ID=t1 "$E" task start demo ABC-122 >/dev/null 2>"$TMP/err" && fail "task start exited zero with the branch there"
   [ -z "$(close_run ABC-122)" ] || fail "started task close when it stopped before making the task"
   git -C "$API" branch -q -D feat/abc-122-insert-task-here
-  cat > "$TMP/bin/herdr-app" <<EOF
+  stand_in "$TMP/bin/herdr-app" <<EOF
 #!/usr/bin/env bash
 echo "\$*" >> "$TMP/herdr-calls.log"
 [ "\$1" = status ] && echo '  "layout": "test",'
@@ -1494,12 +1494,11 @@ park_hold_then() {
   rm -f "$TMP/send-held" "$TMP/send-typed" "$TMP/sleep-calls.log"
   close_term t1 done after-wait
   close_term t1 "$1" later
-  cat > "$TMP/bin/sleep" <<EOF
+  stand_in "$TMP/bin/sleep" <<EOF
 #!/usr/bin/env bash
 echo "\$*" >> "$TMP/sleep-calls.log"
 [ "\$(grep -c '' "$TMP/sleep-calls.log")" != 2 ] || mv "$TMP/hc-get-t1.later.json" "$TMP/hc-get-t1.json"
 EOF
-  chmod +x "$TMP/bin/sleep"
   : > "$TMP/hc-calls.log"
 }
 

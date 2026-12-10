@@ -120,7 +120,12 @@
 # process has gone and none of whose cases is going, and touches nothing else
 # in TMPDIR.
 #
-# The run's folder also holds shared, the run's one copy of the CLI, the
+# The run's folder also holds programs, the run's one copy of each stand-in
+# program its cases write, read-only, which stand_in in helpers/programs.sh
+# links each case's to, so that macOS checks each once a run rather than once
+# a case (test/TIMES.md).
+#
+# And it holds shared, the run's one copy of the CLI, the
 # skills, prompts, agents and the other read-only trees, which setup links
 # into each case's folder rather than copying them there, and shared.sum, the
 # checksum of all in it. The first case to reach setup makes them. A case
@@ -461,7 +466,8 @@ sweep
 
 # This run's folder, which holds all that it and its cases make: going, while
 # the run goes, workers/, where each worker notes itself while it runs a
-# case, and OUT, where each case's output waits until it is its turn to be
+# case, programs/, the run's one copy of each stand-in program its cases
+# write, and OUT, where each case's output waits until it is its turn to be
 # shown. The run removes its folder as it exits, unless a case of its own is
 # still going, whose worker then removes it, the last of them.
 RUN_DIR=$(mktemp -d "$BASE/ocnus-test-run.$$.XXXXXX" 2>/dev/null) && [ -d "$RUN_DIR" ] || {
@@ -479,7 +485,7 @@ finish() {
   cases_going "$RUN_DIR" || remove_run_folder "$RUN_DIR"
 }
 trap finish EXIT
-{ : > "$RUN_DIR/going" && mkdir "$RUN_DIR/workers" "$OUT"; } || exit 1
+{ : > "$RUN_DIR/going" && mkdir "$RUN_DIR/workers" "$RUN_DIR/programs" "$OUT"; } || exit 1
 export OCNUS_TEST_RUN_DIR=$RUN_DIR
 # Stopped with Ctrl-C, say which case the run was waiting for, and how many
 # cases had passed and failed before it, since nothing else shows how far it got.

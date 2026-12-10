@@ -644,8 +644,7 @@ case $query in
   *) echo "glab stand-in: cannot answer: $query" >&2; exit 2 ;;
 esac
 EOF
-  } > "$TMP/bin/glab"
-  chmod +x "$TMP/bin/glab"
+  } | stand_in "$TMP/bin/glab"
 }
 
 # The forge is GitLab: "forge": "gitlab" in the case's settings file, which

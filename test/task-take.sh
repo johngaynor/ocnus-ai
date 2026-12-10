@@ -54,7 +54,7 @@ case_task_take_takes_the_watchs_update() {
 case_task_take_waits_for_an_update_not_made_yet() {
   take_demo
   local wt=$T/abc-1-x/api
-  cat > "$TMP/bin/sleep" <<EOF
+  stand_in "$TMP/bin/sleep" <<EOF
 #!/usr/bin/env bash
 echo "\$*" >> "$TMP/sleep-calls.log"
 [ "\$(grep -c '' "$TMP/sleep-calls.log")" = 2 ] || exit 0
@@ -65,7 +65,6 @@ git clone -q "$HOME/Dev/api.origin.git" "\$d" &&
   git -C "\$d" merge -q --no-ff -m "Merge branch 'main' into feat/abc-1-x" origin/main >/dev/null &&
   git -C "\$d" push -q origin feat/abc-1-x 2>/dev/null
 EOF
-  chmod +x "$TMP/bin/sleep"
   take
   [ "$TAKE_CODE" = 0 ] || fail "exited $TAKE_CODE: $TAKE_OUT"
   [ "$(sleeps)" = '1 1' ] || fail "did not wait for GitHub's merge as expected, sleeping: $(sleeps)"

@@ -19,7 +19,7 @@ sends() { grep '^send ' "$TMP/hc-calls.log" 2>/dev/null || true; }
 # as hc does for any other terminal, or any other command. The environment
 # each call sees goes in hc-env.log, as stub_core's does.
 stub_hc_status() {
-  cat > "$TMP/bin/hc" <<EOF
+  stand_in "$TMP/bin/hc" <<EOF
 #!/usr/bin/env bash
 echo "\$*" >> "$TMP/hc-calls.log"
 { printf '@@ %s\n' "\${*:1:2}"; env; } >> "$TMP/hc-env.log"
@@ -30,7 +30,6 @@ fi
 echo '{"error":{"kind":"not_found","message":"no such terminal"}}' >&2
 exit 3
 EOF
-  chmod +x "$TMP/bin/hc"
 }
 
 # A stand-in for herdr-core's `hc`, for tests of the agents ocnus starts
@@ -87,7 +86,7 @@ EOF
 # in hc-env.log (see in_claude_session), and the HC_TERMINAL_ID it sees on a
 # line of hc-callers.log (hc_callers).
 stub_core() {
-  { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'EOF'; } > "$TMP/bin/hc"
+  { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'EOF'; } | stand_in "$TMP/bin/hc"
 printf '%s\n' "$*" >> "$T/hc-calls.log"
 { printf '@@ %s\n' "${*:1:2}"; env; } >> "$T/hc-env.log"
 printf '%s %s\n' "${*:1:2}" "${HC_TERMINAL_ID:--}" >> "$T/hc-callers.log"
@@ -187,15 +186,13 @@ esac
 echo '{"error":{"kind":"not_found","message":"no such terminal"}}' >&2
 exit 3
 EOF
-  chmod +x "$TMP/bin/hc"
 }
 
 # herdr-core slow to answer: the stand-in for hc that is in place, whichever
 # it is, waits $1 seconds, with the real sleep, before each answer.
 hc_waits() {
   mv "$TMP/bin/hc" "$TMP/bin/hc-quick"
-  printf '#!/usr/bin/env bash\n/bin/sleep %s\nexec %q "$@"\n' "$1" "$TMP/bin/hc-quick" > "$TMP/bin/hc"
-  chmod +x "$TMP/bin/hc"
+  printf '#!/usr/bin/env bash\n/bin/sleep %s\nexec %q "$@"\n' "$1" "$TMP/bin/hc-quick" | stand_in "$TMP/bin/hc"
 }
 
 # The arguments of the last `hc run` after its --: the command it runs. The
@@ -353,7 +350,7 @@ close_ends() {
 # answers `ls` with the tabs herdr_tabs wrote, exiting with $2 (0 when left
 # out).
 herdr_as() {
-  cat > "$TMP/bin/herdr-app" <<EOF
+  stand_in "$TMP/bin/herdr-app" <<EOF
 #!/usr/bin/env bash
 echo "\$*" >> "$TMP/herdr-calls.log"
 { printf '@@ %s\n' "\${*:1:2}"; env; } >> "$TMP/herdr-env.log"
@@ -361,5 +358,4 @@ if [ "\$1" = status ] && [ "$1" = running ]; then echo '  "layout": "test",'; fi
 if [ "\$1" = ls ]; then cat "$TMP/herdr-ls.json"; exit ${2:-0}; fi
 exit 0
 EOF
-  chmod +x "$TMP/bin/herdr-app"
 }

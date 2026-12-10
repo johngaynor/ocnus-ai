@@ -1378,6 +1378,97 @@ case_setup_links_the_read_only_trees_in_a_run_of_its_own() {
   [ "$out" = "3 passed" ] || fail "the cases did not find what setup gave them: $out"
 }
 
+# Each stand-in program that setup or a helper writes is written once a run,
+# with no case's folder in it, and each case that writes the same one runs
+# the same file: hc from stub_core, a tool from stub, and the herdr-app and
+# launchctl setup gives every case. Each case notes the inode of each, and
+# the second looks for both cases' folders in the run's programs/. Before
+# this, each case wrote its own, with its folder in it.
+case_cases_of_a_run_share_each_stand_in() {
+  fake_suite
+  cat > "$R/test/install.sh" <<'CASES'
+inodes() {
+  local p
+  stub_core
+  stub x 3
+  for p in hc x herdr-app launchctl; do ls -i "$TMP/bin/$p" | awk '{print $1}'; done > "$FAKE/inodes.$1"
+  echo "$TMP" >> "$FAKE/folders"
+  "$TMP/bin/x"; [ "$?" = 3 ] || fail "x did not exit 3"
+  "$TMP/bin/hc" ls --json > /dev/null 2>&1
+  grep -qx 'ls --json' "$TMP/hc-calls.log" || fail "hc did not log to the case's folder"
+}
+case_1() { inodes 1; }
+case_2() {
+  local f
+  inodes 2
+  [ -d "$PROGRAMS" ] || fail "there is no folder of the run's programs"
+  while IFS= read -r f; do
+    ! grep -rqF "$f" "$PROGRAMS" || fail "the run's programs name the case's folder $f"
+  done < "$FAKE/folders"
+}
+CASES
+  export OCNUS_TEST_JOBS=1
+  run_suite install
+  [ "$code" = 0 ] || fail "exited $code: $out"
+  [ "$out" = "2 passed" ] || fail "the cases did not pass: $out"
+  [ "$(grep -c '' "$FAKE/folders" 2>/dev/null)" = 2 ] || fail "the cases did not note their folders"
+  [ -s "$FAKE/inodes.1" ] && cmp -s "$FAKE/inodes.1" "$FAKE/inodes.2" ||
+    fail "the cases' stand-ins are not the same files: $(paste "$FAKE/inodes.1" "$FAKE/inodes.2" 2>&1 | tr '\n' ' ')"
+}
+
+# A case that changes a stand-in for itself writes it again with stand_in,
+# and the case after it still has the stand-in as the helper wrote it:
+# writing over the run's one copy the old way fails, with Permission denied.
+# A stand-in that names the case's folder in single quotes, where it could
+# not be found as the program runs, fails its case, saying so, and is a file
+# of the case's own, which still works.
+case_a_case_s_own_stand_in_reaches_no_other_case() {
+  fake_suite
+  cat > "$R/test/install.sh" <<'CASES'
+case_1_changes() {
+  stub x 3
+  ! { echo 'exit 7' >> "$TMP/bin/x"; } 2>/dev/null || fail "wrote over the run's copy of x"
+  printf '#!/usr/bin/env bash\nexit 7\n' | stand_in "$TMP/bin/x"
+  "$TMP/bin/x"; [ "$?" = 7 ] || fail "x written again did not exit 7"
+}
+case_2_reads() {
+  stub x 3
+  [ "$(tail -n 1 "$TMP/bin/x")" = 'exit 3' ] || fail "x is not as stub wrote it: $(cat "$TMP/bin/x")"
+  "$TMP/bin/x"; [ "$?" = 3 ] || fail "x did not exit 3"
+}
+case_3_quotes() {
+  printf "#!/usr/bin/env bash\\necho hi > '%s/q.log'\\n" "$TMP" | stand_in "$TMP/bin/q"
+  "$TMP/bin/q" && [ -f "$TMP/q.log" ] || fail "q did not write its log"
+}
+CASES
+  export OCNUS_TEST_JOBS=1
+  run_suite install
+  [ "$code" = 1 ] || fail "exited $code, not 1: $out"
+  case $out in
+    "FAIL: case_3_quotes: the stand-in "*"/bin/q names the case's folder in single quotes, where \${STAND_IN_CASE} would not be read: quote it with double quotes
+2 passed, 1 failed") ;;
+    *) fail "wrong output: $out" ;;
+  esac
+}
+
+# A case run alone, with run.sh --case and no run's folder, writes each
+# stand-in as a file of its own, which it can write to, and passes.
+case_a_case_run_alone_writes_its_own_stand_ins() {
+  fake_suite
+  cat > "$R/test/install.sh" <<'CASES'
+case_alone() {
+  [ -z "$PROGRAMS" ] || fail "has the run's programs $PROGRAMS"
+  stub_core
+  [ "$(ls -l "$TMP/bin/hc" | awk '{print $2}')" = 1 ] || fail "hc is linked: $(ls -l "$TMP/bin/hc")"
+  [ -x "$TMP/bin/hc" ] && [ -w "$TMP/bin/hc" ] || fail "hc is not a program of the case's own: $(ls -l "$TMP/bin/hc")"
+  "$TMP/bin/hc" ls --json > /dev/null 2>&1
+  grep -qx 'ls --json' "$TMP/hc-calls.log" || fail "hc did not log to the case's folder"
+}
+CASES
+  out=$("$R/test/run.sh" --case install case_alone "$TMP/alone.count" 2>&1) || fail "run.sh --case exited non-zero: $out"
+  [ "$(cat "$TMP/alone.count" 2>/dev/null)" = 0 ] || fail "the case failed alone: $out"
+}
+
 # A copy of the runner, as fake_suite makes, whose trees are copies of the
 # repo's rather than links to them, so that a case in it that writes into a
 # tree setup gives it, through its link to the run's copy or not, never

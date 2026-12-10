@@ -30,7 +30,7 @@ stub_host() {
   mkdir -p "$TMP/host/1"
   echo 1 > "$TMP/host/n"
   for tool in osascript ps vm_stat sysctl ioreg df scutil netstat nettop pmset; do
-    { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'STUB'; } > "$TMP/bin/$tool"
+    { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'STUB'; } | stand_in "$TMP/bin/$tool"
 f=$T/host/$(cat "$T/host/n")/${0##*/}
 [ "${0##*/}" != ioreg ] || case " $* " in *" IODeviceTree "*) f=$T/host/ioreg-tree ;; esac
 if [ "${0##*/}" = osascript ]; then
@@ -43,20 +43,19 @@ fi
 [ -f "$f" ] || exit 1
 cat "$f"
 STUB
-    chmod +x "$TMP/bin/$tool"
   done
-  { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'STUB'; } > "$TMP/bin/uname"
+  { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'STUB'; } | stand_in "$TMP/bin/uname"
 if [ "$*" != -s ]; then
   for u in /usr/bin/uname /bin/uname; do [ ! -x "$u" ] || exec "$u" "$@"; done
 fi
 cat "$T/host/uname" 2>/dev/null || echo Darwin
 STUB
-  { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'STUB'; } > "$TMP/bin/date"
+  { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'STUB'; } | stand_in "$TMP/bin/date"
 f=$T/host/$(cat "$T/host/n")/date
 if [ "$*" = +%s ] && [ -f "$f" ]; then cat "$f"; exit 0; fi
 exec /bin/date "$@"
 STUB
-  { printf '#!/usr/bin/env bash\nT=%q\nH=%q\n' "$TMP" "$HOME"; cat <<'STUB'; } > "$TMP/bin/sleep"
+  { printf '#!/usr/bin/env bash\nT=%q\nH=%q\n' "$TMP" "$HOME"; cat <<'STUB'; } | stand_in "$TMP/bin/sleep"
 echo "$*" >> "$T/sleep-calls.log"
 n=$(( $(cat "$T/host/n") + 1 ))
 echo "$n" > "$T/host/n"
@@ -68,7 +67,6 @@ fi
 [ ! -e "$T/host/$n/hangup" ] || kill -HUP "$PPID"
 exit 0
 STUB
-  chmod +x "$TMP/bin/uname" "$TMP/bin/date" "$TMP/bin/sleep"
   for tool in sudo powermetrics wdutil curl ssh nc; do stub "$tool" 1; done
 }
 

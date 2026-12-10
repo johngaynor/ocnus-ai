@@ -182,7 +182,7 @@ case_tests_ls_says_how_each_run_is_going() {
   has_run_line 'two +waiting +13m 02s ago +0/10 processors' "$out"
   has_run_line 'three +OCNUS_TEST_JOBS \(old mode\) +1h 05m ago +12/10 processors' "$out"
   has_run_line 'four +sharing \(old mode\) +2d 03h ago +2/10 processors' "$out"
-  printf '#!/usr/bin/env bash\nexit 1\n' > "$TMP/bin/getconf"
+  printf '#!/usr/bin/env bash\nexit 1\n' | stand_in "$TMP/bin/getconf"
   out=$(ls_json)
   jq -e '.cpus == 4 and (.runs | map(.holds)) == ["5/4", "0/4", "12/4", "2/4"]' <<< "$out" >/dev/null ||
     fail "with getconf failing, tests ls --json did not count 4 processors: $out"
