@@ -127,7 +127,7 @@ case_linear_search_names_a_team_linear_lacks() {
   out=$("$E" linear search demo export 2>"$TMP/err") && fail "exited zero with a team Linear lacks"
   [ -z "$out" ] || fail "listed cards with a team Linear lacks: $out"
   grep -q 'Linear has no team with the key XYZ' "$TMP/err" || fail "did not name the team Linear lacks: $(cat "$TMP/err")"
-  "$E" space new bare >/dev/null
+  space_made bare
   rm -f "$TMP/curl-calls.log"
   out=$("$E" linear search bare export 2>&1) && fail "exited zero for a space with no team"
   case $out in *"space 'bare' has no Linear team"*"ocnus space team bare"*) ;; *) fail "did not say the space has no team: $out" ;; esac

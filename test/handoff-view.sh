@@ -178,7 +178,7 @@ case_an_old_setup_row_is_kept() {
 # question asked 125 seconds ago. The store is made by a hand-off for another
 # space's card, which must not be listed.
 three_cards() {
-  "$E" space new other >/dev/null
+  space_made other
   printf 'step: define\nstatus: done\nnext: plan\nsummary: Another space entirely.\n' |
     "$E" task handoff other ABC-9 >/dev/null
   put_for ABC-2 2026-01-01T09:00:00Z new done define
@@ -238,7 +238,7 @@ case_log_list_with_nothing_recorded() {
   none=$out
   j_is .space demo; j_is '.cards | type' array; j_is '.cards | length' 0
   # A store with only another space's cards looks the same to a reader.
-  "$E" space new other >/dev/null
+  space_made other
   printf '%s\n' "$DONE_BLOCK" | "$E" task handoff other ABC-1 >/dev/null
   out=$("$E" task log demo) || fail "task log with no card exited non-zero"
   case $out in *"No hand-offs recorded in 'demo'."*) ;; *) fail "does not say there are none: $out" ;; esac
@@ -270,7 +270,7 @@ case_log_all_lists_every_space() {
   out=$("$E" task log --all --json) || fail "task log --all --json exited non-zero with no space"
   [ "$out" = '{"spaces":[]}' ] || fail "with no space, the JSON is: $out"
   demo
-  "$E" space new quiet >/dev/null
+  space_made quiet
   out=$("$E" task log --all) || fail "task log --all exited non-zero with nothing recorded"
   [ "$out" = 'No hand-offs recorded in any space.' ] || fail "with nothing recorded, it said: $out"
   # demo's ABC-1, ABC-2 and ABC-3, and other's ABC-9.
@@ -314,7 +314,7 @@ $("$E" task log other | sed -E 's/^ABC-/other  ABC-/')"
 case_log_all_reads_the_spaces_at_once() {
   local name start one all form
   for name in alpha beta gamma; do
-    "$E" space new "$name" >/dev/null
+    space_made "$name"
     printf '%s\n' "$DONE_BLOCK" | "$E" task handoff "$name" ABC-1 >/dev/null || fail "could not record a hand-off in $name"
   done
   stub_core
