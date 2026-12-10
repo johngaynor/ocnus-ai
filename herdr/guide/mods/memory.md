@@ -12,3 +12,4 @@ At 1 GB or less, as after a restart, or when what it holds cannot be read, there
 [When macOS's file-event daemon holds too much memory](../../../guide/file-events.md) says why it grows and how to recover.
 It reads macOS itself, so it shows the same whether recording is on or off.
 macOS only (reads `sysctl`, `vm_stat`, `ps` and `top`, and each claude process's footprint through `perl`).
+[The web page](../../../guide/tasks/the-web-page.md) shows the same figures, worked out by the same `reading.js`, at its top, without the history or the `fseventsd` warning.
