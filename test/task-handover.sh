@@ -319,18 +319,43 @@ case_handover_leaves_a_card_that_started_during_the_turn() {
 }
 
 # Handover never kills an agent: one that does not exit, as one that takes
-# /exit as a message, is left running in its tab, and the card is not
-# handed over. Nothing is written in Linear or recorded.
+# /exit as a message, beginning a turn on it, is left running in its tab,
+# and the card is not handed over. Nothing is written in Linear or recorded.
 case_handover_leaves_an_agent_that_does_not_exit() {
   handover_demo
   local out
   : > "$TMP/hc-send-starts"
+  mkdir -p "$HOME/.config/ocnus/turns/demo"
+  printf '%s' "$(turn_file demo ABC-122 write-up)" > "$TMP/hc-send-turn-t1"
   if out=$("$E" task handover demo ABC-122 2>&1); then fail "task handover exited zero: $out"; fi
   case $out in *'was not handed over'*) ;; *) fail "did not say the card was not handed over: $out" ;; esac
   ! grep -q '^kill \|^app do tab.close' "$TMP/hc-calls.log" || fail "closed the tab or killed the agent: $(hc_calls)"
   [ -z "$(attachments_sent)" ] || fail "wrote in Linear: $(attachments_sent)"
   [ "$(a_q "select count(*) from handoffs where card = 'ABC-122' and step = 'handover'")" = 0 ] ||
     fail "recorded the handover"
+}
+
+# A card whose agent ended its turn while a background shell its session
+# started still runs is handed over: its agent reads /exit as the command
+# and shows Claude Code's "Background work is running" dialog, while hc says
+# it is working and that it started on /exit. The turn file says stop and
+# no go since /exit, so handover chooses "Exit and stop tasks", the agent
+# exits, its tab closes and the handover is recorded. Before this change it
+# said the agent took /exit as a message, and the card was not handed over.
+case_handover_hands_over_a_card_whose_ended_turn_left_a_shell_running() {
+  handover_demo
+  local out
+  close_term t1 working
+  turn_at ABC-122 write-up stop t1
+  : > "$TMP/hc-send-starts"
+  rm -f "$TMP/hc-get-t1.after-send.json"
+  close_term t1 shell after-keys
+  exit_dialog t1
+  out=$("$E" task handover demo ABC-122 2>&1) || fail "task handover exited non-zero for an agent at the exit dialog: $out"
+  grep -qx 'keys t1 1' "$TMP/hc-calls.log" || fail "did not choose Exit and stop tasks: $(hc_calls)"
+  grep -q '^app do tab.close' "$TMP/hc-calls.log" || fail "did not close the tab: $(hc_calls)"
+  [ "$(a_q "select count(*) from handoffs where card = 'ABC-122' and step = 'handover'")" = 1 ] ||
+    fail "did not record the handover: $out"
 }
 
 # Handover refuses a card that has ended, a card in its build phase with no

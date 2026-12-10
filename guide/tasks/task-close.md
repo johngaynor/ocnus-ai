@@ -46,10 +46,16 @@ ocnus task close <space> <card> [--write-up] --asked <question>
   It sends `/exit` without `$HC_TERMINAL_ID`, the terminal it runs in, so that Claude Code reads it as the command whatever terminal runs `task close`, such as a Brainstorm chat's.
   hc marks text sent from an agent's terminal as a message from that terminal, as `<hc from="t6">/exit</hc>`, which Claude Code answers in words instead of exiting.
   When the agent begins a turn on `/exit` all the same, as one that took it as a message does, it says so at once, without the 30 seconds.
+  It tells such a turn from the card's turn file, by a `go` written from that terminal since `/exit` was sent, and not from hc, which says the agent started on `/exit` while a background shell its session started still runs, though it read `/exit` as the command (see [Tasks: the turn hooks](turn-ends.md)).
   When hc refuses `/exit`, it says hc's reason.
+- **While background work runs, it chooses "Exit and stop tasks".**
+  Claude Code asks before it exits while background work its session started still runs, such as a shell waiting on tests, with its "Background work is running" dialog: "1. Exit and stop tasks", "2. Move to background and exit" and "3. Stay".
+  While it waits for the agent to exit, `task close` reads the terminal's screen with `hc read`, and once that dialog is there it presses the number of "Exit and stop tasks", once, with `hc keys`, and says so.
+  It presses nothing unless the screen has the dialog's title on a line of its own and that option below it, so any other prompt or screen, or one hc will not read, is left alone, and the agent left running once the 30 seconds have passed.
+  It never chooses "Move to background and exit", which would leave the session running in the background.
   The tab's command is the login-shell wrapper that `task new` gives it, so a shell is left there once the agent exits.
 - **Then it stops what the session left running.**
-  Claude Code does not end the background shells its session started as it exits, such as a `tail -f /dev/null` an agent left going, so they would run on with no session left to end them.
+  Claude Code may leave background shells its session started running as it exits, such as a `tail -f /dev/null` an agent left going, so they would run on with no session left to end them.
   Just before it sends `/exit`, it notes every process under the agent, the program in the terminal's foreground, and when each one started.
   Once the agent has exited, each of them that still runs with the same start, and anything under it, gets TERM, and what still runs 3 seconds later gets KILL, and it says which it stopped.
   A process given one of their pids since, and every process that was not under the agent, is left as it is.

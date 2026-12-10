@@ -73,7 +73,12 @@
 # closed only once every agent in it has exited. The transcript is not
 # touched, so the session can still be opened with `claude --resume`.
 #
-# Claude Code does not end the background shells its session started as it
+# While background work its session started still runs, Claude Code asks
+# before it exits on /exit, with its "Background work is running" dialog, so
+# the close chooses "Exit and stop tasks" there, and only there, by what the
+# screen shows (close_confirm_exit). hc says the agent started on /exit
+# meanwhile, so a turn begun on it is told from the turn hooks (close_went).
+# Claude Code may leave background shells its session started running as it
 # exits, so a shell that never ends would run on, with no session left to
 # end it. So the processes under the agent are noted before /exit, and once
 # it has exited, after its clean exit, each of them that still runs is
@@ -394,8 +399,10 @@ close_wanted() {
 # shell. It returns 0 once no agent runs there, 2 when what the terminal runs
 # is not known, and 1 when the agent did not exit: at once, saying why, when
 # hc refused /exit or the agent began a turn on it, as one that took it as a
-# message does, and otherwise once it has not exited CLOSE_EXIT_WAIT
-# seconds after it. The processes under the agent are noted just before
+# message does (close_went), and otherwise once it has not exited
+# CLOSE_EXIT_WAIT seconds after it. While it waits, it answers Claude Code's
+# "Background work is running" dialog, once, choosing "Exit and stop tasks"
+# (close_confirm_exit). The processes under the agent are noted just before
 # /exit (close_procs), and once it has exited, those it left running are
 # stopped (close_stop), as a background shell its session started. With
 # nowait, an agent
@@ -427,7 +434,7 @@ close_wanted() {
 #   end_agent <terminal> [nowait] [<space> <card ID, in upper case> <write-up | build> [<the question's id> <the other close's name>]]
 end_agent() {
   local t=$1 nowait=${2:-} space=${3:-} card=${4:-} phase=${5:-} asked=${6:-} other=${7:-} doing='' said=0 n=0 sender='' sent=0 gone=0 out='' kept=''
-  local seen='' noted=''
+  local seen='' noted='' sent_at='' confirmed=0 rc=0
   while :; do
     # What hc says of the terminal, read once for what the agent is doing
     # and, once its turn has ended, for the processes under it.
@@ -465,6 +472,7 @@ end_agent() {
     # What hc says of the send, kept in a file, since it runs in the
     # background.
     kept=$(mktemp) || kept=/dev/null
+    sent_at=$(date +%s)
     close_send_exit "$t" >"$kept" 2>&1 &
     sender=$!
     while kill -0 "$sender" 2>/dev/null; do
@@ -512,34 +520,109 @@ end_agent() {
     say "  agent     ending the session in $t with /exit"
     # Sent as a command (hc_send_command), so that it is read as one whatever
     # terminal this runs in.
+    sent_at=$(date +%s)
     if ! out=$(hc_send_command "$t" /exit 2>&1); then
       out=$(hc_reason "$out")
       say "  agent     could not send /exit to $t${out:+ ($out)}, so it is left running"
       return 1
     fi
   fi
-  # hc says whether the agent went to work within a few seconds of /exit: an
-  # agent that read it as the command exits without a turn, and one that took
-  # it as a message answers it, and will not exit however long it is waited
-  # for.
-  case $out in
-    *'"started":true'* | *'"started": true'*)
-      say "  agent     $t took /exit as a message, not as the command, and began a turn on it, so it is left running"
-      return 1
-      ;;
-  esac
+  # An agent that read /exit as the command exits without a turn, and one
+  # that took it as a message answers it, and will not exit however long it
+  # is waited for. Given the card, a turn on /exit is told from the card's
+  # turn file: go, written from this terminal since /exit was sent, as its
+  # turn hooks write it once the agent takes a prompt (close_went). hc's
+  # started is no sign of one: hc says the agent started on /exit while a
+  # background shell its session started still runs, and while Claude Code's
+  # "Background work is running" dialog is up, though it read /exit as the
+  # command. Without the card, as for a session given none, started is all
+  # there is to go by.
+  if close_went "$t" "$space" "$card" "$phase" "$sent_at" "$out"; then
+    say "  agent     $t took /exit as a message, not as the command, and began a turn on it, so it is left running"
+    return 1
+  fi
   while :; do
     if [ "$(terminal_doing "$t")" = none ]; then
       close_stop "$t" "$noted"
       return 0
     fi
+    if [ -n "$card" ] && close_went "$t" "$space" "$card" "$phase" "$sent_at" ''; then
+      say "  agent     $t took /exit as a message, not as the command, and began a turn on it, so it is left running"
+      return 1
+    fi
     if [ "$n" -ge "$CLOSE_EXIT_WAIT" ]; then
       say "  agent     $t did not exit within $CLOSE_EXIT_WAIT seconds of /exit, so it is left running"
       return 1
     fi
+    # Claude Code asks before it exits while background work its session
+    # started runs. That dialog is answered once, and nothing else on the
+    # screen is (close_confirm_exit).
+    if [ "$confirmed" = 0 ]; then
+      rc=0
+      close_confirm_exit "$t" || rc=$?
+      [ "$rc" = 1 ] || confirmed=1
+    fi
     sleep 1
     n=$((n + 1))
   done
+}
+
+# Whether the agent in the terminal $1 began a turn on the /exit sent to it
+# in the second $5, in whole seconds since 1970: given the card $3 of the
+# space $2 in the phase $4, its turn file says go, written from that
+# terminal then or since (turn_went, in turns.sh), and without a card, what
+# hc said of the send, $6, says it started.
+#   close_went <terminal> <space> <card ID, in upper case> <write-up | build> <seconds> <what hc said of the send>
+close_went() {
+  if [ -n "$3" ]; then
+    turn_went "$2" "$3" "$4" "$1" "$5"
+    return
+  fi
+  case $6 in *'"started":true'* | *'"started": true'*) return 0 ;; esac
+  return 1
+}
+
+# The line of Claude Code's exit dialog that names what is to stop, and the
+# option that stops it and exits, as Claude Code 2.1.341 shows them while
+# background work its session started runs. The option's number is the key
+# that chooses it.
+CLOSE_DIALOG_TITLE='Background work is running'
+CLOSE_DIALOG_EXIT='Exit and stop tasks'
+
+# Answer Claude Code's "Background work is running" dialog in the terminal
+# $1, which it shows once it has read /exit as the command while background
+# work its session started still runs, by choosing "Exit and stop tasks":
+# its number, pressed with hc keys. It reads the terminal's screen with hc
+# read, and presses only when the screen has a line that is that title alone
+# and, below the last such line, an option line that is that number and
+# "Exit and stop tasks", with the cursor before it or not. Any other screen
+# is left alone, since a key pressed there would answer whatever prompt it
+# shows, and "Move to background and exit" is never chosen, since it leaves
+# the session running. It returns 0 once it has pressed the key, 1 when the
+# screen is not that dialog or hc will not read it, and 2 when hc would not
+# press the key.
+#   close_confirm_exit <terminal>
+close_confirm_exit() {
+  local t=$1 screen='' key='' out=''
+  screen=$(hc_cmd read "$t" --lines 0 2>/dev/null) || return 1
+  # The cursor, ❯, is given as its bytes, which awk compares in the C locale.
+  key=$(LC_ALL=C awk -v title="$CLOSE_DIALOG_TITLE" -v exit_line="$CLOSE_DIALOG_EXIT" -v cursor=$'\xe2\x9d\xaf' '
+    { line = $0; sub(/\r$/, "", line); sub(/^[ \t]+/, "", line); sub(/[ \t]+$/, "", line) }
+    line == title { seen = 1; key = ""; next }
+    seen && key == "" {
+      if (index(line, cursor) == 1) line = substr(line, length(cursor) + 1)
+      else if (index(line, ">") == 1) line = substr(line, 2)
+      sub(/^[ \t]+/, "", line)
+      if (match(line, /^[0-9]+\. /) && substr(line, RLENGTH + 1) == exit_line) key = substr(line, 1, RLENGTH - 2)
+    }
+    END { print key }' <<< "$screen") || key=''
+  case $key in '' | *[!0123456789]*) return 1 ;; esac
+  if ! out=$(hc_cmd keys "$t" "$key" 2>&1); then
+    out=$(hc_reason "$out")
+    say "  agent     $t asked to confirm its exit, as Claude Code does while background work runs, but hc would not press $key there${out:+ ($out)}"
+    return 2
+  fi
+  say "  agent     $t asked to confirm its exit, as Claude Code does while background work runs, so chose $CLOSE_DIALOG_EXIT"
 }
 
 # Which session of a card `task close` puts away, as one word. It is build

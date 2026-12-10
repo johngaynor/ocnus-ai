@@ -499,6 +499,35 @@ $(typed_restart ABC-122 t1 write-up)" ] || fail "did not end the write-up sessio
 $(typed_restart ABC-1 t3 build)" ] || fail "did not end the build session, then type the fresh start into the tab's shell: $(sends)"
 }
 
+# A build agent that ended its turn while a background shell its session
+# started still runs, as one waiting for its tests, reads /exit as the
+# command, then shows Claude Code's "Background work is running" dialog,
+# while hc says it is working and that it started on /exit. `task restart`
+# reads the turn file, which says stop, so it takes no turn to have begun,
+# chooses "Exit and stop tasks" in the dialog, and once the agent has exited
+# types the fresh start into the tab's shell. Before this change it said the
+# agent took /exit as a message, exited non-zero and started nothing.
+case_task_restart_restarts_an_agent_whose_ended_turn_left_a_shell_running() {
+  restart_demo
+  restart_build_card
+  local out
+  close_term t3 working
+  turn_at ABC-1 build stop t3
+  : > "$TMP/hc-send-starts"
+  rm -f "$TMP/hc-get-t3.after-send.json"
+  close_term t3 shell after-keys
+  exit_dialog t3
+  rm -f "$TMP/hc-calls.log"
+  out=$("$E" task restart demo ABC-1 2>&1) || fail "task restart exited non-zero for an agent at the exit dialog: $out"
+  [ "$(grep -E '^(send|keys) ' "$TMP/hc-calls.log")" = "send t3 /exit
+keys t3 1
+$(typed_restart ABC-1 t3 build)" ] || fail "did not send /exit, choose Exit and stop tasks, then type the fresh start: $(hc_calls)"
+  case $out in *'t3 asked to confirm its exit, as Claude Code does while background work runs, so chose Exit and stop tasks'*) ;;
+    *) fail "did not say it chose Exit and stop tasks: $out" ;; esac
+  case $out in *"Restarted ABC-1's build session in its tab abc-1-x, in t3"*) ;;
+    *) fail "did not say it restarted the build session: $out" ;; esac
+}
+
 # A program in the card's tab that reports no status and is not the card's
 # own agent at rest is never ended: `task restart` refuses it, as a program
 # that reports no status, with nothing typed or started. That is a program
@@ -572,13 +601,21 @@ case_task_restart_stops_at_a_card_another_machine_took() {
 }
 
 # An agent that does not exit on /exit, as one that takes it as a message,
-# is left running, and no fresh session is started or typed.
+# is left running, and no fresh session is started or typed. It began a turn
+# on /exit, as its turn hooks wrote go from t1 since it was sent, so restart
+# says so at once, with no wait for it to exit and no key pressed.
 case_task_restart_starts_nothing_when_the_agent_does_not_exit() {
   restart_demo
   local out
   : > "$TMP/hc-send-starts"
+  mkdir -p "$HOME/.config/ocnus/turns/demo"
+  printf '%s' "$(turn_file demo ABC-122 write-up)" > "$TMP/hc-send-turn-t1"
   out=$("$E" task restart demo ABC-122 2>&1) && fail "task restart exited zero when the agent did not exit: $out"
   [ "$(sends)" = 'send t1 /exit' ] || fail "typed more than /exit: $(sends)"
+  [ -z "$(sleeps)" ] || fail "waited for an agent that took /exit as a message: $(sleeps)"
+  ! grep -q '^keys ' "$TMP/hc-calls.log" || fail "pressed a key in the tab: $(hc_calls)"
+  case $out in *'t1 took /exit as a message, not as the command, and began a turn on it'*) ;;
+    *) fail "did not say the agent took /exit as a message: $out" ;; esac
   case $out in *"left ABC-122's write-up session running in t1"*) ;; *) fail "did not say the session was left running: $out" ;; esac
   [ "$(sessions_of ABC-122)" = "write-up claude $RR_WRITE" ] || fail "recorded a session: $(sessions_of ABC-122)"
 }
