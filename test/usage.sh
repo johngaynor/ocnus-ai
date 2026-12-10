@@ -411,7 +411,7 @@ case_usage_record_counts_each_turn_once() {
   turn_line "$t" msg_e 2026-01-01T10:05:00Z 50 500 5000 0
   sqlite=$(command -v sqlite3)
   session_json s1 "$t" 0.55 > "$TMP/between.json"
-  cat > "$TMP/bin/sqlite-between" <<EOF
+  stand_in "$TMP/bin/sqlite-between" <<EOF
 #!/usr/bin/env bash
 if [ ! -e "$TMP/between" ]; then
   : > "$TMP/between"
@@ -423,7 +423,6 @@ if [ ! -e "$TMP/between" ]; then
 fi
 exec "$sqlite" "\$@"
 EOF
-  chmod +x "$TMP/bin/sqlite-between"
   OCNUS_SQLITE=sqlite-between reading ABC-1 build subscription s1 0.60
   [ -e "$TMP/between" ] || fail "the stand-in sqlite3 was not run"
   spent_is s1 '150 1500 15000 500 550000' 'a reading that began before another was saved'

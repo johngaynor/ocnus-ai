@@ -3379,14 +3379,13 @@ told_agent() {
 # it is asked to send anything but /exit.
 agent_commits() {
   mv "$TMP/bin/hc" "$TMP/bin/hc-before-commit"
-  cat > "$TMP/bin/hc" <<END
+  stand_in "$TMP/bin/hc" <<END
 #!/usr/bin/env bash
 if [ "\$1" = send ] && [ "\${3:-}" != /exit ]; then
-  git -C '$1' add -A && git -C '$1' -c user.name=agent -c user.email=agent@example.com commit -q -m 'feat: the rest of the export'
+  git -C "$1" add -A && git -C "$1" -c user.name=agent -c user.email=agent@example.com commit -q -m 'feat: the rest of the export'
 fi
-exec '$TMP/bin/hc-before-commit' "\$@"
+exec "$TMP/bin/hc-before-commit" "\$@"
 END
-  chmod +x "$TMP/bin/hc"
 }
 
 # The message the handover sent to t1, as hc was given it, or nothing.
@@ -3535,19 +3534,18 @@ agent_turns() {
   local file
   file=$(turn_file demo ABC-122 write-up)
   mv "$TMP/bin/hc" "$TMP/bin/hc-before-turn"
-  cat > "$TMP/bin/hc" <<END
+  stand_in "$TMP/bin/hc" <<END
 #!/usr/bin/env bash
 if [ "\$1" = send ] && [ "\${3:-}" != /exit ]; then
-  '$TMP/bin/hc-before-turn' "\$@" || exit
+  "$TMP/bin/hc-before-turn" "\$@" || exit
   case $1 in
-    stop) printf 'stop %s t1\n' "\$(date +%s)" > '$file' ;;
-    go | go-stop) printf 'go %s t1\n' "\$(date +%s)" > '$file' ;;
+    stop) printf 'stop %s t1\n' "\$(date +%s)" > "$file" ;;
+    go | go-stop) printf 'go %s t1\n' "\$(date +%s)" > "$file" ;;
   esac
   exit 0
 fi
-exec '$TMP/bin/hc-before-turn' "\$@"
+exec "$TMP/bin/hc-before-turn" "\$@"
 END
-  chmod +x "$TMP/bin/hc"
   [ "$1" = go-stop ] || return 0
   stand_in "$TMP/bin/sleep" <<END
 #!/usr/bin/env bash
@@ -3564,8 +3562,7 @@ END
 # for anything else, as stub_host's does.
 clock_held() {
   printf '#!/usr/bin/env bash\nif [ "$*" = +%%s ]; then echo %s; exit 0; fi\nexec /bin/date "$@"\n' \
-    "$(/bin/date +%s)" > "$TMP/bin/date"
-  chmod +x "$TMP/bin/date"
+    "$(/bin/date +%s)" | stand_in "$TMP/bin/date"
 }
 
 # An agent that reports no status to Herdr, at rest by its turn file, is

@@ -1476,14 +1476,13 @@ case_a_parking_close_throws_away_a_research_card_closed_meanwhile() {
   [ -n "$run" ] || { fail "did not start task close for ABC-1: $(cat "$TMP/err")"; return; }
   # The human closes the card while the close waits on the turn.
   mv "$TMP/bin/hc" "$TMP/hc-core"
-  { printf '#!/usr/bin/env bash\nT=%q\nDB=%q\n' "$TMP" "$HOME/.config/ocnus/ocnus.db"; cat <<'HC'; } > "$TMP/bin/hc"
+  { printf '#!/usr/bin/env bash\nT=%q\nDB=%q\n' "$TMP" "$HOME/.config/ocnus/ocnus.db"; cat <<'HC'; } | stand_in "$TMP/bin/hc"
 if [ "$1" = wait ]; then
   PATH=/usr/bin:/bin sqlite3 -init /dev/null -batch "$DB" "insert into handoffs (at, space, card, step, status, next)
     values (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'demo', 'ABC-1', 'research', 'done', 'merged');" >/dev/null 2>&1
 fi
 exec "$T/hc-core" "$@"
 HC
-  chmod +x "$TMP/bin/hc"
   close_term t4 done after-wait; close_term t4 shell after-send
   : > "$TMP/hc-calls.log"
   out=$(park_close_runs "$run") || fail "the close exited non-zero: $out"
@@ -1505,7 +1504,7 @@ case_a_parking_close_stops_an_exit_hc_holds_back() {
   # A send waits for the draft to be sent, which it never is, for a minute
   # at most, then types.
   mv "$TMP/bin/hc" "$TMP/hc-core"
-  { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'HC'; } > "$TMP/bin/hc"
+  { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'HC'; } | stand_in "$TMP/bin/hc"
 if [ "$1" = send ]; then
   printf '%s\n' "$$" > "$T/send-held"
   n=0
@@ -1517,7 +1516,6 @@ if [ "$1" = send ]; then
 fi
 exec "$T/hc-core" "$@"
 HC
-  chmod +x "$TMP/bin/hc"
   local out
   close_term t1 done after-wait
   : > "$TMP/hc-calls.log"; rm -f "$TMP/sleep-calls.log"

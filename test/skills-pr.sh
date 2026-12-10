@@ -532,7 +532,9 @@ case_pr_brings_the_branch_up_to_date_before_the_first_push() {
     esac
   done
   # Which areas: the build step's pick for the card's files, never the whole
-  # suite, and nothing where the pick would be the whole suite.
+  # suite, and nothing where the pick would be the whole suite. Where the
+  # repo's docs name a command that prints the areas, the pick is that
+  # command run with the base.
   areas=$(printf '%s\n' "$part" | grep -F '**Which areas to run.**')
   [ -n "$areas" ] || { fail "sdlc-pr's part before the first push does not say which areas to run"; return; }
   for want in 'The pr step never runs the whole suite itself' "the pull request's checks run it on GitHub" \
@@ -540,6 +542,9 @@ case_pr_brings_the_branch_up_to_date_before_the_first_push() {
       'on a merge or a rebase that brings a pull request up to date in sections 8 and 9' \
       'on a change asked for in the tab in section 6' \
       'git add -A && git diff --cached --name-only <the base>' 'the card'"'"'s files' \
+      'Where the repo'"'"'s docs name a command that prints the areas the changes since a commit need, as ocnus'"'"'s names `scripts/test-areas <commit>`, run it with the commit the list would be taken against in place of listing and mapping the files, `<the base>` on a merge or a rebase' \
+      'where it prints `all`, that rule picks the whole suite' \
+      '`No tests ran on tree <t>: scripts/test-areas found no area the change needs.`' \
       'run their union in one command through `ocnus tests run`' 'git add -A && git write-tree' \
       'Where that rule would run the whole suite' 'run nothing, in every repo, one with no checks on its pull requests too' \
       '`The areas <areas> passed on tree <t>.`' \

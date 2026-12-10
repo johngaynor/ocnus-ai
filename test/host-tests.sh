@@ -184,7 +184,7 @@ STUB
 case_tests_run_finishes_its_row_when_stopped() {
   run_demo
   stub_time 2.00 0.50 0.10 1048576
-  cat > "$TMP/suite" <<EOF
+  stand_in "$TMP/suite" <<EOF
 #!/usr/bin/env bash
 trap 'echo TERM > "$TMP/suite-got"; exit 143' TERM
 : > "$TMP/suite-started"
@@ -271,7 +271,7 @@ holds_going() {
 case_tests_run_keeps_the_mac_awake_while_it_runs() {
   run_demo
   stub_time 1.00 0.50 0.10 1048576
-  cat > "$TMP/suite" <<EOF
+  stand_in "$TMP/suite" <<EOF
 #!/usr/bin/env bash
 : > "$TMP/suite-started"
 until [ -e "$TMP/suite-go" ]; do sleep 0.05; done
@@ -337,13 +337,12 @@ case_tests_run_keeps_the_mac_awake_unrecorded() {
 case_tests_run_lets_the_mac_sleep_once_the_command_ends() {
   run_demo
   stub_time 1.00 0.50 0.10 1048576
-  cat > "$TMP/loop" <<EOF
+  stand_in "$TMP/loop" <<EOF
 #!/usr/bin/env bash
 trap 'exit 143' TERM
 : > "$TMP/loop-started"
 while :; do sleep 0.1; done
 EOF
-  chmod +x "$TMP/loop"
   local how want pid code n
   for how in recorded unrecorded; do
     [ "$how" = recorded ] || "$E" host off >/dev/null 2>&1 || fail "host off exited non-zero"
@@ -383,7 +382,7 @@ case_tests_run_runs_as_before_without_caffeinate() {
   run_demo
   stub_time 1.00 0.50 0.10 1048576
   mkdir -p "$TMP/elsewhere"
-  cat > "$TMP/both" <<'EOF'
+  stand_in "$TMP/both" <<'EOF'
 #!/usr/bin/env bash
 line=
 read -r line || true
@@ -391,7 +390,6 @@ echo "out $line"
 echo "err $line" >&2
 exit 6
 EOF
-  chmod +x "$TMP/both"
   local how where code err
   for how in Linux 'no caffeinate'; do
     if [ "$how" = Linux ]; then

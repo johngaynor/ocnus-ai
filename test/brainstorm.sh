@@ -211,7 +211,7 @@ case_brainstorm_moves_a_chat_in_no_tab_into_one() {
   # hc will not label it, nor turn its keep off.
   chat_get '{"ocnus.brainstorm":"demo"}' true
   mv "$TMP/bin/hc" "$TMP/hc-core"
-  { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'EOF'; } > "$TMP/bin/hc"
+  { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'EOF'; } | stand_in "$TMP/bin/hc"
 if [ "$1" = label ] || [ "$1" = keep ]; then
   printf '%s\n' "$*" >> "$T/hc-calls.log"
   echo '{"error":{"kind":"not_found","message":"no such terminal"}}' >&2
@@ -219,7 +219,6 @@ if [ "$1" = label ] || [ "$1" = keep ]; then
 fi
 exec "$T/hc-core" "$@"
 EOF
-  chmod +x "$TMP/bin/hc"
   rm -f "$TMP/hc-calls.log"
   out=$("$E" brainstorm demo --json 2>"$TMP/err") || fail "brainstorm exited non-zero when hc would not label the chat"
   [ "$(listed "$out" | jq -c 'map(.[1:])')" = '[["t4","brainstorm: new"]]' ] || fail "did not give the chat hc would not label: $out"
@@ -257,11 +256,10 @@ case_brainstorm_turns_off_the_keep_herdr_turns_on() {
   # hc will not turn it off.
   chat_get "$CHAT_IN_TAB" true
   mv "$TMP/bin/hc" "$TMP/hc-core"
-  { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'EOF'; } > "$TMP/bin/hc"
+  { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'EOF'; } | stand_in "$TMP/bin/hc"
 if [ "$1" = keep ]; then echo '{"error":{"kind":"busy","message":"try again"}}' >&2; exit 1; fi
 exec "$T/hc-core" "$@"
 EOF
-  chmod +x "$TMP/bin/hc"
   out=$("$E" brainstorm demo --json 2>"$TMP/err") || fail "brainstorm exited non-zero when hc would not turn the keep off"
   [ "$(listed "$out")" = '[["chA","t4","brainstorm: new"]]' ] || fail "did not give the chat: $out"
   [ ! -s "$TMP/err" ] || fail "said something on stderr: $(cat "$TMP/err")"
@@ -405,11 +403,10 @@ case_brainstorm_never_starts_a_second_chat() {
   # The stand-in hc, put behind one that has the other run's chat listed
   # by the time this run is refused.
   mv "$TMP/bin/hc" "$TMP/hc-core"
-  { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'EOF'; } > "$TMP/bin/hc"
+  { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'EOF'; } | stand_in "$TMP/bin/hc"
 if [ "$1" = run ] && [ -f "$T/hc-ls.after-run.json" ]; then mv "$T/hc-ls.after-run.json" "$T/hc-ls.json"; fi
 exec "$T/hc-core" "$@"
 EOF
-  chmod +x "$TMP/bin/hc"
   touch "$TMP/hc-live-brainstorm-demo"
   chats t7:demo:live
   mv "$TMP/hc-ls.json" "$TMP/hc-ls.after-run.json"
@@ -665,7 +662,7 @@ case_brainstorm_close_ends_a_chat_for_good() {
   [ -z "$(sleeps)" ] || fail "waited for a chat it killed: $(sleeps)"
   # One that will not end is listed again, and the command says why.
   mv "$TMP/bin/hc" "$TMP/hc-core"
-  { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'EOF'; } > "$TMP/bin/hc"
+  { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'EOF'; } | stand_in "$TMP/bin/hc"
 if [ "$1" = kill ] || [ "$1" = send ]; then
   printf '%s\n' "$*" >> "$T/hc-calls.log"
   echo '{"error":{"kind":"busy","message":"the terminal would not end"}}' >&2
@@ -673,7 +670,6 @@ if [ "$1" = kill ] || [ "$1" = send ]; then
 fi
 exec "$T/hc-core" "$@"
 EOF
-  chmod +x "$TMP/bin/hc"
   "$E" brainstorm demo --close chC --json >"$TMP/out" 2>"$TMP/err" && fail "said it closed a chat that would not end"
   [ ! -s "$TMP/out" ] && [ "$(grep -c '' "$TMP/err")" = 1 ] && grep -qF 'would not end' "$TMP/err" ||
     fail "did not say in one line why the chat is not closed: $(cat "$TMP/out" "$TMP/err")"
@@ -716,7 +712,7 @@ case_brainstorm_close_ends_a_chat_with_a_draft() {
   # A send waits for the draft to be sent, which it never is, for a minute
   # at most, then types.
   mv "$TMP/bin/hc" "$TMP/hc-core"
-  { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'EOF'; } > "$TMP/bin/hc"
+  { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'EOF'; } | stand_in "$TMP/bin/hc"
 if [ "$1" = send ]; then
   printf '%s\n' "$*" >> "$T/hc-calls.log"
   printf '%s\n' "$$" > "$T/send-held"
@@ -729,7 +725,6 @@ if [ "$1" = send ]; then
 fi
 exec "$T/hc-core" "$@"
 EOF
-  chmod +x "$TMP/bin/hc"
   sleep_until send-held
   rm -f "$TMP/hc-calls.log"
   local out
@@ -1748,7 +1743,7 @@ case_brainstorm_says_why_it_cannot_start() {
   said_why "'claude' is not on your PATH" "no harness"
   stub claude
   mv "$TMP/bin/hc" "$TMP/hc-core"
-  { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'EOF'; } > "$TMP/bin/hc"
+  { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'EOF'; } | stand_in "$TMP/bin/hc"
 if [ "$1" = run ]; then
   echo '{"error":{"kind":"spawn","message":"could not start the shell"}}' >&2
   echo 'see: hc run --help' >&2
@@ -1756,7 +1751,6 @@ if [ "$1" = run ]; then
 fi
 exec "$T/hc-core" "$@"
 EOF
-  chmod +x "$TMP/bin/hc"
   "$E" brainstorm demo --json >"$TMP/out" 2>"$TMP/err" && fail "said it started a chat herdr-core did not run"
   said_why "could not start the shell" "herdr-core would not run it"
   "$E" brainstorm >"$TMP/out" 2>"$TMP/err" && fail "brainstorm with no space exited zero"

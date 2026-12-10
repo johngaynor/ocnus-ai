@@ -53,7 +53,7 @@ case_task_new_goes_on_when_the_recorder_cannot_start() {
   # herdr-core refuses the recorder, as it does while one already runs
   # under its name.
   mv "$TMP/bin/hc" "$TMP/bin/hc-core"
-  cat > "$TMP/bin/hc" <<EOF
+  stand_in "$TMP/bin/hc" <<EOF
 #!/usr/bin/env bash
 case " \$* " in
   *" --name ocnus-host "*)
@@ -63,7 +63,6 @@ case " \$* " in
 esac
 exec "$TMP/bin/hc-core" "\$@"
 EOF
-  chmod +x "$TMP/bin/hc"
   local out
   out=$("$E" task new demo ABC-122 2>&1) || fail "task new exited non-zero: $out"
   [ -n "$(recorder_runs)" ] || fail "did not try to wake the recorder: $(hc_calls)"

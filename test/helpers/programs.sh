@@ -85,3 +85,39 @@ ${rest//"$TMP"/$r}" ;;
   done
   /bin/ln -f "$name" "$1"
 }
+
+# chmod, in a case's own shell, in place of the command: so that a program
+# the case writes the old way, as `cat > <path>; chmod +x <path>`, which
+# macOS checks again in every case, fails the case rather than slow the run.
+# It runs the real chmod, then, in a run (PROGRAMS), fails the case for each
+# regular file in the case's folder that the chmod left executable and that
+# was not executable before it, naming the file and stand_in. A folder, a
+# file the chmod leaves as it was or one outside the case's folder passes,
+# and outside a run it is the real chmod. stand_in runs /bin/chmod by its
+# path, and a process the case starts, such as the CLI, has the real one.
+chmod() {
+  local a before='' after='' code=0 f
+  local -a in_case=()
+  if [ -n "${PROGRAMS:-}" ]; then
+    for a in "$@"; do
+      case $a in -*) continue ;; /*) ;; *) a=$PWD/$a ;; esac
+      case $a in "$TMP"/*) [ ! -e "$a" ] || in_case+=("$a") ;; esac
+    done
+  fi
+  [ "${#in_case[@]}" = 0 ] || before=$(chmod_programs "${in_case[@]}")
+  /bin/chmod "$@" || code=$?
+  [ "${#in_case[@]}" = 0 ] && return "$code"
+  after=$(chmod_programs "${in_case[@]}")
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    grep -qxF -- "$f" <<< "$before" ||
+      fail "made $f a program of the case's own with chmod, which macOS checks again in every case: write it with stand_in $f, which links it to the run's one copy"
+  done <<< "$after"
+  return "$code"
+}
+
+# chmod_programs <path>...: each regular file at or under each path that
+# anyone may run, a line each.
+chmod_programs() {
+  find "$@" -type f \( -perm -100 -o -perm -010 -o -perm -001 \) 2>/dev/null || true
+}

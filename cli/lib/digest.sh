@@ -10,7 +10,8 @@
 # counts, never who merged the pull requests or the answer before it, so a
 # card the human merged on the forge and one ocnus merged are listed alike.
 # Its pull requests are the links in that row's summary, where merge_record
-# (merges.sh) writes them, `Merged on GitHub: <each URL>.`. A sliced card's
+# (merges.sh) writes them, `Merged on GitHub: <each URL>.`, or `Merged by
+# ocnus on GitHub: <each URL>.` for a card ocnus merged itself. A sliced card's
 # merge, recorded once its last slice merged (merge_whole, in handoff.sh),
 # names that slice and no link: the slices' own lines carry them.
 #

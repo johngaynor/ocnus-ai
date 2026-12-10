@@ -41,12 +41,14 @@
 # pull request is in conflict.
 #
 # `task answer` merges a card's pull requests here too, when the human
-# answers its merge with merge (asks.sh). One call of the same shape asks
+# answers its merge with merge (asks.sh), and so does ocnus's watch, in a
+# space with auto merge on (automerge.sh). One call of the same shape asks
 # what the merge of each needs (github_pulls with merge): whether GitHub
-# would merge it as it stands, the commit at its head, and whether its repo
-# allows squash merging, squashMergeAllowed. Then one mutation merges each
-# (github_merge), by squash, whatever method GitHub's merge button would use
-# for the human there, and only at that commit. The stack pass moves
+# would merge it as it stands, the commit at its head, what its checks came
+# to, and whether its repo allows squash merging, squashMergeAllowed. Then
+# one mutation merges each (github_merge), by squash, whatever method
+# GitHub's merge button would use for the human there, and only at that
+# commit. The stack pass moves
 # a stacked slice's pull request into its default branch once the slice below
 # has merged (github_retarget). Once one merges in a stack, its head, as
 # GitHub merged it, is fetched from GitHub's ref for it (github_head_ref).
@@ -135,8 +137,8 @@ github_repo() {
 # holds no data, is an error, so that the whole call counts as failed. With
 # $merge, the answer is to github_pulls with merge, and an open pull
 # request's line is open, then what GitHub's mergeStateStatus for it says,
-# the method, its base, the pull request's id, the commit at its head, and
-# its URL:
+# the method, its base, the pull request's id, the commit at its head, what
+# its checks came to, and its URL:
 # never ready or conflict, which mergeStateStatus says better. The status
 # and the method are in ocnus's words (forge_pulls):
 # CLEAN, and HAS_HOOKS and UNSTABLE, which GitHub merges too, are clean,
@@ -146,7 +148,9 @@ github_repo() {
 # true, and none where it is not, so that nothing of the card is merged. The
 # base is - for a pull request into the repo's default branch, and the
 # branch it goes into otherwise, as a stacked slice's goes into the slice
-# below's.
+# below's. The checks are passed when its statusCheckRollup is SUCCESS, none
+# when it is null, as with no check on its newest commit, and pending for
+# any other, a failure too, and when GitHub gave an error for them.
 GITHUB_READ='input
   | if (.data | type) != "object" then error("no data") else . end
   | . as $all
@@ -171,7 +175,9 @@ GITHUB_READ='input
           | (if $repo.squashMergeAllowed == true then "squash" else "none" end) as $method
           | (if ($pr.baseRefName | type) == "string" and ($repo.defaultBranchRef.name | type) == "string"
               and $pr.baseRefName != $repo.defaultBranchRef.name then $pr.baseRefName else "-" end) as $base
-          | "open \($status) \($method) \($base) \($pr.id // "-") \($pr.headRefOid // "-") \($pr.url)"
+          | (if $unchecked then "pending" elif $pr.statusCheckRollup == null then "none"
+             elif $pr.statusCheckRollup.state == "SUCCESS" then "passed" else "pending" end) as $checks
+          | "open \($status) \($method) \($base) \($pr.id // "-") \($pr.headRefOid // "-") \($checks) \($pr.url)"
         elif $pr.state == "OPEN" and $pr.mergeable == "CONFLICTING" then "conflict \($pr.url)"
         elif $pr.state == "OPEN" and $pr.mergeStateStatus == "BEHIND" and ($pr.baseRefName | type) == "string"
           and $pr.baseRefName == $repo.defaultBranchRef.name then "behind \($pr.url)"
@@ -257,14 +263,15 @@ GITHUB_CHECKS_READ='input
 # origin is not on GitHub is not asked about.
 # With merge, it asks what the merge of each branch's newest pull request
 # needs instead, and prints the same lines, but for an open pull request's:
-#   <key> open <status> <method> <base> <id> <head commit> <URL>
+#   <key> open <status> <method> <base> <id> <head commit> <checks> <URL>
 # The status is what GitHub's mergeStateStatus says, whether it would merge
 # it as it stands, in ocnus's words (GITHUB_READ): clean, or why not, dirty
 # for a conflict, blocked for a required check or review, behind, draft, or
 # unknown while GitHub works that out. The method is squash where the repo's
 # squashMergeAllowed is true, and none where it does not allow squash
-# merging, and the base - for a pull request into the default branch, or the
-# branch it goes into (GITHUB_READ).
+# merging, the base - for a pull request into the default branch, or the
+# branch it goes into, and the checks passed, none or pending, from its
+# statusCheckRollup (GITHUB_READ).
 #   github_pulls <a folder for gh's answers> [merge]
 github_pulls() {
   local scratch=$1 merge=false sep=$'\x1f' key wt branch keys=() wts=() lines=() asks=() i n
@@ -302,14 +309,16 @@ github_pulls() {
 # without merge (GITHUB_CHECKS_READ), reading its wts for the
 # worktree's folder, and FORGE_SIGN_IN and FORGE_CALL_WHY when the call
 # fails as a whole. The second argument is true for github_pulls's call with
-# merge, which asks of each pull request what its merge needs, and of each
-# repo whether it allows squash merging, and its default branch.
+# merge, which asks of each pull request what its merge needs and what its
+# checks came to, and of each repo whether it allows squash merging, and its
+# default branch.
 #   github_ask <a folder for gh's answers> <true|false> <ask>...
 github_ask() {
   local scratch=$1 merge=$2 sep=$'\x1f' ask i owner name branch n=0 at=() args=() vars='' body='' code=0 why answer line
   local checks='contexts(first: 100) { nodes { __typename ... on CheckRun { name status conclusion startedAt } ... on StatusContext { context state } } }'
   local fields="nodes { url state mergeable mergeStateStatus baseRefName headRefOid statusCheckRollup { state $checks } } } defaultBranchRef { name }"
-  [ "$merge" != true ] || fields='nodes { id url state mergeStateStatus baseRefName headRefOid } } squashMergeAllowed defaultBranchRef { name }'
+  [ "$merge" != true ] ||
+    fields='nodes { id url state mergeStateStatus baseRefName headRefOid statusCheckRollup { state } } } squashMergeAllowed defaultBranchRef { name }'
   shift 2
   for ask in "$@"; do
     IFS=$sep read -r i owner name branch <<< "$ask"

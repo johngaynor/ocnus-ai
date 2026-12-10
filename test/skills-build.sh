@@ -242,7 +242,10 @@ case_build_names_the_tree_and_runs_less_for_docs_alone() {
 # union of their areas run in one command through ocnus tests run. It
 # runs the whole suite instead when the docs give no way, when a file maps to
 # no area that can be told, and when the docs say a file needs it, and a
-# commit hook's fix runs those tests again.
+# commit hook's fix runs those tests again. Only where the repo's docs name a
+# command that prints the areas, as ocnus's names scripts/test-areas, it runs
+# that command with the commit instead, and what it prints: the areas, the
+# whole suite for all, and nothing for nothing.
 case_build_runs_the_areas_the_repos_docs_map_to() {
   local third fourth want
   third=$(build_section 3)
@@ -257,7 +260,10 @@ case_build_runs_the_areas_the_repos_docs_map_to() {
       'Run the whole suite instead in any of these cases:' \
       '- The repo'"'"'s docs give no way to map a changed file to its areas, or the repo can'"'"'t run less than the whole suite.' \
       '- A file maps to no area that can be told' \
-      '- The docs say a file needs the whole suite.'; do
+      '- The docs say a file needs the whole suite.' \
+      'Where the repo'"'"'s docs name a command that prints the areas the changes since a commit need, as ocnus'"'"'s names `scripts/test-areas <commit>`, run it with that commit in place of listing and mapping the files' \
+      'run the areas it prints, in one command, the whole suite where it prints `all`, and nothing where it prints nothing, which your hand-off says' \
+      '- The command the docs name prints `all`.'; do
     case $third in *"$want"*) ;; *) fail "sdlc-build's section 3 does not say: $want" ;; esac
   done
   case $third in
@@ -272,7 +278,7 @@ case_build_runs_the_areas_the_repos_docs_map_to() {
 
 # A round after a send-back builds on the run the review step checked: it
 # lists only the files changed since the commit the last Review's round line
-# names, adds the areas of each test the Review found failing, and runs their
+# names, or runs the command the repo's docs name with it, adds the areas of each test the Review found failing, and runs their
 # union through ocnus tests run. It runs what a first round runs when the
 # repo's docs give no way to map files to areas or can't run less, when a file
 # maps to no area that can be told or needs the whole suite, when the round
@@ -290,6 +296,8 @@ case_a_later_round_runs_only_the_areas_its_changes_touch() {
       'Run what a first round runs instead, every file since the commit the task started from, as above, in any of these cases:' \
       '- The repo'"'"'s docs give no way to map a changed file to its areas, or the repo can'"'"'t run less than the whole suite, which a first round'"'"'s list starts with: so in such a repo a change to docs alone is judged on every file since the commit the task started from, as **A change to docs alone.** below says.' \
       '- A file changed since that commit maps to no area that can be told, or the docs say it needs the whole suite.' \
+      'or, where the repo'"'"'s docs name a command that prints the areas, run it with that commit in place of listing and mapping them' \
+      '- The command the docs name prints `all` for the changes since that commit.' \
       '- The last Review'"'"'s round line names no commit for this worktree.' \
       '`git merge-base --is-ancestor <that commit> HEAD` fails' \
       'say in `summary` the round, the areas, the tree and the commit the run built on' \

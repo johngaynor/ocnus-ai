@@ -20,8 +20,7 @@ digest_spaces() {
   export TZ=UTC
   space_made demo
   space_made web
-  printf '#!/usr/bin/env bash\n[ "$*" != +%%s ] || { echo %s; exit 0; }\nexec /bin/date "$@"\n' "$DIGEST_NOW" > "$TMP/bin/date"
-  chmod +x "$TMP/bin/date"
+  printf '#!/usr/bin/env bash\n[ "$*" != +%%s ] || { echo %s; exit 0; }\nexec /bin/date "$@"\n' "$DIGEST_NOW" | stand_in "$TMP/bin/date"
   "$E" task handoff demo ABC-100 >/dev/null <<< 'step: define
 status: done
 next: plan

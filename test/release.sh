@@ -135,7 +135,7 @@ FORWARD=$ROOT/.github/scripts/next-moves-forward.sh
 # no such tag. `npm view <name>@<version> gitHead` prints the commit that
 # version was built from ($2). Every call is logged.
 stub_registry() {
-  cat > "$TMP/bin/npm" <<EOF
+  stand_in "$TMP/bin/npm" <<EOF
 #!/usr/bin/env bash
 echo "\$*" >> "$TMP/npm-calls.log"
 [ "\$1" = view ] || exit 2
@@ -145,7 +145,6 @@ case \$3 in
   *) exit 2 ;;
 esac
 EOF
-  chmod +x "$TMP/bin/npm"
 }
 pkg_head() { pkg_git rev-parse HEAD; }
 
@@ -218,7 +217,7 @@ SHA=0123456789abcdef0123456789abcdef01234567
 # the lines of $TMP/gh-jobs, one line a call, the last line again once they
 # run out. Every call is logged.
 stub_actions() {
-  cat > "$TMP/bin/gh" <<EOF
+  stand_in "$TMP/bin/gh" <<EOF
 #!/usr/bin/env bash
 echo "\$*" >> "$TMP/gh-calls.log"
 [ "\$1" = api ] || exit 2
@@ -233,7 +232,6 @@ line=\$(sed -n "\${n}p" "$TMP/gh-\$kind")
 [ -n "\$line" ] || line=\$(tail -n 1 "$TMP/gh-\$kind")
 echo "\$line"
 EOF
-  chmod +x "$TMP/bin/gh"
 }
 
 # The jobs of a push run whose tests job is at status $1, with conclusion $2.

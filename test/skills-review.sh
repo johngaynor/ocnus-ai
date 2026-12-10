@@ -27,7 +27,9 @@ case_review_pushes_nothing() {
 # with the tree of HEAD, so a file changed after the run, by a fix or a
 # commit hook, means it runs again.
 # When it runs them itself, it finds the areas by the build step's section 3,
-# and runs the whole suite only where that says to. A round after the pr
+# and runs the whole suite only where that says to, or, where the repo's docs
+# name a command that prints the areas, runs that command with the commit the
+# task started from, and what it prints. A round after the pr
 # step's merge is one more than the last, and its round line says why, with
 # no round of its own for a whole run the pr step no longer makes. A later
 # round keeps the items met by the tests in section 2, not by the whole suite.
@@ -40,6 +42,8 @@ case_review_runs_the_suite_unless_the_tree_passed() {
       'When that hand-off names areas, its run was those areas, not the whole suite, and it counts in the same way' \
       'When you run the tests yourself, find what to run as the build step'"'"'s section 3 says' \
       'map each to its areas by the repo'"'"'s docs, and run their union in one command, or the whole suite only where that section says to' \
+      'Where the repo'"'"'s docs name a command that prints the areas the changes since a commit need, as ocnus'"'"'s names `scripts/test-areas <commit>`, run it with the commit the task started from in place of listing and mapping the files' \
+      'the whole suite where it prints `all`, and nothing where it prints nothing, which the round line says' \
       'take the last `done` hand-off from the build step, or from the pr step after a merge or a rebase it sent here.' \
       "A pr step's hand-off that says no tests ran, where the build step's rule picks the whole suite, names no run, so run them yourself." \
       "so that the whole run does not move here: the pull request's checks run the whole suite on the card's final work, not a step." \
@@ -248,7 +252,8 @@ case_a_later_round_checks_only_what_changed() {
 # The review step counts that run together with the one it builds on, and runs
 # no tests itself, only when that commit is the last Review's, the tests
 # passed there but for those it found failing, and the build step's rule finds
-# no area the run left out. Otherwise it runs what it would on a first round,
+# no area the run left out, which, where the repo's docs name a command that
+# prints the areas, is that command run with that commit. Otherwise it runs what it would on a first round,
 # so the whole run does not move to it.
 case_review_counts_a_later_rounds_narrower_run() {
   local second part='' want
@@ -261,6 +266,7 @@ case_review_counts_a_later_rounds_narrower_run() {
       '- The last Review'"'"'s round line says the tests passed on that commit, but for the tests it found failing' \
       'applied to `git diff --name-only <that commit> HEAD` with the areas of each test the last Review found failing, gives no area the run left out' \
       'and no file that needs the whole suite or maps to no area that can be told, in a repo whose docs map a changed file to its areas and that can run less than the whole suite' \
+      'Where the repo'"'"'s docs name a command that prints the areas, that rule is the command run with that commit, as `scripts/test-areas <that commit>` in ocnus'"'"'s repo: it prints no area the run left out, and not `all`.' \
       '`The tests pass, in the build step'"'"'s run of the areas handoff and task-close on tree 4b825dc, on top of round 1'"'"'s at a1b2c3d.`' \
       'When any of them does not hold, run the tests yourself as on a first round' \
       'so that the whole run does not move here'; do

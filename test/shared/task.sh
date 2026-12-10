@@ -147,7 +147,7 @@ start_refused() {
 # when it cannot start a terminal.
 core_run_fails() {
   mv "$TMP/bin/hc" "$TMP/bin/hc-core"
-  cat > "$TMP/bin/hc" <<EOF
+  stand_in "$TMP/bin/hc" <<EOF
 #!/usr/bin/env bash
 if [ "\$1" = run ]; then
   echo "\$*" >> "$TMP/hc-calls.log"
@@ -156,7 +156,6 @@ if [ "\$1" = run ]; then
 fi
 exec "$TMP/bin/hc-core" "\$@"
 EOF
-  chmod +x "$TMP/bin/hc"
 }
 
 # --- tasks: starting the work with the Herdr app closed ---------------------
@@ -285,15 +284,14 @@ on_wait() {
   printf '%s\n' "$@" >> "$TMP/hc-on-wait"
   [ ! -f "$TMP/bin/hc-until-wait" ] || return 0
   mv "$TMP/bin/hc" "$TMP/bin/hc-until-wait"
-  cat > "$TMP/bin/hc" <<EOF
+  stand_in "$TMP/bin/hc" <<EOF
 #!/usr/bin/env bash
-if [ "\$1" = wait ] && [ -f '$TMP/hc-on-wait' ]; then
-  while IFS= read -r f; do [ ! -f "\$f.on-wait" ] || mv "\$f.on-wait" "\$f"; done < '$TMP/hc-on-wait'
-  rm -f '$TMP/hc-on-wait'
+if [ "\$1" = wait ] && [ -f "$TMP/hc-on-wait" ]; then
+  while IFS= read -r f; do [ ! -f "\$f.on-wait" ] || mv "\$f.on-wait" "\$f"; done < "$TMP/hc-on-wait"
+  rm -f "$TMP/hc-on-wait"
 fi
-exec '$TMP/bin/hc-until-wait' "\$@"
+exec "$TMP/bin/hc-until-wait" "\$@"
 EOF
-  chmod +x "$TMP/bin/hc"
 }
 
 # --- tasks: the agent in the task's tab -------------------------------------
@@ -495,12 +493,11 @@ proc_ends() {
 # of the app shows in one order.
 app_in_hc_log() {
   mv "$TMP/bin/herdr-app" "$TMP/bin/herdr-app-stub"
-  cat > "$TMP/bin/herdr-app" <<EOF
+  stand_in "$TMP/bin/herdr-app" <<EOF
 #!/usr/bin/env bash
 echo "app \$*" >> "$TMP/hc-calls.log"
 exec "$TMP/bin/herdr-app-stub" "\$@"
 EOF
-  chmod +x "$TMP/bin/herdr-app"
 }
 
 # What `task close` asked of the terminal $1, t1 when it is left out, and of
