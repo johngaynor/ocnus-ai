@@ -3284,19 +3284,31 @@ case_stack_stacks_a_repo_once_the_slice_below_changes_it() {
 # slice below then comes to change, is not asked about in the pass whose
 # follow stacks that repo on the slice below's branch, on the checks of the
 # head the follow replaces, but once every check on its new head has passed.
+# First, while its work leaves web unchanged, with no branch or pull request
+# there, it is asked once every check on its pull request in api has passed:
+# a repo with no pull request holds nothing back.
 case_stack_asks_for_the_merge_of_a_slice_once_a_repo_the_slice_below_changed_is_stacked() {
   web_demo
   local api web passed fix
   passed=$(check_run 'shard 1' COMPLETED SUCCESS 300 11 api)
   commit_in "$W2" two.txt
   git -C "$W2" push -q -u origin "$B2"
-  commit_in "$WEB2" two-web.txt
-  git -C "$WEB2" push -q -u origin "$B2"
   reviewed ABC-102
-  hand ABC-102 'step: pr' 'status: checking' 'summary: Opened the pull requests.'
+  hand ABC-102 'step: pr' 'status: checking' 'summary: Opened the pull request in api.'
   agent_is idle
   api=$(pr_on "$B2" "$(pr_base "$B1" "$(pr_with_checks "$(pr_answer OPEN "$PR2" 600 '' SUCCESS)" "$(on_origin "$API" "$B2")" "$passed")")")
   gh_now "$(pr_of "$B1" "$PR1" OPEN)" "$api"
+  ANSWERS=()
+  above_answer ABC-102
+  linear_next "${ANSWERS[@]}"
+  merges_pass
+  [ "$(latest_102)" = 'pr needs-human' ] ||
+    fail "did not ask for the merge of a slice whose work left web unchanged: $(latest_102) $MERGES_OUT"
+  # A change in web, asked for in the tab, and its pull request there.
+  hand ABC-102 'step: pr' 'status: answered' 'answer: a change you want made'
+  commit_in "$WEB2" two-web.txt
+  git -C "$WEB2" push -q -u origin "$B2"
+  hand ABC-102 'step: pr' 'status: checking' 'summary: Opened the pull requests.'
   gh_web "$(pr_on "$B2" "$(pr_with_checks "$(pr_answer OPEN "$PRW" 600 '' SUCCESS)" "$(on_origin "$WEB" "$B2")" "$passed")")"
   commit_in "$WEB1" one-web.txt
   git -C "$WEB1" push -q -u origin "$B1"

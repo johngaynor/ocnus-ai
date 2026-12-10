@@ -1390,7 +1390,8 @@ merges_hold() {
 # pass's follow has run: it is asked, or the agent woken, as merges_checking
 # would have, only while the card's latest hand-off is still the pr checking
 # it was held for, the forge still has each open pull request's branch at the
-# commit its checks were on, the task's worktrees are at those commits, and
+# commit its checks were on, the task's worktrees of those branches are at
+# those commits, and
 # each branch the slice sits on is one it holds the newest commit of
 # (stack_current), so that a slice the follow moved, one a turn of the pass
 # moved after it was held, and one whose base the follow moved without it,
@@ -1416,13 +1417,16 @@ merges_held() {
     task_worktrees "$dir" "$tdir" "$card" || continue
     # The head of each of the task's branches on the forge, now, which its
     # worktree has to be at too, as a follow whose push was refused leaves it
-    # otherwise.
+    # otherwise. A branch the forge does not have is a repo the work did not
+    # change, which has no pull request, as the pr step pushes no other.
     heads=' ' ok=1 i=0
     while [ "$i" -lt "${#TASK_WTS[@]}" ]; do
       sha=$(git -C "${TASK_WTS[i]}" ls-remote origin "refs/heads/${TASK_BRANCHES[i]}" </dev/null 2>/dev/null) || { ok=0; break; }
       sha=${sha%%[[:space:]]*}
-      [ -n "$sha" ] && [ "$(git -C "${TASK_WTS[i]}" rev-parse HEAD 2>/dev/null)" = "$sha" ] || { ok=0; break; }
-      heads="$heads$sha "
+      if [ -n "$sha" ]; then
+        [ "$(git -C "${TASK_WTS[i]}" rev-parse HEAD 2>/dev/null)" = "$sha" ] || { ok=0; break; }
+        heads="$heads$sha "
+      fi
       i=$((i + 1))
     done
     while read -r url head; do
