@@ -244,7 +244,7 @@ case_linear_read_json_is_one_line_a_program_can_read() {
   card=$(jq -cn --arg description "$READ_DESCRIPTION" '{
     id: "ABC-122", title: "Export orders\nas CSV",
     url: "https://linear.app/x/issue/ABC-122/export-orders-as-csv",
-    status: {name: "In Progress", type: "started"}, archived: false, type: "feat", labels: ["feat", "urgent"],
+    status: {name: "In Progress", type: "started"}, archived: false, type: "feat", handover: null, labels: ["feat", "urgent"],
     parent: {id: "ABC-100", title: "Orders"}, blockedBy: [], blocks: [], related: [], project: {name: "Shop"},
     description: $description,
     comments: [
@@ -258,6 +258,29 @@ case_linear_read_json_is_one_line_a_program_can_read() {
     fail "the description changed: $(printf '%s' "$out" | jq -r '.description')"
   [ "$(printf '%s' "$out" | jq -r '.title')" = "$(printf 'Export orders\nas CSV')" ] ||
     fail "the title changed: $(printf '%s' "$out" | jq -r '.title')"
+}
+
+# A card's label in the Handover group, such as before build, which has its
+# approval release it for another machine (sdlc-breakdown), shows on a line
+# of its own under its labels, and as handover in --json. A label of that
+# name in another group is no Handover label, so a card with none shows no
+# such line, and handover is null.
+case_linear_read_shows_the_cards_handover_label() {
+  local with='.labels.nodes += [{name: "before build", parent: {name: "Handover"}}]' out
+  local other='.labels.nodes += [{name: "before build", parent: {name: "Other"}}]'
+  saved_key; stub_linear
+  linear_answers "$(read_answer "$with")" "$(read_answer "$with")" "$(read_answer "$other")" "$(read_answer "$other")"
+  out=$("$E" linear read ABC-122) || fail "linear read exited non-zero: $out"
+  [ "$(sed -n 3,4p <<< "$out")" = "Labels: feat, urgent, before build
+Handover: before build" ] || fail "did not show the Handover label under the labels: $out"
+  out=$("$E" linear read ABC-122 --json) || fail "linear read --json exited non-zero: $out"
+  [ "$(jq -c '[.type, .handover, .labels]' <<< "$out")" = '["feat","before build",["feat","urgent","before build"]]' ] ||
+    fail "the JSON does not give handover: $out"
+  out=$("$E" linear read ABC-122) || fail "linear read exited non-zero: $out"
+  case $out in *Handover*) fail "showed a Handover line for a card with no Handover label: $out" ;; esac
+  out=$("$E" linear read ABC-122 --json) || fail "linear read --json exited non-zero: $out"
+  [ "$(jq -c '[has("handover"), .handover]' <<< "$out")" = '[true,null]' ] ||
+    fail "handover is not null for a card with no Handover label: $out"
 }
 
 # A card with no parent, no Linear project and no type gives null for each,
