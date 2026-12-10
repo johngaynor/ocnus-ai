@@ -142,21 +142,19 @@ graphql accept acme/sub/web!8 bbb222 true" ] ||
 # stands, a required review missing (BLOCKED) or a conflict (DIRTY); while
 # its head has moved since GitHub was asked, so that GitHub refuses the
 # merge at the commit it saw; while it goes into another branch than the
-# default branch; while the card's agent is at work in its tab; and while
-# one has merged that the watch did not merge, as the human merges one, and
-# the other is ready. Two passes merge nothing and record nothing.
+# default branch; and while the card's agent is at work in its tab. Two
+# passes merge nothing and record nothing.
 case_task_automerge_waits_for_the_human() {
   automerge_demo api web
   local what before
   before=$(abc1_rows)
-  for what in 'one merged by you' 'no check' 'a check pending' 'a check failed' 'a review missing' \
-    'a conflict' 'a push since' 'another base' 'its agent at work'; do
+  for what in 'no check' 'a check pending' 'a check failed' 'a review missing' 'a conflict' \
+    'a push since' 'another base' 'its agent at work'; do
     merges_reset
     rm -f "$TMP/hc-ls.json" "$TMP"/hc-get-t1*.json
     herdr_tabs 1:t5
     gh_answers api "$(ready_pr api "$API_PR" CLEAN aaa111)"
     case $what in
-      'one merged by you') gh_answers api "$(pr_answer MERGED "$API_PR" 600)"; gh_answers web "$(ready_pr web "$WEB_PR")" ;;
       'no check') gh_answers web "$(pr_merge_state "$(pr_answer OPEN "$WEB_PR" 600 MERGEABLE none)" CLEAN)" ;;
       # The watch saw its checks passed, and by the merge's question a check
       # on a commit pushed since is pending, or one has failed.
@@ -253,76 +251,87 @@ case_task_automerge_waits_while_its_agent_asks_another_question() {
   [ "$(gh_merges)" = 'PR_api_7 MERGE aaa111' ] || fail "did not merge once the merge was asked again: $(gh_calls) $MERGES_OUT"
 }
 
-# --- a merge that failed partway --------------------------------------------
+# --- a card half merged -----------------------------------------------------
 
-# When the merge of one pull request fails after another of the card's has
-# merged, as when a push moved the second's head since GitHub was asked, the
-# card is half merged, and later passes see one merged and one open, not
-# ready. Its .auto file names the one the watch merged, so a later pass
-# merges the rest once each is ready, at the commit it sees then, and the
-# pass after records the merge as merged by ocnus.
-case_task_automerge_merges_the_rest_once_one_merge_failed() {
+# A card some of whose pull requests have merged and the rest are open is
+# half merged: later passes see one merged and one open, not ready. Once the
+# rest are ready, with the card's question still the merge, a pass merges
+# them at the commit it sees then, whoever merged the first and whatever
+# became of the card's .auto file, and records nothing. A card is left half
+# merged:
+#   - when the second merge fails, as when a push moved its head since
+#     GitHub was asked, after the first has merged;
+#   - when GitHub takes the first merge but leaves it open, as a repo with
+#     a merge queue does, and the second is not asked for, once the queue
+#     has merged the first;
+#   - when the human merges one;
+#   - and, as the first, when the card then stops waiting for a pass, as
+#     once its agent records pr answered for a change asked for, so that the
+#     pass tidies its .auto file away, then asks for the merge again.
+# The card merged by the watch alone is recorded as merged by ocnus.
+case_task_automerge_merges_the_rest_of_a_half_merged_card() {
   automerge_demo api web
-  local before
-  before=$(abc1_rows)
-  gh_answers api "$(ready_pr api "$API_PR" CLEAN aaa111)"
-  gh_answers web "$(ready_pr web "$WEB_PR" CLEAN bbb222)"
-  gh_head_moved web ccc333
-  merges --once
-  [ "$MERGES_CODE" = 0 ] || fail "the pass whose second merge fails exited $MERGES_CODE: $MERGES_OUT"
-  [ "$(gh_merges)" = 'PR_api_7 MERGE aaa111
-PR_web_8 MERGE bbb222' ] || fail "did not ask for both merges: $(gh_calls)"
-  case $MERGES_OUT in *"GitHub did not merge $WEB_PR: Head branch was modified"*"Merged before it: $API_PR"*) ;;
-    *) fail "the pass did not say the second merge failed after the first: $MERGES_OUT" ;; esac
-  [ "$(auto_of ABC-1)" = "$API_PR" ] || fail "the .auto file does not name the one merged: $(auto_of ABC-1)"
-  merges_reset
-  gh_answers api "$(pr_answer MERGED "$API_PR" 600)"
-  gh_answers web "$(ready_pr web "$WEB_PR" CLEAN ccc333)"
-  merges --once
-  [ "$MERGES_CODE" = 0 ] || fail "the pass that merges the rest exited $MERGES_CODE: $MERGES_OUT"
-  [ "$(gh_merges)" = 'PR_web_8 MERGE ccc333' ] || fail "did not merge the rest at the commit it saw: $(gh_calls) $MERGES_OUT"
-  [ "$(auto_of ABC-1)" = "$API_PR
-$WEB_PR" ] || fail "the .auto file does not name both: $(auto_of ABC-1)"
-  nothing_recorded 'the pass that merges the rest' "$before"
-  merges_reset
-  gh_answers api "$(pr_answer MERGED "$API_PR" 600)"
-  gh_answers web "$(pr_answer MERGED "$WEB_PR" 600)"
-  merges --once
-  [ "$MERGES_CODE" = 0 ] || fail "the pass that records exited $MERGES_CODE: $MERGES_OUT"
-  merge_recorded_once 'merged the rest'
-  [ "$(abc1_answer)" = 'merged by ocnus on GitHub once its checks passed' ] ||
-    fail "did not record the answer as merged by ocnus: $(abc1_answer)"
-}
-
-# When GitHub takes the merge of the card's first pull request but leaves it
-# open, as a repo with a merge queue does, the merge fails with none merged
-# before it, and the second is not asked for. The card's .auto file is left
-# all the same, naming none, so that once the queue has merged the first, a
-# later pass, which sees one merged and one open, not ready, merges the
-# second.
-case_task_automerge_merges_the_rest_once_a_queued_merge_merged() {
-  automerge_demo api web
-  local before
-  before=$(abc1_rows)
-  gh_answers api "$(ready_pr api "$API_PR" CLEAN aaa111)"
-  gh_answers web "$(ready_pr web "$WEB_PR" CLEAN bbb222)"
-  : > "$TMP/gh/api/merge.queued"
-  merges --once
-  [ "$MERGES_CODE" = 0 ] || fail "the pass whose merge is queued exited $MERGES_CODE: $MERGES_OUT"
-  [ "$(gh_merges)" = 'PR_api_7 MERGE aaa111' ] || fail "did not stop at the queued merge: $(gh_calls)"
-  case $MERGES_OUT in *"GitHub did not merge $API_PR: GitHub took the merge, but the pull request is still OPEN"*) ;;
-    *) fail "the pass did not say the merge was queued: $MERGES_OUT" ;; esac
-  [ -f "$HOME/.config/ocnus/merges/demo/ABC-1.auto" ] || fail "the queued merge left no .auto file"
-  [ -z "$(auto_of ABC-1 | tr -d '[:space:]')" ] || fail "the .auto file names a pull request: $(auto_of ABC-1)"
-  nothing_recorded 'the pass whose merge is queued' "$before"
-  merges_reset
-  gh_answers api "$(pr_answer MERGED "$API_PR" 600)"
-  gh_answers web "$(ready_pr web "$WEB_PR" CLEAN bbb222)"
-  merges --once
-  [ "$MERGES_CODE" = 0 ] || fail "the pass that merges the rest exited $MERGES_CODE: $MERGES_OUT"
-  [ "$(gh_merges)" = 'PR_web_8 MERGE bbb222' ] || fail "did not merge the rest once the queue merged the first: $(gh_calls) $MERGES_OUT"
-  [ "$(auto_of ABC-1)" = "$WEB_PR" ] || fail "the .auto file does not name the one merged: $(auto_of ABC-1)"
-  nothing_recorded 'the pass that merges the rest' "$before"
+  local what before auto=$HOME/.config/ocnus/merges/demo/ABC-1.auto
+  for what in 'its second merge refused' 'its first merge queued' 'one merged by you' \
+    'a pass not waiting between'; do
+    merges_reset
+    rm -f "$auto"
+    gh_answers api "$(ready_pr api "$API_PR" CLEAN aaa111)"
+    gh_answers web "$(ready_pr web "$WEB_PR" CLEAN bbb222)"
+    case $what in
+      'its second merge refused' | 'a pass not waiting between')
+        gh_head_moved web ccc333
+        merges --once
+        [ "$MERGES_CODE" = 0 ] || fail "$what: the first pass exited $MERGES_CODE: $MERGES_OUT"
+        [ "$(gh_merges)" = 'PR_api_7 MERGE aaa111
+PR_web_8 MERGE bbb222' ] || fail "$what: did not ask for both merges: $(gh_calls)"
+        case $MERGES_OUT in *"GitHub did not merge $WEB_PR: Head branch was modified"*"Merged before it: $API_PR"*) ;;
+          *) fail "$what: the pass did not say the second merge failed after the first: $MERGES_OUT" ;; esac
+        [ "$(auto_of ABC-1)" = "$API_PR" ] || fail "$what: the .auto file does not name the one merged: $(auto_of ABC-1)"
+        ;;
+      'its first merge queued')
+        : > "$TMP/gh/api/merge.queued"
+        merges --once
+        [ "$MERGES_CODE" = 0 ] || fail "$what: the first pass exited $MERGES_CODE: $MERGES_OUT"
+        [ "$(gh_merges)" = 'PR_api_7 MERGE aaa111' ] || fail "$what: did not stop at the queued merge: $(gh_calls)"
+        case $MERGES_OUT in *"GitHub did not merge $API_PR: GitHub took the merge, but the pull request is still OPEN"*) ;;
+          *) fail "$what: the pass did not say the merge was queued: $MERGES_OUT" ;; esac
+        [ ! -e "$auto" ] || fail "$what: the queued merge left a .auto file: $(auto_of ABC-1)"
+        ;;
+    esac
+    if [ "$what" = 'a pass not waiting between' ]; then
+      store_q "insert into handoffs (at, space, card, step, status, answer)
+        values (strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-4 minutes'), 'demo', 'ABC-1', 'pr', 'answered', 'a change you want made');" >/dev/null
+      merges --once
+      [ "$MERGES_CODE" = 0 ] || fail "$what: the pass while not waiting exited $MERGES_CODE: $MERGES_OUT"
+      [ ! -e "$auto" ] || fail "$what: the pass while not waiting left the .auto file: $(auto_of ABC-1)"
+      store_q "insert into handoffs (at, space, card, step, status, question, options)
+        values (strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-3 minutes'), 'demo', 'ABC-1', 'pr', 'needs-human',
+          'Merge them.', 'merged | a change you want made | stop here');" >/dev/null
+    fi
+    merges_reset
+    before=$(abc1_rows)
+    gh_answers api "$(pr_answer MERGED "$API_PR" 600)"
+    gh_answers web "$(ready_pr web "$WEB_PR" CLEAN ccc333)"
+    merges --once
+    [ "$MERGES_CODE" = 0 ] || fail "$what: the pass that merges the rest exited $MERGES_CODE: $MERGES_OUT"
+    [ "$(gh_merges)" = 'PR_web_8 MERGE ccc333' ] || fail "$what: did not merge the rest at the commit it saw: $(gh_calls) $MERGES_OUT"
+    case $MERGES_OUT in *"ABC-1 in 'demo': auto merge is on, and every pull request's checks passed, so ocnus merged them"*) ;;
+      *) fail "$what: the pass did not say it merged the rest: $MERGES_OUT" ;; esac
+    nothing_recorded "$what: the pass that merges the rest" "$before"
+    no_host_automerge "$what"
+    [ "$what" = 'its second merge refused' ] || continue
+    [ "$(auto_of ABC-1)" = "$API_PR
+$WEB_PR" ] || fail "$what: the .auto file does not name both: $(auto_of ABC-1)"
+    merges_reset
+    gh_answers api "$(pr_answer MERGED "$API_PR" 600)"
+    gh_answers web "$(pr_answer MERGED "$WEB_PR" 600)"
+    merges --once
+    [ "$MERGES_CODE" = 0 ] || fail "$what: the pass that records exited $MERGES_CODE: $MERGES_OUT"
+    merge_recorded_once "$what"
+    [ "$(abc1_answer)" = 'merged by ocnus on GitHub once its checks passed' ] ||
+      fail "$what: did not record the answer as merged by ocnus: $(abc1_answer)"
+  done
 }
 
 # --- off, and another space -------------------------------------------------

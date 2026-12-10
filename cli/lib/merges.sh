@@ -74,9 +74,10 @@
 # its agent is not at work in its tab and, for a stacked slice, once the
 # merge below is recorded. It names each pull request it merged in
 # merges/<space>/<card>.auto, and the next pass records the merge as merged
-# by ocnus. A card it began to merge, whose next merge failed, or whose
-# merge the forge took but had not finished, as in a merge queue, is merged
-# the rest of the way once the rest are ready (automerge_rest).
+# by ocnus. A card half merged, as when its next merge failed, the forge
+# took a merge but had not finished it, as in a merge queue, or the human
+# merged one, is merged the rest of the way once the rest are ready
+# (automerge_rest).
 #
 # With stacking on (stack.sh), a pass also runs the stack pass. Before the
 # cards that wait, it starts the slice above each card past its review step
@@ -152,8 +153,7 @@
 # merges/<space>/<card>.pulls, a line each, its state then its URL, for `task
 # asks`, which lists the open ones with the card's question (asks.sh). A
 # card the watch merged itself has merges/<space>/<card>.auto, naming each
-# pull request it merged, a line each, for merge_record, and a card whose
-# merge by the watch failed has it too, for automerge_rest. A pass
+# pull request it merged, a line each, for merge_record. A pass
 # that could ask GitHub about none of them leaves the file as the last pass
 # that could wrote it. A pass whose call to GitHub failed as a whole writes
 # merges/.gh: the time, sign-in when gh needs signing in or else failed, then
@@ -1054,8 +1054,9 @@ merges_pulls() {
 # One card's turn in a pass, once GitHub has been asked about every card:
 # record its merge when every pull request has merged and its agent is not
 # busy, wake its agent when one is closed or in conflict, merge them when
-# every one is ready and its space has auto merge on (automerge_card, in
-# automerge.sh), or leave it for a later pass. A stacked card whose slice below has merged is the stack
+# every one is ready, or the rest of a card half merged are, and its space
+# has auto merge on (automerge_card, in automerge.sh), or leave it for a
+# later pass. A stacked card whose slice below has merged is the stack
 # pass's (stack_move, in stack.sh): it moves its pull requests onto the
 # default branch, or wakes its agent to, and the card is left for the next
 # pass, but for a pull request closed. So is a conflict of a stacked card
@@ -1090,10 +1091,10 @@ merges_check() {
     merge_wake_agent "$space" "$card" "$scratch/check" "$woke"
     return 0
   fi
-  # Every pull request open and ready, or the rest of a card the watch began
-  # to merge, ready: in a space with auto merge on, the watch merges them
-  # itself, and the next pass records the merge.
-  if [ "$MERGES_SAW" = ready ] || automerge_rest "$space" "$card"; then
+  # Every pull request open and ready, or the rest of a card half merged,
+  # ready: in a space with auto merge on, the watch merges them itself, and
+  # the next pass records the merge.
+  if [ "$MERGES_SAW" = ready ] || automerge_rest; then
     automerge_card "$space" "$dir" "$card" "$scratch"
     return 0
   fi
