@@ -31,13 +31,18 @@
 # serves with no terminal held, until `ocnus web stop` or a restart. It is no
 # launchd agent: the page does not start with the Mac.
 #
-# A worktree's copy refuses `ocnus web`, `ocnus web start` and `ocnus web
-# stop`, as it does any command that changes the machine (guard.sh): the
-# first two start a server and change what the tailnet serves, the last ends
-# them. `ocnus web status` only reads, and there it leaves a record that is
-# off as it is.
+# `ocnus web machines` lists the other machines whose ocnus page is on the
+# tailnet, for the buttons at the top of the page that go to each one's
+# (web-machines.sh).
+#
+# A worktree's copy refuses `ocnus web`, `ocnus web start`, `ocnus web stop`
+# and `ocnus web machines`, as it does any command that changes the machine
+# (guard.sh): the first two start a server and change what the tailnet
+# serves, the third ends them, and the last writes the machines it
+# remembers. `ocnus web status` only reads, and there it leaves a record
+# that is off as it is.
 
-WEB_USAGE='usage: ocnus web [--port <port>] | ocnus web start [--port <port>] | ocnus web status [--json] | ocnus web stop'
+WEB_USAGE='usage: ocnus web [--port <port>] | ocnus web start [--port <port>] | ocnus web status [--json] | ocnus web stop | ocnus web machines [--json]'
 # The port the server listens on, on 127.0.0.1, when --port gives none.
 WEB_PORT=4317
 # Where the macOS app keeps Tailscale's command, which it does not put on the
@@ -393,6 +398,7 @@ cmd_web() {
     start) shift; web_start "$@"; return ;;
     status) shift; web_status "$@"; return ;;
     stop) shift; web_stop_page "$@"; return ;;
+    machines) shift; web_machines "$@"; return ;;
   esac
   web_args "$@"
   port=$WEB_ARG_PORT
