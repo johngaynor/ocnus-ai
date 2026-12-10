@@ -77,7 +77,14 @@
 # exits, so a shell that never ends would run on, with no session left to
 # end it. So the processes under the agent are noted before /exit, and once
 # it has exited, after its clean exit, each of them that still runs is
-# stopped, with TERM, then KILL a few seconds later (end_agent).
+# stopped, with TERM, then KILL a few seconds later (end_agent). While such
+# a shell runs, Claude Code answers /exit with a dialog that asks to confirm
+# the exit, Background work is running, and waits there. So while the agent
+# has not exited after /exit, its screen is read, and when it ends with that
+# dialog, 1 is pressed once, Exit and stop tasks, which ends the session as
+# /exit would (close_exit_dialog). Any other screen, such as another prompt
+# or dialog, gets no key, since a key pressed there could answer something
+# else.
 #
 # The human puts a card's session away themselves with Close, on the card's
 # row in the card list's Agents view, once the card is stuck or its agent's
@@ -217,6 +224,76 @@ close_send_exit() {
   if command -v hc >/dev/null 2>&1; then exec hc send "$1" /exit; fi
   exec "$BIN_DIR/hc" send "$1" /exit
 }
+
+# Whether the screen $1, as `hc read` prints it, ends with Claude Code's
+# dialog that asks to confirm an exit while background work still runs in
+# its session, which /exit brings up then:
+#
+#   ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+#     Background work is running
+#     The following will stop when you exit:
+#
+#     shell · <what runs>
+#
+#     ❯ 1. Exit and stop tasks
+#       2. Move to background and exit
+#       3. Stay
+#
+#     Enter to confirm · Esc to cancel
+#
+# as Claude Code 2.1.330 draws it, with no Move to background and exit when
+# agent view is off. Each line is read without the frame characters, the
+# cursor mark ❯ and the spaces around them, and a line that holds nothing
+# else counts as blank, but a line of the mark alone is an empty prompt, as
+# in Claude Code's prompt box. The last line that is not blank must be the
+# footer, Enter to confirm · Esc to cancel. Above it come only numbered
+# choices and blank lines, 1. Exit and stop tasks among them, and above
+# those, before a line of frame characters alone, the line Background work
+# is running. So the dialog's text quoted in a transcript, with a prompt box
+# or a status line below it, does not match, and nor does another dialog
+# with the same footer, such as a permission prompt. The characters are
+# taken out as whole strings, with index, since awk in the C locale reads
+# bytes, and a bracket class would split a character of several.
+#   close_exit_dialog <screen>
+close_exit_dialog() {
+  [ -n "$1" ] || return 1
+  LC_ALL=C awk '
+    function cut(s, x,    i) {
+      while ((i = index(s, x)) > 0) s = substr(s, 1, i - 1) substr(s, i + length(x))
+      return s
+    }
+    {
+      s = $0
+      sub(/\r$/, "", s)
+      had = s !~ /^[ \t]*$/
+      s = cut(cut(cut(cut(cut(cut(cut(s, "▔"), "─"), "│"), "╭"), "╮"), "╰"), "╯")
+      mark = index(s, "❯") > 0
+      s = cut(s, "❯")
+      gsub(/^[ \t]+|[ \t]+$/, "", s)
+      # A line of the cursor mark alone is an empty prompt, and a line of
+      # frame characters alone is the edge of a block.
+      if (s == "" && mark) s = "❯"
+      line[NR] = s; edge[NR] = had && s == ""
+    }
+    END {
+      n = NR
+      while (n > 0 && line[n] == "") n--
+      if (n == 0 || line[n] != "Enter to confirm · Esc to cancel") exit 1
+      for (n--; n > 0 && (line[n] == "" || line[n] ~ /^[0-9]+\. /); n--)
+        if (line[n] == "1. Exit and stop tasks") exits = 1
+      if (!exits) exit 1
+      for (; n > 0 && !edge[n] && line[n] != "❯"; n--)
+        if (line[n] == "Background work is running") exit 0
+      exit 1
+    }' <<< "$1"
+}
+
+# Press 1 in the terminal $1, which picks Exit and stop tasks in Claude
+# Code's exit dialog (close_exit_dialog) wherever its cursor is. It is
+# pressed without the terminal this runs in, as hc_send_command sends
+# /exit, and prints what hc says, on stderr why it refused the key.
+#   close_confirm_exit <terminal>
+close_confirm_exit() { (unset HC_TERMINAL_ID; hc_cmd keys "$1" 1); }
 
 # Stop the send close_send_exit runs in the background as the process $1,
 # and remove the file $2 that keeps what it says.
@@ -395,10 +472,14 @@ close_wanted() {
 # is not known, and 1 when the agent did not exit: at once, saying why, when
 # hc refused /exit or the agent began a turn on it, as one that took it as a
 # message does, and otherwise once it has not exited CLOSE_EXIT_WAIT
-# seconds after it. The processes under the agent are noted just before
-# /exit (close_procs), and once it has exited, those it left running are
-# stopped (close_stop), as a background shell its session started. With
-# nowait, an agent
+# seconds after it. While it has not exited, and once only, its screen is
+# read, and when Claude Code asks there to confirm the exit since background
+# work runs in its session (close_exit_dialog), 1 is pressed, Exit and stop
+# tasks, and it is given CLOSE_EXIT_WAIT seconds again from then; it returns
+# 1 at once, saying why, when hc refuses the key. The processes under the
+# agent are noted just before /exit (close_procs), and once it has exited,
+# those it left running are stopped (close_stop), as a background shell its
+# session started. With nowait, an agent
 # whose turn goes on is not waited for: it returns 1 at once, and the agent
 # is left running. ocnus's watch on the merges passes it (merges.sh), so
 # that a pass never waits on a turn, and so does `task close --detach`, which
@@ -427,7 +508,7 @@ close_wanted() {
 #   end_agent <terminal> [nowait] [<space> <card ID, in upper case> <write-up | build> [<the question's id> <the other close's name>]]
 end_agent() {
   local t=$1 nowait=${2:-} space=${3:-} card=${4:-} phase=${5:-} asked=${6:-} other=${7:-} doing='' said=0 n=0 sender='' sent=0 gone=0 out='' kept=''
-  local seen='' noted=''
+  local seen='' noted='' screen='' pressed=0
   while :; do
     # What hc says of the terminal, read once for what the agent is doing
     # and, once its turn has ended, for the processes under it.
@@ -532,6 +613,24 @@ end_agent() {
     if [ "$(terminal_doing "$t")" = none ]; then
       close_stop "$t" "$noted"
       return 0
+    fi
+    # Claude Code asks to confirm the exit while background work runs in
+    # its session: 1 picks Exit and stop tasks, once, and the agent is given
+    # its CLOSE_EXIT_WAIT seconds again from then. Any other screen, or one
+    # hc cannot read, gets no key.
+    if [ "$pressed" = 0 ]; then
+      screen=$(hc_cmd read "$t" 2>/dev/null) || screen=''
+      if close_exit_dialog "$screen"; then
+        say "  agent     $t asks to confirm the exit, as background work still runs there: chose Exit and stop tasks"
+        if ! out=$(close_confirm_exit "$t" 2>&1); then
+          out=$(hc_reason "$out")
+          say "  agent     could not press 1 in $t${out:+ ($out)}, so it is left running"
+          return 1
+        fi
+        pressed=1
+        n=0
+        continue
+      fi
     fi
     if [ "$n" -ge "$CLOSE_EXIT_WAIT" ]; then
       say "  agent     $t did not exit within $CLOSE_EXIT_WAIT seconds of /exit, so it is left running"

@@ -51,11 +51,21 @@ EOF
 #                    "labels" have every --label given. As the real one does,
 #                    it shows no labels: `get` does.
 #   get <t> --json   with $TMP/hc-get-<t>.json, as stub_hc_status does
-#   send <t> <text>, wait <t>
-#                    by moving $TMP/hc-get-<t>.after-send.json, or
-#                    .after-wait.json, over $TMP/hc-get-<t>.json when it is
-#                    there: what hc shows once the agent has exited, or once
-#                    its turn has ended. A send ends first, with TERM, the
+#   read <t>         with $TMP/hc-read-<t>.txt, the terminal's screen, or
+#                    fails as for an unknown terminal when it is not there
+#   send <t> <text>, wait <t>, keys <t> <keys...>
+#                    by moving $TMP/hc-get-<t>.after-send.json,
+#                    .after-wait.json or .after-keys.json, over
+#                    $TMP/hc-get-<t>.json when it is there: what hc shows
+#                    once the agent has exited, once its turn has ended, or
+#                    once it has taken the keys. Each moves
+#                    $TMP/hc-read-<t>.after-<send|wait|keys>.txt over
+#                    $TMP/hc-read-<t>.txt the same way, for the screen then.
+#                    Keys end first, with TERM, the process whose pid
+#                    $TMP/hc-keys-ends-<t> holds, when it is there, as a
+#                    send does with hc-send-ends-<t>, and fail, as hc
+#                    refusing them, with hc's reason, while $TMP/hc-keys-fails
+#                    exists. A send ends first, with TERM, the
 #                    process whose pid $TMP/hc-send-ends-<t> holds, when it
 #                    is there, as the agent exits on /exit and leaves what it
 #                    started running. When $TMP/hc-send-turn-<t> is there,
@@ -144,13 +154,23 @@ case $1 in
       cat "$T/hc-get-$2.json"
       exit 0
     fi ;;
-  send | wait)
+  read)
+    if [ "$#" = 2 ] && [ -f "$T/hc-read-$2.txt" ]; then
+      cat "$T/hc-read-$2.txt"
+      exit 0
+    fi ;;
+  send | wait | keys)
     if [ "$1" = send ] && [ -e "$T/hc-send-fails" ]; then
       echo '{"error":{"kind":"busy","message":"the terminal did not take the text"}}' >&2
       exit 1
     fi
-    [ "$1" != send ] || [ ! -f "$T/hc-send-ends-${2:-}" ] || kill "$(cat "$T/hc-send-ends-$2")" 2>/dev/null
+    if [ "$1" = keys ] && [ -e "$T/hc-keys-fails" ]; then
+      echo '{"error":{"kind":"busy","message":"the terminal did not take the keys"}}' >&2
+      exit 1
+    fi
+    [ ! -f "$T/hc-$1-ends-${2:-}" ] || [ "$1" = wait ] || kill "$(cat "$T/hc-$1-ends-$2")" 2>/dev/null
     [ ! -f "$T/hc-get-${2:-}.after-$1.json" ] || mv "$T/hc-get-$2.after-$1.json" "$T/hc-get-$2.json"
+    [ ! -f "$T/hc-read-${2:-}.after-$1.txt" ] || mv "$T/hc-read-$2.after-$1.txt" "$T/hc-read-$2.txt"
     if [ "$1" = send ] && [ -f "$T/hc-send-turn-${2:-}" ]; then
       printf 'go %s %s\n' "$(date +%s)" "$2" > "$(cat "$T/hc-send-turn-$2")"
     fi

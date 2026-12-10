@@ -47,6 +47,9 @@ ocnus task close <space> <card> [--write-up] --asked <question>
   hc marks text sent from an agent's terminal as a message from that terminal, as `<hc from="t6">/exit</hc>`, which Claude Code answers in words instead of exiting.
   When the agent begins a turn on `/exit` all the same, as one that took it as a message does, it says so at once, without the 30 seconds.
   When hc refuses `/exit`, it says hc's reason.
+  While a background shell of the session still runs, Claude Code answers `/exit` with its `Background work is running` dialog, which asks to confirm the exit, and waits there.
+  So while the agent has not exited, it reads the tab's screen with `hc read`, and when the screen ends with that dialog, it presses `1`, `Exit and stop tasks`, once, with `hc keys`, says so, and gives the agent its 30 seconds again from then.
+  At any other screen, such as another prompt or dialog, or one hc cannot read, it presses nothing, since a key pressed there could answer something else.
   The tab's command is the login-shell wrapper that `task new` gives it, so a shell is left there once the agent exits.
 - **Then it stops what the session left running.**
   Claude Code does not end the background shells its session started as it exits, such as a `tail -f /dev/null` an agent left going, so they would run on with no session left to end them.
