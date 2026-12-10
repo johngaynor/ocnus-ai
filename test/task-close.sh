@@ -24,7 +24,7 @@ write_up_tabs() {
 # The space demo, with the tabs write_up_tabs opens, for `task close`. sleep
 # returns at once.
 close_demo() {
-  "$E" space new demo >/dev/null
+  space_made demo
   stub_core; stub_sleep
   write_up_tabs "$1"
   app_in_hc_log
@@ -1513,7 +1513,7 @@ EOF
 case_nothing_resumes_a_card_while_its_session_is_put_away() {
   park_demo
   [ -n "$PARK_RUN" ] || return
-  "$E" install >/dev/null || fail "install exited non-zero"
+  claude_links_made
   agent_stub claude
   local out
   # The agent has exited, and the tab is closed.

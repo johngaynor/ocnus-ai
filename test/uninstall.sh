@@ -397,9 +397,9 @@ case_purge_refuses_a_folder_it_must_not_delete() {
   same_snapshot "a refused OCNUS_HOME changed the machine" "$before" "$(machine_snapshot)"
 
   export OCNUS_HOME=$TMP/data
-  "$E" space new demo >/dev/null || fail "space new exited non-zero"
+  space_made demo
   make_git_repo "$OCNUS_HOME/code/api"
-  "$E" space add demo "$OCNUS_HOME/code/api" >/dev/null || fail "space add exited non-zero"
+  space_repo_made demo "$OCNUS_HOME/code/api"
   out=$("$E" uninstall --purge --yes 2>&1) && fail "uninstall --purge exited zero with a repo in OCNUS_HOME: $out"
   case $out in *"$OCNUS_HOME holds $OCNUS_HOME/code/api, and --purge deletes it whole. Nothing was removed."*) ;;
     *) fail "did not refuse a repo in OCNUS_HOME: $out" ;; esac
@@ -435,7 +435,7 @@ case_purge_refuses_while_a_worktree_has_changes() {
 case_purge_takes_a_worktree_git_cannot_read_with_the_folder() {
   local wt out
   "$E" install >/dev/null || fail "install exited non-zero"
-  "$E" space new demo >/dev/null || fail "space new exited non-zero"
+  space_made demo
   wt=$HOME/.config/ocnus/spaces/demo/tasks/abc-9-gone/web
   mkdir -p "$wt"
   printf 'gitdir: %s\n' "$TMP/nowhere/.git/worktrees/web" > "$wt/.git"

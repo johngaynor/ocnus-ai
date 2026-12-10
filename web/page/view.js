@@ -6,9 +6,11 @@
 // space's open cards, from that and `ocnus task log --all --json`; and a
 // card's view, from `task log`, `task events` and `linear read` for the card
 // and its `task brief`; beside a card's row, what starts, resumes or closes
-// it; and the strip under the machine's name, its test runs from
-// `ocnus tests ls --json`. app.js reads them from the server, puts this text
-// in the page and sends the answers, the starts, the resumes and the closes.
+// it; the strip under the machine's name, its test runs from
+// `ocnus tests ls --json`; and the buttons beside the name that go to the
+// other machines' pages, from `ocnus web machines --json`. app.js reads them
+// from the server, puts this text in the page and sends the answers, the
+// starts, the resumes and the closes.
 // It imports nothing, so node runs it in the tests (test/web.sh), as a
 // browser does: the card list's order.js, which orders the cards, is given
 // to it by app.js.
@@ -780,6 +782,38 @@ export function cardView(at, row, detail, brief, now = Date.now(), away = new Ma
     linearOf(detail),
     "</div>",
   ].join("");
+}
+
+// --- the other machines' pages -----------------------------------------------
+
+// How often app.js reads the other machines again, so that a page that
+// starts or stops serving on one shows within a minute.
+export const MACHINES_MS = 30000;
+
+// The address of another machine's page, as `ocnus web machines` gives it:
+// https at its name on the tailnet, and nothing after the slash. Nothing else
+// becomes a link, such as a javascript: or an http:// address.
+const PAGE_URL = /^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)*\/$/;
+
+// The buttons beside the machine's name at the top of the page, one for each
+// other machine whose ocnus page has been found on the tailnet, from what
+// /api/machines gives, `machines` {machines: [{machine, url, serving}]},
+// ordered by name, and none for the page's own, `machine`. A machine whose
+// page serves is a link to it, in the same tab. One whose page does not is
+// its name, dimmed, with "not serving" under it, and no link, so that a tap
+// on it opens nothing. Empty when there is no other machine.
+export function machineLinks(machines, machine) {
+  const all = isObject(machines) && Array.isArray(machines.machines) ? machines.machines : [];
+  return all
+    .filter((m) => isObject(m) && has(m.machine) && m.machine !== machine)
+    .sort((a, b) => (a.machine < b.machine ? -1 : a.machine > b.machine ? 1 : 0))
+    .map((m) => {
+      const name = `<span class="machine-name">${escape(m.machine)}</span>`;
+      if (m.serving !== true) return `<span class="machine-link off">${name}<span class="machine-off">not serving</span></span>`;
+      if (typeof m.url !== "string" || !PAGE_URL.test(m.url)) return `<span class="machine-link">${name}</span>`;
+      return `<a class="machine-link" href="${escape(m.url)}">${name}</a>`;
+    })
+    .join("");
 }
 
 // --- this machine's strip -----------------------------------------------------

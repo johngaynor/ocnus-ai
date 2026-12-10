@@ -2,7 +2,7 @@
 # requests it opens and the card it moves, its wait for the merge, which
 # ocnus's watch records, a change asked for in the tab, and bringing a
 # branch up to date, before its first push and once it is in conflict. No
-# agent merges a pull request.
+# agent merges a pull request, nor runs a failed check again.
 # No agent runs here: these only read the text. Sourced by test/run.sh.
 
 # What the skills areas share.
@@ -234,6 +234,25 @@ case_no_agent_merges_a_pull_request() {
   done < <(grep -E 'pr merge|mr merge' "$skill")
   ! grep -qE '^ +merge\)' "$REPO/cli/lib/pr.sh" || fail "ocnus pr has a merge command"
   case $(grep -E '^  ocnus pr ' "$REPO/cli/ocnus") in *'pr merge'*) fail "ocnus help lists an ocnus pr merge" ;; esac
+}
+
+# A failed check is fixed, never run again to get past it: not by any
+# command, nor by an edit, an empty commit or closing and reopening the pull
+# request, each of which runs it again. The skill says so where it says never
+# to merge, in its opening and in its wait for the merge, and no line of it
+# names a command that runs a check again without saying never.
+case_no_agent_runs_a_check_again() {
+  local skill=$REPO/skills/sdlc-pr/SKILL.md line part
+  local never='Never run a failed check again to get past it, by any command, by an edit made for it, by an empty commit, or by closing and reopening its pull request'
+  part=$(sed -n '1,/^## Before you push anything/p' "$skill")
+  grep -qF "$never" <<< "$part" || fail "sdlc-pr's opening does not say never to run a failed check again"
+  part=$(sed -n '/^## 5\. /,/^## 6\. /p' "$skill")
+  grep -qF "$never" <<< "$part" || fail "sdlc-pr's wait for the merge does not say never to run a failed check again"
+  grep -qF 'a flaky test is fixed on a card of its own' "$skill" ||
+    fail "sdlc-pr does not say a flaky test is fixed rather than run again"
+  while IFS= read -r line; do
+    case $line in *[Nn]ever*) ;; *) fail "sdlc-pr names a command that runs a check again without saying never: $line" ;; esac
+  done < <(grep -E 'run rerun|ci retry|ci run|/rerun|/retry|rerequest' "$skill")
 }
 
 # While the pull requests wait to be merged, the human can ask in the tab for a

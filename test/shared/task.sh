@@ -10,8 +10,8 @@
 # The space "demo" on a machine that is set up: skills linked, an agent on PATH,
 # and herdr-core running.
 card_demo() {
-  "$E" install >/dev/null
-  "$E" space new demo >/dev/null
+  claude_links_made
+  space_made demo
   stub claude
   stub_core
   : > "$TMP/herdr-calls.log"
@@ -101,10 +101,10 @@ has_branch() { git -C "$1" show-ref --verify --quiet "refs/heads/$2"; }
 # herdr-core running.
 task_demo() {
   local r
-  "$E" space new demo >/dev/null
+  space_made demo
   for r in "$@"; do
     make_git_repo "$HOME/Dev/$r"
-    "$E" space add demo "$HOME/Dev/$r" >/dev/null
+    space_repo_made demo "$HOME/Dev/$r"
   done
   API=$HOME/Dev/api T=$P/demo/tasks
   linear_has_card ABC-1 X feat
@@ -239,7 +239,7 @@ research_demo() {
   card_demo
   for r in "$@"; do
     make_git_repo "$HOME/Dev/$r"
-    "$E" space add demo "$HOME/Dev/$r" >/dev/null
+    space_repo_made demo "$HOME/Dev/$r"
   done
   API=$HOME/Dev/api WEB=$HOME/Dev/web T=$P/demo/tasks RT=$P/demo/tasks/abc-1-how-are-orders-exported
   linear_has_card ABC-1 'How are orders exported' research
@@ -302,8 +302,8 @@ EOF
 # linked, the task's folder with a worktree's folder in it, and an agent on
 # PATH that notes where it ran and what it was told.
 build_demo() {
-  "$E" install >/dev/null
-  "$E" space new demo >/dev/null
+  claude_links_made
+  space_made demo
   agent_stub claude
   WT=$P/demo/tasks/abc-1-x/api
   mkdir -p "$WT"
