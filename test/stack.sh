@@ -3230,6 +3230,45 @@ case_stack_stacks_a_repo_once_the_slice_below_changes_it() {
   [ "$(retargets | grep -c '')" = 1 ] || fail "the pass after it moved web's pull request again: $(retargets)"
 }
 
+# A slice waiting on its checks, with a repo on its default branch that the
+# slice below then comes to change, is not asked about in the pass whose
+# follow stacks that repo on the slice below's branch, on the checks of the
+# head the follow replaces, but once every check on its new head has passed.
+case_stack_asks_for_the_merge_of_a_slice_once_a_repo_the_slice_below_changed_is_stacked() {
+  web_demo
+  local api web passed fix
+  passed=$(check_run 'shard 1' COMPLETED SUCCESS 300 11 api)
+  commit_in "$W2" two.txt
+  git -C "$W2" push -q -u origin "$B2"
+  commit_in "$WEB2" two-web.txt
+  git -C "$WEB2" push -q -u origin "$B2"
+  reviewed ABC-102
+  hand ABC-102 'step: pr' 'status: checking' 'summary: Opened the pull requests.'
+  agent_is idle
+  api=$(pr_on "$B2" "$(pr_base "$B1" "$(pr_with_checks "$(pr_answer OPEN "$PR2" 600 '' SUCCESS)" "$(on_origin "$API" "$B2")" "$passed")")")
+  gh_now "$(pr_of "$B1" "$PR1" OPEN)" "$api"
+  gh_web "$(pr_on "$B2" "$(pr_with_checks "$(pr_answer OPEN "$PRW" 600 '' SUCCESS)" "$(on_origin "$WEB" "$B2")" "$passed")")"
+  commit_in "$WEB1" one-web.txt
+  git -C "$WEB1" push -q -u origin "$B1"
+  fix=$(head_of "$WEB1")
+  ANSWERS=()
+  above_answer ABC-102
+  linear_next "${ANSWERS[@]}"
+  merges_pass
+  [ "$(retargets)" = "pr edit $PRW --base $B1" ] || fail "did not stack web on ABC-101's branch: $(retargets) $MERGES_OUT"
+  git -C "$WEB2" merge-base --is-ancestor "$fix" HEAD || fail "ABC-102's web does not hold ABC-101's change"
+  [ "$(latest_102)" = 'pr checking' ] ||
+    fail "asked for the merge on the checks of web's head the follow replaced: $(latest_102) $MERGES_OUT"
+  web=$(on_origin "$WEB" "$B2")
+  gh_web "$(pr_on "$B2" "$(pr_base "$B1" "$(pr_with_checks "$(pr_answer OPEN "$PRW" 600 '' SUCCESS)" "$web" "$passed")")")"
+  ANSWERS=()
+  above_answer ABC-102
+  linear_next "${ANSWERS[@]}"
+  merges_pass
+  [ "$(latest_102)" = 'pr needs-human' ] ||
+    fail "did not ask for the merge once the checks on web's new head passed: $(latest_102) $MERGES_OUT"
+}
+
 # The same, through `task restack`, as the build step, the review step and
 # the pr step begin with: while GitHub does not have ABC-101's branch in web,
 # though GitHub has ABC-102's, web waits, saying so, with nothing changed;
