@@ -2234,10 +2234,16 @@ case_handover_tell_agent_judges_every_slice_first() {
 # opens each slice's tab. Then B's watch keeps the stack lined up: a commit
 # pushed to the bottom slice's branch reaches the slices above it at its
 # next pass, ABC-122's branch rebased onto it and pushed with lease, and
-# ABC-123's rebased onto ABC-122's.
+# ABC-123's rebased onto ABC-122's. The case runs in a zone a day behind
+# UTC, as a pickup between midnight UTC and local midnight does, and reads
+# B's report and digest of the local day a day ahead of UTC too.
 case_pickup_of_a_slice_picks_up_the_whole_stack() {
+  # A zone a whole day behind UTC, so that the local date is a day behind
+  # UTC's at every hour, as it is between midnight UTC and local midnight
+  # west of UTC: the case runs the same whenever and wherever it runs.
+  export TZ=ZZZ+24
   stack_handover_demo
-  local out want c heads w n tip
+  local out want c heads w n tip day
   want=$(stacks_on a)
   heads="$(head_of "$SA1") $(head_of "$SA2") $(head_of "$SA3")"
   "$E" task handover demo ABC-122 >/dev/null 2>&1 || fail "task handover exited non-zero"
@@ -2268,10 +2274,15 @@ case_pickup_of_a_slice_picks_up_the_whole_stack() {
   # A's merge of ABC-120 is A's shipment: B's report and digest leave it out.
   [ "$("$E" task report demo --json 2>&1 | jq -c '[.cards[].card]')" = '["ABC-120"]' ] ||
     fail "A's report does not count ABC-120, whose merge A recorded: $("$E" task report demo --json 2>&1)"
-  [ "$(as_b task report demo --json 2>&1 | jq -c '[.cards[].card]')" = '[]' ] ||
-    fail "B's report counts a merge A recorded: $(as_b task report demo --json 2>&1)"
-  [ "$(as_b task digest demo "$(date -u +%Y-%m-%d)" --json 2>&1 | jq -c '[.cards[].card]')" = '[]' ] ||
-    fail "B's digest lists a merge A recorded: $(as_b task digest demo "$(date -u +%Y-%m-%d)" --json 2>&1)"
+  # The digest of the local day, a day behind UTC's here, then a day ahead.
+  for TZ in ZZZ+24 ZZZ-24; do
+    [ "$(as_b task report demo --json 2>&1 | jq -c '[.cards[].card]')" = '[]' ] ||
+      fail "B's report in $TZ counts a merge A recorded: $(as_b task report demo --json 2>&1)"
+    day=$(date +%Y-%m-%d)
+    [ "$(as_b task digest demo "$day" --json 2>&1 | jq -c '[.day, [.cards[].card]]')" = "[\"$day\",[]]" ] ||
+      fail "B's digest of $day in $TZ is not that day's, with no card: $(as_b task digest demo "$day" --json 2>&1)"
+  done
+  export TZ=ZZZ+24
   [ -z "$(origin_refs refs/ocnus)" ] || fail "the wip ref is still on origin: $(origin_refs refs/ocnus)"
   [ "$(grep -c '^do tab\.new ' "$TMP/herdr-calls.log")" = 3 ] || fail "did not open a tab for each slice: $(cat "$TMP/herdr-calls.log")"
 
