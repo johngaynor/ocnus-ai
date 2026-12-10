@@ -94,7 +94,7 @@ UUID4='^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
 # claude-calls.log, a call a line, as `stub claude` does, and as a JSON list
 # to agent-calls.jsonl, and exits zero.
 stub_brief_claude() {
-  { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'EOF'; } > "$TMP/bin/claude"
+  { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'EOF'; } | stand_in "$TMP/bin/claude"
 print=0 agent='' prev=''
 for a in "$@"; do
   case $a in
@@ -142,7 +142,6 @@ jq -cn --rawfile result "$T/brief-answer" --argjson error "$error" \
   '{type: "result", subtype: (if $error then "error_during_execution" else "success" end), is_error: $error,
     result: ($result | rtrimstr("\n")), session_id: "5d0c4a8e-0000-4000-8000-00000000f0c4", num_turns: 1}'
 EOF
-  chmod +x "$TMP/bin/claude"
 }
 # How many times the stand-in claude ran the defect pass.
 defects_runs() { cat "$TMP/defects-count" 2>/dev/null || echo 0; }

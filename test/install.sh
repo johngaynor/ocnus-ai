@@ -620,7 +620,7 @@ case_install_leave_out_removes_a_linked_layout() {
   "$E" install < /dev/null >/dev/null || fail "install exited non-zero"
   is_link_to "$APP/layouts/vibe.json" "$REPO/herdr/layouts/vibe.json" || fail "install did not link vibe to start from"
   sed 's/"layout": "test"/"layout": "vibe"/' "$TMP/bin/herdr-app" > "$TMP/herdr-app"
-  cat "$TMP/herdr-app" > "$TMP/bin/herdr-app"
+  stand_in "$TMP/bin/herdr-app" < "$TMP/herdr-app"
   : > "$TMP/herdr-calls.log"
   out=$("$E" install --leave-out vibe < /dev/null 2>&1) || fail "install --leave-out vibe exited non-zero: $out"
   not_in_herdr vibe.json "install --leave-out vibe, with vibe linked"

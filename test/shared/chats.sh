@@ -169,7 +169,7 @@ chat_doing() {
 # for that send to get as far as making the file, such as chat_core's
 # hc-sent-<t>.
 sleep_until() {
-  { printf '#!/usr/bin/env bash\nT=%q\nF=%q\n' "$TMP" "$TMP/$1"; cat <<'EOF'; } > "$TMP/bin/sleep"
+  { printf '#!/usr/bin/env bash\nT=%q\nF=%q\n' "$TMP" "$TMP/$1"; cat <<'EOF'; } | stand_in "$TMP/bin/sleep"
 echo "$*" >> "$T/sleep-calls.log"
 n=0
 while [ ! -e "$F" ] && [ "$n" -lt 100 ]; do
@@ -177,7 +177,6 @@ while [ ! -e "$F" ] && [ "$n" -lt 100 ]; do
   n=$((n + 1))
 done
 EOF
-  chmod +x "$TMP/bin/sleep"
 }
 
 # The record of the chats of space $1 (demo when left out), a line each, in

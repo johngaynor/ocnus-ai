@@ -45,7 +45,7 @@ SPACE_TABS_READ='ls --json --label ocnus.space=demo'
 case_task_start_sends_setup_to_the_new_tab() {
   setup_on
   stub_just; task_demo api; give_setup api
-  cat > "$TMP/bin/herdr-app" <<EOF
+  stand_in "$TMP/bin/herdr-app" <<EOF
 #!/usr/bin/env bash
 echo "\$*" >> "$TMP/herdr-calls.log"
 [ "\$1" = status ] && echo '  "layout": "test",'
@@ -142,7 +142,7 @@ case_task_start_without_hc() {
 case_task_start_without_a_terminal() {
   setup_on
   stub_just; task_demo api; give_setup api
-  cat > "$TMP/bin/herdr-app" <<EOF
+  stand_in "$TMP/bin/herdr-app" <<EOF
 #!/usr/bin/env bash
 echo "\$*" >> "$TMP/herdr-calls.log"
 [ "\$1" = status ] && echo '  "layout": "test",'

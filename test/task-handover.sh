@@ -3549,14 +3549,13 @@ exec '$TMP/bin/hc-before-turn' "\$@"
 END
   chmod +x "$TMP/bin/hc"
   [ "$1" = go-stop ] || return 0
-  cat > "$TMP/bin/sleep" <<END
+  stand_in "$TMP/bin/sleep" <<END
 #!/usr/bin/env bash
-if [ "\$*" = 5 ] && ! grep -qx 5 '$TMP/sleep-calls.log' 2> /dev/null; then
-  printf 'stop %s t1\n' "\$((\$(date +%s) + 5))" > '$file'
+if [ "\$*" = 5 ] && ! grep -qx 5 "$TMP/sleep-calls.log" 2> /dev/null; then
+  printf 'stop %s t1\n' "\$((\$(date +%s) + 5))" > "$file"
 fi
-echo "\$*" >> '$TMP/sleep-calls.log'
+echo "\$*" >> "$TMP/sleep-calls.log"
 END
-  chmod +x "$TMP/bin/sleep"
 }
 
 # The clock held in the second this is called in: a stand-in for `date`

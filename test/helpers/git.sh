@@ -12,6 +12,5 @@ head_of() { git -C "$1" rev-parse "${2:-HEAD}"; }
 # repo, or from a worktree of it, runs it, unless it is given --no-verify.
 failing_pre_push() {
   mkdir -p "$1/.git/hooks"
-  printf '#!/bin/sh\necho "pre-push: the tests fail" >&2\nexit 1\n' > "$1/.git/hooks/pre-push"
-  chmod +x "$1/.git/hooks/pre-push"
+  printf '#!/bin/sh\necho "pre-push: the tests fail" >&2\nexit 1\n' | stand_in "$1/.git/hooks/pre-push"
 }

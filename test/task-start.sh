@@ -362,7 +362,7 @@ JSON
 # to stop: herdr-core runs the agent.
 case_task_start_runs_with_the_app_closed() {
   task_demo api
-  printf '#!/usr/bin/env bash\necho "$*" >> "%s"\nexit 0\n' "$TMP/herdr-calls.log" > "$TMP/bin/herdr-app"
+  printf '#!/usr/bin/env bash\necho "$*" >> "%s"\nexit 0\n' "$TMP/herdr-calls.log" | stand_in "$TMP/bin/herdr-app"
   "$E" task start demo ABC-1 >"$TMP/out" 2>"$TMP/err" || fail "exited non-zero with the app closed: $(cat "$TMP/err")"
   ! grep -q 'not running' "$TMP/out" "$TMP/err" || fail "said something is not running: $(cat "$TMP/out" "$TMP/err")"
   [ -d "$T/abc-1-x/api" ] || fail "made no task"
@@ -384,7 +384,7 @@ case_task_start_repo_path_with_a_space() {
 # The tab could not be opened: the task is kept, and the message says where it is.
 case_task_start_keeps_the_task_when_the_tab_fails() {
   task_demo api
-  cat > "$TMP/bin/herdr-app" <<'EOF'
+  stand_in "$TMP/bin/herdr-app" <<'EOF'
 #!/usr/bin/env bash
 [ "$1" = status ] && echo '  "layout": "test",'
 [ "$2" = tab.new ] && exit 1
@@ -606,7 +606,7 @@ case_task_start_undoes_an_interrupted_run() {
 # The space could not be shown: the task is kept, and the message says where it is.
 case_task_start_keeps_the_task_when_the_space_fails() {
   task_demo api
-  cat > "$TMP/bin/herdr-app" <<'STUB'
+  stand_in "$TMP/bin/herdr-app" <<'STUB'
 #!/usr/bin/env bash
 [ "$1" = status ] && echo '  "layout": "test",'
 [ "$2" = space.new ] && exit 1

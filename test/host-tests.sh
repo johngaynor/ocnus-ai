@@ -167,14 +167,13 @@ case_tests_run_keeps_the_most_memory_it_saw() {
   run_demo
   stub_time 1.00 0.50 0.10 209715200
   touch "$TMP/time-waits"
-  { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'STUB'; } > "$TMP/bin/ps"
+  { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'STUB'; } | stand_in "$TMP/bin/ps"
 echo "$*" >> "$T/ps-calls.log"
 job=$(cat "$T/time-pid" 2>/dev/null) || job=
 [ -n "$job" ] || exit 0
 printf '%5s %5s %6s\n' 1 0 20480 "$job" 1 102400 90001 "$job" 307200 90002 90001 307200
 touch "$T/ps-saw-job"
 STUB
-  chmod +x "$TMP/bin/ps"
   (cd "$WT" && "$E" tests run "$TMP/suite" 0 </dev/null >/dev/null) || fail "tests run exited non-zero"
   [ -e "$TMP/ps-saw-job" ] || fail "never asked ps about the run's processes: $(cat "$TMP/ps-calls.log" 2>/dev/null)"
   grep -qx -- '-A -o pid=,ppid=,rss=' "$TMP/ps-calls.log" || fail "did not ask ps for each process's RSS: $(cat "$TMP/ps-calls.log")"

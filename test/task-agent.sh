@@ -114,7 +114,7 @@ case_task_start_says_how_to_start_the_agent_when_the_tab_fails() {
   setup_on
   stub_just; task_demo api; give_setup api
   linear_answers "$(card_answer ABC-1 X feat)" "$(card_answer ABC-2 Y feat)"
-  cat > "$TMP/bin/herdr-app" <<EOF
+  stand_in "$TMP/bin/herdr-app" <<EOF
 #!/usr/bin/env bash
 [ -e "$TMP/herdr-closed" ] && exit 1
 [ "\$1" = status ] && echo '  "layout": "test",'

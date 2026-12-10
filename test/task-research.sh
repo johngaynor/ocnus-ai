@@ -392,7 +392,7 @@ case_task_new_refuses_a_research_card_with_a_file_or_a_link_at_its_task() {
 case_task_new_throws_the_research_task_away_when_the_tab_fails() {
   research_demo api
   local out
-  cat > "$TMP/bin/herdr-app" <<'EOF'
+  stand_in "$TMP/bin/herdr-app" <<'EOF'
 #!/usr/bin/env bash
 [ "$1" = status ] && echo '  "layout": "test",'
 [ "$2" = tab.new ] && exit 1

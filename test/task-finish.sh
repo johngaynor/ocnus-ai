@@ -513,7 +513,7 @@ case_task_finish_from_its_own_tab() {
   commit_in "$wt" f.txt
   merge_on_origin "$wt"
   herdr_shows_the_task
-  cat > "$TMP/bin/herdr-app" <<EOF
+  stand_in "$TMP/bin/herdr-app" <<EOF
 #!/usr/bin/env bash
 echo "\$*" >> "$TMP/herdr-calls.log"
 [ "\$1" = status ] && echo '  "layout": "test",'

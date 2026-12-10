@@ -269,7 +269,7 @@ case_task_new_needs_the_write_up_profile_linked() {
 # to stop: herdr-core runs the agent.
 case_task_new_runs_with_the_app_closed() {
   card_demo
-  printf '#!/usr/bin/env bash\necho "$*" >> "%s"\nexit 0\n' "$TMP/herdr-calls.log" > "$TMP/bin/herdr-app"
+  printf '#!/usr/bin/env bash\necho "$*" >> "%s"\nexit 0\n' "$TMP/herdr-calls.log" | stand_in "$TMP/bin/herdr-app"
   "$E" task new demo ABC-122 >"$TMP/out" 2>"$TMP/err" || fail "exited non-zero with the app closed: $(cat "$TMP/err")"
   ! grep -q 'not running' "$TMP/out" "$TMP/err" || fail "said something is not running: $(cat "$TMP/out" "$TMP/err")"
   [ "$(tab_calls)" = 0 ] || fail "opened a tab"
@@ -409,7 +409,7 @@ case_task_new_starts_herdr_core() {
 
 case_task_new_says_when_the_tab_fails() {
   card_demo
-  cat > "$TMP/bin/herdr-app" <<EOF
+  stand_in "$TMP/bin/herdr-app" <<EOF
 #!/usr/bin/env bash
 echo "\$*" >> "$TMP/herdr-calls.log"
 [ "\$1" = status ] && echo '  "layout": "test",'
@@ -437,7 +437,7 @@ case_task_new_trusts_before_the_tab_opens() {
   card_demo
   claude_state
   # A stub Herdr that notes whether the folder is trusted when a tab is asked for.
-  cat > "$TMP/bin/herdr-app" <<EOF
+  stand_in "$TMP/bin/herdr-app" <<EOF
 #!/usr/bin/env bash
 echo "\$*" >> "$TMP/herdr-calls.log"
 [ "\$1" = status ] && echo '  "layout": "test",'

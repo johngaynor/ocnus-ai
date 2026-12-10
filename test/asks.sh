@@ -2607,8 +2607,7 @@ case_agents_start_with_the_permission_hook() {
   [ "$cmd" = "OCNUS_HOME='$HOME/.config/ocnus' '$REPO/cli/ocnus' task hold demo ABC-4" ] || fail "wrong command for the hook: $cmd"
   printf '%s' "$settings" | jq -e 'keys == ["hooks", "statusLine"]' >/dev/null || fail "the settings are not the hook and the statusLine: $settings"
   # The build agent gets the same, for its own card.
-  printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$@" > "%s"\n' "$TMP/agent-args" > "$TMP/bin/claude"
-  chmod +x "$TMP/bin/claude"
+  printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$@" > "%s"\n' "$TMP/agent-args" | stand_in "$TMP/bin/claude"
   mkdir -p "$T/abc-5-x/api"
   (cd "$T/abc-5-x/api" && "$E" task build demo abc-5 >/dev/null 2>"$TMP/err") || fail "task build exited non-zero: $(cat "$TMP/err")"
   [ "$(grep -c -e '^--settings=' "$TMP/agent-args")" = 1 ] || fail "task build did not give claude one --settings=: $(cat "$TMP/agent-args")"

@@ -323,7 +323,7 @@ case_env_file_is_never_run() {
 # OCNUS_HOME is not taken at all, since it says where the file is.
 case_env_file_keeps_its_lines_from_the_programs_ocnus_starts() {
   listed_demo; linear_answers "$ONE_TEAM"
-  cat > "$TMP/bin/curl" <<EOF
+  stand_in "$TMP/bin/curl" <<EOF
 #!/usr/bin/env bash
 cat >> "$TMP/curl-stdin.log"
 printf '%s' "\${NOT_OCNUS:-unset} \${OCNUS_HOME:-unset} \${LINEAR_API_KEY:+set}" > "$TMP/seen-by-curl"

@@ -1204,7 +1204,7 @@ case_task_ready_says_what_it_lacks() {
   [ "$(curl_count)" = 0 ] || fail "asked Linear before the arguments were checked: $(curl_calls)"
 
   : > "$TMP/core-stopped"
-  printf '#!/usr/bin/env bash\necho "$*" >> "%s"\ncase $1 in server) echo "hc: no server" >&2; exit 1 ;; esac\n' "$TMP/hc-calls.log" > "$TMP/bin/hc"
+  printf '#!/usr/bin/env bash\necho "$*" >> "%s"\ncase $1 in server) echo "hc: no server" >&2; exit 1 ;; esac\n' "$TMP/hc-calls.log" | stand_in "$TMP/bin/hc"
   out=$("$E" task ready demo 2>&1) && fail "exited zero with herdr-core stopped: $out"
   case $out in *'herdr-core is not running'*) ;; *) fail "did not say herdr-core is not running: $out" ;; esac
   [ "$(curl_count)" = 0 ] || fail "asked Linear with herdr-core stopped: $(curl_calls)"
