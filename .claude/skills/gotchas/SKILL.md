@@ -32,6 +32,13 @@ Each says what goes wrong, what to do instead, and the commit that paid for it, 
   `case_hold_tidies_its_folders_when_stopped_as_it_ends` in `test/asks.sh` forces that timing with a stand-in for `rm` that sends the hook a TERM.
   (afe5a2f)
 
+- **A top-level name that two files of `cli/lib` each set is one variable, which holds whichever was set last.**
+  Every file of `cli/lib/` is sourced into one shell, so a name one file sets, as it loads or in a function, is the same variable as that name in every other file.
+  `HANDOVER_GROUP` was the Handover label group in `cli/lib/linear.sh` and the list of the cards a handover takes together in `cli/lib/handover.sh`.
+  `task_handover` filled the list before it called `handover_label_off`, which then looked for the before build label in a group named for a card, found none, and left the label on in Linear with no note.
+  Before you add a top-level name, `git grep -nw` it in `cli/`, and give it a word that says what it is for in its own file, as `HANDOVER_LABEL_GROUP` in `cli/lib/linear.sh` does.
+  (97fbb5b)
+
 - **Bash 3.2 has no `declare -A`, `mapfile` or `${x,,}`, and stops on `"${arr[@]}"` of an empty array under `set -u`.**
   These are the bash 3.2 rules of `.claude/profiles/ocnus-reviewer.md`, the reviewer's profile.
   Code that uses them passes on bash 5 and fails on a Mac's `/bin/bash`.
