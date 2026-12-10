@@ -1025,8 +1025,31 @@ case_task_merges_leaves_what_it_saw_for_task_log() {
   out=$("$E" task log demo ABC-1 2>&1)
   grep -Eq '^    now: nothing watching its pull requests: api: To get started with GitHub CLI, please run:  gh auth login, for ' <<<"$(tail -n 1 <<<"$out")" ||
     fail "task log does not say that nothing is watching them: $out"
+  # api's checks still run, then one has failed: the card's file names the
+  # pull request, and its .checks file has its line, which task log reads.
+  local f=$HOME/.config/ocnus/merges/demo/ABC-1.checks
+  merges_reset
+  gh_answers api "$(pr_with_checks "$(pr_answer OPEN "$API_PR" 600)" - "$(check_run tests IN_PROGRESS - 60 11)")"
+  gh_answers web "$(pr_answer OPEN "$WEB_PR" 600)"
+  merges --once
+  abc1_saw "checking $API_PR" 'checks running'
+  [ "$(cat "$f" 2>&1)" = "running $API_PR" ] || fail "checks running: the .checks file is not api's line: $(cat "$f" 2>&1)"
+  out=$("$E" task log demo 2>&1)
+  grep -Eq '^ABC-1 +acme/api#7: checks running +for ' <<<"$out" ||
+    fail "task log does not say that api's checks are running: $out"
+  merges_reset
+  gh_answers api "$(pr_with_checks "$(pr_answer OPEN "$API_PR" 600 '' FAILURE)" - "$(check_run tests COMPLETED FAILURE 60 11)")"
+  gh_answers web "$(pr_with_checks "$(pr_answer OPEN "$WEB_PR" 600)" - "$(check_run tests IN_PROGRESS - 60 21)")"
+  merges --once
+  abc1_saw "failing $API_PR" 'a check failed'
+  [ "$(cat "$f" 2>&1)" = "failed $API_PR
+running $WEB_PR" ] || fail "a check failed: the .checks file is not api's and web's lines: $(cat "$f" 2>&1)"
+  out=$("$E" task log demo 2>&1)
+  grep -Eq '^ABC-1 +acme/api#7: a check failed, no agent running +for ' <<<"$out" ||
+    fail "task log does not name the pull request whose check failed: $out"
   wake_pass OPEN
   abc1_saw open 'open'
+  [ ! -e "$f" ] || fail "left the .checks file once no checks run or failed: $(cat "$f")"
   no_gh_left 'the call after gh was signed in again'
   merges_reset
   gh_refused_at api 1
@@ -1366,9 +1389,10 @@ gitlab_pass() {
 # the card's task in one glab api graphql call to gitlab.com, naming each
 # project by its full path, in a subgroup, and its branch, each as a
 # variable of type ID! or String!, and asks GitHub nothing. It reads
-# GitLab's states as it reads GitHub's: none with no merge request; open
-# while one is opened and its pipeline runs or failed, GitLab cannot merge
-# it yet, or it is locked as GitLab merges it; ready once each is opened,
+# GitLab's states as it reads GitHub's: none with no merge request;
+# checking while the pipeline of one opened runs, and failing once it has
+# failed, naming it; open while GitLab cannot merge one yet, or it is
+# locked as GitLab merges it; ready once each is opened,
 # GitLab can merge it and its pipeline passed or it has none; conflict for
 # one GitLab says conflicts, which task log names by its short name,
 # acme/sub/api!7; and closed for one closed, whatever else GitLab says of
@@ -1387,15 +1411,15 @@ case_task_merges_reads_each_state_on_gitlab() {
   case $out in *'$p0: ID!, $b0: String!, $p1: ID!, $b1: String!'*) ;; *) fail "the query does not take each path and branch as a variable: $out" ;; esac
   case $out in *acme/sub*) fail "the query holds a project's path: $out" ;; esac
   gitlab_pass "$(mr_answer opened "$GL_API" 600)" "$(mr_answer opened "$GL_WEB" 600)"
-  abc1_saw open 'both opened, pipelines running'
+  abc1_saw "checking $GL_API $GL_WEB" 'both opened, pipelines running'
   gitlab_pass "$(mr_answer opened "$GL_API" 600 false none)" "$(mr_answer opened "$GL_WEB" 600 false none)"
   abc1_saw ready 'both opened, no pipelines'
   gitlab_pass "$(mr_answer opened "$GL_API" 600 false SUCCESS)" "$(mr_answer opened "$GL_WEB" 600 false SUCCESS)"
   abc1_saw ready 'both opened, pipelines passed'
   gitlab_pass "$(mr_answer opened "$GL_API" 600 false SUCCESS)" "$(mr_answer opened "$GL_WEB" 600 false RUNNING)"
-  abc1_saw open "web's pipeline running"
+  abc1_saw "checking $GL_WEB" "web's pipeline running"
   gitlab_pass "$(mr_answer opened "$GL_API" 600 false SUCCESS)" "$(mr_answer opened "$GL_WEB" 600 false FAILED)"
-  abc1_saw open "web's pipeline failed"
+  abc1_saw "failing $GL_WEB" "web's pipeline failed"
   gitlab_pass "$(mr_answer opened "$GL_API" 600 false SUCCESS)" "$(mr_answer opened "$GL_WEB" 600 false SUCCESS CHECKING)"
   abc1_saw open 'GitLab still checking whether web can merge'
   gitlab_pass "$(mr_answer opened "$GL_API" 600 false SUCCESS)" "$(mr_answer locked "$GL_WEB" 600 false SUCCESS)"
@@ -1490,7 +1514,7 @@ case_task_merges_asks_about_10_worktrees_a_call_on_gitlab() {
   # api-9 is the last.
   [ "$(glab_calls | tail -n 1 | awk '{ print $NF }')" = 'acme/sub/api:feat/abc-2-y-9' ] ||
     fail "the second call does not end with the last worktree: $(glab_calls | tail -n 1)"
-  abc1_saw open 'ABC-1, in the first call'
+  abc1_saw "checking $GL_API $GL_WEB" 'ABC-1, in the first call'
   card_saw demo ABC-2 'closed https://gitlab.com/acme/sub/api/-/merge_requests/9' 'ABC-2, its last in the second call'
 }
 
@@ -1509,7 +1533,7 @@ case_task_merges_says_what_gitlab_could_not_answer() {
   local before out saw
   before=$(abc1_rows)
   gitlab_pass "$(mr_answer opened "$GL_API" 600)" "$(mr_answer opened "$GL_WEB" 600)"
-  abc1_saw open 'both opened'
+  abc1_saw "checking $GL_API $GL_WEB" 'both opened'
   saw=$(cat "$HOME/.config/ocnus/merges/demo/ABC-1")
   rm -f "$TMP/bin/glab"
   merges --once
@@ -1536,7 +1560,7 @@ case_task_merges_says_what_gitlab_could_not_answer() {
   merges --once
   [ "$MERGES_CODE" = 0 ] || fail "with web's project null, exited $MERGES_CODE: $MERGES_OUT"
   abc1_saw "failed web: GitLab cannot find acme/sub/web, or glab's sign-in cannot see it. Check the repo's path in the worktree's origin, or sign glab in with: glab auth login" 'no project'
-  card_saw demo ABC-2 open 'ABC-2, beside a project GitLab cannot find'
+  card_saw demo ABC-2 'checking https://gitlab.com/acme/sub/api/-/merge_requests/9' 'ABC-2, beside a project GitLab cannot find'
   no_gh_left 'no project'
   git -C "$HOME/Dev/web" remote set-url origin https://github.com/acme/web.git
   merges_reset
@@ -1843,7 +1867,7 @@ case_task_merges_asks_each_gitlab_in_calls_of_its_own() {
 --hostname gitlab.example.com graphql team/sub/web:feat/abc-1-x' ] ||
     fail "did not ask each host in a call of its own: $(glab_calls)"
   abc1_saw ready 'ABC-1, on both hosts'
-  card_saw demo ABC-2 open 'ABC-2, on gitlab.com'
+  card_saw demo ABC-2 'checking https://gitlab.com/acme/sub/api/-/merge_requests/9' 'ABC-2, on gitlab.com'
   no_gh_left 'both hosts answered'
 
   merges_reset
@@ -1854,7 +1878,7 @@ case_task_merges_asks_each_gitlab_in_calls_of_its_own() {
   merges --once
   abc1_saw "failed web: GitLab at gitlab.example.com refused glab's sign-in: Invalid token. Sign glab in with: glab auth login --hostname gitlab.example.com" \
     'that host signed out'
-  card_saw demo ABC-2 open 'ABC-2, on gitlab.com, beside a host signed out'
+  card_saw demo ABC-2 'checking https://gitlab.com/acme/sub/api/-/merge_requests/9' 'ABC-2, on gitlab.com, beside a host signed out'
   gh_left sign-in "GitLab at gitlab.example.com refused glab's sign-in: Invalid token" 'that host signed out'
   [ "$(sed -n 2p "$HOME/.config/ocnus/merges/.gh")" = 'glab auth login --hostname gitlab.example.com' ] ||
     fail "did not leave status the command that signs glab in to that host: $(cat "$HOME/.config/ocnus/merges/.gh")"
@@ -1885,7 +1909,7 @@ case_task_merges_names_the_version_a_gitlab_of_your_own_needs() {
   glab_answers gitlab.example.com_team_sub_web "$(mr_answer opened "$GL_OWN_WEB" 600)"
   merges --once
   [ "$MERGES_CODE" = 0 ] || fail "with both opened, exited $MERGES_CODE: $MERGES_OUT"
-  abc1_saw open 'both opened, on a GitLab new enough'
+  abc1_saw "checking $GL_OWN_API $GL_OWN_WEB" 'both opened, on a GitLab new enough'
   [ "$(glab_calls)" = '--hostname gitlab.example.com graphql team/sub/api:feat/abc-1-x team/sub/web:feat/abc-1-x' ] ||
     fail "did not ask both repos in one call to their host, and nothing else: $(glab_calls)"
   pulls=$(cat "$f" 2>/dev/null) || fail "left no merge requests for task asks"

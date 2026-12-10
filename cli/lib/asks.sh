@@ -441,7 +441,10 @@ asks_stands() {
 # permission prompt the step its card stands on (asks_stands), null for a
 # card with no hand-off. A choice has dismiss, ASK_DISMISS, but for the
 # watch's question, and every other question has it null. A merge has its
-# open pull requests (ask_pulls), and what its card's agents have used in
+# open pull requests (ask_pulls), checks, an object from the link of each of
+# them whose checks the watch last saw still running or failed to running or
+# failed, from the card's .checks file (merges_check, in merges.sh), {} with
+# none, and what its card's agents have used in
 # all (asks_used), which is read for a merge alone. It reads the store, the
 # cost file, the watch's files, the hooks' files and hc, and changes
 # nothing. The space's tabs are read only when an agent's hand-off waits,
@@ -453,7 +456,7 @@ asks_stands() {
 #   asks_collect <space> <the space's folder>
 asks_collect() {
   local space=$1 dir=$2 sep=$'\x1f' rows='' tabs=0 now
-  local id card step at asked seconds text options summary running parked pulls used dismiss
+  local id card step at asked seconds text options summary running parked pulls used dismiss checks
   if [ -e "$STORE" ]; then
     rows=$(store -separator "$sep" "$STORE" "select id, card, step, at,
         coalesce(cast(strftime('%s', at) as integer), 0),
@@ -474,10 +477,12 @@ asks_collect() {
       [ "$running" = true ] || ! card_parked "$space" "$card" "$dir" || parked=true
     fi
     ask_kind "$step" "$options"
-    pulls='' used=null
+    pulls='' used=null checks=''
     if [ "$ASK_KIND" = merge ]; then
       pulls=$(ask_pulls "$space" "$card" "$text")
       used=$(asks_used "$space" "$card")
+      # The watch's lines of the checks that run or failed (merges_check).
+      { checks=$(cat "$ENT_HOME/merges/$space/$card.checks"); } 2>/dev/null || checks=''
     fi
     # An agent's own list of options ends with the dismiss row, but for the
     # watch's question, which no agent waits on.
@@ -488,14 +493,17 @@ asks_collect() {
     jq -cn --arg id "$id" --arg card "$card" --arg kind "$ASK_KIND" --arg step "$step" --arg text "$text" \
       --arg options "$options" --arg at "$at" --argjson asked "$asked" --argjson seconds "$seconds" \
       --arg summary "$summary" --argjson running "$running" --argjson parked "$parked" --arg pulls "$pulls" --arg used "$used" \
-      --arg dismiss "$dismiss" '
+      --arg dismiss "$dismiss" --arg checks "$checks" '
       {id: $id, card: $card, kind: $kind, text: $text,
        options: ($options | split(" | ") | map(gsub("^\\s+|\\s+$"; "")) | map(select(. != ""))
          | if $kind == "merge" and length > 0 then .[0] = "merge" else . end),
        dismiss: (if $dismiss == "" then null else $dismiss end),
        at: $at, seconds: $seconds, summary: (if $summary == "" then null else $summary end),
        words: true, running: $running, parked: $parked}
-      + (if $kind == "merge" then {pulls: ($pulls | split("\n") | map(select(. != ""))),
+      + (if $kind == "merge" then ($pulls | split("\n") | map(select(. != ""))) as $links
+          | {pulls: $links,
+          checks: ($checks | split("\n") | map(split(" ") | select(length >= 2 and (.[0] == "running" or .[0] == "failed"))
+            | select(.[1] as $u | $links | index([$u])) | {key: .[1], value: .[0]}) | from_entries),
           used: ($used | try fromjson catch null | if type == "object" then . else null end)} else {} end)
       + {asked: $asked, step: $step}' ||
       die "could not put $card's question together with jq."
@@ -529,7 +537,8 @@ ASK_PUBLIC='del(.asked, .terminal, .pid)'
 
 # List the questions that wait on the human in a space, oldest first: each
 # with its card, its kind, its id, when it was asked, its text, any summary,
-# its options, for a merge its open pull requests, and for a permission
+# its options, for a merge its open pull requests, each followed by (checks
+# running) or (a check failed) when the watch saw so, and for a permission
 # prompt the rules allowing it from now on would add. One whose agent is not
 # running says so, and one that is parked says that an answer resumes it.
 # With --json, the same as one line of JSON, for programs, and for a merge
@@ -593,7 +602,10 @@ asks_space() {
   rows=$(printf '%s' "$list" | jq -r "$PLAIN_DEF"'
     .questions[] | [(.card | plain), .kind, (.id | plain), (.at | plain), (.seconds | tostring),
       (.running | tostring), (.parked | tostring), (.text | plain), (.summary // "" | plain),
-      (.options | join(" | ") | plain), ((.pulls // []) | join(" ") | plain), ((.rules // []) | join(", ") | plain)]
+      (.options | join(" | ") | plain),
+      ((.checks // {}) as $c | (.pulls // []) | map(. + ({failed: " (a check failed)", running: " (checks running)"}[$c[.] // ""] // ""))
+        | join(" ") | plain),
+      ((.rules // []) | join(", ") | plain)]
     | join("\u001f")') || die "could not put the questions together with jq."
   while IFS=$sep read -r card kind id at seconds running parked text summary options pulls rules; do
     [ -n "$card" ] || continue

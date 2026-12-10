@@ -18,7 +18,8 @@ A sliced card follows its slices: to In Progress when the first starts, and to D
 - **A card whose tab is open reads Open**, and a click shows that tab rather than starting the card a second time.
   A tab is the card's when it is named after the card's ID, as `task new` names it.
 - **A card whose agent is stuck or has stopped has a mark**, a `!` before its button, with what `task log` says about the agent in its tooltip, such as agent waiting on a permission prompt (see [Hand-offs](../hand-offs/stuck-agents.md)).
-  So does a card whose pull requests wait on you while one is closed or in conflict with no agent running to wake, or while nothing is watching them, with what `task log` says, such as `acme/api#7 in conflict, no agent running`.
+  So does a card whose pull requests wait on you while one is closed, in conflict or has a check that failed with no agent running to wake, or while nothing is watching them, with what `task log` says, such as `acme/api#7 in conflict, no agent running`.
+  A card whose checks still run, which `task log` words as `acme/api#7: checks running`, has no mark: that is no stall.
   So does a card ocnus's watch asked you about, because a canceled card holds it (see [Tasks: the chain](../../../guide/tasks/the-chain.md)), with the question in its tooltip, until the card starts or you answer it.
   The panel reads `ocnus task log <space> --json` after each read of the cards, every 6 seconds, and as soon as Herdr's tabs in the space change, so a change shows within 5 seconds while the window is visible.
   When `task log` cannot say, no card is marked.
