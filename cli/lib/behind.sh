@@ -20,7 +20,10 @@
 # GitLab makes of the branch, as its Rebase button does, FORGE_UPDATE_BY.
 # Then it takes the forge's commit into the task's worktree, so that the
 # agent's next push goes through without a force. No human acts, no agent is woken and no test runs here: the
-# pull request's own checks run again on the forge.
+# pull request's own checks run again on the forge. The forge will not merge
+# it until they pass, so a merge question the card waits on is withdrawn
+# meanwhile, as pr checking, and ocnus's watch asks it again once they have
+# passed (behind_recheck).
 #
 # A repo of a stacked slice is left to the stack pass: one whose pull request
 # goes into the slice below's branch, and one in a stack on GitHub, which the
@@ -192,7 +195,7 @@ behind_pass() {
 #   behind_update <space> <card ID, in upper case> <the task's folder> <the card's .update file> <the card's lines of forge_pulls> <the card's lines of the behind file>
 behind_update() {
   local space=$1 card=$2 tdir=$3 file=$4 lines=$5 behind=$6 sep=$'\x1f'
-  local url kind u rest j wt branch repo default rows links base head tip kept='' line list=()
+  local url kind u rest j wt branch repo default rows links base head tip now kept='' notes='' line list=()
   if [ -f "$file" ]; then
     while read -r kind u rest; do
       [ "$kind" = refused ] || continue
@@ -254,6 +257,15 @@ behind_update() {
     if forge_update "$url" "$head"; then
       say "$card in '$space': $PULL_NAME is behind its default branch, so $FORGE_NAME was asked to bring it up to date by a $FORGE_UPDATE_BY"
       behind_take "$space" "$card" "$tdir" "$file" "$url" || true
+      # The commit the forge made, as the take's fetch read it, on which its
+      # checks run again.
+      now=$(git -C "$wt" rev-parse -q --verify "refs/remotes/origin/$branch^{commit}" 2>/dev/null) || now=''
+      pull_name "$url"
+      if [ -n "$now" ] && [ "$now" != "$head" ]; then
+        notes="${notes:+$notes }ocnus's watch brought $PULL_NAME up to date with $default; its checks run again on ${now:0:12}."
+      else
+        notes="${notes:+$notes }ocnus's watch brought $PULL_NAME up to date with $default; its checks run again once $FORGE_NAME has made its $FORGE_UPDATE_BY."
+      fi
     elif [ "$FORGE_UPDATE_REFUSED" = 1 ]; then
       behind_note "$file" "$url" "refused $url $head $tip $(plain_note "$FORGE_WHY")" || true
       say "$card in '$space': $PULL_NAME is behind its default branch, and $FORGE_NAME would not bring it up to date: $FORGE_WHY"
@@ -263,6 +275,43 @@ behind_update() {
       say "$card in '$space': $PULL_NAME is behind its default branch, but $FORGE_NAME could not be asked to bring it up to date ($FORGE_WHY). Trying again at the next pass."
     fi
   done
+  [ -z "$notes" ] || behind_recheck "$space" "$card" "$notes" || true
+}
+
+# Withdraw the merge question once the forge has taken an update of the
+# card's pull requests: the forge runs their checks again on its new commit,
+# and will not merge them until those pass, so the human is not to be asked
+# meanwhile. When the card's latest row is the merge question, pr
+# needs-human with the options MERGES_ASK_OPTIONS, as ocnus's watch asks it
+# (merges_ask, in merges.sh), or the agent after a pull request on which no
+# check runs, it records pr checking, with the question's summary as its
+# own, since merges_ask puts that summary on the question it asks again once
+# every check has passed, and the note given, which pull requests were
+# brought up to date and the commit their checks run on, as its flags. It
+# does so in one statement, and only while that question is still the
+# card's latest row, so that an answer recorded first wins. Another question
+# of the pr step, as about a check that failed, and a card already at pr
+# checking, get nothing. The agent is told nothing: the question it was
+# parked on drops out of `task asks` and Needs you, as any question no
+# longer the latest does, and merges_ask asks it again. Then the card's
+# attachment in Linear is brought up to date (holder_sync). It fails when
+# the store could not be written.
+#   behind_recheck <space> <card ID, in upper case> <the note>
+behind_recheck() {
+  local space=$1 card=$2 note=$3 s c at id
+  s=$(sql_str "$space") c=$(sql_str "$card")
+  at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  id=$(store -bail "$STORE" "begin immediate;
+    insert into handoffs (at, space, card, step, status, summary, flags)
+      select $(sql_str "$at"), $s, $c, 'pr', 'checking', summary, $(sql_str "$note")
+      from handoffs where space = $s and card = $c and step = 'pr' and status = 'needs-human'
+        and options = $(sql_str "$MERGES_ASK_OPTIONS")
+        and id = (select max(id) from handoffs where space = $s and card = $c);
+    select case when changes() = 1 then last_insert_rowid() else '' end;
+    commit;") || return 1
+  case $id in '' | *[!0123456789]*) return 0 ;; esac
+  say "$card in '$space': its ${FORGE_PULL}s' checks run again on the update, so the human is asked to merge them again once those pass"
+  holder_sync "$space" "$card"
 }
 
 # Take the commit the forge made on a pull request's branch, its merge or its

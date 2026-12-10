@@ -77,7 +77,9 @@
 # where the default branch takes one only once it is up to date with it, is
 # brought up to date by a merge GitHub makes, and the task's worktree takes
 # that merge (behind_pass, in behind.sh): no human acts, no agent is woken
-# and no test runs here. That waits while the agent is at work, or the
+# and no test runs here. A merge question the card waits on is withdrawn
+# then, as pr checking with its summary, and asked again once the checks
+# have passed on the update (behind_recheck). That waits while the agent is at work, or the
 # worktree has changes not committed, and is left to the stack pass for a
 # stacked slice's pull request into the slice below's branch and one in a
 # stack on GitHub. One GitHub refuses to update is left as it is, and `task
