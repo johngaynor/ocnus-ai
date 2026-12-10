@@ -544,9 +544,12 @@ case_task_merges_leaves_a_busy_agent() {
 # Herdr app closed or open, a pass reads the agent as idle, records the merge
 # once, ends the agent with /exit and finishes the task. The stop is older
 # than the merge the pass records before it ends the agent, which no turn of
-# the agent's follows, so it still counts then. Before this change the watch
-# left the card for as long as the shell ran, as it left LAB-448's merge for
-# two and a half hours.
+# the agent's follows, so it still counts then. /exit is read as the command,
+# and Claude Code shows its "Background work is running" dialog, while hc
+# says the agent started on /exit: the pass chooses "Exit and stop tasks",
+# and the agent exits. Before this change the watch left the card for as
+# long as the shell ran, as it left LAB-448's merge for two and a half
+# hours, and then, at the dialog, said its agent did not exit.
 case_task_merges_records_a_merge_while_a_shell_of_an_ended_turn_runs() {
   merges_demo api web
   local herdr what
@@ -555,7 +558,8 @@ case_task_merges_records_a_merge_while_a_shell_of_an_ended_turn_runs() {
     merges_reset
     rm -f "$TMP/hc-ls.json" "$TMP"/hc-get-t1*.json
     herdr_tabs 1:t5
-    core_terminals abc-1-x:t1; hc_term t1 working; close_term t1 shell after-send; herdr_tabs abc-1-x:t1
+    core_terminals abc-1-x:t1; hc_term t1 working; close_term t1 shell after-keys; herdr_tabs abc-1-x:t1
+    : > "$TMP/hc-send-starts"; exit_dialog_screen "$TMP/hc-read-t1.txt"
     turn_at ABC-1 build stop t1 60
     herdr_as "$herdr"; app_in_hc_log; : > "$TMP/herdr-calls.log"
     both_merged
@@ -564,8 +568,9 @@ case_task_merges_records_a_merge_while_a_shell_of_an_ended_turn_runs() {
     merge_recorded_once "$what"
     task_finished "$what"
     [ -n "$(hc_line_of '^send t1 /exit$')" ] || fail "$what: did not end the agent whose turn had ended with /exit: $(hc_calls)"
+    [ -n "$(hc_line_of '^keys t1 1$')" ] || fail "$what: did not choose Exit and stop tasks: $(hc_calls)"
     case $(store_q "select flags from handoffs where card = 'ABC-1' and next = 'merged'") in
-      *'task not finished'*) fail "$what: the merge says the task was not finished: $(store_q "select flags from handoffs where card = 'ABC-1' and next = 'merged'")" ;;
+      *'task not finished'* | *'did not exit'*) fail "$what: the merge says the task was not finished: $(store_q "select flags from handoffs where card = 'ABC-1' and next = 'merged'")" ;;
     esac
   done
 }
