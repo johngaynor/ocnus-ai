@@ -128,18 +128,18 @@ HANDOVER_LABEL_QUERY='query HandoverLabel($card: String!) {
   issue(id: $card) { id identifier labels(first: 100) { nodes { id name parent { name } } } }
 }'
 
-# Take the before build label of the Handover group (HANDOVER_GROUP, in
-# linear.sh) off the card, once task handover has released it at its
-# approval (task_handover, in handover.sh), since the label asked for that
-# release and it is done: one question, and one change only when the card
-# has the label, which sends removedLabelIds alone, so that its other labels
-# stay as they are, and whose answer is read back. Like holder_label, it
-# never fails what called it: each thing that goes wrong is a note on
-# stderr, and a machine with no name or no key (holder_on) asks Linear
-# nothing.
+# Take the before build label of the Handover group
+# (HANDOVER_LABEL_GROUP, in linear.sh) off the card, once task handover has
+# released it at its approval (task_handover, in handover.sh), since the
+# label asked for that release and it is done: one question, and one change
+# only when the card has the label, which sends removedLabelIds alone, so
+# that its other labels stay as they are, and whose answer is read back.
+# Like holder_label, it never fails what called it: each thing that goes
+# wrong is a note on stderr, and a machine with no name or no key
+# (holder_on) asks Linear nothing.
 #   handover_label_off <card ID, in upper case>
 handover_label_off() {
-  local card=$1 vars data plan remove saved lost what="the $HANDOVER_BEFORE_BUILD label of the $HANDOVER_GROUP group"
+  local card=$1 vars data plan remove saved lost what="the $HANDOVER_BEFORE_BUILD label of the $HANDOVER_LABEL_GROUP group"
   holder_on >/dev/null || return 0
   vars=$(jq -cn --arg card "$card" '{card: $card}' 2>/dev/null) || {
     holder_note "could not put the question about $card's labels together, so $what was left on it in Linear: take it off there."
@@ -149,7 +149,7 @@ handover_label_off() {
     holder_note "could not ask Linear for $card's labels, so $what was left on it, if it has it: $(first_sentence "$data"). Take it off in Linear."
     return 0
   fi
-  plan=$(printf '%s' "$data" | jq -c --arg card "$card" --arg group "$HANDOVER_GROUP" --arg label "$HANDOVER_BEFORE_BUILD" '
+  plan=$(printf '%s' "$data" | jq -c --arg card "$card" --arg group "$HANDOVER_LABEL_GROUP" --arg label "$HANDOVER_BEFORE_BUILD" '
     if (.issue | type) != "object" or .issue.identifier != $card or (.issue.labels.nodes | type) != "array"
       then error("not the card")
     else .issue as $c
@@ -169,7 +169,7 @@ handover_label_off() {
     return 0
   fi
   # What Linear says the card now has: no such label.
-  saved=$(printf '%s' "$data" | jq -r --arg group "$HANDOVER_GROUP" --arg label "$HANDOVER_BEFORE_BUILD" '
+  saved=$(printf '%s' "$data" | jq -r --arg group "$HANDOVER_LABEL_GROUP" --arg label "$HANDOVER_BEFORE_BUILD" '
     if (.issueUpdate.issue.labels.nodes | type) != "array" then "?"
     else [.issueUpdate.issue.labels.nodes[] | select(.parent.name? == $group and .name == $label)] | length end' 2>/dev/null) || saved='?'
   [ "$saved" = 0 ] ||
