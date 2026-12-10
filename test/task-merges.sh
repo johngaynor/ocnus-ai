@@ -1125,6 +1125,196 @@ case_task_merges_says_open_until_every_pull_request_is_ready() {
   merge_recorded_once "ready, then merged, api's checks not readable"
 }
 
+# --- tasks: bringing a pull request behind its default branch up to date ----
+
+# Whether the branch $2 on the origin of the repo $1 holds main's newest
+# commit there.
+holds_main() { git --git-dir="$HOME/Dev/$1.origin.git" merge-base --is-ancestor main "$2" 2>/dev/null; }
+# GitHub's answer for the pull request $2 of the branch $1: open, its checks
+# passed, and with what GitHub says of merging it, $3: BEHIND, CLEAN, BLOCKED
+# or DIRTY, which is in conflict too.
+behind_answer() {
+  local mergeable=MERGEABLE
+  [ "$3" != DIRTY ] || mergeable=CONFLICTING
+  pr_merge_state "$(pr_on "$1" "$(pr_answer OPEN "$2" 600 "$mergeable" SUCCESS)")" "$3"
+}
+# Stand-ins for npm and for ocnus that only log, so that a case can tell that
+# the watch ran no test.
+no_tests_run() {
+  stub npm 1
+  stub ocnus 1
+}
+tests_ran() { cat "$TMP/npm-calls.log" "$TMP/ocnus-calls.log" 2>/dev/null; }
+
+# Where main takes a pull request only once it is up to date with it, a pass
+# brings every open pull request of a waiting card that GitHub calls BEHIND
+# up to date: here ABC-1's and ABC-2's, on api. It asks GitHub for its Update
+# branch at the head each had, so each branch on origin then holds a merge of
+# main, and wakes no agent and runs no test. Before this change, each stayed
+# blocked as behind until the human clicked Update branch on GitHub.
+case_task_merges_brings_a_behind_pull_request_up_to_date() {
+  behind_demo
+  card_waits_in demo ABC-2 abc-2-y api
+  commit_in "$T/abc-2-y/api" items.csv
+  git -C "$T/abc-2-y/api" push -q -u origin feat/abc-2-y 2>/dev/null || fail "could not push ABC-2's branch"
+  local head1 head2 updates
+  head1=$(origin_at api feat/abc-1-x) head2=$(origin_at api feat/abc-2-y)
+  gh_answers api "$(pr_all "$(behind_answer feat/abc-1-x "$API_PR" BEHIND)" "$(behind_answer feat/abc-2-y "$API9" BEHIND)")"
+  no_tests_run
+  merges --once
+  [ "$MERGES_CODE" = 0 ] || fail "exited $MERGES_CODE: $MERGES_OUT"
+  holds_main api feat/abc-1-x || fail "ABC-1's branch on origin does not hold main: $MERGES_OUT"
+  holds_main api feat/abc-2-y || fail "ABC-2's branch on origin does not hold main: $MERGES_OUT"
+  updates=$(gh_updates)
+  [ "$updates" = "repos/acme/api/pulls/7/update-branch {\"expected_head_sha\":\"$head1\"}
+repos/acme/api/pulls/9/update-branch {\"expected_head_sha\":\"$head2\"}" ] ||
+    fail "did not ask GitHub to update each pull request once, at its head: $updates"
+  [ "$(git --git-dir="$HOME/Dev/api.origin.git" log -1 --format=%s feat/abc-1-x)" = "Merge branch 'main' into feat/abc-1-x" ] ||
+    fail "ABC-1's branch was not brought up to date by GitHub's merge"
+  [ -z "$(sends)" ] || fail "woke an agent: $(sends)"
+  [ -z "$(tests_ran)" ] || fail "ran tests: $(tests_ran)"
+  case $MERGES_OUT in
+    *"ABC-1 in 'demo': acme/api#7 is behind its default branch, so GitHub was asked to bring it up to date by a merge"*) ;;
+    *) fail "did not say it brought ABC-1's pull request up to date: $MERGES_OUT" ;;
+  esac
+  # GitHub calls them BLOCKED now, while their checks run again: nothing more.
+  rm -f "$TMP/gh-calls.log"
+  merges --once
+  [ -z "$(gh_updates)" ] || fail "asked GitHub again: $(gh_updates)"
+}
+
+# The task's worktree takes GitHub's merge in the same pass, so a plain git
+# push from it goes through without a force. A merge GitHub made that the
+# worktree has not taken yet, after the agent has committed on top of the
+# head it had, is taken at the next pass with the agent's commit on top.
+case_task_merges_takes_the_update_into_the_worktree() {
+  behind_demo
+  local wt=$T/abc-1-x/api head merged out
+  gh_answers api "$(behind_answer feat/abc-1-x "$API_PR" BEHIND)"
+  merges --once
+  [ "$MERGES_CODE" = 0 ] || fail "exited $MERGES_CODE: $MERGES_OUT"
+  [ "$(git -C "$wt" rev-parse HEAD)" = "$(origin_at api feat/abc-1-x)" ] ||
+    fail "the worktree is not at GitHub's merge: $MERGES_OUT"
+  git -C "$wt" merge-base --is-ancestor "$(origin_at api main)" HEAD || fail "the worktree does not hold main"
+  [ ! -e "$HOME/.config/ocnus/merges/demo/ABC-1.update" ] ||
+    fail "kept a note of the update once the worktree took it: $(cat "$HOME/.config/ocnus/merges/demo/ABC-1.update")"
+  commit_in "$wt" after.txt
+  out=$(git -C "$wt" push -q 2>&1) || fail "a plain git push from the worktree failed: $out"
+  # GitHub's merge, made on origin, that the worktree has not taken yet, and
+  # a commit the agent made since on the head it had.
+  merges_reset
+  main_moves api two
+  head=$(git -C "$wt" rev-parse HEAD)
+  elsewhere_merge api feat/abc-1-x
+  merged=$(origin_at api feat/abc-1-x)
+  mkdir -p "$HOME/.config/ocnus/merges/demo"
+  printf 'made %s api %s\n' "$API_PR" "$head" > "$HOME/.config/ocnus/merges/demo/ABC-1.update"
+  commit_in "$wt" mine.txt
+  gh_answers api "$(behind_answer feat/abc-1-x "$API_PR" BLOCKED)"
+  merges --once
+  [ "$MERGES_CODE" = 0 ] || fail "the next pass exited $MERGES_CODE: $MERGES_OUT"
+  [ "$(git -C "$wt" rev-parse HEAD^)" = "$merged" ] || fail "the agent's commit is not on top of GitHub's merge: $MERGES_OUT"
+  [ "$(git -C "$wt" log -1 --format=%s)" = 'add mine.txt' ] || fail "the agent's commit is not the newest"
+  [ -z "$(gh_updates)" ] || fail "asked GitHub to update it again: $(gh_updates)"
+  out=$(git -C "$wt" push -q 2>&1) || fail "a plain git push after the take failed: $out"
+}
+
+# While the agent works in the task's tab, or the worktree has a change not
+# committed, a pass asks GitHub nothing and leaves the worktree and the
+# branch on origin as they were, saying why. Once the turn has ended, with
+# nothing left uncommitted, the next pass brings it up to date.
+case_task_merges_leaves_a_behind_pull_request_to_a_working_agent() {
+  behind_demo
+  local wt=$T/abc-1-x/api head files
+  core_terminals abc-1-x:t1
+  head=$(git -C "$wt" rev-parse HEAD)
+  hc_term t1 working
+  gh_answers api "$(behind_answer feat/abc-1-x "$API_PR" BEHIND)"
+  merges --once
+  [ -z "$(gh_updates)" ] || fail "asked GitHub to update it while the agent works: $(gh_updates)"
+  [ "$(git -C "$wt" rev-parse HEAD)" = "$head" ] && [ "$(origin_at api feat/abc-1-x)" = "$head" ] ||
+    fail "changed the branch while the agent works"
+  case $MERGES_OUT in *"acme/api#7 is behind its default branch, but its agent is at work"*) ;; *) fail "did not say it waits for the agent: $MERGES_OUT" ;; esac
+  merges_reset
+  hc_term t1 idle
+  printf 'not yet\n' > "$wt/orders.csv"
+  files=$(ls -a "$wt")
+  gh_answers api "$(behind_answer feat/abc-1-x "$API_PR" BEHIND)"
+  merges --once
+  [ -z "$(gh_updates)" ] || fail "asked GitHub to update it with a change not committed: $(gh_updates)"
+  [ "$(cat "$wt/orders.csv")" = 'not yet' ] && [ "$(ls -a "$wt")" = "$files" ] || fail "changed the worktree's files"
+  [ "$(origin_at api feat/abc-1-x)" = "$head" ] || fail "changed the branch on origin with a change not committed"
+  git -C "$wt" checkout -q -- orders.csv
+  merges_reset
+  gh_answers api "$(behind_answer feat/abc-1-x "$API_PR" BEHIND)"
+  merges --once
+  [ "$(gh_updates | grep -c '')" = 1 ] || fail "did not bring it up to date once the turn had ended: $(gh_updates) $MERGES_OUT"
+  [ "$(git -C "$wt" rev-parse HEAD)" = "$(origin_at api feat/abc-1-x)" ] && holds_main api feat/abc-1-x ||
+    fail "the worktree did not take GitHub's merge once the turn had ended: $MERGES_OUT"
+}
+
+# GitHub refuses the update, as for a branch it may not push to: the branch
+# on origin and the worktree stay as they were, `task log` shows the pull
+# request behind its default branch with GitHub's words, and the next pass
+# asks GitHub nothing more while nothing has moved. Once main moves again,
+# it asks again. The note goes once the card no longer waits.
+case_task_merges_says_why_it_could_not_update() {
+  behind_demo
+  local wt=$T/abc-1-x/api head out
+  head=$(git -C "$wt" rev-parse HEAD)
+  gh_answers api "$(behind_answer feat/abc-1-x "$API_PR" BEHIND)"
+  gh_update_refused api 'Resource not accessible by integration'
+  merges --once
+  [ "$MERGES_CODE" = 0 ] || fail "exited $MERGES_CODE: $MERGES_OUT"
+  [ "$(gh_updates | grep -c '')" = 1 ] || fail "did not ask GitHub once: $(gh_updates)"
+  [ "$(origin_at api feat/abc-1-x)" = "$head" ] && [ "$(git -C "$wt" rev-parse HEAD)" = "$head" ] ||
+    fail "changed the branch though GitHub refused"
+  abc1_saw "behind $API_PR Resource not accessible by integration" 'refused'
+  out=$("$E" task log demo 2>&1)
+  grep -Eq '^ABC-1 +acme/api#7 behind its default branch, not brought up to date: Resource not accessible by integration +for ' <<<"$out" ||
+    fail "task log does not say why it was not brought up to date: $out"
+  [ "$(pr_marks)" = stuck ] || fail "task log does not mark the card stuck: $(pr_marks)"
+  rm -f "$TMP/gh-calls.log"
+  merges --once
+  [ -z "$(gh_updates)" ] || fail "asked GitHub again while nothing had moved: $(gh_updates)"
+  abc1_saw "behind $API_PR Resource not accessible by integration" 'refused, the next pass'
+  main_moves api two
+  rm -f "$TMP/gh-calls.log" "$TMP/gh/api/update.err"
+  merges --once
+  [ "$(gh_updates | grep -c '')" = 1 ] || fail "did not ask again once main moved: $(gh_updates) $MERGES_OUT"
+  abc1_saw open 'brought up to date once main moved'
+  # The card no longer waits.
+  gh_answers api "$(behind_answer feat/abc-1-x "$API_PR" BEHIND)"
+  gh_update_refused api 'Resource not accessible by integration'
+  main_moves api three
+  merges --once
+  [ -e "$HOME/.config/ocnus/merges/demo/ABC-1.update" ] || fail "kept no note of the refusal: $MERGES_OUT"
+  abc1_block 'step: pr' 'status: answered' 'answer: stop here'
+  merges --once
+  [ ! -e "$HOME/.config/ocnus/merges" ] || fail "left the folder once no card waits: $(ls -AR "$HOME/.config/ocnus/merges")"
+}
+
+# Only what GitHub calls BEHIND is brought up to date: a branch behind main
+# on origin whose pull request GitHub calls CLEAN or BLOCKED, as in a repo
+# that does not require branches to be up to date, gets no call, and one in
+# conflict, DIRTY, goes to the agent as before, with no update either.
+case_task_merges_updates_only_what_the_forge_blocks() {
+  behind_demo
+  local state head
+  head=$(origin_at api feat/abc-1-x)
+  core_terminals abc-1-x:t1
+  hc_term t1 idle
+  for state in CLEAN BLOCKED DIRTY; do
+    merges_reset
+    gh_answers api "$(behind_answer feat/abc-1-x "$API_PR" "$state")"
+    merges --once
+    [ "$MERGES_CODE" = 0 ] || fail "$state: exited $MERGES_CODE: $MERGES_OUT"
+    [ -z "$(gh_updates)" ] || fail "$state: asked GitHub to update it: $(gh_updates)"
+    [ "$(origin_at api feat/abc-1-x)" = "$head" ] || fail "$state: changed the branch on origin"
+  done
+  case $(sends) in *"send t1 ocnus-merges: $API_PR is in conflict with its default branch."*) ;; *) fail "DIRTY: did not wake the agent for the conflict: $(sends)" ;; esac
+}
+
 # --- tasks: ocnus's watch on GitLab -----------------------------------------
 
 GL_API=https://gitlab.com/acme/sub/api/-/merge_requests/7
@@ -1332,6 +1522,216 @@ case_task_merges_says_what_gitlab_could_not_answer() {
   [ "$(glab_calls)" = 'graphql acme/sub/api:feat/abc-1-x acme/sub/api:feat/abc-2-y' ] ||
     fail "asked GitLab about a worktree whose origin is not on GitLab: $(glab_calls)"
   nothing_recorded 'what GitLab could not answer' "$before"
+}
+
+# --- tasks: GitLab rebases a merge request behind its default branch --------
+
+# behind_demo on GitLab: ABC-1's branch on api, pushed, behind main on
+# origin, and its project acme/sub/api on gitlab.com, asked nothing yet.
+gitlab_behind_demo() {
+  behind_demo
+  gitlab_repos api
+}
+# GitLab's answer for the merge request $2 of the branch $1: opened, its
+# pipeline passed, and with what GitLab says of merging it, $3: NEED_REBASE,
+# MERGEABLE, CI_MUST_PASS or another of its detailedMergeStatus.
+gl_behind_answer() { mr_merge_status "$(mr_on "$1" "$(mr_answer opened "$2" 600 '' SUCCESS)")" "$3"; }
+# GitLab's rebase of the branch $2 onto main, on the origin of the repo $1,
+# as its Rebase button makes it.
+elsewhere_rebase() {
+  local d=$TMP/elsewhere
+  rm -rf "$d"
+  git clone -q "$HOME/Dev/$1.origin.git" "$d"
+  git -C "$d" checkout -q "$2"
+  git -C "$d" rebase -q origin/main >/dev/null || fail "could not rebase $2 onto main"
+  git -C "$d" push -q -f origin "$2" 2>/dev/null || fail "could not push GitLab's rebase of $2"
+}
+# ABC-1's commit on api changes line 10 of f.txt, which main had, and main
+# then changes line 8, so that GitLab's rebase of ABC-1's branch, clean as
+# it is, gives ABC-1's commit other context lines, and so another patch-id.
+gl_edits_near() {
+  local wt=$T/abc-1-x/api d=$TMP/elsewhere
+  rm -rf "$d"
+  git clone -q "$HOME/Dev/api.origin.git" "$d"
+  seq 1 20 > "$d/f.txt"
+  git -C "$d" add f.txt
+  git -C "$d" -c user.name=t -c user.email=t@t commit -q -m 'add f.txt'
+  git -C "$d" push -q origin main 2>/dev/null || fail "could not land f.txt on main"
+  git -C "$wt" fetch -q origin main
+  git -C "$wt" rebase -q origin/main >/dev/null || fail "could not put ABC-1's branch on main"
+  sed -i.bak 's/^10$/ten/' "$wt/f.txt" && rm -f "$wt/f.txt.bak"
+  git -C "$wt" -c user.name=t -c user.email=t@t commit -q -am 'change line 10'
+  git -C "$wt" push -q -f origin feat/abc-1-x 2>/dev/null || fail "could not push ABC-1's branch"
+  git -C "$d" pull -q --rebase origin main
+  sed -i.bak 's/^8$/eight/' "$d/f.txt" && rm -f "$d/f.txt.bak"
+  git -C "$d" -c user.name=t -c user.email=t@t commit -q -am 'change line 8'
+  git -C "$d" push -q origin main 2>/dev/null || fail "could not land line 8 on main"
+}
+# Whether the branch $2 on the origin of the repo $1 sits on main with no
+# merge commit, as a rebase leaves it.
+rebased_on_main() {
+  holds_main "$1" "$2" &&
+    [ -z "$(git --git-dir="$HOME/Dev/$1.origin.git" rev-list --merges "main..$2" 2>/dev/null)" ]
+}
+
+# Where the project merges by fast-forward, GitLab blocks a merge request
+# behind its target branch until it is rebased, NEED_REBASE. A pass has
+# GitLab rebase it, waiting until GitLab says its rebase is no longer in
+# progress, so the branch on origin sits on main, and wakes no agent and runs
+# no test. Before this change, it stayed blocked until the human clicked
+# Rebase on GitLab.
+case_task_merges_rebases_a_behind_merge_request_on_gitlab() {
+  gitlab_behind_demo
+  local enc=acme%2Fsub%2Fapi head
+  head=$(origin_at api feat/abc-1-x)
+  glab_answers acme_sub_api "$(gl_behind_answer feat/abc-1-x "$GL_API" NEED_REBASE)"
+  no_tests_run
+  merges --once
+  [ "$MERGES_CODE" = 0 ] || fail "exited $MERGES_CODE: $MERGES_OUT"
+  rebased_on_main api feat/abc-1-x || fail "ABC-1's branch on origin was not rebased onto main: $MERGES_OUT"
+  [ "$(origin_at api feat/abc-1-x)" != "$head" ] || fail "ABC-1's branch on origin did not move"
+  [ "$(glab_rebases)" = "projects/$enc/merge_requests/7/rebase" ] ||
+    fail "did not ask GitLab to rebase the merge request once: $(glab_rebases)"
+  grep -qxF "api projects/$enc/merge_requests/7?include_rebase_in_progress=true" <<< "$(glab_calls)" ||
+    fail "did not ask GitLab whether its rebase was still going: $(glab_calls)"
+  [ "$(gh_count)" = 0 ] || fail "asked GitHub with the forge on GitLab: $(gh_calls)"
+  [ -z "$(sends)" ] || fail "woke an agent: $(sends)"
+  [ -z "$(tests_ran)" ] || fail "ran tests: $(tests_ran)"
+  case $MERGES_OUT in
+    *"ABC-1 in 'demo': acme/sub/api!7 is behind its default branch, so GitLab was asked to bring it up to date by a rebase"*) ;;
+    *) fail "did not say it had GitLab rebase ABC-1's merge request: $MERGES_OUT" ;;
+  esac
+  # GitLab says CI_MUST_PASS now, while its pipeline runs again: nothing more.
+  glab_reset_calls
+  merges --once
+  [ -z "$(glab_rebases)" ] || fail "asked GitLab to rebase it again: $(glab_rebases)"
+}
+
+# The task's worktree takes GitLab's rebased branch in the same pass, though
+# the rebase rewrote it, and though main changed a line next to one the
+# card's commit changes, so that the rebased commit's patch-id is not the
+# commit's own: a plain git push from it then goes through without a force. A rebase GitLab made that the worktree has not taken yet, after the
+# agent has committed on top of the head it had, is taken at the next pass,
+# with the agent's commit on top.
+case_task_merges_takes_a_rebased_branch_on_gitlab() {
+  gitlab_behind_demo
+  local wt=$T/abc-1-x/api head rebased out
+  gl_edits_near
+  glab_answers acme_sub_api "$(gl_behind_answer feat/abc-1-x "$GL_API" NEED_REBASE)"
+  merges --once
+  [ "$MERGES_CODE" = 0 ] || fail "exited $MERGES_CODE: $MERGES_OUT"
+  [ "$(git -C "$wt" rev-parse HEAD)" = "$(origin_at api feat/abc-1-x)" ] ||
+    fail "the worktree is not at GitLab's rebased branch: $MERGES_OUT"
+  git -C "$wt" merge-base --is-ancestor "$(origin_at api main)" HEAD || fail "the worktree does not hold main"
+  [ ! -e "$HOME/.config/ocnus/merges/demo/ABC-1.update" ] ||
+    fail "kept a note of the rebase once the worktree took it: $(cat "$HOME/.config/ocnus/merges/demo/ABC-1.update")"
+  case $MERGES_OUT in *"the worktree $wt took GitLab's rebase of acme/sub/api!7, at "*) ;; *) fail "did not say the worktree took the rebase: $MERGES_OUT" ;; esac
+  [ "$(sed -n '8p;10p' "$wt/f.txt" | tr '\n' ' ')" = 'eight ten ' ] || fail "the worktree's f.txt lacks main's line or the card's: $(cat "$wt/f.txt")"
+  commit_in "$wt" after.txt
+  out=$(git -C "$wt" push -q 2>&1) || fail "a plain git push from the worktree failed: $out"
+  # GitLab's rebase, made on origin, that the worktree has not taken yet,
+  # and a commit the agent made since on the head it had.
+  merges_reset
+  glab_reset
+  main_moves api two
+  head=$(git -C "$wt" rev-parse HEAD)
+  elsewhere_rebase api feat/abc-1-x
+  rebased=$(origin_at api feat/abc-1-x)
+  mkdir -p "$HOME/.config/ocnus/merges/demo"
+  printf 'made %s api %s\n' "$GL_API" "$head" > "$HOME/.config/ocnus/merges/demo/ABC-1.update"
+  commit_in "$wt" mine.txt
+  glab_answers acme_sub_api "$(gl_behind_answer feat/abc-1-x "$GL_API" CI_MUST_PASS)"
+  merges --once
+  [ "$MERGES_CODE" = 0 ] || fail "the next pass exited $MERGES_CODE: $MERGES_OUT"
+  [ "$(git -C "$wt" rev-parse HEAD^)" = "$rebased" ] || fail "the agent's commit is not on top of GitLab's rebase: $MERGES_OUT"
+  [ "$(git -C "$wt" log -1 --format=%s)" = 'add mine.txt' ] || fail "the agent's commit is not the newest"
+  [ -z "$(glab_rebases)" ] || fail "asked GitLab to rebase it again: $(glab_rebases)"
+  out=$(git -C "$wt" push -q 2>&1) || fail "a plain git push after the take failed: $out"
+  # A branch rewritten on origin that lacks the worktree's commit, mine.txt,
+  # is not taken: the worktree stays as it was, saying why.
+  merges_reset
+  glab_reset
+  head=$(git -C "$wt" rev-parse HEAD)
+  git -C "$wt" push -q -f origin "$head~1:refs/heads/feat/abc-1-x" 2>/dev/null || fail "could not rewrite ABC-1's branch on origin"
+  git -C "$TMP/elsewhere" fetch -q origin feat/abc-1-x && git -C "$TMP/elsewhere" checkout -q -B lost FETCH_HEAD &&
+    commit_in "$TMP/elsewhere" other.txt && git -C "$TMP/elsewhere" push -q -f origin lost:feat/abc-1-x 2>/dev/null ||
+    fail "could not rewrite ABC-1's branch without mine.txt"
+  printf 'made %s api %s\n' "$GL_API" "$head" > "$HOME/.config/ocnus/merges/demo/ABC-1.update"
+  glab_answers acme_sub_api "$(gl_behind_answer feat/abc-1-x "$GL_API" CI_MUST_PASS)"
+  merges --once
+  [ "$(git -C "$wt" rev-parse HEAD)" = "$head" ] || fail "took a rewritten branch that lacks the worktree's commit: $MERGES_OUT"
+  case $MERGES_OUT in *"could not take GitLab's rebase of acme/sub/api!7 into the worktree $wt, as it lacks a change of the worktree's own commits"*) ;; *) fail "did not say why it left the worktree: $MERGES_OUT" ;; esac
+}
+
+# Only what GitLab blocks until it is rebased is rebased: a branch behind
+# main on origin whose merge request GitLab calls MERGEABLE or CI_MUST_PASS,
+# as in a project that merges by a merge commit, gets no call, and nor does
+# one GitLab calls NEED_REBASE that goes into another branch than the
+# default branch, as a stacked slice's does, which the stack pass brings up
+# to date.
+case_task_merges_rebases_only_what_gitlab_blocks() {
+  gitlab_behind_demo
+  local state head answer
+  head=$(origin_at api feat/abc-1-x)
+  for state in MERGEABLE CI_MUST_PASS below; do
+    merges_reset
+    glab_reset
+    if [ "$state" = below ]; then
+      answer=$(mr_into feat/abc-0-w "$(gl_behind_answer feat/abc-1-x "$GL_API" NEED_REBASE)" "$head")
+    else
+      answer=$(gl_behind_answer feat/abc-1-x "$GL_API" "$state")
+    fi
+    glab_answers acme_sub_api "$answer"
+    merges --once
+    [ "$MERGES_CODE" = 0 ] || fail "$state: exited $MERGES_CODE: $MERGES_OUT"
+    [ -z "$(glab_rebases)" ] || fail "$state: asked GitLab to rebase it: $(glab_rebases)"
+    [ "$(origin_at api feat/abc-1-x)" = "$head" ] || fail "$state: changed the branch on origin"
+  done
+}
+
+# GitLab refuses the rebase, as for a token that may not push to the branch,
+# or takes it and fails it, with its merge_error, as for one that conflicts:
+# either way the branch on origin and the worktree stay as they were, and
+# `task log` shows the merge request behind its default branch with GitLab's
+# words. The next pass asks GitLab nothing more while nothing has moved.
+case_task_merges_says_why_gitlab_could_not_rebase() {
+  gitlab_behind_demo
+  local wt=$T/abc-1-x/api head out d=$TMP/elsewhere
+  head=$(git -C "$wt" rev-parse HEAD)
+  glab_answers acme_sub_api "$(gl_behind_answer feat/abc-1-x "$GL_API" NEED_REBASE)"
+  glab_rebase_refused acme_sub_api 'You are not allowed to push into this branch'
+  merges --once
+  [ "$MERGES_CODE" = 0 ] || fail "refused: exited $MERGES_CODE: $MERGES_OUT"
+  [ "$(glab_rebases | grep -c '')" = 1 ] || fail "refused: did not ask GitLab once: $(glab_rebases)"
+  [ "$(origin_at api feat/abc-1-x)" = "$head" ] && [ "$(git -C "$wt" rev-parse HEAD)" = "$head" ] ||
+    fail "refused: changed the branch though GitLab refused"
+  abc1_saw "behind $GL_API You are not allowed to push into this branch (HTTP 403)" 'refused'
+  out=$("$E" task log demo 2>&1)
+  grep -Eq '^ABC-1 +acme/sub/api!7 behind its default branch, not brought up to date: You are not allowed to push into this branch \(HTTP 403\) +for ' <<<"$out" ||
+    fail "refused: task log does not say why it was not rebased: $out"
+  glab_reset_calls
+  merges --once
+  [ -z "$(glab_rebases)" ] || fail "refused: asked GitLab again while nothing had moved: $(glab_rebases)"
+  # A rebase that conflicts: main changes the file ABC-1's commit adds.
+  rm -f "$HOME/.config/ocnus/merges/demo/ABC-1.update" "$TMP/glab/acme_sub_api/rebase.err"
+  rm -rf "$d"
+  git clone -q "$HOME/Dev/api.origin.git" "$d"
+  echo theirs > "$d/orders.csv"
+  git -C "$d" add orders.csv
+  git -C "$d" -c user.name=t -c user.email=t@t commit -q -m 'add orders.csv elsewhere'
+  git -C "$d" push -q origin main 2>/dev/null || fail "could not land orders.csv on main"
+  glab_reset_calls
+  merges --once
+  [ "$MERGES_CODE" = 0 ] || fail "conflict: exited $MERGES_CODE: $MERGES_OUT"
+  [ "$(glab_rebases | grep -c '')" = 1 ] || fail "conflict: did not ask GitLab once: $(glab_rebases)"
+  [ "$(origin_at api feat/abc-1-x)" = "$head" ] && [ "$(git -C "$wt" rev-parse HEAD)" = "$head" ] ||
+    fail "conflict: changed the branch though GitLab's rebase failed"
+  [ -z "$(git -C "$wt" status --porcelain)" ] || fail "conflict: left the worktree changed: $(git -C "$wt" status --porcelain)"
+  abc1_saw "behind $GL_API GitLab could not rebase it: Rebase failed: Rebase locally, resolve all conflicts, then push the branch." 'conflict'
+  out=$("$E" task log demo 2>&1)
+  grep -Eq '^ABC-1 +acme/sub/api!7 behind its default branch, not brought up to date: GitLab could not rebase it: Rebase failed' <<<"$out" ||
+    fail "conflict: task log does not say why it was not rebased: $out"
+  [ -z "$(sends)" ] || fail "woke an agent: $(sends)"
 }
 
 # --- tasks: ocnus's watch on a GitLab of your own -----------------------------

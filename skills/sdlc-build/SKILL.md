@@ -45,6 +45,8 @@ Work through the Done when items in order, one at a time. In a later round, work
 2. Make the change the Plan's Changes list gives for it, in the files it names. Reuse the helpers it names.
 3. Run the test again and see it pass.
 
+**Before you add a test case, read the cases in its file.** When one takes the same path as the new case and differs only in an input, such as a step name, a command or a bad value, add the new input as a row of that case, making the case table-driven if it is not yet, rather than a case of its own. When one already checks all that the new case would, add no case. Where the Plan named a case of its own, say so in the summary when you hand off, as a detail where you followed the code rather than the Plan.
+
 Run every test command through `ocnus tests run`, whole suite or part, as in `ocnus tests run npm test -- orders`. It runs the command as it is, with its output, its input and its exit code, and while the host is recorded it records the test run as this card's, so that `ocnus host report` can sum up each repo's test runs. Give it the command and its arguments, not a line for a shell: what saves or pipes the output goes after them, as in `ocnus tests run npm test > <file> 2>&1`, and a `cd` goes before it.
 
 Each path in Changes starts with the repo's name, and that repo's worktree is the folder of the same name in the task. A task with one repo is its worktree.
@@ -116,7 +118,7 @@ When the run passes, say in `summary` the round, the areas, the tree and the com
 
 Just before the run, note the tree it tests, in each worktree: `git add -A && git write-tree` prints it. When the run passes, say in the hand-off's `summary` what ran and which tree it passed on, with the repo's name before each when there are several: the whole suite, as in `The whole suite passed on tree 4b825dc.`, the areas, naming each, as in `The areas task-close and handoff passed on tree 4b825dc.`, or the tests that read a change to docs alone, as in `Docs alone: the install tests passed on tree 4b825dc.` The review step finds that tree in the hand-off, and when the commit it checks holds the same tree, it uses this run rather than running the tests again. Make every change before your last run: a file changed after it, even by a commit hook, gives another tree, and the review step runs the tests again.
 
-If a test fails, find out why and fix it. Change a test only when the Plan changes what that test checks. A test made to pass by weakening it is a failure you have hidden from the human.
+If a test fails, find out why and fix it. Change a test only when the Plan changes what that test checks, or to add a row for a new input to a case, as section 2 says. A test made to pass by weakening it is a failure you have hidden from the human.
 
 When a test fails that your change doesn't explain, find out whether it fails on the default branch too, without touching the task's worktree:
 

@@ -5,12 +5,13 @@
 // `ocnus task ls --all --json`, with what answers each question; every
 // space's open cards, from that and `ocnus task log --all --json`; and a
 // card's view, from `task log`, `task events` and `linear read` for the card
-// and its `task brief`; and beside a card's row, what starts, resumes or
-// closes it. app.js reads them from the server, puts this text in the page
-// and sends the answers, the starts, the resumes and the closes. It imports
-// nothing, so node runs it in the tests (test/web.sh), as a browser does:
-// the card list's order.js, which orders the cards, is given to it by
-// app.js.
+// and its `task brief`; beside a card's row, what starts, resumes or closes
+// it; and the strip under the machine's name, its test runs from
+// `ocnus tests ls --json`. app.js reads them from the server, puts this text
+// in the page and sends the answers, the starts, the resumes and the closes.
+// It imports nothing, so node runs it in the tests (test/web.sh), as a
+// browser does: the card list's order.js, which orders the cards, is given
+// to it by app.js.
 //
 // Like the Needs you mod, it holds no rules about questions: which questions
 // wait, their kinds, their options and whether they take the human's own
@@ -778,5 +779,57 @@ export function cardView(at, row, detail, brief, now = Date.now(), away = new Ma
     didOf(detail),
     linearOf(detail),
     "</div>",
+  ].join("");
+}
+
+// --- this machine's strip -----------------------------------------------------
+
+// How often app.js reads this machine's strip again, as it reads the
+// questions.
+export const HOST_MS = 5000;
+
+// One run's row, as the Test runs section draws it in Herdr
+// (herdr/mods/test-runs/main.js), in the words `tests ls` says it in: its
+// name, its card or its folder's, what it is doing, with its mark after it,
+// how long ago it started, its wait for a turn included, and the processors
+// it holds, with what the mark means as the row's title.
+function testRun(r) {
+  return `<li class="test-run"${has(r.tip) ? ` title="${escape(r.tip)}"` : ""}>` +
+    `<span class="name">${escape(r.name)}</span> <span class="doing">${escape(r.doing)}</span>` +
+    `${has(r.mark) ? ` <span class="mark">${escape(r.mark)}</span>` : ""}` +
+    ` <span class="age">${escape(r.age)} ago</span> <span class="holds">${escape(r.holds)} processors</span></li>`;
+}
+
+// A machine's strip, under its name at the top of the page, from what
+// /api/host gives, `host` {machine, tests}. It names the reading's machine
+// only when that is not the page's own, `machine`, as /api/machine gives it,
+// or null before it is read, since the top of the page names that one
+// already: so a strip of another machine's can go under this one. Then one
+// line of its test runs, from `tests ls --json`: how many are going and how
+// many wait for a turn, with how `ocnus tests` is set, share or queue, or
+// tests ls's note when none is going. A run is waiting while its state is
+// wait, and going in any other: share, jobs, turn or fast. The line is a
+// button, which app.js opens and folds, and `open` shows a row for each run
+// under it, in the order tests ls gives them, which is the order they
+// started. With no run going there is nothing to open, so it takes no tap.
+// When the test runs could not be read, the line says so, and why, in
+// place of the button.
+export function hostStrip(host, machine, open = false) {
+  const named = has(host?.machine) && has(machine) && host.machine !== machine
+    ? `<p class="host-name">${escape(host.machine)}</p>` : "";
+  const tests = host?.tests;
+  const runs = isObject(tests) && Array.isArray(tests.runs) ? tests.runs.filter(isObject) : null;
+  if (!runs) {
+    const why = isObject(tests) && has(tests.error) ? tests.error : "ocnus did not give them.";
+    return `${named}<p class="tests-problem">Could not read the test runs: ${escape(why)}</p>`;
+  }
+  const waiting = runs.filter((r) => r.state === "wait").length;
+  const said = runs.length ? `Tests: ${runs.length - waiting} going, ${waiting} waiting` : has(tests.note) ? tests.note : "No test runs going";
+  const line = has(tests.tests) ? `${said} · ${tests.tests}` : said;
+  return [
+    named,
+    `<button type="button" class="tests-line" data-tests="" aria-expanded="${Boolean(open && runs.length)}"${runs.length ? "" : " disabled"}>`,
+    `${escape(line)}</button>`,
+    open && runs.length ? `<ol class="test-runs">${runs.map(testRun).join("")}</ol>` : "",
   ].join("");
 }

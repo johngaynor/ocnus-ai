@@ -26,6 +26,9 @@
   The agent passes on what `task start` says still needs you, such as a repo Claude Code will ask about trusting.
   When `task start` stops, the agent does not run it again: it tells you what it said and what to run once that is fixed.
   A started task adds a `start` row under the card it started, which for a sliced card is the sub-issue, so it is in that sub-issue's log.
+- **A card with the `before build` label of the `Handover` group is released for another machine instead.**
+  At the approval, the agent reads the card's labels again, and for such a card runs `ocnus task handover` in place of `task start`, with the card's own ID, which releases the card with its open sub-issues and takes the label off it, so that another machine picks it up and builds it (see [Tasks: the Handover label](handover-label.md)).
+  When the labels cannot be read then, the agent asks you whether to release the card or to start it here, and starts nothing until you say.
 - **The write-up session is put away once the build phase starts.**
   The approval itself closes nothing.
   Once `task start` has opened the build tab, the write-up agent's session ends when its turn does, and its tab closes (see [Tasks: `task close`](task-close.md)).

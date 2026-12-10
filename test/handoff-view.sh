@@ -1201,6 +1201,29 @@ case_log_says_when_nothing_watches_the_pull_requests() {
   pr_is 'no hc' .agent.tab null
 }
 
+# A pull request behind its default branch that GitHub would not bring up
+# to date, as ocnus's watch saw it within the last minutes: the log names
+# the pull request, says so with GitHub's words, and the JSON gives its URL,
+# whatever the agent in the tab is doing, as for nothing watching, unless it
+# is blocked. A refusal seen long ago shows as today.
+case_log_says_a_pull_request_was_not_brought_up_to_date() {
+  pr_waits
+  merges_alive 10
+  local tab
+  for tab in closed idle; do
+    pr_tab "$tab"
+    merges_file demo ABC-122 10 "behind $API7 Resource not accessible by integration"
+    says_of_pr behind 'acme/api#7 behind its default branch, not brought up to date: Resource not accessible by integration' \
+      "tab $tab, refused"
+    pr_is "tab $tab, refused" '.agent.pulls | join(" ")' "$API7"
+  done
+  merges_file demo ABC-122 600 "behind $API7 Resource not accessible by integration"
+  pr_as_today 'the watch saw the refusal long ago'
+  merges_file demo ABC-122 10 "behind $API7 Resource not accessible by integration"
+  pr_tab blocked permission
+  says_of_pr blocked 'agent waiting on a permission prompt' 'blocked, refused'
+}
+
 # While ocnus's watch watches the card and saw no pull request closed or
 # in conflict, the card shows as today, unless its agent is blocked or hit an
 # error. A process that runs `ocnus task watch` for the card, as one
@@ -1311,4 +1334,82 @@ case_log_times_a_wait_for_the_pull_request_below() {
   out=$("$E" task log demo ABC-122 --json) || fail "task log --json exited non-zero: $out"
   j_is '.steps[-1].took' 'waited 30m 00s for the pull request below'
   j_is '.steps[-2].label' 'pr waits for the pull request below'
+}
+
+# A stacked slice's repos can sit on different slices below, a repo on the
+# nearest slice down that changed it, so its wait names the slice each repo
+# waits on, as ABC-122's api on ABC-102 and its web on ABC-101 do: the row
+# is pr waits for ABC-102's pull request in api and ABC-101's in web, and so
+# are how long it has waited, where it stands, in its own log and the list,
+# and the time of the row after the wait. Repos on one slice name it once,
+# with no repo, as before; a repo on its default branch, or on a slice
+# whose merge is recorded, is not named, but a card with no repo left, as
+# once the slices below have merged and its repos moved to the default
+# branch, names the slice below, so that a finished wait keeps its name; a
+# third repo is named in its sorted place; and a stacks table from before
+# the slice column names the slice below, as before. Before this change the
+# wait named ABC-102 alone.
+case_log_names_the_slice_each_repo_waits_on() {
+  pr_waits
+  pr_tab closed
+  q "delete from handoffs where card = 'ABC-122' and step = 'pr';
+    insert into handoffs (at, space, card, step, status, summary)
+      values ('2026-01-01T11:26:30Z', 'demo', 'ABC-122', 'pr', 'waiting', 'The pull requests below are not open yet.');"
+  stack_recorded demo ABC-122 ABC-102 api feat/abc-102-export
+  stack_recorded demo ABC-122 ABC-102 web feat/abc-101-export
+  q "update stacks set base_slice = 'ABC-102' where card = 'ABC-122' and repo = 'api';
+    update stacks set base_slice = 'ABC-101' where card = 'ABC-122' and repo = 'web';"
+  local two="ABC-102's pull request in api and ABC-101's in web"
+  latest_ago 125
+  out=$("$E" task log demo ABC-122) || fail "task log exited non-zero: $out"
+  log_has "^    waiting on $two for 2m 0[5-9]s$"
+  out=$("$E" task log demo ABC-122 --json) || fail "task log --json exited non-zero: $out"
+  j_is .state "waiting on $two"
+  [[ $(j .waiting_below) =~ ^"waiting on $two for 2m 0"[5-9]s$ ]] || fail "the card's waiting_below is '$(j .waiting_below)'"
+  j_is '.steps[-1].label' "pr waits for $two"
+  out=$("$E" task log demo) || fail "task log exited non-zero: $out"
+  log_has "^ABC-122 +waiting on $two +for "
+  out=$("$E" task log demo --json) || fail "task log --json exited non-zero: $out"
+  [[ $(j "$CARD | .waiting_below") =~ ^"waiting on $two for 2m" ]] ||
+    fail "the list's waiting_below is '$(j "$CARD | .waiting_below")'"
+  q "update handoffs set at = '2026-01-01T11:26:30Z' where card = 'ABC-122' and status = 'waiting';
+    insert into handoffs (at, space, card, step, status, question, options)
+      values ('2026-01-01T11:56:30Z', 'demo', 'ABC-122', 'pr', 'needs-human', 'Merge it?', '$MERGE');"
+  out=$("$E" task log demo ABC-122) || fail "task log exited non-zero: $out"
+  log_has "^2026-01-01T11:56:30Z  pr +needs-human +waited 30m 00s for $two$"
+  wait_named 'two slices' "$two"
+  q "update stacks set base_slice = 'ABC-102' where card = 'ABC-122' and repo = 'web';"
+  wait_named 'both repos on ABC-102' "ABC-102's pull request"
+  q "update stacks set base = 'main', base_slice = '' where card = 'ABC-122' and repo = 'web';"
+  wait_named 'web on its default branch' "ABC-102's pull request"
+  q "update stacks set base = 'feat/abc-101-export', base_slice = 'ABC-101' where card = 'ABC-122' and repo = 'web';
+    insert into handoffs (at, space, card, step, status, next, summary)
+      values ('2026-01-01T11:30:00Z', 'demo', 'ABC-101', 'pr', 'done', 'merged', 'Merged on GitHub.');"
+  wait_named "web on ABC-101, whose merge is recorded" "ABC-102's pull request"
+  q "update stacks set base = 'main', base_slice = '' where card = 'ABC-122';
+    insert into handoffs (at, space, card, step, status, next, summary)
+      values ('2026-01-01T11:40:00Z', 'demo', 'ABC-102', 'pr', 'done', 'merged', 'Merged on GitHub.');"
+  wait_named 'every repo moved to its default branch once the slices below merged' "ABC-102's pull request"
+  q "delete from handoffs where card in ('ABC-101', 'ABC-102');
+    update stacks set base = 'feat/abc-102-export', base_slice = 'ABC-102' where card = 'ABC-122' and repo = 'api';
+    update stacks set base = 'feat/abc-101-export', base_slice = 'ABC-101' where card = 'ABC-122' and repo = 'web';"
+  stack_recorded demo ABC-122 ABC-102 docs feat/abc-102-export
+  q "update stacks set base_slice = 'ABC-102' where card = 'ABC-122' and repo = 'docs';"
+  wait_named 'three repos' "ABC-102's pull request in api, ABC-102's in docs and ABC-101's in web"
+  q "drop table stacks;
+    create table stacks (space text not null, card text not null, repo text not null,
+      below text not null, base text not null, sha text not null, at text not null,
+      onto text, lease text, primary key (space, card, repo));
+    insert into stacks (space, card, repo, below, base, sha, at)
+      values ('demo', 'ABC-122', 'api', 'ABC-101', 'feat/abc-101-export', '0000000', '2026-01-01T11:26:00Z');"
+  wait_named 'a stacks table from before the slice column' "ABC-101's pull request"
+}
+
+# Read ABC-122's log as JSON, into $out, and fail unless its pr step waits
+# for $2 and the row after the wait is timed as waiting for it. $1 says
+# what the case is.
+wait_named() {
+  out=$("$E" task log demo ABC-122 --json) || { fail "$1: task log --json exited non-zero: $out"; return; }
+  [ "$(j '.steps[-2].label')" = "pr waits for $2" ] || fail "$1: the wait's row is '$(j '.steps[-2].label')'"
+  [ "$(j '.steps[-1].took')" = "waited 30m 00s for $2" ] || fail "$1: the row after the wait took '$(j '.steps[-1].took')'"
 }

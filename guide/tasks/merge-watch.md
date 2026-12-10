@@ -56,6 +56,16 @@ For `ocnus status`, a pass whose call to GitHub failed leaves when, whether `gh`
 All of them go once no card waits.
 When the watch last looked for ready cards stays, in `~/.config/ocnus/merges/.ready`.
 
+Where the default branch takes a pull request only once it is up to date with it, as `main` does in ocnus's own repo (see [Pull request checks](../pull-request-checks.md#what-main-requires)), each merge leaves the other open pull requests behind it, and GitHub blocks their merge until they are brought up to date.
+The watch brings each one up to date itself, at its next pass: for each open pull request of a waiting card that GitHub says is behind its default branch, its `mergeStateStatus` `BEHIND`, with no conflict, it asks GitHub for its Update branch, `PUT repos/<owner>/<repo>/pulls/<number>/update-branch`, at the commit the branch is at, and GitHub merges the default branch into it.
+Then the task's worktree takes GitHub's merge, by a fast-forward, or with the commits made there since rebased on top, so that the agent's next push goes through without a force.
+No agent is woken, nothing asks you, and no test runs on the machine: the pull request's own checks run again on GitHub.
+It does so only while the agent is not at work in the task's tab, the worktree has no changes that are not committed, and its branch is at the commit GitHub has; otherwise it says why in its terminal, and tries again at a later pass.
+A pull request in conflict goes to the agent as above, and GitHub never says a pull request is behind in a repo that does not require branches to be up to date, so one there is left as it is.
+A stacked slice's pull request into the slice below's branch, and one in a stack on GitHub, are left to the stack pass, which brings the bottom slice of a stack on GitHub up to date by a rebase (see [Tasks: stacking slices](stacking-slices.md)).
+When GitHub refuses the update, as for a token that may not push to the branch, the branch and the worktree stay as they were, `task log` shows the pull request as behind its default branch and not brought up to date, with GitHub's words, and the watch asks again only once the branch or the default branch has moved.
+What it asked GitHub for, and what GitHub refused, is kept in `~/.config/ocnus/merges/<space>/<card>.update`, which goes once the card no longer waits.
+
 ## In detail
 
 - **The watch's terminal.**
@@ -72,4 +82,8 @@ When the watch last looked for ready cards stays, in `~/.config/ocnus/merges/.re
   It names each worktree's repo by the full path in its `origin`, with its subgroups, and reads GitLab's states as it reads GitHub's: one GitLab says conflicts is in conflict, one GitLab can merge whose pipeline passed, or that has none, is ready, and one merged into another branch than the default branch counts as merged once its head is in the default branch.
   With `glab` signed out, or its token refused, it says to run `glab auth login`, or `glab auth login --hostname <its host>` for a GitLab of your own, and a repo GitLab cannot find, or that `glab`'s sign-in cannot see, leaves only its own card as it is, saying so.
   A GitLab of your own older than 15.6 leaves its repos' cards as they are too, naming its version and the one ocnus needs.
+  In a repo that merges by fast-forward or semi-linear history on GitLab, GitLab blocks a merge request behind its target branch until it is rebased, its `detailedMergeStatus` `NEED_REBASE`, and the watch has GitLab rebase each such merge request of a waiting card into the default branch, with the rebase of GitLab's merge requests API, as GitLab's Rebase button does, at the same pass and on the same terms as GitHub's update above.
+  It waits, a minute at most, until GitLab says the rebase is no longer in progress, and the task's worktree then takes GitLab's rebased branch: in its place, once it holds every change of the worktree's own commits, or with the commits made there since rebased on top, so that the agent's next push goes through without a force.
+  A merge request GitLab does not block for being behind, as in a repo that merges by a merge commit, is never rebased.
+  When GitLab refuses the rebase, as for a token that may not push to the branch, or its rebase fails, as for one that conflicts, the branch and the worktree stay as they were, and `task log` shows the merge request as behind its default branch and not brought up to date, with GitLab's words.
   The answers it records and knows name GitLab, as `merged on GitLab, seen by ocnus's watch`, and `task log` names a merge request by its repo's full path and number, as `acme/sub/api!12`.

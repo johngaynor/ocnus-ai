@@ -499,21 +499,30 @@ task_handoff() {
         order by id desc limit 1;")" = quick ] ||
       die "build hands on to define only for a quick card, whose change outgrew its short Plan and which the human had written up fully. $card was not approved on the quick path (see: ocnus task log $name $card), so its build step hands on to review: write 'next: review' once the work is done, or ask the human. Nothing was recorded."
   fi
-  # Only a slice stacked on a slice below whose merge is not recorded waits
-  # for its pull request: a card that is not stacked, or whose slice below
-  # has merged, opens its own into the default branch with nothing to wait
-  # for (stack_waits_on, in stack.sh). Nor does one whose slice below has
-  # failed, or has no task on this machine, whose pull request may never
-  # open, so that the wait might never end: its pr step asks the human what
-  # to do instead (stack_below_stuck, in stack.sh).
+  # Only a slice stacked on a slice whose merge is not recorded waits for its
+  # pull request: a card that is not stacked, or whose slice below and each
+  # slice a repo of it sits on have merged, opens its own into the default
+  # branch with nothing to wait for (stack_waits_on, in stack.sh). Nor does
+  # one that waits on a slice that has failed, or has no task on this
+  # machine, whose pull request may never open, so that the wait might never
+  # end: its pr step asks the human what to do instead (stack_below_stuck, in
+  # stack.sh).
   if [ "$status" = waiting ]; then
-    local below='' stuck=''
-    below=$(stack_waits_on "$name" "$card") ||
+    local below='' stuck='' slices='' role='' rows='' cbelow=''
+    slices=$(stack_waits_on "$name" "$card") ||
       die "$card is not stacked on a slice below whose merge is not recorded, so its pr step has no pull request below to wait for (see: ocnus task stack $name $card). Open its pull request into the default branch, as sdlc-pr says. Nothing was recorded."
-    if stuck=$(stack_below_stuck "$name" "$below"); then
+    # The card's slice below, which may have merged though a slice further
+    # down that a repo of it sits on has not.
+    rows=$(stack_rows "$name" "$card" 2>/dev/null) || rows=''
+    cbelow=$(awk -F $'\x1f' '$2 != "" { print $2; exit }' <<< "$rows")
+    while IFS= read -r below; do
+      [ -n "$below" ] || continue
+      stuck=$(stack_below_stuck "$name" "$below") || continue
       [ "$stuck" != 'has failed' ] || stuck="has failed (see: ocnus task log $name $below)"
-      die "$card does not wait for the pull request below: $below, the slice below it, $stuck, so its pull request may never open. Ask the human what to do instead, as sdlc-pr says. Nothing was recorded."
-    fi
+      role='the slice below it'
+      [ "$below" = "$cbelow" ] || role='a slice further below it, which it sits on'
+      die "$card does not wait for the pull request below: $below, $role, $stuck, so its pull request may never open. Ask the human what to do instead, as sdlc-pr says. Nothing was recorded."
+    done <<< "$slices"
   fi
   local id
   { store_ready && id=$(store_handoff --unless-merged "$name" "$card" "$step" "$status" "$next" "$summary" "$flags" "$question" "$options" "$answer" "$reason" "$approved" "$closed" "$risk" "$findings"); } ||
@@ -831,9 +840,11 @@ sql_took() {
 # wait on them it ends.
 # The pr step of a stacked slice that waits for the pull request of the
 # slice below to open, pr waiting (task_handoff), waits on that slice, not on
-# the human: it reads as waiting on <below>'s pull request, the slice below
-# as the stacks table names it (stack_below_sql, in stack.sh), or on the
-# pull request below once that table names none, and how long it has waited
+# the human: it reads as waiting on the pull requests of the slices its
+# repos sit on, as the stacks table names them (stack_waits_sql, in
+# stack.sh), as ABC-102's pull request, or ABC-102's pull request in api and
+# ABC-101's in web where its repos sit on different slices, or on the pull
+# request below once that table names none, and how long it has waited
 # is its waiting_below, never its waiting, which is for a wait on the human
 # alone, as the mods that draw the view read it. The row after it, once
 # ocnus's watch has resumed the card, is timed as that wait, its kind below,
@@ -866,7 +877,7 @@ log_view() {
         case when after is null and status in ('needs-human', 'waiting')
           then max(cast(strftime('%%s', 'now') - strftime('%%s', at) as integer), 0) end as open_seconds,
         case when status = 'waiting' or before = 'waiting'
-          then coalesce(%s || '''s pull request', 'the pull request below') end as pull
+          then coalesce(%s, 'the pull request below') end as pull
       from base),
     labeled as (
       select *,
@@ -909,7 +920,7 @@ log_view() {
           when status = 'done' and next = 'merged' then 'merged'
           else label || substr(what, length(status) + 1) end as state
       from labeled)" \
-    "$added" "$(sql_str "$1")" "$cards" "$(stack_below_sql "$1" base.card)" \
+    "$added" "$(sql_str "$1")" "$cards" "$(stack_waits_sql "$1" base.card)" \
     "$(sql_took seconds)" "$(sql_took seconds)" "$(sql_took seconds)" "$(sql_took seconds)" "$(sql_took seconds)" \
     "$(sql_took open_seconds)" "$(sql_took open_seconds)"
 }
@@ -1032,8 +1043,9 @@ stand_sql() {
 #                  dismissed, is not running, can't be read, is still
 #                  working 10 minutes after it asked or waits on a subagent
 #                  that has run for 30 minutes (overdue, in agents.sh), or a
-#                  pull request of the card's is closed, in conflict or
-#                  unwatched; or its step failed
+#                  pull request of the card's is closed, in conflict,
+#                  unwatched, or behind its default branch and not brought
+#                  up to date; or its step failed
 #   - ready        it waits on the human at pr, and ocnus's watch says its
 #                  pull requests are ready to merge (the agents table's ready)
 #   - needs-human  it waits on the human
@@ -1142,9 +1154,10 @@ counts_none() {
 #                               background (delegating, in agents.sh)
 #   Working     working      3  it is running
 # A card none of these holds for is not running, and its word, mark and need
-# are null. waits is the slice below a Waiting card waits on, as the stacks
-# table names it (stack_below_sql, in stack.sh), and null for any other
-# card. An approval and a merge are told as `task asks` tells them
+# are null. waits is the pull requests a Waiting card waits on, as the log
+# names them, as ABC-102's pull request in api and ABC-101's in web
+# (stack_waits_sql, in stack.sh), or null for a card whose stacks rows name
+# none and for any other card. An approval and a merge are told as `task asks` tells them
 # (ask_kind_sql, in asks.sh).
 #
 # label is what the card list shows first under the card's title: its
@@ -1174,7 +1187,7 @@ cards_sql() {
         case word when 'Stuck' then 0 when 'Permission' then 1 when 'Approve?' then 1
           when 'Asking' then 1 when 'Merge?' then 2 when 'Waiting' then 3 when 'Delegating' then 3
           when 'Working' then 3 end as need,
-        case when word = 'Waiting' then below end as waits,
+        case when word = 'Waiting' then waits end as waits,
         coalesce(running and ((word = 'Stuck' and coalesce(doing, '') <> 'unread')
           or seen in ('idle', 'done', 'none') or closing), 0) as close,
         closing
@@ -1193,12 +1206,12 @@ cards_sql() {
             json_extract(agent, '\$.state') as doing, json_extract(agent, '\$.kind') as prompt,
             json_extract(agent, '\$.label') as said,
             case when status = 'needs-human' then %s end as asked,
-            case when status = 'waiting' then %s end as below,
+            case when status = 'waiting' then %s end as waits,
             coalesce(seen, 'closed') as seen, coalesce(closing, 0) <> 0 as closing,
             coalesce(parked, 0) <> 0 as parked,
             coalesce(parked, 0) = 0 and coalesce(seen, 'closed') <> 'closed' and stand is not null
               and (stand <> 'start' or seen in ('working', 'blocked', 'error')) as running
-          from latest left join agents using (card))))" "$(ask_kind_sql step options)" "$(stack_below_sql "$1" latest.card)"
+          from latest left join agents using (card))))" "$(ask_kind_sql step options)" "$(stack_waits_sql "$1" latest.card)"
 }
 
 # The space's cards that have hand-offs, newest first by their latest row:
@@ -1209,7 +1222,7 @@ cards_sql() {
 # card's total as tokens and cost, each null when nothing is recorded, and
 # partial, true when a step of the card is not recorded; what the card list
 # in Herdr shows of it, its stand, running, parked, word, mark and need, the
-# label under its title, the slice below a Waiting card waits on, waits, and
+# label under its title, the pull requests a Waiting card waits on, waits, and
 # whether its row has Close and a close waits for it, close and closing
 # (cards_sql);
 # whether its agent is out of date, outdated, true when an agent in its tab

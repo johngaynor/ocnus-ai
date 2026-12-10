@@ -10,6 +10,19 @@ link_line() {
   fi
 }
 
+# lib_index_write: write cli/lib.index again when it is not fresh
+# (lib_fresh, in cli/ocnus), so that each start of ocnus loads only what
+# its command reaches. cli/lib-index runs as a program of its own, so that
+# after update's pull it is the pulled copy that writes it. Until it is
+# written, each start loads every file of cli/lib, as it did before, so a
+# failure is a note and stops nothing.
+lib_index_write() {
+  local out=''
+  lib_fresh && return 0
+  out=$("$REPO/cli/lib-index" 2>&1) ||
+    note "  note     could not write $REPO/cli/lib.index, so each start of ocnus loads all of cli/lib: ${out:-cli/lib-index failed}"
+}
+
 # install's steps, each named on the line under the bar while it runs, in a
 # terminal that shows the picture (progress.sh): linking, the settings file
 # and the launchd agent on every machine, the dev profiles and PATH on a
@@ -39,6 +52,7 @@ cmd_install() {
   if herdr_opened; then progress_next "Linking the mods, layouts, skills and agent profiles"
   else progress_next "Linking the skills and agent profiles"
   fi
+  lib_index_write
   link_line
   layouts_read
   link_all
@@ -118,6 +132,7 @@ cmd_update() {
     git -C "$REPO" pull --ff-only || die "git pull failed; fix that in $REPO and run update again."
   fi
   if is_clone; then after=$(git -C "$REPO" rev-parse HEAD 2>/dev/null || echo none); fi
+  lib_index_write
 
   link_line
   layouts_read
