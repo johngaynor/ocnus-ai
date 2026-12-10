@@ -1966,6 +1966,40 @@ case_stack_asks_for_the_merge_of_a_slice_once_its_checks_pass() {
   [ -z "$(retargets)" ] || fail "moved a pull request: $(retargets)"
 }
 
+# A slice waiting on its checks at the top of a stack of three, every check
+# on its pull request passed, is not asked about in a pass whose follow
+# carries a change pushed to the bottom slice's branch up the stack, though
+# its own base had not moved when its turn came: the question is held till
+# the follow is done, and dropped once its branch has moved. It is asked once
+# every check on its new head has passed.
+case_stack_asks_for_the_merge_of_a_slice_only_once_the_follow_leaves_it() {
+  three_slices_demo
+  local head passed
+  passed=$(check_run 'shard 1' COMPLETED SUCCESS 300 11 api)
+  git -C "$W3" push -q -u origin "$B3"
+  reviewed ABC-103
+  hand ABC-103 'step: pr' 'status: checking' 'summary: Opened the pull request into the slice below.'
+  agents_are idle idle
+  head=$(on_origin "$API" "$B3")
+  gh_now "$(pr_of "$B1" "$PR1" OPEN)" "$(pr_of "$B2" "$PR2" OPEN "$B1")" \
+    "$(pr_on "$B3" "$(pr_base "$B2" "$(pr_with_checks "$(pr_answer OPEN "$PR3" 600 '' SUCCESS)" "$head" "$passed")")")"
+  commit_in "$W1" fix.txt
+  git -C "$W1" push -q origin "$B1"
+  merges_pass
+  [ "$(on_origin "$API" "$B3")" != "$head" ] || fail "the follow did not carry the change below up to ABC-103: $MERGES_OUT"
+  [ "$(store_q "select step || ' ' || status from handoffs where card = 'ABC-103' order by id desc limit 1")" = 'pr checking' ] ||
+    fail "asked for the merge on the checks of the head the follow replaced: $MERGES_OUT"
+  case $MERGES_OUT in *"ABC-103 in 'demo': a branch of its pull requests moved in this pass"*) ;;
+    *) fail "did not say why it held the question: $MERGES_OUT" ;; esac
+  [ ! -e "$HOME/.config/ocnus/merges/demo/ABC-103.held" ] || fail "left the held question behind"
+  head=$(on_origin "$API" "$B3")
+  gh_now "$(pr_of "$B1" "$PR1" OPEN)" "$(pr_of "$B2" "$PR2" OPEN "$B1")" \
+    "$(pr_on "$B3" "$(pr_base "$B2" "$(pr_with_checks "$(pr_answer OPEN "$PR3" 600 '' SUCCESS)" "$head" "$passed")")")"
+  merges_pass
+  [ "$(store_q "select step || ' ' || status from handoffs where card = 'ABC-103' order by id desc limit 1")" = 'pr needs-human' ] ||
+    fail "did not ask for the merge once the checks on the new head passed: $MERGES_OUT"
+}
+
 # A slice waiting on its checks that the stack pass moves into the default
 # branch, once the slice below has merged, rebased and pushed, is not asked
 # about in that pass, on the checks of the head it replaced, but in a later
