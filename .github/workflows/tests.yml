@@ -24,9 +24,9 @@
 # are.
 #
 # The publish workflow (publish.yml) runs the same shard and tests jobs on
-# each push to main and on each release, and publishes nothing unless they
-# pass. Keep the two the same: test/release.sh fails, line for line, until
-# they are.
+# each push to main, each with an if of its own that runs it on a push alone,
+# and publishes nothing unless they pass. Keep the two the same:
+# test/release.sh fails, line for line but for that if, until they are.
 name: Tests
 
 on:

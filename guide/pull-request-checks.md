@@ -55,7 +55,7 @@ A shard that fails does not stop the others, so one run shows every case that fa
 
 The job `tests` waits for every shard, and passes only when each of them passed.
 It is the check to wait for, and its name stays `tests` however many shards there are, so that a ruleset can require it by that name.
-The publish workflow runs the same two jobs, line for line, on each push to `main` and on each release, and `test/release.sh` fails until the two stay the same.
+The publish workflow runs the same two jobs on each push to `main`, line for line but for an `if` that runs them on a push alone, and `test/release.sh` fails until the two stay the same.
 
 The check is meant to take 10 minutes at most, from its first job's start to the end of `tests`.
 A shard that has not ended after 20 minutes is stopped, and fails.
