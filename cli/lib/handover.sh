@@ -40,7 +40,8 @@
 # for a card in its build phase, its task (handover_build_check): each
 # worktree clean and on the task's branch, at, behind or ahead of origin's
 # branch where origin has it, and no rebase that task restack began and has
-# not pushed.
+# not pushed but one that is settled, with origin's branch where it was when
+# the rebase began, which it pushes once the card's session is put away.
 # Then it puts the card's session away in the foreground, as
 # `task close` does: it waits for the agent's turn to end, ends its Claude
 # Code session with /exit, and closes its tab, the one named after the card
@@ -52,7 +53,9 @@
 # the card over as it is now, or refuses it as it would have before, or when
 # the card is in another phase than the session it put away. A build card's
 # task is checked again too, as the agent may have left a change in it. Then
-# it pushes each worktree's commits that origin lacks, in its default
+# it pushes each settled rebase to its branch, with lease
+# (stack_push_settled, in stack.sh), checks the task again, and pushes each
+# worktree's commits that origin lacks, in its default
 # branch or in the card's branch where origin has it, to
 # refs/ocnus/wip/<branch> on origin, or deletes the wip ref an earlier
 # hand-off left for a worktree with none, writes the attachment as released
@@ -367,29 +370,57 @@ handover_group_said() {
 
 # Whether a rebase of the card's branch that task restack began onto the
 # slice below's branch is not pushed yet, as the stacks table holds it while
-# it is left to settle, and once it is settled until task restack pushes it
-# (stack_hold, in stack.sh). A handover does not carry such a rebase, for
-# now, so it says why in HANDOVER_WHY and succeeds; for a card with none, or
-# no stacks table, it fails.
-#   handover_unpushed <space> <card ID, in upper case>
+# it is left to settle, and once it is settled until it is pushed
+# (stack_hold, in stack.sh), in the task's folder $3. One onto the slice
+# below's branch that is settled, whose branch GitHub had when the rebase
+# began (stack_settled_below), is pushed as the card is handed over
+# (stack_push_settled): its repo goes in HANDOVER_SETTLED, and the commit
+# GitHub had then, its lease, in HANDOVER_LEASES. A handover does not carry
+# any other, as one still under way, one onto the default branch once the
+# slice below has merged, or one onto the card's own branch as GitHub
+# rewrote it in a stack, for now, so it says why in HANDOVER_WHY and
+# succeeds; for a card with none, or no stacks table, it fails.
+#   handover_unpushed <space> <card ID, in upper case> <the task's folder>
+HANDOVER_SETTLED=() HANDOVER_LEASES=()
 handover_unpushed() {
-  local rows='' repos=''
+  local rows='' repos='' sep=$'\x1f' repo='' below='' base='' sha='' at='' onto='' lease='' slice='' wt=''
+  HANDOVER_SETTLED=() HANDOVER_LEASES=()
   rows=$(stack_rows "$1" "$2" 2>/dev/null) || rows=''
-  repos=$(awk -F $'\x1f' '$6 != "" { print $1 }' <<< "$rows" | paste -sd, - | sed 's/,/, /g')
+  while IFS=$sep read -r repo below base sha at onto lease slice; do
+    [ -n "$repo" ] && [ -n "$onto" ] || continue
+    wt=$3/$repo
+    if [ -f "$wt/.git" ] && stack_settled_below "$1" "$wt" "$slice" "$base" "$onto" "$lease"; then
+      HANDOVER_SETTLED+=("$repo") HANDOVER_LEASES+=("$lease")
+    else
+      repos=$repos${repos:+, }$repo
+    fi
+  done <<< "$rows"
   [ -n "$repos" ] || return 1
   HANDOVER_WHY="$2's rebase onto the slice below in $repos, which task restack began, is not pushed yet, and task handover does not carry it, for now: settle it if it is left to settle, then push it with: ocnus task restack $1 $2, and run this again."
 }
 
+# The lease of the settled rebase of the repo $1 that handover_unpushed
+# found, or nothing for a repo with none.
+handover_lease() {
+  local i
+  for ((i = 0; i < ${#HANDOVER_SETTLED[@]}; i++)); do
+    [ "${HANDOVER_SETTLED[$i]}" != "$1" ] || { printf '%s' "${HANDOVER_LEASES[$i]}"; return 0; }
+  done
+}
+
 # Check that a card in its build phase can be carried whole to another
-# machine: it has no rebase that task restack has not pushed
-# (handover_unpushed), it has one task here, a folder that is not a link, and each worktree in it is one
-# git can read, not locked, on the task's branch, the same branch in each,
-# with nothing changed, staged or untracked, and in a repo whose origin can
+# machine: it has one task here, a folder that is not a link, no rebase
+# that task restack has not pushed but one that is settled
+# (handover_unpushed), and each worktree in it is one git can read, not
+# locked, on the task's branch, the same branch in each, with nothing changed, staged or untracked, and in a repo whose origin can
 # be asked for that branch. Where origin has the branch, as once the pr step
 # has pushed it and the card waits on its merge, the worktree's HEAD has to
 # be at origin's commit, behind it or ahead of it, never beside it: the
 # machine that picks the card up starts from origin's branch, and from the
-# commits pushed here on top of it. What it finds goes in HANDOVER_TASK, the
+# commits pushed here on top of it. A settled rebase, which the handover
+# pushes before anything else (stack_push_settled, in stack.sh), sits beside
+# origin's branch, which has to be still at its lease, the commit it was at
+# when the rebase began. What it finds goes in HANDOVER_TASK, the
 # task's folder, HANDOVER_BRANCH, the branch, and one place for each
 # worktree in HANDOVER_WTS, HANDOVER_REPOS and HANDOVER_HEADS, its path, its
 # repo and its commit, in HANDOVER_ON, 1 when origin has its branch, else 0,
@@ -397,7 +428,10 @@ handover_unpushed() {
 # origin, else 0: commits its default branch lacks, or where origin has its
 # branch, commits that branch lacks, and in HANDOVER_WIPS, the commit
 # origin's refs/ocnus/wip/<branch> is at, as an earlier hand-off pushed it
-# (holder_sync, in linear-holder.sh), or nothing. A wip ref at a commit
+# (holder_sync, in linear-holder.sh), or nothing, and each repo with a
+# settled rebase in HANDOVER_SETTLED, its lease in HANDOVER_LEASES, with
+# HANDOVER_ON 1 and HANDOVER_PUSH 0 for its worktree, which is where they
+# are once the rebase is pushed. A wip ref at a commit
 # this branch never had (wip_ours) stops the handover. When the card cannot be
 # handed over, it fails, saying why in HANDOVER_WHY, each problem of each
 # worktree named. Each worktree with changes that are not committed is in
@@ -409,10 +443,10 @@ handover_unpushed() {
 HANDOVER_TASK='' HANDOVER_BRANCH='' HANDOVER_WTS=() HANDOVER_REPOS=() HANDOVER_HEADS=() HANDOVER_ON=() HANDOVER_PUSH=() HANDOVER_WIPS=()
 HANDOVER_DIRTY=() HANDOVER_DIRTY_ONLY=0
 handover_build_check() {
-  local name=$1 dir=$2 card=$3 tdir task f repo record branch head base out onorigin wip problems='' dirt='' said='' n=0
+  local name=$1 dir=$2 card=$3 tdir task f repo record branch head base out onorigin wip lease='' problems='' dirt='' said='' n=0
   HANDOVER_TASK='' HANDOVER_BRANCH='' HANDOVER_WTS=() HANDOVER_REPOS=() HANDOVER_HEADS=() HANDOVER_ON=() HANDOVER_PUSH=() HANDOVER_WIPS=() HANDOVER_WHY=''
   HANDOVER_DIRTY=() HANDOVER_DIRTY_ONLY=0
-  ! handover_unpushed "$name" "$card" || return 1
+  HANDOVER_SETTLED=() HANDOVER_LEASES=()
   task_folders "$dir" "$card" folder
   case ${#TASK_FOLDERS[@]} in
     0) HANDOVER_WHY="$card is in its build phase, but has no task on this machine: there is no folder for it in $dir/tasks, so there is no work here to hand over."
@@ -425,6 +459,7 @@ handover_build_check() {
     HANDOVER_WHY="$card's task, ${tdir#"$dir"/}, is a link to a folder elsewhere, and a handover removes the task once its work is on origin, which it never does through a link."
     return 1
   }
+  ! handover_unpushed "$name" "$card" "$tdir" || return 1
   task=${tdir##*/}
   for f in "$tdir"/* "$tdir"/.[!.]* "$tdir"/..?*; do
     [ -f "$f/.git" ] && [ ! -L "$f" ] || continue
@@ -471,7 +506,7 @@ handover_build_check() {
     fi
     # origin's commit of the branch, where the pr step has pushed it, and of
     # its wip ref, where an earlier hand-off pushed one.
-    onorigin='' wip=''
+    onorigin='' wip='' lease=$(handover_lease "${f##*/}")
     if ! has_origin "$repo"; then
       problems=$problems"  ${f##*/}: ${repo##*/} has no origin to put its work on"$'\n'
     elif ! out=$(git -C "$repo" ls-remote origin "refs/heads/$branch" "refs/ocnus/wip/$branch" 2>&1); then
@@ -479,9 +514,17 @@ handover_build_check() {
     else
       onorigin=$(awk -v ref="refs/heads/$branch" '$2 == ref { print $1; exit }' <<< "$out")
       wip=$(awk -v ref="refs/ocnus/wip/$branch" '$2 == ref { print $1; exit }' <<< "$out")
+      # A settled rebase is pushed with lease on the commit origin's branch
+      # was at when it began, which it has to be at still.
+      if [ -n "$lease" ] && [ "$onorigin" != "$lease" ]; then
+        if [ -z "$onorigin" ]; then
+          problems=$problems"  ${f##*/}: its rebase onto the slice below, which task restack began and which is settled, is to be pushed to the branch $branch, which origin no longer has, though it had it at ${lease:0:12} when the rebase began, so a push would not go where task restack would push it: settle it here with: ocnus task restack $name $card, then run this again"$'\n'
+        else
+          problems=$problems"  ${f##*/}: its rebase onto the slice below, which task restack began and which is settled, cannot be pushed, as origin's branch $branch has moved since the rebase began, from ${lease:0:12} to ${onorigin:0:12}, and a push would lose what was pushed there: settle it here with: ocnus task restack $name $card, then run this again"$'\n'
+        fi
       # Beside origin's branch, or ahead of a commit of it that is not here,
       # its commits and origin's cannot be carried as one line of work.
-      if [ -n "$onorigin" ] && ! git -C "$repo" merge-base --is-ancestor "$onorigin" "$head" 2>/dev/null &&
+      elif [ -z "$lease" ] && [ -n "$onorigin" ] && ! git -C "$repo" merge-base --is-ancestor "$onorigin" "$head" 2>/dev/null &&
           ! git -C "$repo" merge-base --is-ancestor "$head" "$onorigin" 2>/dev/null; then
         problems=$problems"  ${f##*/}: origin's branch $branch has commits it does not have, so its work and origin's do not travel as one: bring them in, with git pull, then run this again"$'\n'
       fi
@@ -492,6 +535,11 @@ handover_build_check() {
       fi
     fi
     HANDOVER_WTS+=("$f") HANDOVER_REPOS+=("$repo") HANDOVER_HEADS+=("$head") HANDOVER_WIPS+=("$wip")
+    # A settled rebase: origin's branch is at its HEAD once it is pushed.
+    if [ -n "$lease" ]; then
+      HANDOVER_ON+=(1) HANDOVER_PUSH+=(0)
+      continue
+    fi
     if [ -n "$onorigin" ]; then
       # The commits origin's branch lacks go to origin: none when its HEAD is
       # there already, as once the pr step has pushed it.
@@ -683,6 +731,8 @@ handover_uncommitted() {
 #            tab as the terminal this runs in, and changes not committed
 #            with no agent running
 # For a card in a stack, why lists each slice's reasons under its ID.
+# Unless it is refused, its words say of each slice with a rebase that task
+# restack left to settle, which is settled, that the handover pushes it.
 # With --json, it prints one object: card, space, result, why (null when
 # ready), the card's latest hand-off's step, status and next, its phase
 # (write-up, research or build), each null when there is none, agent, the
@@ -695,7 +745,7 @@ handover_uncommitted() {
 #   handover_check <space> <the space's folder> <card ID, in upper case> <1 for --json, else 0>
 handover_check() {
   local name=$1 dir=$2 card=$3 json=$4 tool general='' reasons='' waits='' result=ready why='' s part
-  local step='' status='' next='' kind='' agent='' tab='' rank=9 uncommitted='[]' stack='null' n
+  local step='' status='' next='' kind='' agent='' tab='' rank=9 uncommitted='[]' stack='null' n settled=''
   [ "$json" = 0 ] || command -v jq >/dev/null 2>&1 ||
     die "jq is not installed, and task handover --check --json needs it to write its answer. Install it, then run this again."
   machine_name >/dev/null ||
@@ -722,6 +772,8 @@ handover_check() {
     fi
     [ "$CHECK_RANK" -ge "$rank" ] || { rank=$CHECK_RANK agent=$CHECK_AGENT tab=$CHECK_TAB; }
     [ "$json" = 0 ] || uncommitted=$(jq -c --argjson more "$CHECK_UNCOMMITTED" '. + $more' <<< "$uncommitted")
+    [ -z "$CHECK_SETTLED" ] ||
+      settled=$settled${settled:+$'\n'}"$s's rebase onto the slice below in $CHECK_SETTLED, which task restack left to settle and which is settled, is pushed to its branch on origin, with lease, as $(if [ "$n" = 1 ]; then printf 'it'; else printf 'the stack'; fi) is handed over"
     if [ "$n" = 1 ]; then
       reasons=$CHECK_REASONS waits=$CHECK_WAITS
     elif [ -n "$CHECK_REASONS$CHECK_WAITS" ]; then
@@ -764,6 +816,7 @@ handover_check() {
   [ -z "$kind" ] || say "  phase     $kind"
   [ -z "$agent" ] || say "  agent     $agent${tab:+, in its tab $tab}"
   [ "$n" = 1 ] || say "  stack     $(handover_group_said)"
+  [ "$result" = refused ] || [ -z "$settled" ] || printf '%s\n' "$settled" | sed 's/^/  rebase    /'
 }
 
 # What handover_check finds of one card, the card or a slice of its stack:
@@ -779,16 +832,18 @@ handover_check() {
 # in CHECK_KIND, each empty when there is none; the most urgent of what its
 # terminals are doing in CHECK_AGENT, with its rank in CHECK_RANK, 0 for
 # blocked to 7 for not running, or 8 and nothing when it was not looked
-# for, and the tab in CHECK_TAB; and with 1 for --json, each worktree with
-# changes not committed in CHECK_UNCOMMITTED.
+# for, and the tab in CHECK_TAB; the repos with a rebase that task restack
+# left to settle, which is settled, and which the handover pushes first, in
+# CHECK_SETTLED, as "api, web", or nothing; and with 1 for --json, each
+# worktree with changes not committed in CHECK_UNCOMMITTED.
 #   handover_check_one <space> <the space's folder> <card ID, in upper case> <1 for --json, else 0>
 CHECK_REASONS='' CHECK_WAITS='' CHECK_STEP='' CHECK_STATUS='' CHECK_NEXT='' CHECK_KIND='' CHECK_AGENT='' CHECK_TAB=''
-CHECK_RANK=8 CHECK_UNCOMMITTED='[]'
+CHECK_RANK=8 CHECK_UNCOMMITTED='[]' CHECK_SETTLED=''
 handover_check_one() {
   local name=$1 dir=$2 card=$3 json=$4 low kind='' seen='' phase='' i=0 t='' at='' r=0 dirty='' running=0 f files
   local reasons='' waits='' approved=0 kept=''
   CHECK_REASONS='' CHECK_WAITS='' CHECK_STEP='' CHECK_STATUS='' CHECK_NEXT='' CHECK_KIND='' CHECK_AGENT='' CHECK_TAB=''
-  CHECK_RANK=8 CHECK_UNCOMMITTED='[]'
+  CHECK_RANK=8 CHECK_UNCOMMITTED='[]' CHECK_SETTLED=''
   low=$(printf '%s' "$card" | tr '[:upper:]' '[:lower:]')
   if ! have_sqlite; then
     reasons=$reasons"$SQLITE is not installed, so $card has no hand-offs on this machine to hand over."$'\n'
@@ -803,6 +858,10 @@ handover_check_one() {
     # the agent's to settle while it runs.
     if [ "$kind" = build ] && ! handover_build_check "$name" "$dir" "$card"; then
       if [ "$HANDOVER_DIRTY_ONLY" = 1 ]; then dirty=$HANDOVER_WHY; else reasons=$reasons$HANDOVER_WHY$'\n'; fi
+    fi
+    # A settled rebase, which the handover pushes first.
+    if [ "$kind" = build ] && [ "${#HANDOVER_SETTLED[@]}" -gt 0 ]; then
+      CHECK_SETTLED=$(printf '%s\n' "${HANDOVER_SETTLED[@]}" | paste -sd, - | sed 's/,/, /g')
     fi
     if [ "$json" = 1 ]; then
       for f in ${HANDOVER_DIRTY[@]+"${HANDOVER_DIRTY[@]}"}; do
@@ -1206,6 +1265,7 @@ task_handover() {
   local parent='' read='' unstarted='[]'
   local put='' put_s='' put_b='' written='' stackrec='' members='' summary='' rc=0
   local kinds=() dirties=() olds=() unreads=() steps=() statuses=() nexts=() overs=() reposs=() branches=() logs=() ats=()
+  local settles=() stasks=() r=''
   local told='' tmsgs=() tphases=() ttolds=() twaits=() tquiets=() tsents=() tbefores=()
   for a in "$@"; do
     case $a in
@@ -1412,6 +1472,10 @@ task_handover() {
           die "$HANDOVER_WHY"$'\n'"$(handover_its "$s" Its) agent was told to commit and to end its turn, and its turn has ended with the task as said: $put, as said above, but nothing was pushed or written in Linear, and $who stays on this machine. Commit or remove what is named, then run this again."
         die "$HANDOVER_WHY"$'\n'"It changed while $(handover_its "$s") agent's turn ended: $put, as said above, but nothing was pushed or written in Linear, and $who stays on this machine."
       fi
+      settles[$k]='' stasks[$k]=''
+      if [ "${kinds[$k]}" = build ] && [ "${#HANDOVER_SETTLED[@]}" -gt 0 ]; then
+        settles[$k]=$(printf '%s\n' "${HANDOVER_SETTLED[@]}") stasks[$k]=$HANDOVER_TASK
+      fi
       # Another machine may have taken it while the turn ended.
       holder_check "$name" "$s" ||
         die "$HOLDER_WHY It was taken while $(handover_its "$s") agent's turn ended: $put, as said above, but nothing was pushed or written in Linear."
@@ -1434,6 +1498,21 @@ task_handover() {
     unstarted=$HOLDER_SUBS
   fi
 
+  # A rebase that task restack left to settle, and that is settled, goes to
+  # its branch on origin first, with lease, as task restack pushes it, so
+  # that the slice travels at its rebased commits, which origin's branch has
+  # then: its task is checked again below, as at origin's commit.
+  for ((k = 0; k < g; k++)); do
+    [ -n "${settles[$k]:-}" ] || continue
+    s=${HANDOVER_GROUP[$k]}
+    while IFS= read -r r; do
+      [ -n "$r" ] || continue
+      stack_push_settled "$name" "$s" "$r" "${stasks[$k]}/$r" ||
+        die "$STACK_WHY"$'\n'"So $who was not handed over: $put, as said above, but nothing was written in Linear, and $who stays on this machine. Settle $s here with: ocnus task restack $name $s, then run this again."
+      say "  $r: pushed $(handover_its "$s") rebase onto the slice below, which task restack left to settle and which is settled, to its branch on origin, with lease"
+    done <<< "${settles[$k]}"
+  done
+
   # A build card's commits go to origin, under refs/ocnus/wip/<branch>,
   # never under the branch's own name, which the pr step pushes. Each repo of
   # the task goes in the attachment, with the commit pushed, or none, and
@@ -1441,12 +1520,12 @@ task_handover() {
   # merge, which the pickup starts from, with the worktree's commit, which
   # the pickup fetches by its hash should GitHub delete the branch. In a
   # stack, each slice's task is read again for it, as the checks above read
-  # the slices in turn.
+  # the slices in turn, and so is a card's whose settled rebase was pushed.
   for ((k = 0; k < g; k++)); do
     s=${HANDOVER_GROUP[$k]} repos='[]' branch=''
     if [ "${kinds[$k]}" = build ]; then
-      [ "$g" = 1 ] || handover_build_check "$name" "$dir" "$s" ||
-        die "$HANDOVER_WHY"$'\n'"It changed while the stack was handed over: $put, as said above, but nothing was written in Linear, and $who stays on this machine."
+      { [ "$g" = 1 ] && [ -z "${settles[$k]:-}" ]; } || handover_build_check "$name" "$dir" "$s" ||
+        die "$HANDOVER_WHY"$'\n'"It changed while $who was handed over: $put, as said above, but nothing was written in Linear, and $who stays on this machine."
       branch=$HANDOVER_BRANCH
       for ((i = 0; i < ${#HANDOVER_WTS[@]}; i++)); do
         f=${HANDOVER_WTS[$i]} on=false
