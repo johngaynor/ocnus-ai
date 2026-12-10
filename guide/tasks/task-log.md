@@ -76,7 +76,7 @@ With `--json` it prints one line, `{"spaces": [...]}`: each space's part is what
 
 With `--json`, each card also has what the card list shows of it, among them `close`, whether its row in Agents has Close, and `closing`, whether a close waits for the card in herdr-core (see [The card list](../../herdr/guide/mods/card-list.md#the-card-list) and [Hand-offs: stuck and stopped agents](../../herdr/guide/hand-offs/stuck-agents.md)).
 Among them too is its `below`, the card it is built on, which is the slice below a stacked slice (see [Tasks: stacking slices](stacking-slices.md)) and `null` for any other card, so that the card list can draw it under that card.
-And among them is its `waits`, the slice below whose pull request the card's pr step waits on, as below, and `null` for any other card, so that the card list can name it on the card's row.
+And among them is its `waits`, the pull requests the card's pr step waits on, named as below, as `ABC-101's pull request`, and `null` for any other card, so that the card list can name them on the card's row.
 And among them is its `parked`, `true` while the card waits on you with no agent running and a session ocnus can continue, as [`task resume`](task-resume.md) continues one, so that the card list keeps its row in Agents, and a click on it resumes the card.
 A parked card is not running, and shows as waiting on you, with the word of its question, Asking, Approve? or Merge?, never as an agent not running, but for its pull requests, as below.
 And among them is its `outdated`, `true` while its agent is out of date, as below, so that the card list can say so on its row.
@@ -87,6 +87,12 @@ When a program in the card's tab reports no status, so that ocnus cannot tell wh
 That shows in place of where the card stands, and as the last line of the card's own log.
 It is read from herdr-core each time and never stored, so it shows with the Herdr app closed too.
 See [herdr/guide/hand-offs/stuck-agents.md](../../herdr/guide/hand-offs/stuck-agents.md).
+
+It also says when a card's agent has ended its turn to wait on subagents it runs in the background, such as the review step's defect pass, with their types and how long they have run, as `running ocnus-defects  for 3m 05s`.
+Such a card is not stuck: it only waits, and its `--json` agent has the state `delegating`.
+The card list shows it as Delegating, with that label under its title.
+Once the first of them has run for 30 minutes, the card is stuck instead, as `subagent running for over 30 minutes: ocnus-defects  for 31m 05s`, its `--json` agent has the state `overdue`, and the card list shows it as Stuck.
+See [Tasks: the subagent hooks](subagents.md).
 
 It also marks a card whose agent is out of date: an agent in its tab, working, waiting on you, idle, done or with an error, whose session started before its phase's profile last changed, as after an `ocnus update` that changed what the profile gives an agent.
 Such an agent keeps the tools its profile gave it as it started, so it may not be able to do what its skills say now.
@@ -105,7 +111,10 @@ Nor is a card that `task restart` would refuse, since the mark names it: one tha
 A card that ocnus's watch asked you about, because a canceled card holds it (see [Tasks: the chain](the-chain.md)), has no agent: its question shows in place of where it stands, as `waiting on the human:` and the question, in the list, in the card's own log and in the Steps and Cards panels, until the card starts or you answer it.
 
 A stacked slice whose pr step waits for the pull request of the slice below to open, `pr` `waiting` (see [Tasks: stacking slices](stacking-slices.md)), waits on that slice, not on you.
-Its row reads `pr  waiting`, and while the card still waits, the line under it says how long it has waited, naming the slice below as the card's stack does: `waiting on ABC-101's pull request for 12m 20s`.
+Its row reads `pr  waiting`, and while the card still waits, the line under it says how long it has waited, naming the slice each repo sits on as the card's stack does: `waiting on ABC-101's pull request for 12m 20s`.
+Where its repos sit on different slices, each a repo's nearest slice down that changed it, it names each repo's in the order of their names, as `waiting on ABC-102's pull request in api and ABC-101's in web for 12m 20s`.
+A repo on its default branch, or on a slice whose merge is recorded, is not named, and repos that all sit on one slice name it once, with no repo.
+With no repo left, as once the slices below have merged and its repos have moved to the default branch, it names the slice below, so that a wait that has ended keeps the name it had.
 In `--json` that line is `waiting_below`, of the card, of its row and of its line in the list, and `waiting` stays `null`, since `waiting` is only ever a wait on you, which the Steps panel draws in the colour of a card that needs you.
 The list says where the card stands the same way, `waiting on ABC-101's pull request`, and never shows it as stuck or as an agent not running, whether its tab is open or the wait has parked it.
 The row after the wait, once ocnus's watch has resumed the card, is timed as that wait, `waited 30m 00s for ABC-101's pull request`, never as a wait on you or as a time that includes one, and in `--json` its `kind` is `below`.
@@ -116,6 +125,7 @@ While a card's pull requests wait on you to merge them, `task log` also says whe
 When one is closed without merging, or in conflict with its default branch, and the card has no agent running to wake, since its tab is closed or its shell is back in the foreground, it names the pull request and says so: `acme/api#7 in conflict, no agent running`.
 A parked card says so too, until ocnus's watch has resumed it with what it saw.
 When nothing can watch them, because herdr-core is not running, Herdr's `hc` is not installed, ocnus's watch is not running, or `gh` cannot ask GitHub, such as when it is signed out, it says `nothing watching its pull requests:` and why.
+When one is behind its default branch and the forge refused to bring it up to date, GitHub its update or GitLab its rebase, it names the pull request and says so, with the forge's words, whatever the agent is doing: `acme/api#7 behind its default branch, not brought up to date: Resource not accessible by integration`.
 That shows in the list, in the card's own log and in the Steps and Cards panels, which draw what `task log` says.
 While ocnus's watch (see [Tasks: ocnus's watch on the merges](merge-watch.md)) is watching and no pull request is closed or in conflict, the card shows as waiting on you, as before.
 

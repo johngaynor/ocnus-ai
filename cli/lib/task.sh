@@ -77,13 +77,16 @@ PROFILE_MCP=$REPO/agents/linear-mcp.json
 # asks.sh), which lets the human see a prompt with `task asks` and answer it
 # with `task answer`, and, on a machine with perl, the rules hook
 # (rule_hooks, in rules.sh), which denies merging, turning on auto-merge and
-# reading ocnus's env file, and the turn hooks (turn_hooks, in turns.sh),
-# which tell `task close` when the agent's turn has ended. While recording is
-# on, it has the hooks that mark the time of the agent of that card's phase
-# too (host_hooks, in host.sh), the permission, rules and turn hooks beside
-# theirs; when they cannot be given, the agent starts without them. They are
-# put together with jq, which those hooks need anyway; the rest needs no jq,
-# so an agent starts on a machine that has none (hooks_join).
+# reading ocnus's env file, the turn hooks (turn_hooks, in turns.sh), which
+# tell `task close` when the agent's turn has ended, and the subagent hooks
+# (subagent_hooks, in subagents.sh), which tell `task log` when the agent
+# has ended its turn to wait on a subagent it runs in the background. While
+# recording is on, it has the hooks that mark the time of the agent of that
+# card's phase too (host_hooks, in host.sh), the permission, rules, turn and
+# subagent hooks beside theirs; when they cannot be given, the agent starts
+# without them. They are put together with jq, which those hooks need
+# anyway; the rest needs no jq, so an agent starts on a machine that has
+# none (hooks_join).
 #
 # The object also puts the session on the account billing names, and gives it
 # the statusLine that goes with it (account_args, below). The profile's model
@@ -92,7 +95,7 @@ PROFILE_MCP=$REPO/agents/linear-mcp.json
 #   $3 the space     $4 the card   $5 the phase, write-up or build
 PROFILE_ARGS=() AGENT_ENV=()
 profile_args() {
-  local profile=$1 settings=$2 hooks ask rule turn more both
+  local profile=$1 settings=$2 hooks ask rule turn sub more both
   PROFILE_ARGS=() AGENT_ENV=()
   [ "${HARNESS##*/}" = claude ] || return 0
   [ -f "$AGENTS_HOME/$profile.md" ] ||
@@ -105,26 +108,28 @@ profile_args() {
   ask=$(ask_hooks "$3" "$4") || ask=''
   rule=$(rule_hooks) || rule=''
   turn=$(turn_hooks "$3" "$4" "$5") || turn=''
+  sub=$(subagent_hooks "$3" "$4" "$5") || sub=''
   hooks=$(host_hooks "$3" "$4" "$5") || hooks=''
   # Each event's hooks go after the ones the recording gives it, in the
-  # order ask, rule and turn give them.
+  # order ask, rule, turn and sub give them.
   if [ -n "$hooks" ] && both=$(jq -c --argjson ask "${ask:-null}" --argjson rule "${rule:-null}" \
-      --argjson turn "${turn:-null}" --argjson more "$more" '
-      reduce ($ask, $rule, $turn | select(. != null) | .hooks | to_entries[]) as $e (.; .hooks[$e.key] += $e.value)
+      --argjson turn "${turn:-null}" --argjson sub "${sub:-null}" --argjson more "$more" '
+      reduce ($ask, $rule, $turn, $sub | select(. != null) | .hooks | to_entries[]) as $e (.; .hooks[$e.key] += $e.value)
       + $more' <<< "$hooks" 2>/dev/null) && [ -n "$both" ]; then
     hooks=$both
   else
-    hooks=$(hooks_join "$ask" "$rule" "$turn")
+    hooks=$(hooks_join "$ask" "$rule" "$turn" "$sub")
     if [ -n "$hooks" ]; then hooks="{\"hooks\":{$hooks},${more#\{}"; else hooks=$more; fi
   fi
   PROFILE_ARGS+=("--settings=$hooks")
 }
 
 # Join the hooks of the objects given, each one line, {"hooks":{...}}, as
-# ask_hooks, rule_hooks and turn_hooks print them, without jq, into what goes
-# inside one hooks object: each event once, in the order the objects first
-# give it, with the groups each object gives it one after another, as the
-# rules hook's and the turn hooks' PreToolUse. An empty one gives nothing.
+# ask_hooks, rule_hooks, turn_hooks and subagent_hooks print them, without
+# jq, into what goes inside one hooks object: each event once, in the order
+# the objects first give it, with the groups each object gives it one after
+# another, as the rules hook's and the turn hooks' PreToolUse. An empty one
+# gives nothing.
 # It finds where an event's list of groups ends by the `],"` after it, which
 # no string in such an object holds, since json_str puts a \ before each "
 # in one, and no group either, since each group ends with its list of hooks,
@@ -943,18 +948,39 @@ task_bases() {
 
 # What the current `task start` is in the middle of making, so that it can be
 # removed if the run fails or is interrupted. Empty when nothing is half-made.
+# A run that makes several tasks, as task pickup makes one for each slice of
+# a stack, keeps each task made before the current one in UNDO_DONE, a line
+# each: its folder, its branch and its repos, separated by the unit
+# separator.
 UNDO_DIR='' UNDO_BRANCH=''
 MADE=()   # the repos a worktree has been started in
+UNDO_DONE=()
 
-# Remove a half-made task. The task folder and the branch did not exist before
-# the run (task_start and task_new check both), so this never removes
-# someone's work. A researched card's research task has no branch to
-# delete.
+# Remove a half-made task, and each task made before it in the same run
+# (UNDO_DONE). The task folder and the branch did not exist before the run
+# (task_start and task_new check both, as task_pickup does for each), so
+# this never removes someone's work. A researched card's research task has
+# no branch to delete.
 task_undo() {
-  local tdir=$UNDO_DIR branch=$UNDO_BRANCH repo
+  local tdir=$UNDO_DIR branch=$UNDO_BRANCH done line parts
   [ -n "$tdir" ] || return 0
   UNDO_DIR=''
-  for repo in ${MADE[@]+"${MADE[@]}"}; do
+  task_unmake "$tdir" "$branch" ${MADE[@]+"${MADE[@]}"}
+  for line in ${UNDO_DONE[@]+"${UNDO_DONE[@]}"}; do
+    parts=()
+    while IFS= read -r -d $'\x1f' done; do parts+=("$done"); done <<< "$line"$'\x1f'
+    task_unmake ${parts[@]+"${parts[@]}"}
+  done
+  UNDO_DONE=()
+}
+
+# Remove one task task_make made: each repo's worktree in it, and the branch
+# in each, then the folder.
+#   task_unmake <the task's folder> <branch, or ''> <repo>...
+task_unmake() {
+  local tdir=$1 branch=$2 repo
+  shift 2
+  for repo in "$@"; do
     git -C "$repo" worktree remove --force "$tdir/${repo##*/}" >/dev/null 2>&1 || true
     [ -z "$branch" ] || git -C "$repo" branch -q -D "$branch" >/dev/null 2>&1 || true
   done
@@ -971,11 +997,18 @@ task_undo() {
 # worktree is on the branch given, new from that ref, or with none, detached
 # at it, as a researched card's research task is. From here until the caller turns it
 # off, with UNDO_DIR='' and `trap - EXIT INT TERM`, any failure or
-# interruption removes what was made (task_undo).
+# interruption removes what was made (task_undo). Called again before then,
+# as task pickup does for each slice of a stack, it keeps the task made
+# before in UNDO_DONE, so that the undo removes that one too.
 #   task_make <the task's folder> <branch, or ''> <repo>...
 task_make() {
-  local tdir=$1 branch=$2 repo base i=0
+  local tdir=$1 branch=$2 repo base i=0 line
   shift 2
+  if [ -n "$UNDO_DIR" ]; then
+    line="$UNDO_DIR"$'\x1f'"$UNDO_BRANCH"
+    for repo in ${MADE[@]+"${MADE[@]}"}; do line="$line"$'\x1f'"$repo"; done
+    UNDO_DONE+=("$line")
+  fi
   MADE=() UNDO_DIR=$tdir UNDO_BRANCH=$branch
   trap task_undo EXIT
   trap 'exit 130' INT
@@ -1290,15 +1323,16 @@ task_start() {
   fi
   [ ! -e "$tdir" ] || die "task '$task' already exists at $tdir"
   task_bases "$branch" "${repos[@]}"
-  # A slice stacked on the slice below starts from the slice below's branch,
-  # as its task's worktree has it, in each repo that has one, in place of the
-  # default branch task_bases found; but only where the slice below has
-  # commits of its own in the repo (stack_below_changed, in stack.sh). In a
-  # repo the slice below has not changed, though a slice further down may
-  # have, the slice below opens no pull request, so GitHub never gets its
-  # branch there: the repo starts from the default branch, and is stacked
-  # once the slice below changes it (stack_adopt).
-  local below_dir='' below_wt below_branch base stack_bases=() stack_shas=() on=() off=() verb=starts
+  # A slice stacked on the slice below starts each repo from the branch of
+  # the nearest slice down that has commits of its own in it, as its task's
+  # worktree has it, in place of the default branch task_bases found: the
+  # slice below's, or one further down's where the slice below has not
+  # changed the repo (stack_base_for, in stack.sh). Each such slice opens a
+  # pull request from its branch there, so GitHub gets the branch. A repo no
+  # slice below has changed starts from the default branch, and is stacked
+  # once one changes it (stack_adopt).
+  local below_dir='' below_wt below_branch base found slice stack_bases=() stack_shas=() stack_slices=()
+  local froms=() from part parts=() said='' k
   if [ -n "$STACK_BELOW" ]; then
     below_dir=$(task_folder "$dir" "$STACK_BELOW" 2>/dev/null) || below_dir=''
   fi
@@ -1310,30 +1344,60 @@ task_start() {
       below_branch=$(git -C "$below_wt" symbolic-ref -q --short HEAD 2>/dev/null) && resolves "$repo" "refs/heads/$below_branch" ||
         die "$STACK_BELOW's worktree of ${repo##*/}, $below_wt, is not on a branch, as while a rebase or a merge is under way there, so $card cannot start on it. Run this again once it is."
     fi
-    if [ -n "$below_dir" ] && [ -f "$below_wt/.git" ] && stack_below_changed "$name" "$dir" "$STACK_BELOW" "${repo##*/}"; then
-      base=$below_branch
+    found=''
+    if [ -n "$STACK_BELOW" ] && found=$(stack_base_for "$name" "$dir" "$STACK_BELOW" "${repo##*/}") &&
+      resolves "$repo" "refs/heads/${found#* }"; then
+      slice=${found%% *} base=${found#* }
       TASK_BASES[$i]=$base
-      stack_bases+=("$below_branch")
-      on+=("${repo##*/}")
+      stack_bases+=("$base")
+      stack_slices+=("$slice")
     else
+      slice=''
       stack_bases+=("${base#origin/}")
-      off+=("${repo##*/}")
+      stack_slices+=('')
     fi
     stack_shas+=("$(git -C "$repo" rev-parse "$base^{commit}")")
+    # Where the repos start, an item for each place: the slice, or nothing
+    # for the default branch, a tab, then its repos, in the order they come.
+    k=0
+    while [ "$k" -lt "${#froms[@]}" ] && [ "${froms[k]%%$'\t'*}" != "$slice" ]; do k=$((k + 1)); done
+    if [ "$k" = "${#froms[@]}" ]; then froms+=("$slice"$'\t'"${repo##*/}"); else froms[k]="${froms[k]} ${repo##*/}"; fi
     i=$((i + 1))
   done
   sync_links "$dir"
 
   say "Making task '$task' for $card on branch $branch, in $tdir"
   if [ -n "$STACK_BELOW" ]; then
-    if [ "${#off[@]}" = 0 ]; then
-      say "  stacked   on $STACK_BELOW, which has passed its review step: each repo's branch starts from $STACK_BELOW's branch"
-    elif [ "${#on[@]}" = 0 ]; then
-      say "  stacked   on $STACK_BELOW, which has passed its review step, in no repo yet: each repo's branch starts from the default branch, as $STACK_BELOW has no work of its own there"
+    # Where each repo starts: one slice's branch, or the default branch, for
+    # every repo, or else each slice's repos, in the order they came, then
+    # the default branch's.
+    if [ "${#froms[@]}" = 1 ] && [ -n "${froms[0]%%$'\t'*}" ]; then
+      said=": each repo's branch starts from ${froms[0]%%$'\t'*}'s branch"
+    elif [ "${#froms[@]}" = 1 ]; then
+      said=", in no repo yet: each repo's branch starts from the default branch, as no slice below has work of its own there"
     else
-      [ "${#on[@]}" = 1 ] || verb=start
-      say "  stacked   on $STACK_BELOW, which has passed its review step: $(and_list "${on[@]}") $verb from $STACK_BELOW's branch, and $(and_list "${off[@]}") from the default branch, as $STACK_BELOW has no work of its own there"
+      parts=()
+      for from in "${froms[@]}"; do
+        [ -n "${from%%$'\t'*}" ] || continue
+        part=$(and_list ${from#*$'\t'})
+        if [ "${#parts[@]}" = 0 ]; then
+          case ${from#*$'\t'} in *' '*) part="$part start" ;; *) part="$part starts" ;; esac
+        fi
+        parts+=("$part from ${from%%$'\t'*}'s branch")
+      done
+      for from in "${froms[@]}"; do
+        [ -z "${from%%$'\t'*}" ] || continue
+        parts+=("$(and_list ${from#*$'\t'}) from the default branch, as no slice below has work of its own there")
+      done
+      said=''
+      for k in "${!parts[@]}"; do
+        if [ "$k" = 0 ]; then said=": ${parts[k]}"
+        elif [ "$k" = $((${#parts[@]} - 1)) ]; then said="$said, and ${parts[k]}"
+        else said="$said, ${parts[k]}"
+        fi
+      done
     fi
+    say "  stacked   on $STACK_BELOW, which has passed its review step$said"
   fi
   START_NOTES=()
   for note in ${BRANCH_NOTES[@]+"${BRANCH_NOTES[@]}"}; do start_note "$note"; done
@@ -1348,7 +1412,7 @@ task_start() {
   if [ -n "$STACK_BELOW" ]; then
     i=0
     for repo in "${repos[@]}"; do
-      stack_record "$name" "$card" "$STACK_BELOW" "${repo##*/}" "${stack_bases[$i]}" "${stack_shas[$i]}" || {
+      stack_record "$name" "$card" "$STACK_BELOW" "${repo##*/}" "${stack_bases[$i]}" "${stack_shas[$i]}" "${stack_slices[$i]}" || {
         start_note "the stack on $STACK_BELOW could not be recorded, so ocnus task stack does not show it, and ocnus task restack cannot bring it up to date"
         break
       }
@@ -1403,9 +1467,10 @@ task_start() {
   for note in ${START_NOTES[@]+"${START_NOTES[@]}"}; do notes=${notes:+$notes; }$note; done
   record_start "$name" "$card" start "$notes"
   # The slice below is in a stack of slices now too, so its attachment in
-  # Linear says so, as at a hand-off of its own, though its last one came
-  # before: another machine's take refuses it then (holder_sync, in
-  # linear-holder.sh). It never fails the start.
+  # Linear carries the stack's record, as at a hand-off of its own, though
+  # its last one came before: a take of either slice on another machine
+  # then takes both (holder_sync, in linear-holder.sh, and task_pickup, in
+  # handover.sh). It never fails the start.
   [ -z "$STACK_BELOW" ] || holder_sync "$name" "$STACK_BELOW" >&2
   # The build phase has started, so the write-up sessions found above are put
   # away. This comes last, so that a task start that stops leaves them open.
@@ -1672,11 +1737,12 @@ cmd_task() {
     events) shift; task_events "$@" ;;
     stack) shift; task_stack "$@" ;;
     restack) shift; task_restack "$@" ;;
+    take) shift; task_take "$@" ;;
     resume) shift; task_resume "$@" ;;
     restart) shift; task_restart "$@" ;;
     shells) shift; task_shells "$@" ;;
     handover) shift; task_handover "$@" ;;
     pickup) shift; task_pickup "$@" ;;
-    *) die "usage: ocnus task ls <space> [--json | --by-machine], or: ocnus task ls --all [--json | --by-machine], or: ocnus task new <space> <card> [--quick | --research] [--no-focus], or: ocnus task start <space> <card> $START_ARGS, or: ocnus task ready <space>, or: ocnus task build <space> <card> [--continue <message>], or: ocnus task close <space> <card> [--write-up] [--detach], or: ocnus task close <space> <card> --task, or: ocnus task close <space> <card> [--write-up] --asked <question>, or: ocnus task resume <space> <card> [--no-focus] [--] [<message>], or: ocnus task restart <space> <card>, or: ocnus task shells <space> <card> [--json], or: ocnus task shells <space> <card> --end <pid>, or: ocnus task handover <space> <card> [--tell-agent], or: ocnus task handover <space> <card> --check [--json], or: ocnus task handover <space> --check [--json], or: ocnus task handover --all --check [--json], or: ocnus task pickup <space> <card> [--take] [--no-focus], or: ocnus task finish <space> <card>, or: ocnus task merges [--once | --wake], or: ocnus task handoff <space> <card>, or: ocnus task log <space> [<card>] [--json], or: ocnus task log --all [--json], or: ocnus task report <space> [<period>] [--json], or: ocnus task report --all [<period>] [--json], or: ocnus task digest <space> [<day>] [--json], or: ocnus task digest --all [<day>] [--json], or: ocnus task findings <space> <repo>, or: ocnus task miss <space> <card> --at <repo>/<path>:<line> (--fix <card> | --revert <commit>), or: ocnus task replay <space> [<card>] [--json], or: ocnus task replay --all [<card>] [--json], or: ocnus task flags <space> [--json], or: ocnus task swept <space> <through>, or: ocnus task asks <space> [--json], or: ocnus task asks --all [--json], or: ocnus task answer <space> <card> <question> <answer>, or: ocnus task brief <space> <card> [--json] [--refresh], or: ocnus task events <space> <card> [--step <step>] [--json], or: ocnus task stack <space> <card> [--json], or: ocnus task restack <space> <card> [--onto-default] (see: ocnus help)" ;;
+    *) die "usage: ocnus task ls <space> [--json | --by-machine], or: ocnus task ls --all [--json | --by-machine], or: ocnus task new <space> <card> [--quick | --research] [--no-focus], or: ocnus task start <space> <card> $START_ARGS, or: ocnus task ready <space>, or: ocnus task build <space> <card> [--continue <message>], or: ocnus task close <space> <card> [--write-up] [--detach], or: ocnus task close <space> <card> --task, or: ocnus task close <space> <card> [--write-up] --asked <question>, or: ocnus task resume <space> <card> [--no-focus] [--] [<message>], or: ocnus task restart <space> <card>, or: ocnus task shells <space> <card> [--json], or: ocnus task shells <space> <card> --end <pid>, or: ocnus task handover <space> <card> [--tell-agent], or: ocnus task handover <space> <card> --check [--json], or: ocnus task handover <space> --check [--json], or: ocnus task handover --all --check [--json], or: ocnus task pickup <space> <card> [--take] [--no-focus], or: ocnus task finish <space> <card>, or: ocnus task merges [--once | --wake], or: ocnus task handoff <space> <card>, or: ocnus task log <space> [<card>] [--json], or: ocnus task log --all [--json], or: ocnus task report <space> [<period>] [--json], or: ocnus task report --all [<period>] [--json], or: ocnus task digest <space> [<day>] [--json], or: ocnus task digest --all [<day>] [--json], or: ocnus task findings <space> <repo>, or: ocnus task miss <space> <card> --at <repo>/<path>:<line> (--fix <card> | --revert <commit>), or: ocnus task replay <space> [<card>] [--json], or: ocnus task replay --all [<card>] [--json], or: ocnus task flags <space> [--json], or: ocnus task swept <space> <through>, or: ocnus task asks <space> [--json], or: ocnus task asks --all [--json], or: ocnus task answer <space> <card> <question> <answer>, or: ocnus task brief <space> <card> [--json] [--refresh], or: ocnus task events <space> <card> [--step <step>] [--json], or: ocnus task stack <space> <card> [--json], or: ocnus task restack <space> <card> [--onto-default], or: ocnus task take <space> <card> (see: ocnus help)" ;;
   esac
 }

@@ -7,14 +7,20 @@
 // A machine holds a card while `ocnus task ls --json` gives the card a
 // holder that has not released it. The view has a head row for each machine
 // that holds a card, this machine's first, then the others by name, each
-// followed by the cards it holds, and then the line No machine, followed by
-// the rest: the cards a machine has released, and those no machine holds.
-// The cards under a head, and under the line, come by ID, the highest number
-// first, as Linear's cards with no parent do.
+// with its count of the cards it holds and followed by them, and then the
+// row No machine, with its count of the rest and followed by them: the cards
+// a machine has released, and those no machine holds. No machine shows
+// whenever any card is listed, with a count of 0 and no card under it when a
+// machine holds every one, so that an empty No machine can be told from a
+// view that has not read it. The cards under a head, and under No machine,
+// come by ID, the highest number first, as Linear's cards with no parent do.
+// The Machines side of the toggle shows how many machines hold a card, as
+// many as the view has heads, without No machine, which is not a machine.
 //
 // On the Dashboard, the cards are every space's, each with its space, so
 // that a machine's cards from every space come together under its head. Two
 // cards of one ID, in two spaces, come in the order of their spaces' names.
+// A machine that holds cards in two spaces has one head, and counts once.
 
 // A card ID's team key and number.
 function idParts(id) {
@@ -41,16 +47,31 @@ export function holderOf(k) {
   return h && typeof h.machine === "string" && h.machine !== "" && h.released !== true ? h.machine : null;
 }
 
+// How many machines hold one of the open cards `cards`, as `task ls` lists
+// them: as many as machineRows() gives heads for, each machine once,
+// whatever space its cards are in, and 0 when no machine holds one. The
+// cards given are left as they are.
+export function machineCount(cards) {
+  const list = (Array.isArray(cards) ? cards : []).filter((k) => typeof k?.id === "string");
+  return new Set(list.map(holderOf).filter((m) => m !== null)).size;
+}
+
 // Machines' rows, from the open cards `cards`, as `task ls` lists them, each
 // with its space on the Dashboard, and `me`, this machine's name, as `task
 // ls` gives it, or null. `row` makes a card's row, as main.js draws it.
 //   - A head row for each machine that holds a card: { head, machine, title,
-//     word, holds }, with the machine's name as its title, so that a search
+//     word, count }, with the machine's name as its title, so that a search
 //     for it finds its cards, "this machine" as its word for this machine's,
-//     and how many cards it holds, as "2 cards".
+//     and how many cards it holds as its count, a number, which main.js
+//     draws after the name, as `mac-a (2)`. The count is not in the title,
+//     which the search reads, so that a search for 2 finds no machine by it.
 //   - Under it, the row of each card it holds.
-//   - Then, when any card is left, { loose, text } with No machine, and the
-//     row of each card left.
+//   - Then, when any card is listed, { loose, title, count } with No machine
+//     as its title and how many cards no machine holds as its count, 0 when
+//     a machine holds every one, and the row of each such card. With no card
+//     listed, there are no rows, and no No machine. A search keeps this row
+//     only when a card under it matches, with only the cards that match, and
+//     its count as it is, of all the cards no machine holds (search.js).
 // The cards given are left as they are.
 export function machineRows(cards, me, row) {
   const list = (Array.isArray(cards) ? cards : []).filter((k) => typeof k?.id === "string");
@@ -65,12 +86,11 @@ export function machineRows(cards, me, row) {
   const rows = [];
   for (const name of names) {
     const mine = held.get(name).sort(cardOrder);
-    rows.push({ head: true, machine: name, title: name, word: name === me ? "this machine" : "",
-      holds: mine.length === 1 ? "1 card" : `${mine.length} cards` });
+    rows.push({ head: true, machine: name, title: name, word: name === me ? "this machine" : "", count: mine.length });
     for (const k of mine) rows.push(row(k));
   }
-  if (loose.length) {
-    rows.push({ loose: true, text: "No machine" });
+  if (list.length) {
+    rows.push({ loose: true, title: "No machine", count: loose.length });
     for (const k of loose.sort(cardOrder)) rows.push(row(k));
   }
   return rows;

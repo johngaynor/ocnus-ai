@@ -26,7 +26,12 @@
 # than its repo's default branch, as a stacked slice's may be merged into the
 # slice below's branch (stack.sh), is below, not merged, until the commit at
 # its head is in the default branch (github_landed): its work has not reached
-# the default branch before then. Asking GitHub sits here alone, so that
+# the default branch before then. An open one that GitHub says is BEHIND
+# its default branch, as where the base branch requires branches to be up to
+# date before they merge, is open, never ready, and the call notes it in a
+# file of its own, behind, for ocnus's watch to bring up to date: it asks
+# GitHub to merge the default branch into it (github_update, by forge_update
+# in behind.sh). Asking GitHub sits here alone, so that
 # another host, such as GitLab, can sit beside it later.
 #
 # `gh search prs` asks across repos too, but it cannot say whether an open
@@ -66,8 +71,9 @@
 # `gh pr diff` one pull request (github_view and github_diff), `gh pr create`
 # or `gh pr edit` to open one or update it (github_open), and `gh pr close` to
 # close one, never with --delete-branch (github_close). Nothing else here
-# changes anything on GitHub, nothing merges but github_merge, and nothing
-# turns on auto-merge.
+# changes anything on GitHub, nothing merges a pull request but github_merge,
+# and nothing turns on auto-merge. github_update merges the default branch
+# into a pull request's branch, as GitHub's Update branch button does.
 #
 # The same call says what became of the pull request below each stacked
 # slice: the stack pass adds the branch each one sits on to the branches of
@@ -113,7 +119,9 @@ github_repo() {
 # asked about, p0 to p<$n - 1>, in order: merged, ready, open, closed or
 # conflict, then the pull request's URL; below, the commit at its head, the
 # repo's default branch and the URL, for one merged into another branch;
-# none when the branch has none; or
+# behind and the URL, for an open one into the default branch that GitHub's
+# mergeStateStatus says is BEHIND it, with no conflict; none when the branch
+# has none; or
 # failed and GitHub's words when it answered that repo with an error, such
 # as one it cannot find. A closed pull request is closed, whatever GitHub
 # says of its conflicts, and an open one is ready only when it can be merged
@@ -165,6 +173,8 @@ GITHUB_READ='input
                and $pr.baseRefName == $repo.defaultBranchRef.name then "default" else "other" end) as $base
           | "open \($status) \($method) \($pr.id // "-") \($pr.headRefOid // "-") \($checks) \($base) \($pr.url)"
         elif $pr.state == "OPEN" and $pr.mergeable == "CONFLICTING" then "conflict \($pr.url)"
+        elif $pr.state == "OPEN" and $pr.mergeStateStatus == "BEHIND" and ($pr.baseRefName | type) == "string"
+          and $pr.baseRefName == $repo.defaultBranchRef.name then "behind \($pr.url)"
         elif $pr.state == "OPEN" and $pr.mergeable == "MERGEABLE" and ($unchecked | not)
           and ($pr.statusCheckRollup == null or $pr.statusCheckRollup.state == "SUCCESS") then "ready \($pr.url)"
         else "open \($pr.url)" end
@@ -181,7 +191,10 @@ GITHUB_READ='input
 #   <key> failed <the worktree's folder>: <why>
 # ready is an open pull request that can be merged and whose checks passed,
 # and below one merged into another branch than the default branch, whose
-# head is not in it yet (GITHUB_READ). A call that fails as a whole, such as with GitHub out of
+# head is not in it yet (GITHUB_READ). An open one GitHub says is behind its
+# default branch is open, and the line <key> <the pull request's URL> goes
+# into the file behind, in the folder given, which the call empties first
+# (forge_pulls). A call that fails as a whole, such as with GitHub out of
 # reach, fails every line it asked about, with gh's words, which
 # FORGE_CALL_WHY keeps: the first such call's, or empty when none did.
 # FORGE_SIGN_IN is 1 then when gh needs signing in: it exits 4 when it has
@@ -205,6 +218,7 @@ github_pulls() {
   local scratch=$1 merge=false sep=$'\x1f' key wt branch keys=() wts=() lines=() asks=() i n
   [ "${2:-}" != merge ] || merge=true
   FORGE_SIGN_IN=0 FORGE_CALL_WHY=''
+  : > "$scratch/behind"
   while IFS=$sep read -r key wt branch; do
     [ -n "$key" ] || continue
     i=${#keys[@]}
@@ -229,7 +243,9 @@ github_pulls() {
 # separator between them. Each branch is a repository() of its own in the
 # query, p0, p1 and so on, with its owner, name and branch passed as
 # variables, so that nothing in them is read as GraphQL. It sets
-# github_pulls's line for each, in its lines, reading its wts for the
+# github_pulls's line for each, in its lines, adds the line of each that is
+# behind to the folder's behind file, by its key in github_pulls's keys,
+# reading its wts for the
 # worktree's folder, and FORGE_SIGN_IN and FORGE_CALL_WHY when the call
 # fails as a whole. The second argument is true for github_pulls's call with
 # merge, which asks of each pull request what its merge needs, what its checks
@@ -238,7 +254,7 @@ github_pulls() {
 #   github_ask <a folder for gh's answers> <true|false> <ask>...
 github_ask() {
   local scratch=$1 merge=$2 sep=$'\x1f' ask i owner name branch n=0 at=() args=() vars='' body='' code=0 why answer line
-  local fields='nodes { url state mergeable baseRefName headRefOid statusCheckRollup { state } } } defaultBranchRef { name }'
+  local fields='nodes { url state mergeable mergeStateStatus baseRefName headRefOid statusCheckRollup { state } } } defaultBranchRef { name }'
   [ "$merge" != true ] ||
     fields='nodes { id url state mergeStateStatus headRefOid baseRefName statusCheckRollup { state } } } viewerDefaultMergeMethod defaultBranchRef { name }'
   shift 2
@@ -263,6 +279,10 @@ github_ask() {
       case $line in
         'failed '*) lines[i]="failed ${wts[i]##*/}: ${line#failed }" ;;
         'below '*) lines[i]=$(github_landed "${wts[i]}" "$scratch" ${line#below }) ;;
+        'behind '*)
+          lines[i]="open ${line#behind }"
+          printf '%s %s\n' "${keys[i]}" "${line#behind }" >> "$scratch/behind"
+          ;;
         *) lines[i]=$line ;;
       esac
       n=$((n + 1))
@@ -562,6 +582,34 @@ github_merge_async() {
     *) FORGE_MERGE_WHY="GitHub's answer could not be read, so look on GitHub whether it merged" ;;
   esac
   FORGE_MERGE_WHY=${FORGE_MERGE_WHY//[[:cntrl:]]/ }
+  return 1
+}
+
+# Bring a pull request up to date with its base branch, as GitHub's Update
+# branch button does (forge_update): with its REST API (github_rest), PUT
+# pulls/<number>/update-branch, which has GitHub merge the base branch into
+# the pull request's branch, only while the commit at its head is still the
+# one given, as expected_head_sha. GitHub takes it at once, with 202, and
+# makes the merge a moment later. It fails with why in FORGE_WHY: GitHub's
+# message, or gh's words. FORGE_UPDATE_REFUSED is 1 when GitHub refused it,
+# with 422, as for a head that has moved, a conflict or a branch with
+# nothing to take, or 403, as for a token that may not push to the branch,
+# and 0 when it failed otherwise, as when GitHub could not be reached.
+#   github_update <the pull request's URL> <head commit>
+github_update() {
+  local out body rc=0
+  FORGE_WHY='' FORGE_UPDATE_REFUSED=0
+  if ! github_pull "$1"; then
+    FORGE_WHY="$1 is not a pull request on GitHub"
+    return 1
+  fi
+  out=$(mktemp) || { FORGE_WHY='could not make a file for what GitHub says'; return 1; }
+  body=$(jq -cn --arg sha "$2" '{expected_head_sha: $sha}')
+  github_rest "$out" PUT "$GITHUB_PULL/update-branch" "$body" || rc=1
+  rm -f "$out"
+  [ "$rc" = 1 ] || return 0
+  FORGE_WHY=$GITHUB_REST_WHY
+  case $GITHUB_REST_CODE in 403 | 422) FORGE_UPDATE_REFUSED=1 ;; esac
   return 1
 }
 

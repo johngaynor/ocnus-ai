@@ -1,5 +1,6 @@
 # Tests for install, update and status, and for how cli/ocnus loads cli/lib/:
-# every file there, with no list. Sourced by test/run.sh.
+# every file there, with no list, or while cli/lib.index is fresh, only the
+# files a command reaches. Sourced by test/run.sh.
 
 case_install_links_everything() {
   "$E" install >/dev/null || fail "install exited non-zero"
@@ -51,20 +52,157 @@ case_each_lib_loads_alone() {
 }
 
 # With no files in cli/lib/, or no cli/lib/ at all, as when ocnus was
-# installed in part, a command says to reinstall ocnus and exits 1.
+# installed in part, a command says to reinstall ocnus and exits 1, and so
+# it does with cli/lib/ emptied and an index nothing else would make stale.
 case_ocnus_says_to_reinstall_with_no_libs() {
+  local out code row
+  for row in 'cli/lib/ empty and the index fresh' 'cli/lib/ empty' 'no cli/lib/'; do
+    case $row in
+      'cli/lib/ empty and the index fresh')
+        own_lib_indexed || return
+        rm -f "$REPO"/cli/lib/*.sh
+        touch -t 200101010000 "$REPO/cli/lib" ;;
+      'cli/lib/ empty') own_copy cli/lib && rm -f "$REPO"/cli/lib/*.sh ;;
+      'no cli/lib/') rm -rf "$REPO/cli/lib" ;;
+    esac
+    out=$("$E" help 2>&1)
+    code=$?
+    [ "$code" = 1 ] || fail "with $row, help exited $code, not 1: $out"
+    [ "$out" = "ocnus: $REPO/cli/lib is missing or empty; reinstall ocnus" ] || fail "with $row, did not say to reinstall ocnus: $out"
+  done
+}
+
+# --- the index of cli/lib -----------------------------------------------------
+
+# The case's own copy of cli/lib, with a fresh index of it: the run's, which
+# setup linked, or, in a case with no run's copy, one written now. cli/ocnus
+# takes it for fresh while nothing it was written from is newer, by the
+# second, so the copy is dated before the index, as shared_build dates the
+# run's: a file the case writes into it later, in any second, is newer.
+# A case with no run's copy has cli/ocnus and cli/lib-index of its own,
+# copied as it started, so they are dated so too.
+own_lib_indexed() {
   own_copy cli/lib
-  local out code
-  rm -f "$REPO"/cli/lib/*.sh
-  out=$("$E" help 2>&1)
-  code=$?
-  [ "$code" = 1 ] || fail "with cli/lib/ empty, help exited $code, not 1: $out"
-  [ "$out" = "ocnus: $REPO/cli/lib is missing or empty; reinstall ocnus" ] || fail "with cli/lib/ empty, did not say to reinstall ocnus: $out"
-  rm -rf "$REPO/cli/lib"
-  out=$("$E" help 2>&1)
-  code=$?
-  [ "$code" = 1 ] || fail "with no cli/lib/, help exited $code, not 1: $out"
-  [ "$out" = "ocnus: $REPO/cli/lib is missing or empty; reinstall ocnus" ] || fail "with no cli/lib/, did not say to reinstall ocnus: $out"
+  touch -t 200101010000 "$REPO/cli/lib" "$REPO"/cli/lib/*.sh
+  if [ ! -f "$REPO/cli/lib.index" ]; then
+    touch -t 200101010000 "$REPO/cli/ocnus" "$REPO/cli/lib-index"
+    "$REPO/cli/lib-index" || { fail "cli/lib-index failed"; return 1; }
+    touch -t 200101010001 "$REPO/cli/lib.index"
+  fi
+}
+
+# Whether the case's cli/lib.index is there and nothing it was written from,
+# the folder cli/lib and each file of it, cli/ocnus or cli/lib-index, is
+# newer, as cli/ocnus judges it.
+index_fresh() {
+  local f
+  [ -f "$REPO/cli/lib.index" ] || return 1
+  for f in "$REPO/cli/lib" "$REPO/cli/ocnus" "$REPO/cli/lib-index" "$REPO"/cli/lib/*.sh; do
+    if [ "$f" -nt "$REPO/cli/lib.index" ]; then return 1; fi
+  done
+}
+
+# With the index fresh, a command loads only the files its functions can
+# reach: help and space new work with stack.sh, handover.sh and task.sh
+# unreadable, which a start that loads every file cannot read. Each file the
+# index is written from, once newer than it, makes it stale, and the start
+# loads every file: cli/ocnus too, whose reads decide which variables the
+# index sets.
+case_ocnus_loads_only_what_its_command_reaches() {
+  local out input
+  own_lib_indexed || return
+  own_copy cli/ocnus
+  own_copy cli/lib-index
+  touch -t 200101010000 "$REPO/cli/ocnus" "$REPO/cli/lib-index"
+  index_fresh || { fail "the index was not fresh to start with"; return; }
+  chmod 000 "$REPO/cli/lib/stack.sh" "$REPO/cli/lib/handover.sh" "$REPO/cli/lib/task.sh"
+  out=$("$E" help 2>&1) || fail "help failed with the index fresh: $out"
+  case $out in *"ocnus task new <space> <card>"*) ;; *) fail "help did not print the usage: $out" ;; esac
+  out=$("$E" space new demo 2>&1) || fail "space new failed with the index fresh: $out"
+  [ -f "$P/demo/SPACE.md" ] || fail "space new made no SPACE.md: $out"
+  for input in cli/lib/common.sh cli/lib cli/ocnus cli/lib-index; do
+    touch "$REPO/$input"
+    index_fresh && fail "$input newer than the index left it fresh"
+    out=$("$E" help 2>&1) && fail "help with $input newer than the index loaded only what it reaches: $out"
+    touch -t 200101010000 "$REPO/$input"
+  done
+  chmod 644 "$REPO/cli/lib/stack.sh" "$REPO/cli/lib/handover.sh" "$REPO/cli/lib/task.sh"
+}
+
+# The index alone, after what cli/ocnus sets above it, defines every
+# function cli/lib defines, and nothing more but its loader, and each
+# variable it sets is one cli/lib sets, to the same value.
+case_lib_index_alone_defines_what_cli_lib_does() {
+  local v n=0 out
+  own_lib_indexed || return
+  sed '/^# --- the rest of the CLI/,$d' "$E" > "$REPO/cli/head"
+  # What a shell has once it has loaded the head and then $1, into the
+  # folder $2: its functions, in fns, and each variable the head does not
+  # set, as declare -p prints it, in vars/<name>. What the shell itself
+  # changes as it runs is left out.
+  cat > "$REPO/cli/defined" <<'EOF'
+. "$REPO/cli/head" help
+before=" $(compgen -v | tr '\n' ' ') "
+LIB=$REPO/cli/lib
+eval "$1"
+mkdir -p "$2/vars"
+compgen -A function > "$2/fns"
+for v in $(compgen -v); do
+  case $before in *" $v "*) continue ;; esac
+  case $v in before | part | FUNCNAME | BASH_* | PIPESTATUS | _) continue ;; esac
+  declare -p "$v" > "$2/vars/$v"
+done
+EOF
+  out=$(REPO=$REPO bash "$REPO/cli/defined" 'for part in "$LIB"/*.sh; do . "$part"; done' "$TMP/all" 2>&1) ||
+    { fail "loading every file failed: $out"; return; }
+  out=$(REPO=$REPO bash "$REPO/cli/defined" '. "$REPO/cli/lib.index"' "$TMP/idx" 2>&1) ||
+    { fail "loading the index failed: $out"; return; }
+  [ "$(grep -vx '_ocnus_lib' "$TMP/idx/fns")" = "$(cat "$TMP/all/fns")" ] ||
+    fail "the index alone defines other functions than cli/lib: $(diff "$TMP/all/fns" "$TMP/idx/fns" | head -20)"
+  grep -qx '_ocnus_lib' "$TMP/idx/fns" || fail "the index has no loader"
+  for v in "$TMP"/idx/vars/*; do
+    case ${v##*/} in _OCNUS_LIB_* | _ocnus_lib_*) continue ;; esac
+    n=$((n + 1))
+    cmp -s "$v" "$TMP/all/vars/${v##*/}" ||
+      fail "the index sets ${v##*/} as cli/lib does not: $(cat "$v")"
+  done
+  [ "$n" -gt 0 ] || fail "the index sets no variable of cli/lib"
+}
+
+# A file changed, or a file added, after the index was written makes it
+# stale, so each start loads every file again, and the new function runs.
+case_ocnus_runs_a_function_added_after_its_index() {
+  local out
+  own_lib_indexed || return
+  # In a file banner.sh does not reach, called from banner.sh: the index,
+  # taken for fresh, would leave it out.
+  printf '\nmade_up_said() { echo "made up ran"; }\n' >> "$REPO/cli/lib/common.sh"
+  printf '\nbanner() { made_up_said; }\n' >> "$REPO/cli/lib/banner.sh"
+  out=$("$E" help 2>&1) || fail "help failed once two files changed: $out"
+  case $out in "made up ran"*) ;; *) fail "help did not run the function added to common.sh: $out" ;; esac
+  own_lib_indexed || return
+  printf 'banner() { made_up_said; }\nmade_up_said() { echo "made up ran"; }\n' > "$REPO/cli/lib/zz-made-up.sh"
+  out=$("$E" help 2>&1) || fail "help failed once a file was added: $out"
+  case $out in "made up ran"*) ;; *) fail "help did not run the function in the file added: $out" ;; esac
+}
+
+# install writes the index when it is missing, and update when a file of
+# cli/lib is newer, and each leaves it fresh.
+case_install_and_update_leave_a_fresh_index() {
+  local out
+  own_copy cli/lib
+  rm -f "$REPO/cli/lib.index"
+  out=$("$E" install 2>&1) || fail "install exited non-zero: $out"
+  index_fresh || fail "install left no fresh index: $(ls -l "$REPO/cli")"
+  grep -q '^space_new() { _ocnus_lib [0-9]*; space_new "$@"; }$' "$REPO/cli/lib.index" ||
+    fail "the index install wrote has no stand-in for space_new"
+  # The index is older than a file changed since.
+  touch -t 200101010000 "$REPO/cli/lib" "$REPO"/cli/lib/*.sh
+  touch -t 200101010001 "$REPO/cli/lib.index"
+  printf '\n' >> "$REPO/cli/lib/space.sh"
+  index_fresh && { fail "a file changed after the index left it fresh"; return; }
+  out=$("$E" update --no-pull 2>&1) || fail "update exited non-zero: $out"
+  index_fresh || fail "update left no fresh index: $(ls -l "$REPO/cli")"
 }
 
 # What is new in the repo since install is linked by update: a mod, a skill
@@ -145,13 +283,14 @@ case_update_swaps_the_projects_mod_for_ocnus_spaces() {
 
 # The default layout holds ocnus's panels: the Ocnus spaces panel in
 # the sidebar, in place of Herdr's own list of spaces, the spaces mod, and
-# only a layout places it; the Layout dropdown, Cards, Steps, the step
-# counts, Usage, Memory and CPU in the sidebar, with the step counts right
-# above Usage, in a block of 86px, room for its five rows, Usage right
-# above Memory and Memory right above CPU, all three as small, 64px, and the
-# step counts, Usage and Memory placed by the layouts alone; and the settings
-# button at the end of the tab bar, with only the names mod, which draws
-# nothing, after it. Herdr's Agents section, the agents mod, is on it nowhere.
+# only a layout places it; the Layout dropdown, Cards, Steps, the Web
+# section, the step counts, Usage, Memory and CPU in the sidebar, with the
+# Web section right above the step counts, in a block of 64px, as small as
+# Usage, the step counts right above Usage, in a block of 86px, room for its
+# five rows, Usage right above Memory and Memory right above CPU, all three
+# as small, 64px, and the Web section, the step counts, Usage and Memory
+# placed by the layouts alone; and the settings button at the end of the
+# tab bar, with only the names mod, which draws nothing, after it. Herdr's Agents section, the agents mod, is on it nowhere.
 case_default_layout_places_ocnus_panels() {
   local layout=$ROOT/herdr/layouts/default.json
   jq -e '
@@ -163,7 +302,7 @@ case_default_layout_places_ocnus_panels() {
     "$layout" >/dev/null ||
     fail "default.json does not place ocnus-spaces in the sidebar, once and with no projects or spaces mod"
   local mod
-  for mod in layout-switch cards steps step-counts usage memory cpu; do
+  for mod in layout-switch cards steps web step-counts usage memory cpu; do
     jq -e --arg mod "$mod" '
       [.. | objects | select(.id? == "sidebar") | .. | objects | select(.content.mod? == $mod)] | length == 1' \
       "$layout" >/dev/null || fail "default.json does not place the $mod mod in the sidebar, once"
@@ -189,6 +328,17 @@ case_default_layout_places_ocnus_panels() {
       and $side[$usage - 1].content.mod == "step-counts" and $side[$usage - 1].size == {px: 86}' \
     "$layout" >/dev/null ||
     fail "default.json does not place the step-counts mod in a block of 86px right above Usage in the sidebar"
+  # The Web section is the sidebar's own child right before the step counts,
+  # so it shows right above them, in a block as small as Usage.
+  jq -e '
+    [.. | objects | select(.id? == "sidebar")][0].children as $side
+    | ([$side[].id] | index("step-counts")) as $counts
+    | $counts != null and $counts > 0 and $side[$counts - 1].id == "web" and $side[$counts - 1].type == "block"
+      and $side[$counts - 1].content.mod == "web" and $side[$counts - 1].size == {px: 64}' \
+    "$layout" >/dev/null ||
+    fail "default.json does not place the web mod in a block of 64px, as small as Usage, right above the step counts in the sidebar"
+  jq -e '.place == "none" and .title == "Web"' "$ROOT/herdr/mods/web/mod.json" >/dev/null 2>&1 ||
+    fail "herdr/mods/web/mod.json is not titled Web and placed by the layouts alone: $(cat "$ROOT/herdr/mods/web/mod.json" 2>&1)"
   jq -e '.place == "none" and .title == "Step counts"' "$ROOT/herdr/mods/step-counts/mod.json" >/dev/null 2>&1 ||
     fail "herdr/mods/step-counts/mod.json is not titled Step counts and placed by the layouts alone: $(cat "$ROOT/herdr/mods/step-counts/mod.json" 2>&1)"
   [ "$(jq '[.. | objects | select(.content.mod? == "agents" or .id? == "agents")] | length' "$layout")" = 0 ] ||
@@ -221,8 +371,8 @@ case_default_layout_places_ocnus_panels() {
 # default's and with nothing between its children: the brand with the names
 # mod beside it, which draws nothing and runs only while a layout places it,
 # the Layout dropdown, which is how the human goes back to default, the Ocnus
-# spaces panel, and at the bottom the step-counts section, the Usage section,
-# the Memory mod, the CPU mod, the Test runs section and the Shipped
+# spaces panel, and at the bottom the Web section, the step-counts section,
+# the Usage section, the Memory mod, the CPU mod, the Test runs section and the Shipped
 # section, each the block default gives it, with its px. The Ocnus spaces panel alone has a weight,
 # with its min of 90, and every other child of the sidebar a px, so the panel
 # alone gives up the room the Test runs section grows into. The middle
@@ -255,12 +405,12 @@ case_vibe_layout_places_ocnus_mods() {
     .children[0] | .size == {px: 268} and has("gap") == false and has("padding") == false and has("divider") == false' \
     "$layout" >/dev/null ||
     fail "vibe.json's sidebar is not 268px wide with no gap, padding or divider: $(jq -c '.children[0] | del(.children)' "$layout")"
-  [ "$(jq -c '[.children[0].children[-6:][] | .id]' "$layout")" = '["step-counts","usage","memory","cpu","test-runs","digest"]' ] ||
-    fail "vibe.json's sidebar does not end with step-counts, usage, memory, cpu, test-runs and digest: $(jq -c '[.children[0].children[]?.id]' "$layout")"
-  for mod in step-counts usage memory cpu test-runs digest; do
+  [ "$(jq -c '[.children[0].children[-7:][] | .id]' "$layout")" = '["web","step-counts","usage","memory","cpu","test-runs","digest"]' ] ||
+    fail "vibe.json's sidebar does not end with web, step-counts, usage, memory, cpu, test-runs and digest: $(jq -c '[.children[0].children[]?.id]' "$layout")"
+  for mod in web step-counts usage memory cpu test-runs digest; do
     block=$(jq -c --arg id "$mod" '[.. | objects | select(.id? == $id)][0]' "$default")
     jq -e --arg mod "$mod" --argjson block "$block" '
-      [.children[0].children[-6:][] | select(.id == $mod)][0]
+      [.children[0].children[-7:][] | select(.id == $mod)][0]
       | .type == "block" and .content.mod == $mod and (.hidden | not)
         and $block != null and .content == $block.content
         and ($block.size | has("px")) and .size == $block.size' \
@@ -268,10 +418,10 @@ case_vibe_layout_places_ocnus_mods() {
       fail "vibe.json's $mod is not a shown block of the $mod mod with the content and px size of default.json's own, $block: $(jq -c --arg mod "$mod" '[.. | objects | select(.id? == $mod)][0]' "$layout")"
   done
   jq -e '
-    .children[0].children[-7]
+    .children[0].children[-8]
     | .id == "ocnus-spaces" and .type == "block" and .content.mod == "ocnus-spaces" and (.hidden | not)' \
     "$layout" >/dev/null ||
-    fail "vibe.json's sidebar does not have the Ocnus spaces panel, shown, right above step-counts: $(jq -c '[.children[0].children[]?.id]' "$layout")"
+    fail "vibe.json's sidebar does not have the Ocnus spaces panel, shown, right above web: $(jq -c '[.children[0].children[]?.id]' "$layout")"
   jq -e '
     .children[0].children
     | [.[] | select(.size.weight != null) | .id] == ["ocnus-spaces"]

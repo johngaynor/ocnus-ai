@@ -1,7 +1,8 @@
 # Tests for what sdlc-breakdown says: that it hands on to task start, that an
 # approval, by the human or by the breakdown approval's setting, starts the
 # build phase, what it tells the human when a card is not moved or task start
-# holds it, and the blockers it finds and records.
+# holds it, the blockers it finds and records, and the release in place of
+# the start for a card with the before build label.
 # No agent runs here: these only read the text. Sourced by test/run.sh.
 
 # What the skills areas share.
@@ -426,4 +427,60 @@ case_breakdown_says_which_slices_each_slice_needs() {
   section_says 'Examples' "$(breakdown_section '## Examples')" \
     '   - Needs: none, independent' '   - Needs: 1' '   needs: 1' \
     'ABC-132 and ABC-133 each blocked by ABC-131'
+}
+
+# A card with the before build label of the Handover group is released for
+# another machine at its approval, in place of started here, whoever
+# approved it: breakdown reads the card's labels with linear read before its
+# done hand-off, and its Release the card for another machine runs task
+# handover once, with the card's own ID, sliced or not, and no task start.
+# The prompts that run breakdown's approval say so too.
+case_breakdown_releases_a_card_with_the_before_build_label() {
+  local skill=$REPO/skills/sdlc-breakdown/SKILL.md section handoff read done want f
+  handoff=$(sed -n '/^## Hand off/,/^### Start the build phase/p' "$skill")
+  read=$(grep -n -F 'read the card once more, with `ocnus linear read <card ID> --json`' "$skill" | head -n 1 | cut -d: -f1)
+  done=$(grep -n -F 'status: done' "$skill" | head -n 1 | cut -d: -f1)
+  if [ -z "$read" ]; then
+    fail "sdlc-breakdown does not read the card's labels with linear read before its done hand-off"
+  elif [ -z "$done" ] || [ "$read" -gt "$done" ]; then
+    fail "sdlc-breakdown reads the card's labels after its done hand-off, at line $read, not before line $done"
+  fi
+  for want in '`"handover": "before build"`' 'Release the card for another machine says, in place of Start the build phase' \
+      '`Handover:` line under `Labels:`' 'Read the card itself, even when it is sliced'; do
+    case $handoff in *"$want"*) ;; *) fail "sdlc-breakdown's Hand off does not say: $want" ;; esac
+  done
+  section=$(sed -n '/^### Release the card for another machine/,/^## /p' "$skill")
+  [ -n "$section" ] || { fail "sdlc-breakdown has no Release the card for another machine section"; return; }
+  for want in 'ocnus task handover <space> <card ID>' 'in place of `task start`, whoever approved it, the human or the setting' \
+      "with the card's own ID even when the card was sliced, and run no \`task start\` for the card or for any of its sub-issues" \
+      'it takes the `before build` label off the card' 'ocnus task pickup <space> <card ID>' "If it stops, don't run it again"; do
+    case $section in *"$want"*) ;; *) fail "sdlc-breakdown's Release the card for another machine does not say: $want" ;; esac
+  done
+  grep -qF 'A card with the `before build` label of the `Handover` group is not started here' "$skill" ||
+    fail "sdlc-breakdown's Start the build phase does not send a labelled card to the release"
+  for f in task-new task-research task-quick; do
+    grep -qF 'run `ocnus task handover {space} {card}` in place of every `task start`' "$REPO/prompts/$f.md" ||
+      fail "the $f prompt does not release a card with the before build label with task handover"
+  done
+}
+
+# When the card's labels cannot be read at the approval, breakdown neither
+# starts nor releases it: it asks the human, as breakdown's own question
+# before its done hand-off, since only ocnus records a hand-off under start,
+# with releasing the card first, whoever approved it.
+case_breakdown_asks_when_the_labels_cannot_be_read() {
+  local skill=$REPO/skills/sdlc-breakdown/SKILL.md ask done block
+  ask=$(grep -n -x -F 'question: Release <card ID> for another machine to build, or start its build phase here?' "$skill" | cut -d: -f1)
+  [ -n "$ask" ] || { fail "sdlc-breakdown does not ask whether to release or start a card whose labels cannot be read"; return; }
+  done=$(grep -n -x 'status: done' "$skill" | head -n 1 | cut -d: -f1)
+  [ -n "$done" ] && [ "$ask" -lt "$done" ] || fail "sdlc-breakdown asks about the labels after its done hand-off"
+  block=$(sed -n "$((ask - 3)),$((ask + 1))p" "$skill")
+  [ "$block" = "step: breakdown
+status: needs-human
+summary: <card ID> is approved, but its labels could not be read from Linear: <why, in the command's words>. So I can't tell whether it has the before build label of the Handover group, which releases it for another machine in place of starting it here.
+question: Release <card ID> for another machine to build, or start its build phase here?
+options: release it for another machine | start it here" ] ||
+    fail "sdlc-breakdown's question when the labels cannot be read is not breakdown's, with release first: $block"
+  grep -qF "**The read fails, or prints anything but the card**: you can't tell whether the card is to be released or started, so do neither until the human says which. Ask them, whoever approved the card:" "$skill" ||
+    fail "sdlc-breakdown does not say to neither start nor release the card when the read fails"
 }

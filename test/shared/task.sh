@@ -30,16 +30,22 @@ usage_line() {
 # recorded, for the card $2 of the space $1 in the phase $3: the hook behind
 # its permission prompts, `task hold` for that card (asks.sh), the rules
 # hook, rules_line's (rules.sh), with the turn hooks' PreToolUse after it,
-# the rest of the turn hooks, turn_line's for the same card (turns.sh), and
-# the statusLine, whose command is usage_line's for the same words and the
-# account $4. Each runs the case's copy of ocnus, cli/agent-rules or
-# cli/turn-mark, told where the case's ocnus folder is.
+# the rest of the turn hooks, turn_line's for the same card (turns.sh), each
+# event with the subagent hooks of it after it, sub_line's for the same card
+# (subagents.sh), then the subagent hooks of the events the turn hooks have
+# none of, and the statusLine, whose command is usage_line's for the same
+# words and the account $4. Each runs the case's copy of ocnus,
+# cli/agent-rules, cli/turn-mark or cli/agent-mark, told where the case's
+# ocnus folder is.
 #   usage_settings <space> <card> <phase> <account>
 usage_settings() {
-  local start go stop
+  local start go stop clear sgo sstop sstart end one='{"type":"command","command":"%s"}'
   start=$(turn_line start "$1" "$2" "$3") go=$(turn_line go "$1" "$2" "$3") stop=$(turn_line stop "$1" "$2" "$3")
-  printf -- '--settings={"hooks":{"PermissionRequest":[{"matcher":"*","hooks":[{"type":"command","command":"OCNUS_HOME=%s %s task hold %s %s","timeout":604800}]}],"PreToolUse":[{"matcher":"*","hooks":[{"type":"command","command":"%s"}]},{"matcher":"*","hooks":[{"type":"command","command":"%s"}]}],"SessionStart":[{"matcher":"startup|resume|clear","hooks":[{"type":"command","command":"%s"}]},{"matcher":"compact","hooks":[{"type":"command","command":"%s"}]}],"UserPromptSubmit":[{"hooks":[{"type":"command","command":"%s"}]}],"Stop":[{"hooks":[{"type":"command","command":"%s"}]}],"StopFailure":[{"hooks":[{"type":"command","command":"%s"}]}]},"statusLine":{"type":"command","command":"%s"}}' \
-    "'$HOME/.config/ocnus'" "'$REPO/cli/ocnus'" "$1" "$2" "$(rules_line)" "$go" "$start" "$go" "$go" "$stop" "$stop" "$(usage_line "$@")"
+  clear=$(sub_line clear "$1" "$2" "$3") sgo=$(sub_line go "$1" "$2" "$3") sstop=$(sub_line stop "$1" "$2" "$3")
+  sstart=$(sub_line start "$1" "$2" "$3") end=$(sub_line end "$1" "$2" "$3")
+  printf -- '--settings={"hooks":{"PermissionRequest":[{"matcher":"*","hooks":[{"type":"command","command":"OCNUS_HOME=%s %s task hold %s %s","timeout":604800}]}],"PreToolUse":[{"matcher":"*","hooks":['"$one"']},{"matcher":"*","hooks":['"$one"']}],"SessionStart":[{"matcher":"startup|resume|clear","hooks":['"$one"']},{"matcher":"compact","hooks":['"$one"']},{"matcher":"startup|resume","hooks":['"$one,$one"']}],"UserPromptSubmit":[{"hooks":['"$one"']},{"hooks":['"$one"']}],"Stop":[{"hooks":['"$one"']},{"hooks":['"$one"']}],"StopFailure":[{"hooks":['"$one"']},{"hooks":['"$one"']}],"SubagentStart":[{"hooks":['"$one"']}],"SubagentStop":[{"hooks":['"$one"']}]},"statusLine":{"type":"command","command":"%s"}}' \
+    "'$HOME/.config/ocnus'" "'$REPO/cli/ocnus'" "$1" "$2" "$(rules_line)" "$go" "$start" "$go" "$clear" "$sgo" "$go" "$sgo" \
+    "$stop" "$sstop" "$stop" "$sstop" "$sstart" "$end" "$(usage_line "$@")"
 }
 # The command of the rules hook every agent is given (rules.sh): the case's
 # copy of cli/agent-rules, told where the case's ocnus env file is.
@@ -51,6 +57,15 @@ usage_settings_json() { printf '"%s"' "$(usage_settings "$@" | sed 's/"/\\"/g')"
 # the card $3 of the space $2 in the phase $4.
 #   turn_line <start | go | stop> <space> <card> <phase>
 turn_line() { printf "'%s' %s '%s'" "$REPO/cli/turn-mark" "$1" "$(turn_file "$2" "$3" "$4")"; }
+# The command of a subagent hook every agent is given (subagents.sh): the
+# case's copy of cli/agent-mark with the mark $1, go, stop, start, end or
+# clear, and the folder of the card $3 of the space $2 in the phase $4.
+#   sub_line <go | stop | start | end | clear> <space> <card> <phase>
+sub_line() { printf "'%s' %s '%s'" "$REPO/cli/agent-mark" "$1" "$(sub_dir "$2" "$3" "$4")"; }
+# The folder of the card $2 of the space $1 in the phase $3, which the
+# subagent hooks write and `task log` reads (subagents.sh).
+#   sub_dir <space> <card> <phase>
+sub_dir() { printf '%s' "$HOME/.config/ocnus/subagents/$1/$2.$3"; }
 
 # --- tasks: writing a card up with the Herdr app closed ---------------------
 
@@ -182,20 +197,26 @@ hooks_in() {
 # the card the marks file is named after (asks.sh); and after the ones that
 # mark a start, a prompt, a tool call's start and a stop, the turn hook of
 # the same event, for the card and the phase the marks file is named after
-# (turns.sh).
+# (turns.sh), and after those of a start, a prompt and a stop, the subagent
+# hooks of the same event, for the same card and phase, with the subagent
+# hooks of a subagent's start and stop last (subagents.sh).
 want_hooks() {
-  local m="'$REPO/cli/host-mark'" f="'$1'" card=${1##*/} phase=${1##*.} start go stop
+  local m="'$REPO/cli/host-mark'" f="'$1'" card=${1##*/} phase=${1##*.} start go stop sgo sstop
   card=${card%.*}
   start=$(turn_line start demo "$card" "$phase") go=$(turn_line go demo "$card" "$phase") stop=$(turn_line stop demo "$card" "$phase")
+  sgo=$(sub_line go demo "$card" "$phase") sstop=$(sub_line stop demo "$card" "$phase")
   printf '%s\n' "SessionStart startup|resume command $m start $f" "SessionStart startup|resume|clear command $start" \
     "SessionStart compact command $go" \
-    "UserPromptSubmit - command $m prompt $f" "UserPromptSubmit - command $go" \
+    "SessionStart startup|resume command $(sub_line clear demo "$card" "$phase")" "SessionStart startup|resume command $sgo" \
+    "UserPromptSubmit - command $m prompt $f" "UserPromptSubmit - command $go" "UserPromptSubmit - command $sgo" \
     "PreToolUse * command $m pre $f" "PreToolUse * command $(rules_line)" "PreToolUse * command $go" \
     "PostToolUse * command $m post $f" "PostToolUseFailure * command $m post $f" \
     "PermissionRequest * command $m ask $f" \
     "PermissionRequest * command OCNUS_HOME='$HOME/.config/ocnus' '$REPO/cli/ocnus' task hold demo $card" \
-    "Stop - command $m stop $f" "Stop - command $stop" "StopFailure - command $m stop $f" "StopFailure - command $stop" \
-    "SessionEnd - command $m stop $f"
+    "Stop - command $m stop $f" "Stop - command $stop" "Stop - command $sstop" \
+    "StopFailure - command $m stop $f" "StopFailure - command $stop" "StopFailure - command $sstop" \
+    "SessionEnd - command $m stop $f" \
+    "SubagentStart - command $(sub_line start demo "$card" "$phase")" "SubagentStop - command $(sub_line end demo "$card" "$phase")"
 }
 # The marks file of the card $1 of the space demo, in the phase $2.
 marks_file() { printf '%s' "$HOME/.config/ocnus/host/marks/demo/$1.$2"; }
@@ -608,3 +629,39 @@ wake_pass() {
 }
 # Record a block for ABC-1, given a line each.
 abc1_block() { printf '%s\n' "$@" | "$E" task handoff demo ABC-1 >/dev/null || fail "could not record: $*"; }
+
+# --- tasks: a pull request behind its default branch -----------------------
+
+# ABC-1's task on api, waiting on its merge, with git's own name for the
+# rebases ocnus makes: its branch has a commit of its own, pushed to origin,
+# and another card's commit has landed on main on origin since.
+behind_demo() {
+  git config --global user.name t
+  git config --global user.email t@t
+  merges_demo api
+  herdr_as stopped
+  commit_in "$T/abc-1-x/api" orders.csv
+  git -C "$T/abc-1-x/api" push -q -u origin feat/abc-1-x 2>/dev/null || fail "could not push ABC-1's branch"
+  main_moves api one
+}
+# Another card's commit lands on main on the origin of the repo $1, adding
+# the file $2.txt.
+main_moves() {
+  local d=$TMP/elsewhere
+  rm -rf "$d"
+  git clone -q "$HOME/Dev/$1.origin.git" "$d"
+  commit_in "$d" "$2.txt"
+  git -C "$d" push -q origin main 2>/dev/null || fail "could not land $2.txt on main"
+}
+# The commit origin has on the branch $2 of the repo $1, or nothing.
+origin_at() { git --git-dir="$HOME/Dev/$1.origin.git" rev-parse -q --verify "refs/heads/$2" 2>/dev/null || true; }
+# GitHub's merge of main into the branch $2, on the origin of the repo $1, as
+# its Update branch makes it.
+elsewhere_merge() {
+  local d=$TMP/elsewhere
+  rm -rf "$d"
+  git clone -q "$HOME/Dev/$1.origin.git" "$d"
+  git -C "$d" checkout -q "$2"
+  git -C "$d" merge -q --no-ff -m "Merge branch 'main' into $2" origin/main >/dev/null
+  git -C "$d" push -q origin "$2" 2>/dev/null || fail "could not push GitHub's merge into $2"
+}

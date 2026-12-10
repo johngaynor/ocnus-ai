@@ -135,6 +135,7 @@ When you ask, give them a summary they can answer from without opening Linear:
 - The approach, in a sentence or two.
 - Whether it is one piece or several, and why. If several, the slice names in order, each with the slices it needs, by their numbers, or independent.
 - The other cards it depends on, by ID and title, for the card or for each slice, and the cards in Todo that need it first, which it will be recorded as blocking. Say so when there are none.
+- When the card has the `before build` label of the `Handover` group, as the read at the start showed, that approving it releases it for another machine to build, as Release the card for another machine says below, rather than starting it here.
 
 Then ask them to approve or say what to change. Approving the card starts its build phase: once the approval is recorded, you run `task start` on it. Record the ask as a hand-off with this block, then end your message with the summary and, below it, the block the command printed:
 
@@ -227,7 +228,27 @@ When no other card blocks the card or any of its slices, and no card in Todo nee
 
 ## Hand off
 
-Breakdown is finished when the card is approved, by the human or by the setting, its sub-issues exist if it was sliced, and its blockers are recorded. Then record the hand-off:
+Breakdown is finished when the card is approved, by the human or by the setting, its sub-issues exist if it was sliced, and its blockers are recorded.
+
+Before you record the hand-off, read the card once more, with `ocnus linear read <card ID> --json`, for its label in the `Handover` group: its `handover` field, which `ocnus linear read <card ID>` shows as a `Handover:` line under `Labels:`. Read it now, not from an earlier read, since the human may have labelled the card while it was written up. Read the card itself, even when it is sliced: the label is on the card, not on its sub-issues.
+
+- **`"handover": "before build"`**: the card is to be built on another machine. Record the hand-off below, then release the card, as Release the card for another machine says, in place of Start the build phase.
+- **Any other value, or `null`**: record the hand-off below, then start the card, as Start the build phase says.
+- **The read fails, or prints anything but the card**: you can't tell whether the card is to be released or started, so do neither until the human says which. Ask them, whoever approved the card:
+
+```
+ocnus task handoff <space> <card ID> <<'EOF'
+step: breakdown
+status: needs-human
+summary: <card ID> is approved, but its labels could not be read from Linear: <why, in the command's words>. So I can't tell whether it has the before build label of the Handover group, which releases it for another machine in place of starting it here.
+question: Release <card ID> for another machine to build, or start its build phase here?
+options: release it for another machine | start it here
+EOF
+```
+
+The question is breakdown's, asked before its hand-off, since only ocnus records a hand-off under `start`. When they answer, record the answer, as the handoff block section says, then record the hand-off below, and release the card or start it, as they said.
+
+Then record the hand-off:
 
 ```
 ocnus task handoff <space> <card ID> <<'EOF'
@@ -239,7 +260,7 @@ flags: <anything that didn't go to plan, such as a blocking relation that couldn
 EOF
 ```
 
-Put your own words in place of each hint in angle brackets, and leave the `flags` line out when there is nothing to flag.
+Put your own words in place of each hint in angle brackets, and leave the `flags` line out when there is nothing to flag. When the card is to be released, end the summary with `It is released for another machine, as its before build label asks.`, or with `as the human said.` in place of `as its before build label asks.` when they said to release it.
 
 When the setting approved the card, start the summary with `Approved by the setting, with the breakdown approval off, to start now.`, and end the block with the line `approved: setting`, so that `ocnus task log` shows that the setting approved the card, not the human:
 
@@ -260,7 +281,7 @@ Recording this hand-off moves the card in Linear to its team's first not-started
 
 ### Start the build phase
 
-Start is not a skill. It is the `ocnus task start` command, which makes the task's branch and worktrees, opens its tab in the space and starts an agent there for the build phase. It takes one card at a time: the card itself when it is one piece, or, when the card was sliced, each sub-issue whose `Needs:` line says `none, independent` and that is not already started, done or canceled, one at a time, in order, so that the slices that need no other slice of the card are built side by side, each in a task and a tab of its own. Don't start a slice whose `Needs:` line names other slices: ocnus's watch starts it once the slices it needs are done, as it starts any card that waits, or, with stacking on, once its slice below has passed its review step. If every independent sub-issue is started, done or canceled already, start nothing and tell the human so.
+A card with the `before build` label of the `Handover` group is not started here: release it instead, as Release the card for another machine says below. Start is not a skill. It is the `ocnus task start` command, which makes the task's branch and worktrees, opens its tab in the space and starts an agent there for the build phase. It takes one card at a time: the card itself when it is one piece, or, when the card was sliced, each sub-issue whose `Needs:` line says `none, independent` and that is not already started, done or canceled, one at a time, in order, so that the slices that need no other slice of the card are built side by side, each in a task and a tab of its own. Don't start a slice whose `Needs:` line names other slices: ocnus's watch starts it once the slices it needs are done, as it starts any card that waits, or, with stacking on, once its slice below has passed its review step. If every independent sub-issue is started, done or canceled already, start nothing and tell the human so.
 
 When the note below the hand-off says the card was not moved because no Linear key is saved, or because Linear rejected the key, `task start` can't read the card's type and title from Linear either. So the command carries them, whether you run it or give it. Take the type and title of each card it takes, the card itself or each sub-issue as above, from what this run read and made, and put them after its ID. A slice has the card's type, and its name as its title:
 
@@ -281,6 +302,20 @@ If it stops, don't run it again. Unless it held the card, this session stays ope
 | It held the card: it says `<ID> is held`, and names each card that blocks it, or the card it was sliced from, and is not done yet | That the card is approved and waits for those cards in Todo, with nothing made for it, and that ocnus's watch starts it once they are done: its build tab opens then, with no one running anything. When its last line says the chain is off, that the watch will not start it: to run `ocnus task start <space> <ID>` once they are done, from any terminal, or to turn the chain on with `ocnus chain on`. Its `write-up` line says this session is put away once this turn ends, so say all of it in this turn and ask nothing after it |
 | Before it made the task, for any other reason: what it said has no `made the task at` | To run `ocnus task start <space> <ID>` once what it named is fixed |
 | After it made the task: it says `made the task at <folder>` | That the task is made and a second `task start` would be refused, so to open that folder in the space, in Herdr, and run `ocnus task build <space> <ID>` there |
+
+### Release the card for another machine
+
+A card with the `before build` label of the `Handover` group is written up here and built on another machine, and so is a card the human said to release when its labels could not be read. Its approval releases it with the `ocnus task handover` command, in place of `task start`, whoever approved it, the human or the setting:
+
+```
+ocnus task handover <space> <card ID>
+```
+
+Run it yourself, once, after the hand-off above is recorded, with the card's own ID even when the card was sliced, and run no `task start` for the card or for any of its sub-issues. It releases the card with each of its open sub-issues, so that the machine that picks it up builds the whole card: it writes in Linear that this machine released them, with the card's whole hand-off log, and takes the `Machine` label off each. Once the release reads back, it takes the `before build` label off the card, since the label asked for this release, and leaves every other label on it. It then puts this write-up session away, once this session's turn has ended, as `task start` does: say everything in this turn and ask nothing after it.
+
+Then tell the human that the card is released for another machine, and how to pick it up there, which its last line says: `ocnus task pickup <space> <card ID>`. Pass on every `note` line it printed too, such as a label it could not take off, which they take off in Linear.
+
+If it stops, don't run it again, and this session stays open. Tell the human what it said, such as a sub-issue that stands in the way, and that once what it named is settled, they can run `ocnus task handover <space> <card ID>` to release the card, or `ocnus task start <space> <card ID>` to build it here instead, as Start the build phase says.
 
 ## The handoff block
 

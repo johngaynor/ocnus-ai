@@ -588,7 +588,9 @@ demo ABC-1 api app/orders.py 40 ABC-10 - $API_PR" ] || fail "the store does not 
 # A card with no merge recorded in the space is refused, saying so, and
 # nothing is recorded: one still being built, one closed before it was
 # built, one merged in another space, one with no hand-offs, and any card on
-# a machine with no store.
+# a machine with no store. A merge another machine recorded, as a pickup
+# of a stack carries the merge of its slice below, is refused, naming that
+# machine, since its misses go in that machine's report.
 case_miss_refuses_a_card_with_no_merge() {
   miss_spaces
   report_cards
@@ -596,6 +598,10 @@ case_miss_refuses_a_card_with_no_merge() {
   for card in ABC-5 ABC-4 ABC-9 ABC-77; do
     miss_refused "$card has no merge recorded in 'demo'" demo "$card" --at api/app/orders.py:31 --fix ABC-90
   done
+  merge_row demo ABC-60 2026-11-20T16:00:00Z "$(watch_summary "$API_PR")"
+  sqlite3 "$HOME/.config/ocnus/ocnus.db" "update handoffs set origin = 'mac-a', origin_id = '7' where card = 'ABC-60'" ||
+    fail "could not mark ABC-60's merge as mac-a's"
+  miss_refused "ABC-60's merge was recorded on mac-a, which shipped it" demo ABC-60 --at api/app/orders.py:31 --fix ABC-90
   [ "$(sqlite3 "$HOME/.config/ocnus/ocnus.db" "select count(*) from sqlite_master where name = 'misses'")" = 0 ] ||
     fail "a refused task miss made the misses table"
   rm -f "$HOME/.config/ocnus/ocnus.db"

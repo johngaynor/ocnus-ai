@@ -238,8 +238,8 @@ case_no_agent_merges_a_pull_request() {
 
 # While the pull requests wait to be merged, the human can ask in the tab for a
 # change instead. It goes into the same pull request: made on the task's
-# branch with its test, committed, pushed, added to the description, and then
-# the agent waits again. That no push is forced is checked for the whole skill
+# branch with its test, the test areas its files map to run, committed,
+# pushed, added to the description, and then the agent waits again. That no push is forced is checked for the whole skill
 # in case_pr_checks_it_can_push_before_pushing.
 case_pr_makes_a_change_asked_for_in_the_tab() {
   local skill=$REPO/skills/sdlc-pr/SKILL.md section want
@@ -249,7 +249,7 @@ case_pr_makes_a_change_asked_for_in_the_tab() {
   # The section that makes a change, from its heading to the next one.
   section=$(awk '/^## / { if (on) exit } /^## [0-9]+\. Make a change/ { on = 1 } on' "$skill")
   [ -n "$section" ] || fail "sdlc-pr has no section that makes a change asked for in the tab"
-  for want in "task's branch" 'whole test suite' 'git commit' 'git push' \
+  for want in "task's branch" 'Run the test areas the files it changed map to' 'git commit' 'git push' \
       'ocnus pr open' '--body-file' 'ocnus pr view <url> --json' 'Ask first' 'Done when item' 'new dependency'; do
     case $section in
       *"$want"*) ;;
@@ -260,6 +260,29 @@ case_pr_makes_a_change_asked_for_in_the_tab() {
   case $section in
     *'`needs-human` again'*) ;;
     *) fail "sdlc-pr does not hand off needs-human again once the change is pushed" ;;
+  esac
+}
+
+# Woken to make a change asked for in the tab, or to settle a conflict,
+# right after ocnus's watch had GitHub bring a pull request up to date, the
+# agent takes GitHub's merge into the worktree with `task take` before it
+# changes anything, so that its push goes through without a force. Sections
+# 6 and 8 each open with it, and a refused push runs it once before the
+# agent hands off as failed. Before this change, a push refused for a merge
+# GitHub made ended the step as failed.
+case_pr_takes_the_watchs_update_before_it_changes_anything() {
+  local skill=$REPO/skills/sdlc-pr/SKILL.md n first row
+  for n in 6 8; do
+    first=$(awk -v n="$n" '/^## / { if (on) exit } $0 ~ "^## " n "\\. " { on = 1; next } on && NF { print; exit }' "$skill")
+    case $first in
+      'Before you change anything, run `ocnus task take <space> <card ID>`'*) ;;
+      *) fail "sdlc-pr's section $n does not open with ocnus task take: $first" ;;
+    esac
+  done
+  row=$(grep -F '| The push is refused |' "$skill")
+  case $row in
+    *'`ocnus task take <space> <card ID>` once'*'only when it took a commit'*'Otherwise hand off as `failed`'*) ;;
+    *) fail "sdlc-pr's row for a refused push does not run task take once before it hands off as failed: $row" ;;
   esac
 }
 
@@ -338,12 +361,12 @@ case_pr_says_what_finish_would_lose() {
 # When ocnus's watch wakes the agent for a pull request in conflict with
 # its default branch, the agent records that as the answer and brings it up
 # to date without asking: it merges the default branch in, never by a rebase,
-# which would need a forced push, runs the whole test suite and commits the
-# merge, pushing nothing, then hands off done with review next. The review
-# checks the merge again and says so on its round line. Back in pr, the pull
-# request is open already: it pushes only a branch that moved, keeps the
-# description's added lines, adds one under Brought up to date:, and waits
-# again.
+# which would need a forced push, runs the test areas the card's files map
+# to and commits the merge, pushing nothing, then hands off done with review
+# next. The review checks the merge again and says so on its round line.
+# Back in pr, the pull request is open already: it pushes only a branch that
+# moved, keeps the description's added lines, adds one under Brought up to
+# date:, and waits again.
 case_pr_brings_a_conflicting_branch_up_to_date() {
   local skill=$REPO/skills/sdlc-pr/SKILL.md wait ended section open want
   wait=$(pr_wait_section)
@@ -359,7 +382,7 @@ case_pr_brings_a_conflicting_branch_up_to_date() {
   section=$(pr_up_to_date_section)
   [ -n "$section" ] || { fail "sdlc-pr has no section that brings a pull request up to date"; return; }
   for want in 'without asking the human' 'no conflict gets no push' 'git fetch origin' \
-      'git merge origin/<default branch>' 'never a rebase' 'whole test suite' 'git commit' 'Push nothing'; do
+      'git merge origin/<default branch>' 'never a rebase' "Run the test areas the card's files map to on the merge" 'git commit' 'Push nothing'; do
     case $section in
       *"$want"*) ;;
       *) fail "sdlc-pr's section that brings a pull request up to date does not mention $want" ;;
@@ -373,9 +396,10 @@ case_pr_brings_a_conflicting_branch_up_to_date() {
     grep -E '^summary: ' | grep 'files that conflicted')" ||
     fail "sdlc-pr's done hand-off for a merge does not name the files that conflicted and what the fix changed"
 
-  # The suite runs once on the merge: the review step relies on this run.
+  # The areas run once on the merge: the review step relies on this run, and
+  # runs the tests itself where this step ran none.
   case $section in
-    *'relies on this run, so the suite runs once on the merge'*) ;;
+    *'relies on this run, so the areas run once on the merge'*'runs the tests itself, as its section 2 says, where this step ran none'*) ;;
     *) fail "sdlc-pr's section that brings a pull request up to date does not say the review step relies on its run" ;;
   esac
 
@@ -432,20 +456,20 @@ case_pr_asks_only_when_a_conflict_cannot_be_settled() {
 # no conflict. In each worktree with commits whose branch GitHub does not
 # have yet, it fetches, and when the default branch has commits the branch
 # lacks, merges them in, never by a rebase, as section 8's items 1 to 4 say:
-# they settle each conflict, keeping both sides, run the whole suite on the
-# merge and commit it. Nothing is pushed while a test fails, but for one the
-# human let stand. A branch that holds everything already gets no merge
-# commit, but the whole suite runs on it as it is, noting the tree, unless
-# the last done hand-off from the build step or the pr step says the whole
-# suite passed on the tree HEAD holds, with nothing changed: the check the
-# review step's section 2 makes. A test that fails there is fixed, as
-# section 8's item 3 says, and run again. All of it comes before the first
-# push. The wait's summary names each merge and the tree its tests passed
-# on, and each whole run's tree, and a pull request opened after a merge
-# with conflicts says, under Brought up to date:, which files conflicted and
-# what the fix changed.
+# they settle each conflict, keeping both sides, run the test areas the
+# card's files map to on the merge and commit it. Nothing is pushed while a
+# test fails, but for one the human let stand. A branch that holds
+# everything already gets no merge commit and runs no tests: the review
+# step's run on that tree stands. The pr step never runs the whole suite:
+# its runs take the build step's section 3 pick for the card's files,
+# through ocnus tests run, noting the tree, and where that pick would be the
+# whole suite they run nothing, in every repo, leaving it to the pull
+# request's checks. All of it comes before the first push. The wait's
+# summary names each merge, what ran and its tree, and a pull request opened
+# after a merge with conflicts says, under Brought up to date:, which files
+# conflicted and what the fix changed.
 case_pr_brings_the_branch_up_to_date_before_the_first_push() {
-  local section part want merge push item nothing
+  local section part want merge push item nothing lists areas
   section=$(pr_section 4)
   [ -n "$section" ] || { fail "sdlc-pr has no section 4"; return; }
   part=$(pr_before_the_first_push_part)
@@ -453,7 +477,7 @@ case_pr_brings_the_branch_up_to_date_before_the_first_push() {
   for want in 'whose branch GitHub does not have yet' 'git ls-remote origin refs/heads/<branch>' \
       'git fetch origin' 'git log --oneline HEAD..origin/<default branch>' \
       'git merge origin/<default branch>' 'never a rebase' \
-      "section 8's items 1 to 4" 'whole suite' '`ocnus tests run`' \
+      "section 8's items 1 to 4" '`ocnus tests run`' \
       'Push nothing while a test fails, other than one the human let stand.'; do
     case $part in
       *"$want"*) ;;
@@ -463,26 +487,52 @@ case_pr_brings_the_branch_up_to_date_before_the_first_push() {
   case $part in
     *'git rebase'* | *'git push'*) fail "sdlc-pr's part that brings the branch up to date before the first push rebases or pushes" ;;
   esac
-  # A branch that holds everything already gets the whole suite as it is,
-  # but for a run a step saw pass on the same tree, and nothing is pushed
-  # while a test fails.
+  # A branch that holds everything already gets no merge and no tests.
   nothing=$(printf '%s\n' "$part" | grep -F '**It shows nothing.**')
   [ -n "$nothing" ] || { fail "sdlc-pr's part before the first push has no item for a branch that holds everything already"; return; }
-  for want in 'Make no merge commit' 'Run the whole suite on the branch as it is, through `ocnus tests run`' \
-      'git add -A && git write-tree' \
-      'the last `done` hand-off from the build step or from this step' \
-      '`The whole suite passed on tree <t>`' 'git rev-parse --short HEAD^{tree}' \
-      '`git status` shows no changes' "as the review step's section 2 checks" \
-      "find out why and fix it, as section 8's item 3 says" 'run the whole suite again' \
-      'Push nothing while a test fails, other than one the human let stand.'; do
+  for want in 'Make no merge commit, and run no tests' "the review step's run on this tree stands" \
+      "the pull request's checks run the whole suite. Go on to the push."; do
     case $nothing in
       *"$want"*) ;;
       *) fail "sdlc-pr's item for a branch that holds everything already does not say: $want" ;;
     esac
   done
-  case $part in
-    *'run no tests'* | *'no second test run'*) fail "sdlc-pr's part before the first push still runs no tests on a branch that holds everything already" ;;
+  case $nothing in
+    *'ocnus tests run'* | *'Run the whole suite'*) fail "sdlc-pr's item for a branch that holds everything already still runs tests: $nothing" ;;
   esac
+  # A merge runs the areas, noting the tree.
+  lists=$(printf '%s\n' "$part" | grep -F '**It lists commits.**')
+  for want in 'run the areas on the merge through `ocnus tests run`' 'noting the tree it tests' \
+      "find out why and fix it, as section 8's item 3 says" 'run the areas again' \
+      'Commit the fix on the task'"'"'s branch'; do
+    case $lists in
+      *"$want"*) ;;
+      *) fail "sdlc-pr's item for a merge before the first push does not say: $want" ;;
+    esac
+  done
+  # Which areas: the build step's pick for the card's files, never the whole
+  # suite, and nothing where the pick would be the whole suite.
+  areas=$(printf '%s\n' "$part" | grep -F '**Which areas to run.**')
+  [ -n "$areas" ] || { fail "sdlc-pr's part before the first push does not say which areas to run"; return; }
+  for want in 'The pr step never runs the whole suite itself' "the pull request's checks run it on GitHub" \
+      "the build step's section 3 picks, by its **Which areas to run.** rule" \
+      'on a merge or a rebase that brings a pull request up to date in sections 8 and 9' \
+      'on a change asked for in the tab in section 6' \
+      'git add -A && git diff --cached --name-only <the base>' 'the card'"'"'s files' \
+      'run their union in one command through `ocnus tests run`' 'git add -A && git write-tree' \
+      'Where that rule would run the whole suite' 'run nothing, in every repo, one with no checks on its pull requests too' \
+      '`The areas <areas> passed on tree <t>.`' \
+      "\`No tests ran on tree <t>: the build step's rule picks the whole suite, which the pull request's checks run.\`"; do
+    case $areas in
+      *"$want"*) ;;
+      *) fail "sdlc-pr's part on which areas to run does not say: $want" ;;
+    esac
+  done
+  # No part of sdlc-pr runs the whole suite.
+  ! grep -nE "Run the whole suite|whole test suite|run the whole suite (again|on)|whole suite through" "$REPO/skills/sdlc-pr/SKILL.md" ||
+    fail "sdlc-pr still runs the whole suite somewhere"
+  ! grep -nF 'The whole suite passed on tree' "$REPO/skills/sdlc-pr/SKILL.md" ||
+    fail "sdlc-pr still says the whole suite passed on a tree"
   # Section 8's item 2, which the part follows, keeps both sides of a conflict.
   grep -qF "keeping both what the card's work does and what the default branch has done since" <<<"$(pr_up_to_date_section | grep -E '^2\. ')" ||
     fail "sdlc-pr's section 8, item 2, does not keep both what the card's work does and what the default branch has done since"
@@ -494,12 +544,12 @@ case_pr_brings_the_branch_up_to_date_before_the_first_push() {
   elif [ "$merge" -ge "$push" ]; then
     fail "sdlc-pr's section 4 pushes before it brings the branch up to date"
   fi
-  # The wait names each merge made before the push, and the tree its tests
-  # passed on, and the tree of each whole run on a branch with no merge.
-  grep -qF 'the tree the whole suite passed on in each repo with no merge' <<<"$(pr_wait_section |
+  # The wait names each merge made before the push, and what its tests ran
+  # on, and that a repo with no merge stands on the review step's run.
+  grep -qF 'in each repo with no merge that the review step'"'"'s run on its tree stands' <<<"$(pr_wait_section |
     grep -A5 -F "ocnus task handoff <space> <card ID> <<'EOF'" | grep -E '^summary: ' |
-    grep -F 'each merge of the default branch made before the push and the tree its tests passed on')" ||
-    fail "sdlc-pr's hand-off that waits does not name each merge made before the push and the tree its tests passed on, and the tree of each whole run with no merge"
+    grep -F 'each merge of the default branch made before the push and the areas and the tree its tests passed on')" ||
+    fail "sdlc-pr's hand-off that waits does not name each merge made before the push and the areas and tree its tests passed on, and the review step's run in each repo with no merge"
   # The description of a pull request opened after a merge with conflicts.
   item=$(printf '%s\n' "$section" | grep -E '^3\. Write the description')
   [ -n "$item" ] || { fail "sdlc-pr's section 4 has no item 3 that writes the description"; return; }
@@ -513,35 +563,36 @@ case_pr_brings_the_branch_up_to_date_before_the_first_push() {
 }
 
 # Before the first push, of the merges, only one with conflicts goes to the
-# review step, and so does a fix a whole run on a branch with no merge
-# needed: the part hands off done with review next, naming the merge or the
-# fix and the tree the whole suite passed on, and pushes nothing in any repo,
-# while a merge git made itself goes on to the push. Back from the review
+# review step, and so does a fix a merge's run of the areas needed: the part
+# hands off done with review next, naming the merge or the fix, what ran and
+# the tree, and pushes nothing in any repo, while a merge git made itself
+# whose run passed goes on to the push. Back from the review
 # step, a branch GitHub does not have yet goes through the push list as on a
 # first pass, and one it has is section 8's, as before. A conflict the part
 # cannot settle is a needs-human question naming the repo and the files in
 # conflict, with nothing pushed in any repo until the human answers, and a
 # row in the table. sdlc-review says it follows such a merge or fix too, and
 # the task-build prompt that review may come next from sdlc-pr, before the
-# first push, for either.
+# first push, for either. Neither speaks of a whole run before the first push
+# any more.
 case_pr_sends_only_a_merge_with_conflicts_to_review() {
   local skill=$REPO/skills/sdlc-pr/SKILL.md section part clean back want row opening summary line
   section=$(pr_section 4)
   part=$(pr_before_the_first_push_part)
   [ -n "$part" ] || { fail "sdlc-pr's section 4 has no part that brings the branch up to date before the first push"; return; }
-  # A merge with conflicts, or a fixed whole run: done with review next,
+  # A merge with conflicts, or a merge's fixed run: done with review next,
   # pushing nothing.
   grep -qx 'next: review' <<<"$(grep -A3 -F "ocnus task handoff <space> <card ID> <<'EOF'" <<<"$part" |
     grep -A1 -x 'status: done')" ||
     fail "sdlc-pr's part before the first push does not hand a merge with conflicts off done with review next"
   summary=$(grep -A4 -F "ocnus task handoff <space> <card ID> <<'EOF'" <<<"$part" | grep -E '^summary: ' |
     grep -F 'files that conflicted' || true)
-  for want in 'what the fix changed' 'the tree the tests passed on' \
-      'each fix a whole run on a branch with no merge needed' 'the test that failed' 'the commit that fixed it' \
-      '`The whole suite passed on tree <t>.`'; do
+  for want in 'what the fix changed' 'what ran and the tree the tests passed on' \
+      "each fix a merge's run needed" 'the test that failed' 'the commit that fixed it' \
+      '`The areas <areas> passed on tree <t>.`' '`No tests ran on tree <t>:'; do
     case $summary in
       *"$want"*) ;;
-      *) fail "sdlc-pr's done hand-off for a merge with conflicts or a fixed whole run before the first push does not say: $want" ;;
+      *) fail "sdlc-pr's done hand-off for a merge with conflicts or a merge's fixed run before the first push does not say: $want" ;;
     esac
   done
   case $part in
@@ -549,29 +600,29 @@ case_pr_sends_only_a_merge_with_conflicts_to_review() {
     *) fail "sdlc-pr's part before the first push does not push nothing, in any repo, after a merge with conflicts" ;;
   esac
   case $part in
-    *'**A whole run on a branch with no merge needed a fix.** Push nothing yet, in any repo'*) ;;
-    *) fail "sdlc-pr's part before the first push does not push nothing, in any repo, after a whole run that needed a fix" ;;
+    *"**A merge's run needed a fix.** Push nothing yet, in any repo"*) ;;
+    *) fail "sdlc-pr's part before the first push does not push nothing, in any repo, after a merge's run that needed a fix" ;;
   esac
   case $part in
-    *'**A merge had conflicts.**'*'**A whole run on a branch with no merge needed a fix.**'*"For either, record the hand-off:"*) ;;
-    *) fail "sdlc-pr's part before the first push does not record the same hand-off for a merge with conflicts and for a fixed whole run" ;;
+    *'**A merge had conflicts.**'*"**A merge's run needed a fix.**"*"For either, record the hand-off:"*) ;;
+    *) fail "sdlc-pr's part before the first push does not record the same hand-off for a merge with conflicts and for a merge's fixed run" ;;
   esac
   # The fix is committed, and a run that cannot be made to pass is a failed
   # hand-off, with nothing committed or pushed.
-  line=$(printf '%s\n' "$part" | grep -F '**It shows nothing.**')
+  line=$(printf '%s\n' "$part" | grep -F '**It lists commits.**')
   for want in 'Commit the fix on the task'"'"'s branch' 'When the tests cannot be made to pass, commit and push nothing, in any repo' \
       'hand off as `failed`'; do
     case $line in
       *"$want"*) ;;
-      *) fail "sdlc-pr's item for a branch that holds everything already does not say: $want" ;;
+      *) fail "sdlc-pr's item for a merge before the first push does not say: $want" ;;
     esac
   done
   # A merge with none goes on to the push, without the review step, but not
-  # a whole run that needed a fix.
-  clean=$(printf '%s\n' "$part" | grep -F '**No merge had conflicts, and no whole run on a branch with no merge needed a fix.**')
+  # a merge whose run needed a fix.
+  clean=$(printf '%s\n' "$part" | grep -F "**No merge had conflicts, and no merge's run needed a fix.**")
   case $clean in
     *'without the review step'*) ;;
-    *) fail "sdlc-pr's part before the first push does not send a merge with no conflict, and a whole run with no fix, on to the push without the review step: $clean" ;;
+    *) fail "sdlc-pr's part before the first push does not send a merge with no conflict and no fix on to the push without the review step: $clean" ;;
   esac
   # A conflict it cannot settle.
   grep -qx 'status: needs-human' <<<"$(grep -A3 -F "ocnus task handoff <space> <card ID> <<'EOF'" <<<"$part")" ||
@@ -598,7 +649,7 @@ case_pr_sends_only_a_merge_with_conflicts_to_review() {
   [ -n "$back" ] || fail "sdlc-pr's section 4 does not say what to do back from the review step"
   for want in 'GitHub does not have yet' 'as on a first pass' 'section 8' \
       'origin/<branch>..HEAD' 'push nothing in that worktree' \
-      "otherwise took the whole run this step's hand-off names, on the same tree, in place of running it again"; do
+      "otherwise found that it shows nothing, and ran no tests, since the review step's run on that tree stands"; do
     case $back in
       *"$want"*) ;;
       *) fail "sdlc-pr's section 4, back from the review step, does not say: $want" ;;
@@ -610,26 +661,30 @@ case_pr_sends_only_a_merge_with_conflicts_to_review() {
   opening=$(awk '/^# / { on = 1; next } on && NF { said = 1; print; next } on && said { exit }' \
     "$REPO/skills/sdlc-review/SKILL.md")
   case $opening in
-    *'after a merge with conflicts before the first push, after a fix to a test that failed in its whole run before the first push'*) ;;
-    *) fail "sdlc-review's opening paragraph does not say it follows sdlc-pr's merge with conflicts, or its fixed whole run, before the first push: $opening" ;;
+    *'after a merge with conflicts before the first push, after a fix to a test that failed in its run of the areas on a merge before the first push'*) ;;
+    *) fail "sdlc-review's opening paragraph does not say it follows sdlc-pr's merge with conflicts, or a merge's fixed run, before the first push: $opening" ;;
   esac
-  grep -qF 'once it has merged the default branch in with conflicts, or fixed a test that failed in its whole run, before the first push' \
+  grep -qF 'once it has merged the default branch in with conflicts, or fixed a test that failed in its run of the areas on a merge, before the first push' \
     <<<"$(grep -F '`review` is the sdlc-review skill' "$REPO/prompts/task-build.md" | grep -F 'from sdlc-pr')" ||
-    fail "the task-build prompt does not say review may come next from sdlc-pr, after a merge with conflicts or a fixed whole run before the first push"
+    fail "the task-build prompt does not say review may come next from sdlc-pr, after a merge with conflicts or a merge's fixed run before the first push"
 }
 
 # A stacked branch gets no merge before its first push, since `task restack`
-# put it on its base already, but it gets the whole run all the same: section
-# 9's bullet runs the whole suite on the branch as `task restack` left it,
-# with section 4's skip and its fix sent to the review step, and section 4's
-# part before the first push leaves a stacked repo out of the merge alone.
-case_pr_runs_the_whole_suite_on_a_stacked_branch_before_its_first_push() {
+# put it on its base already, and no tests either: section 9's bullet takes
+# it as section 4's branch that shows nothing, where the review step's run on
+# that tree stands. Only when `task restack` brought in a change below since
+# that run, giving another tree, does it run the areas, with a fix it needed
+# sent to the review step, and section 4's part before the first push leaves
+# a stacked repo out of the merge.
+case_pr_runs_no_tests_on_a_stacked_branch_before_its_first_push() {
   local bullet want
   bullet=$(pr_section 9 | grep -F '**No merge before the first push')
   [ -n "$bullet" ] || { fail "sdlc-pr's section 9 has no bullet for its first push"; return; }
-  for want in '**No merge before the first push, but a whole run.**' 'makes no merge in it' \
+  for want in '**No merge before the first push, and no tests.**' 'makes no merge in it' \
       'as `task restack` left it' "section 4's item for a branch that shows nothing" \
-      'the whole suite through `ocnus tests run`, noting the tree' 'unless a step saw it pass on that tree' \
+      "no tests run, since the review step's run on that tree stands" \
+      'git rev-parse --short HEAD^{tree}' "another tree than the Review's round line names" \
+      "run the areas the card's files map to instead, as section 4's **Which areas to run** says" \
       'nothing pushed while a test fails, other than one the human let stand' \
       'sent to the review step before anything is pushed'; do
     case $bullet in
@@ -637,23 +692,24 @@ case_pr_runs_the_whole_suite_on_a_stacked_branch_before_its_first_push() {
       *) fail "sdlc-pr's section 9 bullet for the first push does not say: $want" ;;
     esac
   done
+  case $bullet in *'whole'*) fail "sdlc-pr's section 9 bullet for the first push still speaks of a whole run: $bullet" ;; esac
   case $(pr_before_the_first_push_part) in
-    *'A stacked repo is left out too, from the merge alone'*'has the whole run below of a branch that shows nothing, as section 9 says'*) ;;
-    *) fail "sdlc-pr's part before the first push does not give a stacked repo the whole run of a branch that shows nothing" ;;
+    *'A stacked repo is left out too, from the merge'*'is taken as a branch that shows nothing, as section 9 says'*) ;;
+    *) fail "sdlc-pr's part before the first push does not take a stacked repo as a branch that shows nothing" ;;
   esac
 }
 
-# A test that fails in a whole run before the first push, and that neither
-# the card's work nor the merge explains, as on a card whose build step ran
-# only the tests that read its docs, may have been broken before the card.
+# A test that fails in a run of the areas before the first push, and that
+# neither the card's work nor the merge explains, may have been broken before
+# the card.
 # The pr step checks it on the default branch, as the build step's section 3
 # does, in a throwaway worktree, and when it fails there the same way, fixes
 # nothing for it in the card and asks the human whether to let it stand, as
-# needs-human, pushing nothing until they answer. Both the run on a branch
-# with no merge and the run on a merge, through section 8's item 3, take it
-# that way, and the pr step's guide says so.
+# needs-human, pushing nothing until they answer. The run on a merge before
+# the first push and the one through section 8's item 3 take it that way,
+# and the pr step's guide says so.
 case_pr_asks_before_fixing_a_test_broken_before_the_card() {
-  local part para want nothing item3 block
+  local part para want lists item3 block
   part=$(pr_before_the_first_push_part)
   para=$(printf '%s\n' "$part" | awk '/^\*\*A test that fails that the card did not cause\.\*\*/ { on = 1 }
     on && /^Ask the human only when you cannot settle a conflict/ { exit } on')
@@ -676,20 +732,20 @@ case_pr_asks_before_fixing_a_test_broken_before_the_card() {
     fail "sdlc-pr's question on a test broken before the card does not name the repo and the default branch, and ask whether to let it stand"
   grep -qx 'options: let it stand | stop here' <<<"$block" ||
     fail "sdlc-pr's question on a test broken before the card does not offer to let it stand or stop"
-  # The run on a branch with no merge, and section 8's item 3, which the run
-  # on a merge follows, take such a test that way.
-  nothing=$(printf '%s\n' "$part" | grep -F '**It shows nothing.**')
-  case $nothing in
+  # The run on a merge before the first push, and section 8's item 3, take
+  # such a test that way.
+  lists=$(printf '%s\n' "$part" | grep -F '**It lists commits.**')
+  case $lists in
     *'as **A test that fails that the card did not cause** says below'*) ;;
-    *) fail "sdlc-pr's item for a branch that holds everything already does not send a test the card did not cause below" ;;
+    *) fail "sdlc-pr's item for a merge before the first push does not send a test the card did not cause below" ;;
   esac
   item3=$(pr_up_to_date_section | grep -E '^3\. ')
   case $item3 in
     *"as section 4's **A test that fails that the card did not cause** says"*) ;;
     *) fail "sdlc-pr's section 8, item 3, does not check a test the card did not cause on the default branch first: $item3" ;;
   esac
-  # So does the run after a change asked for in the tab, the first whole run
-  # after a rebase ocnus's watch made below, which runs no tests.
+  # So does the run after a change asked for in the tab, the first run after
+  # a rebase ocnus's watch made below, which runs no tests.
   case $(pr_section 6 | grep -E '^2\. ') in
     *"as section 4's **A test that fails that the card did not cause** says"*) ;;
     *) fail "sdlc-pr's section 6, item 2, does not check a test the card did not cause on the default branch first" ;;
@@ -697,12 +753,16 @@ case_pr_asks_before_fixing_a_test_broken_before_the_card() {
   # The guides say so, of every run that fixes what the tests find.
   grep -qF 'whether to let it stand' <<<"$(grep -F 'broken before the card' "$ROOT/guide/tasks/pr-step.md")" ||
     fail "guide/tasks/pr-step.md does not say the pr step asks whether to let a test broken before the card stand"
-  grep -qF 'but for a test that fails the same way on the default branch' <<<"$(grep -F 'fixes what the repo' "$ROOT/guide/tasks/pr-step.md")" ||
+  grep -qF 'but for a test that fails the same way on the default branch' <<<"$(grep -F 'fixes what they then find' "$ROOT/guide/tasks/pr-step.md")" ||
     fail "guide/tasks/pr-step.md still says the pr step fixes whatever the tests find in a pull request in conflict"
   grep -qF 'whether to let it stand' <<<"$(grep -F 'broken before the card' "$ROOT/herdr/guide/hand-offs/overview.md")" ||
     fail "herdr/guide/hand-offs/overview.md does not say the pr step asks whether to let a test broken before the card stand"
-  grep -qF 'runs the whole suite on the branch as it is' "$ROOT/herdr/guide/hand-offs/overview.md" ||
-    fail "herdr/guide/hand-offs/overview.md does not say the pr step runs the whole suite on a branch with no merge"
+  grep -qF 'runs no tests on the branch as it is' "$ROOT/herdr/guide/hand-offs/overview.md" ||
+    fail "herdr/guide/hand-offs/overview.md does not say the pr step runs no tests on a branch with no merge"
+  grep -qF 'It never runs the whole suite' "$ROOT/herdr/guide/hand-offs/overview.md" ||
+    fail "herdr/guide/hand-offs/overview.md does not say the pr step never runs the whole suite"
+  grep -qF 'The pr step never runs the whole suite' "$ROOT/guide/tasks/pr-step.md" ||
+    fail "guide/tasks/pr-step.md does not say the pr step never runs the whole suite"
   ! grep -qF 'fixes what the tests find, commits' "$ROOT/herdr/guide/hand-offs/overview.md" ||
     fail "herdr/guide/hand-offs/overview.md still says the pr step fixes whatever the tests find"
 }

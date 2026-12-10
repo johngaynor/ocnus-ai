@@ -21,6 +21,7 @@ To run one case at a time, set `OCNUS_TEST_JOBS=1`.
 `OCNUS_TEST_SHARD=<i>/<n>` has a run run only the i-th of n shards of the cases, those whose number in the whole run's order is i, i+n, i+2n and so on, as each job of the [pull request check](guide/pull-request-checks.md) does.
 `ocnus tests queue` has the runs go one at a time instead, which `ocnus tests share` undoes: a run that starts while another is going waits its turn, saying so, then has every processor, and a run with `OCNUS_TEST_JOBS` set waits too.
 The setting is `"tests"` in `settings.json`, which `test/run.sh` reads with `jq` as it starts.
+`ocnus tests fast <card> on` puts a card on the fast track, `"fast"` in the same file, which only the human does: with the runs set to queue, a run started in that card's task that names areas starts at once, saying so, while a run of the whole suite still waits its turn.
 
 To see where a run's time goes, ask it for each case's times with `OCNUS_TEST_TIMES=<file> npm test`.
 The run empties the file as it starts, or refuses a file it cannot write, with exit 2, before any case runs.
@@ -35,7 +36,7 @@ They are the patterns of `herdr/.gitignore`, seen from the repo's root, and a ca
 
 ## Which test areas a change needs
 
-The build step and the review step run only the test areas a change needs, and the pr step runs the whole suite once before the first push (see [Tasks: test areas](guide/tasks/test-areas.md)).
+The build step, the review step and the pr step run only the test areas a change needs, and leave the whole suite to the pull request's checks (see [Tasks: test areas](guide/tasks/test-areas.md)).
 They take every file the task changed, find its areas by the rules below, and run them all in one command, as in `npm test -- task-close handoff`.
 
 - A file the tests read by its path or its name, such as a skill, a prompt, an agent profile, a doc, a mod or a layout, maps to the areas whose files in `test/` name it, as `git grep -l` finds for its path and for its name.
@@ -45,11 +46,15 @@ They take every file the task changed, find its areas by the rules below, and ru
 - A changed `test/<area>.sh` maps to that area, and a changed `test/shared/<family>.sh` to each area that sources it.
 - A file under `cli/` maps to the area named for each command whose code the change touches, as `task-close` for `task close`, and to each area in whose file in `test/` `git grep -lw` finds a function the change adds, removes or renames.
 
-These need the whole suite: `test/run.sh`, a file in `test/helpers/`, `cli/ocnus`, `cli/lib/common.sh`, `package.json` and `justfile`, and any file whose areas the rules above can't tell.
+These need the whole suite: `test/run.sh`, a file in `test/helpers/`, `cli/ocnus`, `cli/lib-index`, `cli/lib/common.sh`, `package.json` and `justfile`, and any file whose areas the rules above can't tell.
 
-The CLI is `cli/ocnus`, which sets the paths and sources every file in `cli/lib/`, so a new file there needs no change to it.
+The CLI is `cli/ocnus`, which sets the paths and finds the files in `cli/lib/` with no list, so a new file there needs no change to it.
+While its index, `lib.index` in `cli/`, is fresh, which no file it is written from is newer than, `cli/ocnus` itself, `cli/lib-index` or a file of `cli/lib/`, `cli/ocnus` sources it in place of the files of `cli/lib/`, and it loads, on each function's first call, only the files that function can reach.
+`cli/lib-index` writes it, `ocnus install` and `ocnus update` run it when it is not fresh, and the tests write the run's copy, so every case runs this way.
+Otherwise, and for `update`, `cli/ocnus` sources every file in `cli/lib/`, as a worktree's copy does, since the index is not in git.
 None of those files may run code as it loads that needs another of them loaded first: `case_each_lib_loads_alone` in `test/install.sh` fails, naming the file, until none does.
 A test case is a function in its area's file whose name starts with `case_`, which `test/run.sh` finds by its name, so a new case needs no line but its own.
+Cases that differ only in an input, such as a step name, a command or a bad value, are one case that loops over its inputs, as `case_task_new_refuses_a_bad_card` in `test/task-new.sh` does.
 Any other function in an area's file is a helper, and a run refuses to start, naming it, while nothing in `test/` uses it.
 A new test area is a new file in `test/`, which `test/run.sh` finds by itself.
 The helpers every case has are in `test/helpers/`, a file for each concern, which `test/run.sh` sources for every case, so a new file there needs no change to it, and none of them is an area.
@@ -128,8 +133,10 @@ Which copy to run for what:
   - `task shells <space> <card>` alone or with `--json`
   - `task stack <space> <card>` alone or with `--json`
   - `tests` alone or with `--json`
+  - `tests fast` alone or with `--json`
   - `tests ls` alone or with `--json`
   - `usage` alone or with `--json`
+  - `web status` alone or with `--json`
 
   Any other command stops before it does anything and says so, and the hand-off store is opened read-only.
 - **A test case to try a command that changes the machine.**

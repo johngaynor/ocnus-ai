@@ -6,12 +6,13 @@ Before it pushes anything, it checks with `ocnus pr check` that GitHub's command
 For a stacked slice whose slice below has no pull request open yet, it pushes nothing and records a wait, `waiting`, which asks you nothing, and ocnus's watch resumes it once that pull request is open, or the slice below has merged, when the step runs from the top (see [Tasks: stacking slices](stacking-slices.md)).
 When the slice below has failed, or has no task on this machine, so that its pull request may never open, it asks you what to do instead, at that check or once the watch resumes it for it.
 Then, in each repo whose branch has commits ahead of its default branch, and no other, it brings the task's branch up to date before GitHub has it, so that each pull request opens with no conflict.
-When the default branch has commits the task's branch lacks, it merges them in, never by a rebase, settles each conflict, keeping both what the card's work does and what the default branch has done since, and runs the whole test suite on the merge, pushing nothing while a test fails; a branch that holds everything already gets no merge, and the whole suite runs on it unless a step saw it pass on that tree.
-A stacked slice's branch gets that whole run too, on the branch as `task restack` left it (see [Tasks: stacking slices](stacking-slices.md)).
+When the default branch has commits the task's branch lacks, it merges them in, never by a rebase, settles each conflict, keeping both what the card's work does and what the default branch has done since, and runs on the merge only the test areas the card's files map to, pushing nothing while a test fails; a branch that holds everything already gets no merge and no tests, since the review step's run on that tree stands.
+A stacked slice's branch is taken the same way, as `task restack` left it, and runs the areas only when `task restack` brought in a change below since the review step's run (see [Tasks: stacking slices](stacking-slices.md)).
 After a merge with conflicts, it pushes nothing yet: it hands off `done` with `review` next, and the review step checks each Done when item again with the merge before it hands back to `pr`.
-When the whole run on a branch with no merge finds a test failing, it fixes it and commits the fix, then hands off the same way, so that the review step checks the fix before anything is pushed.
-A test that fails the same way on the default branch, in either run, was broken before the card: it fixes nothing for it, and asks you, as `needs-human`, whether to let it stand, pushing nothing in any repo until you answer.
+When the run on a merge finds a test failing, it fixes it and commits the fix, then hands off the same way, so that the review step checks the fix before anything is pushed.
+A test that fails the same way on the default branch was broken before the card: it fixes nothing for it, and asks you, as `needs-human`, whether to let it stand, pushing nothing in any repo until you answer.
 After a merge with none, it goes straight on.
+The pr step never runs the whole suite: where the build step's rule would pick it, as for a file that needs it, it runs no tests, and leaves the suite to the pull request's checks, and after a merge with conflicts to the review step (see [Tasks: test areas](test-areas.md)).
 It asks you, as `needs-human` naming the repo, the branch and the files in conflict, only when it cannot get the tests to pass or when a resolution would change what a Done when item says, and pushes nothing in any repo until you answer.
 Then it pushes the task's branch, never forced, and opens a pull request into the default branch with `ocnus pr open`, by the repo's own rules and pull request template, and reads it back with `ocnus pr view` (see [Tasks: `ocnus pr`](pr-commands.md)).
 Each one links the card and says, for each Done when item, how the review step showed it and what is left to you, and, after a merge with conflicts, which files conflicted and what the fix changed.
@@ -41,13 +42,15 @@ When one is closed without merging, ocnus's watch wakes the agent, which asks yo
 No agent merges a pull request.
 
 When the default branch moves on after a pull request has opened, and the pull request comes to conflict with it, ocnus's watch wakes the agent, which brings it up to date without asking you.
-It merges the default branch into the task's branch, never by a rebase, fixes what the repo's tests then find, but for a test that fails the same way on the default branch, which it asks you about first, and commits the merge, and the review step checks each Done when item again and revises the card's Review.
+It merges the default branch into the task's branch, never by a rebase, runs the test areas the card's files map to, fixes what they then find, but for a test that fails the same way on the default branch, which it asks you about first, and commits the merge, and the review step checks each Done when item again and revises the card's Review.
 Then it pushes, never forced, adds a line under **Brought up to date:** to the pull request's description, saying which files conflicted and what the fix changed, and waits for you again.
 A pull request with no conflict gets no push.
+One that is only behind its default branch, which the default branch blocks until it is up to date, as `main` does in ocnus's own repo, needs nothing of the agent: ocnus's watch has GitHub merge the default branch into it, and takes that merge into the task's worktree, without waking the agent (see [Tasks: ocnus's watch on the merges](merge-watch.md)).
+Woken to make a change you asked for, or to settle a conflict, before the watch has taken such a merge, the agent takes it first, with [`task take`](task-take.md), so that its push goes through without a force.
 It asks you, as `needs-human` naming the pull request and the files in conflict, only when it cannot get the tests to pass or when the fix would change what a Done when item says, and pushes nothing until you answer.
 
 To have something changed instead of merging, say what in the tab, or with `task answer` in your own words.
-The agent makes the change on the task's branch, with its test, runs the whole test suite, then commits and pushes it, never forced, so the pull request shows it, and adds it to the pull request's description.
+The agent makes the change on the task's branch, with its test, runs the test areas the files it changed map to, then commits and pushes it, never forced, so the pull request shows it, and adds it to the pull request's description.
 Then it asks you again, and `task log` shows another `pr` `needs-human` after your answer.
 A change that would alter what you approved on the card, such as a Done when item or a new dependency, it asks you about before it makes it.
 It takes changes only from what you say in the tab, not from GitHub review comments or CI.

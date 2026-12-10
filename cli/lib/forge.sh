@@ -38,6 +38,13 @@ FORGE=github
 #   FORGE_PULL_MARK  what goes between a repo and a number in a pull
 #                    request's short name: acme/api#7, group/project!12
 #   FORGE_LOGIN      the command that signs its tool in
+#   FORGE_UPDATE_BY  how it brings a pull request behind its default branch
+#                    up to date (forge_update): merge on GitHub, which
+#                    merges the default branch in, and rebase on GitLab,
+#                    which rebases the branch onto it
+#   FORGE_UPDATE_OF  what its update is of a pull request, as in "GitHub's
+#                    merge into acme/api#7" or "GitLab's rebase of
+#                    acme/api!7"
 #   FORGE_CLI        its command line tool
 #   FORGE_CLI_URL    where that tool is to be had
 #   FORGE_PULL_RE    an extended regular expression that a link to one of its
@@ -60,6 +67,8 @@ forge_words() {
       FORGE_PULL='merge request'
       FORGE_PULL_MARK='!'
       FORGE_LOGIN='glab auth login'
+      FORGE_UPDATE_BY=rebase
+      FORGE_UPDATE_OF='rebase of'
       FORGE_CLI=glab
       FORGE_CLI_URL=https://gitlab.com/gitlab-org/cli
       FORGE_PULL_RE='https?://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._~-]+)+/-/merge_requests/[0-9]+'
@@ -70,6 +79,8 @@ forge_words() {
       FORGE_PULL='pull request'
       FORGE_PULL_MARK='#'
       FORGE_LOGIN='gh auth login'
+      FORGE_UPDATE_BY=merge
+      FORGE_UPDATE_OF='merge into'
       FORGE_CLI=gh
       FORGE_CLI_URL=https://cli.github.com
       FORGE_PULL_RE='https?://[A-Za-z0-9.-]+(/[A-Za-z0-9._~-]+)+/pull/[0-9]+'
@@ -96,7 +107,7 @@ forge_pick() {
 FORGE_REPO='' FORGE_WHY='' FORGE_SIGN_IN=0 FORGE_CALL_WHY='' FORGE_SIGN_IN_WITH='' FORGE_MERGE_WHY=''
 FORGE_RETARGET_WHY='' FORGE_PULL_REPO='' FORGE_PULL_NUMBER='' FORGE_MERGE_COMMIT=''
 FORGE_STACK='' FORGE_BASE='' FORGE_BELOW='' FORGE_STACK_KEPT='' FORGE_STACK_WHY=''
-FORGE_STACK_REFUSED=0 FORGE_DEFAULT='' FORGE_URL=''
+FORGE_STACK_REFUSED=0 FORGE_DEFAULT='' FORGE_URL='' FORGE_UPDATE_REFUSED=0
 
 # Whether the forge's tool, FORGE_CLI, is on the PATH, so that the forge can
 # be asked anything.
@@ -120,8 +131,15 @@ forge_repo() { "${FORGE}_repo" "$@"; }
 # ready is an open pull request that can be merged and whose checks passed,
 # conflict an open one in conflict with its base branch, and below one merged
 # into another branch than the default branch, whose head is not in it yet.
-# With merge, it asks what the merge of each needs instead, and an open pull
-# request's line is:
+# Without merge, an open pull request into the default branch that the forge
+# says is behind it, with no conflict, as where the default branch takes a
+# pull request only once it is up to date, or a GitLab project that merges
+# by fast-forward or semi-linear history only once it is rebased, is open on
+# its line, and its line goes into the file behind, in the folder given,
+# too, which the call empties first: <key> <the pull request's URL>. ocnus's
+# watch brings each up to date (forge_update, by behind.sh). With merge, it
+# asks what the merge of each needs instead, and an open pull request's line
+# is:
 #   <key> open <status> <method> <id> <head commit> <checks> <base> <URL>
 # The status says whether the forge would merge it as it stands: clean, or why
 # not, dirty for a conflict, blocked, as for a required check or review,
@@ -154,6 +172,21 @@ forge_pulls() { "${FORGE}_pulls" "$@"; }
 # protects the branch, and no auto-merge is turned on.
 #   forge_merge <a folder for the forge's answers> <id> <URL> <method> <head commit> [stacked]
 forge_merge() { "${FORGE}_merge" "$@"; }
+
+# Bring an open pull request up to date with its base branch, as
+# FORGE_UPDATE_BY says: on GitHub by a merge GitHub makes on its branch, as
+# its Update branch button does, only while the commit at its head is still
+# the one given, so that a push since is not merged over unseen; on GitLab
+# by a rebase GitLab makes of its branch, as its Rebase button does, which
+# rewrites the branch, and which GitLab cannot be told to make only at a
+# head given. ocnus's watch asks for it for each pull request forge_pulls
+# saw behind its default branch (behind.sh). It succeeds once the forge has
+# taken it, which on GitHub may make the merge a moment later, and fails
+# with why in FORGE_WHY. FORGE_UPDATE_REFUSED is 1 when the forge refused
+# it, as for a head that has moved or a conflict, and 0 when it failed
+# otherwise, as when the forge could not be reached.
+#   forge_update <URL> <head commit>
+forge_update() { "${FORGE}_update" "$@"; }
 
 # Move a pull request into another base branch, as the stack pass moves a
 # stacked slice's into its default branch once the slice below has merged

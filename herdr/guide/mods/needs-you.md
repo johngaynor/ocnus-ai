@@ -1,7 +1,7 @@
 # The `needs-you` mod
 
 Needs you, under the banner strip in the right column of `vibe`: the questions that wait on you in the space that is showing, most urgent first, each answered with a click, with nothing typed in the agent's tab.
-It turns into the opened agent while one is open: the card's header, a brief of its agent, its live conversation and its Trace, in `opened.js` and `trace.js`.
+It turns into the opened agent while one is open: the card's header, a brief of its agent, its live conversation, its Trace and its Terminal, in `opened.js` and `trace.js`.
 See [Needs you](#needs-you) and [The opened agent](#the-opened-agent).
 
 ## Needs you
@@ -80,7 +80,7 @@ An agent with no question waiting is not in it.
 
 ## The opened agent
 
-On `vibe`, opening an agent shows it in the right column in place of Needs you: where its card stands, a brief of its agent, its live conversation and a Trace of its steps, so that you can catch up on it and answer it without finding its tab or reading code.
+On `vibe`, opening an agent shows it in the right column in place of Needs you: where its card stands, a brief of its agent, its live conversation, a Trace of its steps and its Terminal, so that you can catch up on it and answer it without finding its tab or reading code.
 It is a second view of the `needs-you` mod, so `vibe.json` holds nothing more for it.
 
 - **Open an agent** with a click on a running card in the card list, with `Brief me & open →` under a question in Needs you, or with Something else on the question ocnus's watch asks, which has no `Something else / dismiss`.
@@ -96,7 +96,7 @@ It is a second view of the `needs-you` mod, so `vibe.json` holds nothing more fo
   Refresh makes a new one.
   A new brief is a model call on a copy of the agent's session, so an agent at work keeps going, and a question it waits on stays unanswered.
   While one is being made the brief says `Making a brief…`, and the rest of the opened agent can be used.
-  When none can be made, it says why in a line, as `task brief` says it, and Conversation and Trace work as they do with one.
+  When none can be made, it says why in a line, as `task brief` says it, and Conversation, Trace and Terminal work as they do with one.
   Under Task, So far and Now, a card that is a slice shows where it sits: a line with its place among its parent's slices and its parent's ID and title, such as `Slice 2 of 3 of ABC-100 Orders`, then a row for each of the parent's slices, in the order breakdown made them, with its ID, its status in Linear and its title, the open card's row bright and marked `→`.
   A card with slices of its own shows them the same way, under a line that counts them, such as `3 slices`, after its own place when it is a slice too, and a card with neither shows nothing there.
   They come from Linear, with `ocnus linear place <card> --json`, not from the model, so they are whole and name the parent's title whatever the brief's Task line says.
@@ -142,6 +142,14 @@ It is a second view of the `needs-you` mod, so `vibe.json` holds nothing more fo
   When the log cannot be read, Trace says why where the rows would be.
 - **A click on a step** shows what it recorded, under the rows: each time the card was in it, then each of its hand-offs, with when it happened, its summary, its flags, and any question it asked, with its options and your answer.
   Before any click, the latest step shows.
+- **Terminal**, the third tab, shows the card's terminal over the whole tab, from under the tabs to the bottom of the column, with no question box over it, whether or not a question waits.
+  It is the same terminal Conversation shows, the card's `terminal` from `task log`, in the same window with no frame, not a shell of its own, so what you type there goes to the agent, even while a question waits, with nothing to answer, dismiss or minimize first.
+  It grows and shrinks with the tab as you minimize and expand the brief.
+  While the card's agent is not running and its tab is still open, holding only its own shell, as for a parked card, it shows that shell, where Conversation shows the question box alone.
+  Something you start in that shell keeps ocnus from seeing the card as having no agent, as it would in the card's own tab.
+  Once the card's tab is closed, it shows the line Conversation shows with no terminal: `No agent is running for this card.`, or one of the two `Session ended` lines for a card that merged or was closed.
+  When the card's terminal changes while it shows, as when its agent is resumed in a new tab, the new terminal shows, with no need to open the card again.
+  Each card still opens on Conversation, and leaving it from Terminal, with `← Needs you`, Esc or `Next needing you →`, closes the terminal's window, as leaving from Conversation does.
 - **Esc** goes back to Needs you, as `← Needs you` does, but while the keyboard is in the agent's terminal, where Esc goes to the agent as it does in its tab.
   Right after an agent is opened the column has the keyboard, so Esc goes back until you click in the terminal; a click anywhere else in the column gives the keyboard back to it.
 - **`Next needing you →`** opens the agent of the next question in Needs you, in the order it lists them, going round from the last to the first.

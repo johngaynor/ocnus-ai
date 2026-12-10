@@ -659,6 +659,14 @@ TYPE_GROUP=Type
 # card at the research step (task_new, in task.sh). The human makes the
 # group and its labels in Linear, as they make the Type group.
 FLOW_GROUP=Flow
+# The label group that says a card is to be handed over to another machine,
+# and its label that says when: before build has the card's approval
+# release it with task handover, in place of task start, for another machine
+# to pick up and build (sdlc-breakdown), and the release take the label off
+# (handover_label_off, in linear-machine.sh). linear read shows it. The
+# human makes the group and its label in Linear, as they make the Type group.
+HANDOVER_GROUP=Handover
+HANDOVER_BEFORE_BUILD='before build'
 # Turn Linear's answer to CARD_QUERY into the card, {id, title, type, flow,
 # parent, status, blockers, blockersCut}, or "none" when Linear has no such
 # card. type is null when the card has no label in the Type group ($group),

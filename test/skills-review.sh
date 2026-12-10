@@ -21,13 +21,15 @@ case_review_pushes_nothing() {
 
 # The review step runs the tests unless a step saw them pass on exactly what
 # the worktree holds now: the build step's last run, of the areas or of the
-# whole suite, or the pr step's after a conflict merge or after a whole run it
-# fixed before the first push, in any session. The hand-off names the tree the
-# run passed on, and the review step compares it with the tree of HEAD, so a
-# file changed after the run, by a fix or a commit hook, means it runs again.
+# whole suite, or the pr step's after a merge or a rebase it sent here, in
+# any session, but for a pr step's hand-off that says no tests ran. The
+# hand-off names the tree the run passed on, and the review step compares it
+# with the tree of HEAD, so a file changed after the run, by a fix or a
+# commit hook, means it runs again.
 # When it runs them itself, it finds the areas by the build step's section 3,
 # and runs the whole suite only where that says to. A round after the pr
-# step's fix is one more than the last, and its round line says why. A later
+# step's merge is one more than the last, and its round line says why, with
+# no round of its own for a whole run the pr step no longer makes. A later
 # round keeps the items met by the tests in section 2, not by the whole suite.
 case_review_runs_the_suite_unless_the_tree_passed() {
   local second want
@@ -38,7 +40,9 @@ case_review_runs_the_suite_unless_the_tree_passed() {
       'When that hand-off names areas, its run was those areas, not the whole suite, and it counts in the same way' \
       'When you run the tests yourself, find what to run as the build step'"'"'s section 3 says' \
       'map each to its areas by the repo'"'"'s docs, and run their union in one command, or the whole suite only where that section says to' \
-      'take the last `done` hand-off from the build step, or from the pr step after a conflict merge or after a whole run it fixed before the first push.' \
+      'take the last `done` hand-off from the build step, or from the pr step after a merge or a rebase it sent here.' \
+      "A pr step's hand-off that says no tests ran, where the build step's rule picks the whole suite, names no run, so run them yourself." \
+      "so that the whole run does not move here: the pull request's checks run the whole suite on the card's final work, not a step." \
       'git rev-parse --short HEAD^{tree}' 'whichever session ran the tests' \
       'by a fix or by a commit hook, gives another tree and means the run no longer counts' \
       '`git status` shows no changes.' \
@@ -60,9 +64,11 @@ case_review_runs_the_suite_unless_the_tree_passed() {
     *) fail "sdlc-review's section 3 does not keep a later round's other items by the tests in section 2" ;;
   esac
   case $(awk '/^## / { if (on) exit } /^## 6\. / { on = 1 } on' "$REPO/skills/sdlc-review/SKILL.md") in
-    *'or after it fixed a test that failed in its whole run before the first push, the round is one more than the last as well'*'`Round <n>, on <the commit each worktree was at>, after the pr step fixed a test its whole run found failing.`'*) ;;
-    *) fail "sdlc-review's section 6 does not give a round after the pr step's fixed whole run its own round line" ;;
+    *'after the default branch was merged in, with conflicts or with a fix its run of the areas needed, the round is one more than the last as well'*'`Round <n>, on <the commit each worktree was at>, after the default branch was merged in.`'*) ;;
+    *) fail "sdlc-review's section 6 does not give a round after the pr step's merge its own round line" ;;
   esac
+  ! grep -nF 'whole run' "$REPO/skills/sdlc-review/SKILL.md" | grep -F 'pr step' ||
+    fail "sdlc-review still speaks of the pr step's whole run"
 }
 
 # A review that finds every Done when item met hands on to the pull request.
@@ -407,7 +413,9 @@ case_review_flags_findings_seen_before() {
 
 # ocnus's own REVIEW.md says what counts as a failure in ocnus, from its
 # CLAUDE.md, which paths to report nothing in, each a path the repo has,
-# and what not to nitpick, each under its heading.
+# and what not to nitpick, each under its heading. A new test case that
+# repeats another is a failure there, so the defect pass grades it at least
+# Important and the review step sends it back (LAB-544).
 case_review_md_has_ocnus_review_rules() {
   local f=$ROOT/REVIEW.md part want path
   [ -f "$f" ] || { fail "there is no REVIEW.md"; return; }
@@ -416,7 +424,9 @@ case_review_md_has_ocnus_review_rules() {
       fail "REVIEW.md has no list under $part"
   done
   part=$(awk '/^## / { on = ($0 == "## Failures"); next } on && /^- /' "$f")
-  for want in 'bash 3.2' 'set -euo pipefail' '`cli/lib/guard.sh`' '`"version"`' 'one sentence per line' 'Herdr' 'Linear'; do
+  for want in 'bash 3.2' 'set -euo pipefail' '`cli/lib/guard.sh`' '`"version"`' 'one sentence per line' 'Herdr' 'Linear' \
+      'A new test case that repeats another case, new or already there' 'a row of one table-driven case' \
+      'checks only what another case already checks'; do
     case $part in *"$want"*) ;; *) fail "REVIEW.md's failures do not say: $want" ;; esac
   done
   part=$(awk '/^## / { on = ($0 == "## Ignore"); next } on && /^- `/' "$f")
@@ -434,6 +444,49 @@ case_review_md_has_ocnus_review_rules() {
   for want in '`GLOSSARY.md`' 'comment'; do
     case $part in *"$want"*) ;; *) fail "REVIEW.md's don't-nitpick list does not say: $want" ;; esac
   done
+}
+
+# A card's new test cases do not repeat each other (LAB-544). Cases that take
+# the same path and differ only in an input are one table-driven case: the
+# plan and quick steps name one in the Plan, each new case with what it checks
+# that no case in the repo does, the build step adds a row to a case already
+# there, or no case at all, rather than a case of its own, and in any repo the
+# review step's defect pass reports a case that repeats another, naming it.
+# Each row is a file and what it says. The file's lines are joined, since the
+# profile wraps its lines and a sentence may span two of them.
+case_each_step_keeps_a_cards_new_cases_from_repeating() {
+  local file want text
+  while IFS='|' read -r file want; do
+    [ -f "$REPO/$file" ] || { fail "there is no $file"; continue; }
+    text=$(tr -s '\n ' '  ' < "$REPO/$file")
+    case $text in *"$want"*) ;; *) fail "$file does not say: $want" ;; esac
+  done <<'EOF'
+skills/sdlc-plan/SKILL.md|Read the cases in the file a new case would go in
+skills/sdlc-plan/SKILL.md|differ only in an input, such as a step name, a command or a bad value, are one table-driven case with a row for each input
+skills/sdlc-plan/SKILL.md|Where a case already takes that path, they are new rows of that case.
+skills/sdlc-plan/SKILL.md|Each new case says, after its file, what it checks that no case already in the repo checks.
+skills/sdlc-plan/SKILL.md|one table-driven API case in `test_orders_export.py` with a row for each role that is not manager
+skills/sdlc-quick/SKILL.md|A new case says what it checks that no case already in the repo checks.
+skills/sdlc-quick/SKILL.md|the Tests line names a row of that case, not a case of its own
+skills/sdlc-quick/SKILL.md|the first case there that renders the page with no orders
+skills/sdlc-build/SKILL.md|**Before you add a test case, read the cases in its file.**
+skills/sdlc-build/SKILL.md|add the new input as a row of that case, making the case table-driven if it is not yet
+skills/sdlc-build/SKILL.md|When one already checks all that the new case would, add no case.
+skills/sdlc-build/SKILL.md|or to add a row for a new input to a case, as section 2 says
+skills/sdlc-review/SKILL.md|a new test case that repeats another case, new or already there
+skills/sdlc-review/SKILL.md|as a finding that names the case it repeats
+skills/sdlc-review/SKILL.md|Minor, or at least Important where the repo's `REVIEW.md` lists it under `## Failures`
+agents/ocnus-defects.md|## A test case that repeats another
+agents/ocnus-defects.md|against the cases already in its file and the range's other new cases
+agents/ocnus-defects.md|differs only in an input
+agents/ocnus-defects.md|checks only what another case already checks
+agents/ocnus-defects.md|its class of bug is `repeated test case`
+agents/ocnus-defects.md|its scenario names the case it repeats
+agents/ocnus-defects.md|Grade it **Minor**, or at least **Important** where the repo's `## Failures` lists it.
+agents/ocnus-defects.md|Report it though it fails nothing
+EOF
+  grep -qF 'test case that repeats another' <<<"$(profile_field "$REPO/agents/ocnus-defects.md" description)" ||
+    fail "ocnus-defects.md's description does not say it reports a test case that repeats another"
 }
 
 # The part of sdlc-review's Before you check anything that comes before its

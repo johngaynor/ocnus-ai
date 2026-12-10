@@ -48,7 +48,9 @@ web_repo() {
 # gives the state as BackendState and the name as Self's DNSName, which
 # Tailscale ends with a dot; with the state -, it fails as tailscale does
 # when its daemon is not running. Its serve writes its process to serve.pid
-# in its folder and runs until it is killed. Each call's arguments are
+# in its folder and runs until it is killed, or, while serve-fails in its
+# folder holds a message, prints it and exits 1, as Tailscale's serve does
+# with a serve already on port 443. Each call's arguments are
 # logged, a line each, in tailscale-calls.log in its folder.
 stub_tailscale() {
   local at=${3:-$TMP/bin/tailscale} dir=${4:-$TMP}
@@ -68,6 +70,7 @@ case ${1:-} in
     echo 'failed to connect to local Tailscale service; is Tailscale running?' >&2
     exit 1 ;;
   serve)
+    if [ -s "$T/serve-fails" ]; then cat "$T/serve-fails" >&2; exit 1; fi
     echo "$$" > "$T/serve.pid"
     exec sleep 600 ;;
 esac
@@ -132,11 +135,14 @@ stop_web() {
 }
 
 # web_cleanup: kill whatever a case started and left going, so that no case
-# leaves a process behind: each ocnus web's whole group, each stand-in
-# serve, another machine's in a folder of $TMP, and a server started on its
-# own.
+# leaves a process behind: each ocnus web's whole group, the one `web start`
+# started, by the process its record names, which leads a session and a
+# group of its own, each stand-in serve, another machine's in a folder of
+# $TMP, and a server started on its own.
 web_cleanup() {
   local pid
+  pid=$(jq -r '.pid // empty' "$HOME/.config/ocnus/web.json" 2>/dev/null) || pid=''
+  case $pid in '' | *[!0123456789]*) ;; *) kill -9 -- "-$pid" 2>/dev/null ;; esac
   for pid in $WEB_PIDS; do kill -9 -- "-$pid" 2>/dev/null; done
   for pid in $(cat "$TMP/serve.pid" "$TMP"/*/serve.pid "$TMP/server.pid" 2>/dev/null); do kill -9 "$pid" 2>/dev/null; done
   return 0
@@ -561,6 +567,400 @@ case_web_serves_two_machines_at_once() {
   web_cleanup
 }
 
+# --- whether the page is serving, and stopping it -----------------------------
+
+# web_record_file: the record ocnus web keeps of the page while it serves.
+web_record_file() { printf '%s\n' "$HOME/.config/ocnus/web.json"; }
+
+# web_status_is <off|serving> [<port>]: `web status` alone and with --json
+# say the page is off, or serving at the tailnet address from the port.
+# Fails the case, saying what each said, when one does not.
+web_status_is() {
+  local out json
+  out=$("$E" web status 2>&1) || fail "web status exited non-zero: $out"
+  json=$("$E" web status --json 2>&1) || fail "web status --json exited non-zero: $json"
+  if [ "$1" = off ]; then
+    [ "$out" = 'ocnus web is not serving the page. To serve it, run: ocnus web' ] ||
+      fail "web status did not say the page is off: $out"
+    jq -e '. == {serving: false, url: null, port: null}' <<< "$json" >/dev/null 2>&1 ||
+      fail "web status --json did not say the page is off: $json"
+  else
+    case $out in *"serving the page at https://mac.example.ts.net/, from 127.0.0.1:$2."*'ocnus web stop'*) ;;
+      *) fail "web status did not say the page serves at its address and port $2: $out" ;;
+    esac
+    jq -e --argjson port "$2" '. == {serving: true, url: "https://mac.example.ts.net/", port: $port}' <<< "$json" >/dev/null 2>&1 ||
+      fail "web status --json did not say the page serves at its address and port $2: $json"
+  fi
+}
+
+# web_serves_on [<port>]: start_web, with the port given, and wait until it
+# has printed its address and its stand-in serve has started. Fails the case
+# when it does not.
+web_serves_on() {
+  start_web ${1:+--port "$1"}
+  web_waits 100 web_said 'Serving the questions' && tailscale_serving ||
+    { fail "ocnus web did not serve: $(cat "$TMP/web.out") $(tailscale_calls)"; return 1; }
+}
+
+# web status says off before ocnus web runs, and serving, with the tailnet
+# address and the port, while it serves, alone and with --json. It says off
+# once the page has stopped, however it stopped: after web stop, after
+# Ctrl-C, after the run is killed with -9, which leaves its record behind,
+# and with a record that names another process, or a process that is
+# running but started at another time; and it removes each record that is
+# off. A worktree's copy, which changes nothing, says off and leaves such a
+# record as it is.
+case_web_status_says_whether_the_page_serves() {
+  local out other
+  web_repo || return
+  stub_node
+  stub_tailscale Running mac.example.ts.net.
+  web_status_is off
+  [ ! -e "$(web_record_file)" ] || fail "web status wrote a record: $(cat "$(web_record_file)")"
+
+  web_serves_on 4318 || { web_cleanup; return; }
+  web_status_is serving 4318
+  out=$("$E" web stop 2>&1) || fail "web stop exited non-zero: $out"
+  wait "$WEB_PID" 2>/dev/null
+  web_status_is off
+  [ ! -e "$(web_record_file)" ] || fail "the record was left after web stop: $(cat "$(web_record_file)")"
+  web_cleanup
+
+  rm -f "$TMP/serve.pid" "$TMP/tailscale-calls.log"
+  web_serves_on 4318 || { web_cleanup; return; }
+  web_status_is serving 4318
+  stop_web
+  [ ! -e "$(web_record_file)" ] || fail "ocnus web left its record as Ctrl-C ended it: $(cat "$(web_record_file)")"
+  web_status_is off
+  web_cleanup
+
+  rm -f "$TMP/serve.pid" "$TMP/tailscale-calls.log"
+  web_serves_on 4318 || { web_cleanup; return; }
+  kill -9 "$WEB_PID"
+  web_waits 100 web_gone_or_zombie "$WEB_PID" || fail "ocnus web was still going after kill -9"
+  [ -s "$(web_record_file)" ] || fail "kill -9 left no record to tell off from, so the case shows nothing"
+  # Not waited for yet, the run killed with -9 is a zombie, which ps still
+  # lists: it has ended all the same.
+  web_status_is off
+  [ ! -e "$(web_record_file)" ] || fail "the record of a run killed with -9 was left: $(cat "$(web_record_file)")"
+  wait "$WEB_PID" 2>/dev/null
+  web_cleanup
+
+  sleep 600 &
+  other=$!
+  jq -n --argjson pid "$other" '{pid: $pid, started: "Thu Jan  1 00:00:00 2026", port: 4318, url: "https://mac.example.ts.net/"}' \
+    > "$(web_record_file)"
+  web_status_is off
+  [ ! -e "$(web_record_file)" ] || fail "a record of a process that started at another time was left"
+  jq -n --arg pid 999999 '{pid: ($pid | tonumber), started: "Thu Jan  1 00:00:00 2026", port: 4318, url: "https://mac.example.ts.net/"}' \
+    > "$(web_record_file)"
+  web_status_is off
+  [ ! -e "$(web_record_file)" ] || fail "a record of a process that is not running was left"
+  printf 'not json\n' > "$(web_record_file)"
+  web_status_is off
+  [ ! -e "$(web_record_file)" ] || fail "a record that cannot be read was left"
+  kill -0 "$other" 2>/dev/null || fail "web status ended the process another record named"
+
+  jq -n --argjson pid "$other" '{pid: $pid, started: "Thu Jan  1 00:00:00 2026", port: 4318, url: "https://mac.example.ts.net/"}' \
+    > "$(web_record_file)"
+  as_worktree
+  web_status_is off
+  [ -s "$(web_record_file)" ] || fail "a worktree's copy removed a record that is off"
+  kill "$other" 2>/dev/null
+  wait "$other" 2>/dev/null
+}
+
+# web stop ends a page started with ocnus web in a terminal as Ctrl-C would:
+# the run exits 143, as a TERM ends it, and says Stopped:, its serve and its
+# server end, so that the port refuses, and web stop says so too. With
+# nothing serving, web stop says so, exits 0 and ends nothing, not even a
+# process an old record names.
+case_web_stop_ends_a_page_started_in_a_terminal() {
+  local port out code other
+  web_repo || return
+  stub_tailscale Running mac.example.ts.net.
+  web_serves_on 0 || { web_cleanup; return; }
+  port=$(sed -n 's|^serve --https=443 http://127\.0\.0\.1:\([0-9][0-9]*\)$|\1|p' "$TMP/tailscale-calls.log")
+  [ "$(answer_status "$(web_ask GET "$port" /)")" = 200 ] || fail "the page did not answer on 127.0.0.1:$port before web stop"
+  code=0
+  out=$("$E" web stop 2>&1) || code=$?
+  [ "$code" = 0 ] || fail "web stop exited $code: $out"
+  [ "$out" = 'Stopped: https://mac.example.ts.net/ no longer serves the page.' ] ||
+    fail "web stop did not say the address serves the page no more: $out"
+  web_gone_or_zombie "$WEB_PID" || fail "ocnus web was still going once web stop had ended: $(cat "$TMP/web.out")"
+  wait "$WEB_PID" 2>/dev/null
+  code=$?
+  [ "$code" = 143 ] || fail "ocnus web exited $code after web stop, not 143, as a TERM ends it: $(cat "$TMP/web.out")"
+  web_said 'Stopped: https://mac.example.ts.net/ no longer serves the page.' ||
+    fail "ocnus web did not say Stopped: in its terminal: $(cat "$TMP/web.out")"
+  web_gone "$(cat "$TMP/serve.pid")" || fail "tailscale serve was still going after web stop"
+  [ "$(web_ask GET "$port" /)" = refused ] || fail "the server still answered after web stop"
+  web_cleanup
+
+  : > "$TMP/tailscale-calls.log"
+  code=0
+  out=$("$E" web stop 2>&1) || code=$?
+  [ "$code" = 0 ] || fail "web stop with nothing serving exited $code: $out"
+  [ "$out" = 'ocnus web is not serving the page, so there is nothing to stop.' ] ||
+    fail "web stop with nothing serving did not say so: $out"
+  sleep 600 &
+  other=$!
+  jq -n --argjson pid "$other" '{pid: $pid, started: "Thu Jan  1 00:00:00 2026", port: 4318, url: "https://mac.example.ts.net/"}' \
+    > "$(web_record_file)"
+  out=$("$E" web stop 2>&1) || fail "web stop with an old record exited non-zero: $out"
+  [ "$out" = 'ocnus web is not serving the page, so there is nothing to stop.' ] ||
+    fail "web stop with an old record did not say nothing is serving: $out"
+  kill -0 "$other" 2>/dev/null || fail "web stop ended the process an old record named"
+  [ -z "$(tailscale_calls)" ] || fail "web stop asked tailscale something: $(tailscale_calls)"
+  kill "$other" 2>/dev/null
+  wait "$other" 2>/dev/null
+}
+
+# web_gone_or_zombie <process>: it has ended, though the case has not waited
+# for it yet, so that ps lists it as a zombie.
+web_gone_or_zombie() {
+  local stat
+  stat=$(ps -o stat= -p "$1" 2>/dev/null) || return 0
+  case $stat in *Z*) return 0 ;; esac
+  [ -z "$stat" ]
+}
+
+# With a page serving, a second ocnus web starts no second page: it exits
+# non-zero, saying the page serves and at what address, and how to stop it,
+# before it asks Tailscale anything, so that tailscale was asked for its
+# status and ran serve once, for the first, and the server was started
+# once. The first still serves.
+case_web_starts_no_second_page() {
+  local code=0
+  web_repo || return
+  stub_node
+  stub_tailscale Running mac.example.ts.net.
+  web_serves_on || { web_cleanup; return; }
+  "$E" web --port 4318 > "$TMP/out" 2> "$TMP/err" || code=$?
+  [ "$code" != 0 ] || fail "a second ocnus web exited zero: $(cat "$TMP/out")"
+  case $(cat "$TMP/err") in
+    *'serving the page already, at https://mac.example.ts.net/, from 127.0.0.1:4317'*'started no second page'*'ocnus web stop'*) ;;
+    *) fail "a second ocnus web did not say the page serves, and where: $(cat "$TMP/err")" ;;
+  esac
+  [ "$(grep -c '^serve' "$TMP/tailscale-calls.log")" = 1 ] || fail "tailscale serve ran other than once: $(tailscale_calls)"
+  [ "$(grep -c '^status' "$TMP/tailscale-calls.log")" = 1 ] || fail "the second ocnus web asked tailscale: $(tailscale_calls)"
+  [ "$(node_calls | wc -l | tr -d ' ')" = 1 ] || fail "the server was started other than once: $(node_calls)"
+  web_status_is serving 4317
+  stop_web
+  web_cleanup
+}
+
+# --- serving the page in the background --------------------------------------
+
+# web_started_by <file>: the process `web start` started, from what it said
+# in the file when it could not serve, added to $WEB_PIDS for web_cleanup.
+web_started_by() {
+  local pid
+  pid=$(sed -n 's/.*started ocnus web, process \([0-9][0-9]*\),.*/\1/p' "$1" | head -n 1)
+  [ -z "$pid" ] || WEB_PIDS="$WEB_PIDS $pid"
+  printf '%s\n' "$pid"
+}
+
+# web_group_of <process>: the processes still in the group it leads, a line
+# each.
+web_group_of() { ps -axo pid=,pgid=,stat= | awk -v g="$1" '$2 == g && $3 !~ /Z/ { print $1 }'; }
+
+# web start, run as from a terminal, in a process group of its own, and
+# captured with $(…), which returns only once nothing holds the pipe it
+# reads, returns once the page serves, exits 0 and prints the tailnet
+# address. The page keeps serving with no terminal held: its run leads a
+# session and a group of its own, so that once the group web start ran in
+# has had HUP, as a terminal that closes sends it, and been killed, the page
+# still answers on 127.0.0.1, the stand-in serve still runs, and web status
+# says serving. No launchd agent was asked for or written, so it does not
+# start with the Mac. Its output is in web.log. web stop ends it, its serve
+# and its server.
+case_web_start_serves_in_the_background() {
+  local out code pid port pgid
+  web_repo || return
+  stub_tailscale Running mac.example.ts.net.
+  (
+    out=$(perl -e 'setpgrp(0, 0); open(my $f, ">", shift) or die "$!\n"; print $f "$$\n"; close $f; exec @ARGV or die "$!\n"' \
+      "$TMP/start.pgid" "$E" web start --port 0 2>&1) && code=0 || code=$?
+    printf '%s' "$out" > "$TMP/start.out"
+    printf '%s\n' "$code" > "$TMP/start.code"
+  ) &
+  web_waits 300 test -s "$TMP/start.code" ||
+    { fail "web start had not returned 30s later, so what it started holds its pipe: $(cat "$HOME/.config/ocnus/web.log" 2>/dev/null)"; web_cleanup; return; }
+  out=$(cat "$TMP/start.out")
+  [ "$(cat "$TMP/start.code")" = 0 ] || { fail "web start exited $(cat "$TMP/start.code"): $out"; web_cleanup; return; }
+  case $out in *'Serving the questions'*'at https://mac.example.ts.net/,'*'in the background'*'ocnus web stop stops it'*) ;;
+    *) fail "web start did not print the tailnet address: $out" ;;
+  esac
+  pid=$(jq -r '.pid' "$(web_record_file)" 2>/dev/null) || pid=''
+  port=$(jq -r '.port' "$(web_record_file)" 2>/dev/null) || port=''
+  [ -n "$pid" ] && [ -n "$port" ] && [ "$port" != 0 ] ||
+    { fail "web start left no record of the page: $(cat "$(web_record_file)" 2>/dev/null)"; web_cleanup; return; }
+  WEB_PIDS="$WEB_PIDS $pid"
+  case $out in *"from 127.0.0.1:$port,"*) ;; *) fail "web start did not say the port it serves from, $port: $out" ;; esac
+  pgid=$(cat "$TMP/start.pgid")
+  [ "$(ps -o pgid= -p "$pid" | tr -d ' ')" = "$pid" ] || fail "the page's run does not lead a group of its own"
+  kill -HUP -- "-$pgid" 2>/dev/null
+  kill -9 -- "-$pgid" 2>/dev/null
+  wait 2>/dev/null
+  sleep 0.5
+  [ "$(answer_status "$(web_ask GET "$port" /)")" = 200 ] ||
+    fail "the page did not answer on 127.0.0.1:$port once web start's group was gone: $(cat "$HOME/.config/ocnus/web.log")"
+  ! web_gone "$(cat "$TMP/serve.pid")" || fail "tailscale serve ended with web start's group"
+  web_status_is serving "$port"
+  [ -z "$(launchctl_calls)" ] || fail "web start asked launchctl: $(launchctl_calls)"
+  [ -z "$(ls -A "$HOME/Library/LaunchAgents" 2>/dev/null)" ] ||
+    fail "web start wrote a launch agent: $(ls -A "$HOME/Library/LaunchAgents")"
+  grep -q 'Serving the questions' "$HOME/.config/ocnus/web.log" ||
+    fail "the run's output was not in web.log: $(cat "$HOME/.config/ocnus/web.log")"
+
+  out=$("$E" web stop 2>&1) || fail "web stop exited non-zero: $out"
+  web_waits 100 web_gone "$pid" || fail "the page's run was still going after web stop"
+  web_gone "$(cat "$TMP/serve.pid")" || fail "tailscale serve was still going after web stop"
+  [ "$(web_ask GET "$port" /)" = refused ] || fail "the server still answered after web stop"
+  web_status_is off
+  web_cleanup
+}
+
+# When the page cannot serve, web start says why and exits 1: with no name
+# for the machine, and with Tailscale stopped, before it starts anything;
+# and with Tailscale's serve failing, as with a serve already on port 443,
+# with what Tailscale said, once the run it started has ended. Each time it
+# leaves no record, and no process of what it started.
+case_web_start_says_why_it_cannot_serve() {
+  local code pid
+  web_repo || return
+  stub_node
+  stub_tailscale Running mac.example.ts.net.
+  rm -f "$HOME/.config/ocnus/machine"
+  code=0
+  "$E" web start > "$TMP/out" 2> "$TMP/err" || code=$?
+  [ "$code" = 1 ] || fail "web start exited $code with no name for the machine"
+  case $(cat "$TMP/err") in *'this machine has no name yet'*'Run ocnus install'*) ;;
+    *) fail "web start did not say the machine has no name: $(cat "$TMP/err")" ;;
+  esac
+  [ -z "$(tailscale_calls)" ] || fail "web start asked tailscale with no name for the machine: $(tailscale_calls)"
+  machine_named mac-a
+
+  stub_tailscale Stopped
+  code=0
+  "$E" web start > "$TMP/out" 2> "$TMP/err" || code=$?
+  [ "$code" = 1 ] || fail "web start exited $code with Tailscale stopped"
+  case $(cat "$TMP/err") in *'Tailscale is not running'*) ;;
+    *) fail "web start did not say Tailscale is not running: $(cat "$TMP/err")" ;;
+  esac
+  [ "$(tailscale_calls)" = 'status --json' ] || fail "with Tailscale stopped, web start asked more than its status: $(tailscale_calls)"
+  [ -z "$(node_calls)" ] || fail "web start started the server before it could serve: $(node_calls)"
+  [ ! -e "$HOME/.config/ocnus/web.log" ] || fail "web start started a run before it could serve: $(cat "$HOME/.config/ocnus/web.log")"
+
+  stub_tailscale Running mac.example.ts.net.
+  printf 'listener already exists for port 443\n' > "$TMP/serve-fails"
+  code=0
+  "$E" web start > "$TMP/out" 2> "$TMP/err" || code=$?
+  pid=$(web_started_by "$TMP/err")
+  [ "$code" = 1 ] || fail "web start exited $code with Tailscale's serve failing: $(cat "$TMP/out")"
+  case $(cat "$TMP/err") in *'listener already exists for port 443'*'tailscale serve ended'*'nothing is served'*) ;;
+    *) fail "web start did not say what Tailscale said: $(cat "$TMP/err")" ;;
+  esac
+  [ -n "$pid" ] || fail "web start did not name the run it started: $(cat "$TMP/err")"
+  [ -z "$(cat "$TMP/out")" ] || fail "web start printed on stdout though nothing serves: $(cat "$TMP/out")"
+  [ -n "$pid" ] && web_waits 50 web_gone "$pid" || fail "the run web start started was still going"
+  [ -z "$pid" ] || web_waits 50 test -z "$(web_group_of "$pid")" ||
+    fail "processes of the run web start started were left: $(web_group_of "$pid")"
+  [ ! -e "$(web_record_file)" ] || fail "web start left a record: $(cat "$(web_record_file)")"
+  web_cleanup
+}
+
+# With a page serving, started by web start, and again with one started in a
+# terminal, web start starts no second page: it says that the page is
+# serving and at what address, and exits 0, so that tailscale ran serve
+# once, and the server was started once, for each.
+case_web_start_starts_no_second_page() {
+  local out code pid want
+  web_repo || return
+  stub_node
+  stub_tailscale Running mac.example.ts.net.
+  want='ocnus web is serving the page already, at https://mac.example.ts.net/, from 127.0.0.1:4317, so it started no second page. To stop it, run: ocnus web stop'
+  out=$("$E" web start 2>&1) || { fail "web start exited non-zero: $out"; web_cleanup; return; }
+  pid=$(jq -r '.pid' "$(web_record_file)")
+  WEB_PIDS="$WEB_PIDS $pid"
+  code=0
+  out=$("$E" web start --port 4318 2>&1) || code=$?
+  [ "$code" = 0 ] || fail "a second web start exited $code: $out"
+  [ "$out" = "$want" ] || fail "a second web start did not say the page serves, and where: $out"
+  [ "$(grep -c '^serve' "$TMP/tailscale-calls.log")" = 1 ] || fail "tailscale serve ran other than once: $(tailscale_calls)"
+  [ "$(node_calls | wc -l | tr -d ' ')" = 1 ] || fail "the server was started other than once: $(node_calls)"
+  "$E" web stop > /dev/null 2>&1 || fail "web stop exited non-zero"
+  web_waits 100 web_gone "$pid" || fail "the page's run was still going after web stop"
+
+  rm -f "$TMP/serve.pid" "$TMP/node-calls.log"
+  : > "$TMP/tailscale-calls.log"
+  web_serves_on || { web_cleanup; return; }
+  code=0
+  out=$("$E" web start 2>&1) || code=$?
+  [ "$code" = 0 ] || fail "web start, with a page started in a terminal, exited $code: $out"
+  [ "$out" = "$want" ] || fail "web start, with a page started in a terminal, did not say the page serves, and where: $out"
+  [ "$(grep -c '^serve' "$TMP/tailscale-calls.log")" = 1 ] || fail "tailscale serve ran other than once: $(tailscale_calls)"
+  [ "$(node_calls | wc -l | tr -d ' ')" = 1 ] || fail "the server was started other than once: $(node_calls)"
+  web_status_is serving 4317
+  stop_web
+  web_cleanup
+}
+
+# --- the Web section in Herdr --------------------------------------------------
+
+# The Web section, herdr/mods/web, draws what `ocnus web status --json`
+# gives, every 5 seconds while the window can be seen, and nothing it works
+# out itself: it runs ocnus, or the copy it is linked from, and nothing else,
+# reads no file and no space, so it is the same in every space and on the
+# Dashboard. Start runs `ocnus web start` and Stop `ocnus web stop`, and one
+# that fails shows what ocnus said, with its button back. Open hands the
+# address the status gave to the browser, and Copy link puts it on the
+# clipboard.
+case_web_mod_asks_ocnus() {
+  local f=$ROOT/herdr/mods/web/main.js code runner rest runs want act
+  [ -f "$f" ] || { fail "there is no herdr/mods/web/main.js"; return; }
+  # Its code, without comments or the samples `herdr-app check` draws.
+  code=$(awk '/^const SAMPLE[A-Z_]* = /{ skip = 1 } !skip && !/^ *\/\//{ print } skip && /;$/{ skip = 0 }' "$f")
+  grep -qF '["web", "status", "--json"]' <<<"$code" || fail "main.js does not run web status --json"
+  grep -qF '["web", "start"]' <<<"$code" || fail "main.js does not run web start"
+  grep -qF '["web", "stop"]' <<<"$code" || fail "main.js does not run web stop"
+  grep -qE '^const READ_MS = 5000;' <<<"$code" || fail "main.js does not read every 5 seconds"
+  grep -qF 'cx.timer.every(READ_MS' <<<"$code" || fail "main.js does not read on a timer of READ_MS"
+  grep -qF 'window()?.visible === false' <<<"$code" || fail "main.js reads while the window cannot be seen"
+  grep -qF 'const LINKED_AT = "/herdr/mods/web";' <<<"$code" || fail "main.js does not find the copy it is linked from"
+  for want in web.json readTextFile writeTextFile watchFolder spaces shownSpace space folder Date; do
+    case $code in *"$want"*) fail "main.js names $want outside its samples: that is ocnus's to say, and the section is no space's" ;; esac
+  done
+  runner=$(awk '/^  async ocnus\(args, timeout = TIMEOUT_MS\) \{/{ on = 1 } on { print } on && /^  }/{ exit }' <<<"$code")
+  [ -n "$runner" ] || { fail "main.js has no ocnus(args, timeout)"; return; }
+  rest=$(awk '/^  async ocnus\(args, timeout = TIMEOUT_MS\) \{/{ on = 1 } !on { print } on && /^  }/{ on = 0 }' <<<"$code")
+  case $rest in *'exec('*) fail "main.js runs a command outside ocnus(): $(grep -F 'exec(' <<<"$rest")" ;; esac
+  runs=$(grep -o 'exec([^,]*' <<<"$runner" | grep -vx 'exec(tried' | grep -vx 'exec(this\.cmd' | grep -vx 'exec("readlink"' || true)
+  [ -z "$runs" ] || fail "ocnus() runs something other than ocnus: $runs"
+  # Start and Stop: act() runs the command and, when it fails, keeps what
+  # ocnus said, then reads at once.
+  act=$(awk '/^  act\(command, cx\) \{/{ on = 1 } on { print } on && /^  }/{ exit }' <<<"$code")
+  [ -n "$act" ] || { fail "main.js has no act(command, cx)"; return; }
+  grep -qF 'if (r.code !== 0) failed = failure(r, command);' <<<"$act" || fail "act() does not keep what ocnus said when the command fails"
+  grep -qF 'this.look(cx, true);' <<<"$act" || fail "act() does not read again once the command ends"
+  grep -qF 'const text = said(r);' <<<"$code" || fail "a failure is not what ocnus said"
+  grep -qF 'click((_e, cx) => this.act("start", cx))' <<<"$code" || fail "Start does not run act(\"start\")"
+  grep -qF 'click((_e, cx) => this.act("stop", cx))' <<<"$code" || fail "Stop does not run act(\"stop\")"
+  # Start stays while the page is off, a failure with it: its button is drawn
+  # whenever the status says the page does not serve.
+  grep -qF ': [this.button(`${key}-start`' <<<"$code" || fail "Start is not drawn whenever the page is off"
+  # Open and Copy link take the address the status gave.
+  grep -qF 'const url = serving && typeof s.view.url === "string" ? s.view.url : null;' <<<"$code" ||
+    fail "the address shown is not the status's url"
+  grep -qF 'cx.open_url(url);' <<<"$code" || fail "Open does not hand the address to cx.open_url"
+  grep -qF 'cx.write_to_clipboard(url);' <<<"$code" || fail "Copy link does not put the address on the clipboard"
+  grep -qF 'click(this.open(url))' <<<"$code" || fail "Open is not drawn with the status's url"
+  grep -qF 'click(this.copy(url))' <<<"$code" || fail "Copy link is not drawn with the status's url"
+  jq -e '.place == "none" and .title == "Web"' "$ROOT/herdr/mods/web/mod.json" >/dev/null 2>&1 ||
+    fail "herdr/mods/web/mod.json is not titled Web and placed by the layouts alone"
+}
+
 # --- what the server answers ---------------------------------------------------
 
 # /api/asks runs `ocnus task asks --all --json` and /api/cards `ocnus task ls
@@ -677,6 +1077,49 @@ case_web_server_gives_its_machines_name() {
       *) fail "the server did not say how it is run, with the machine's name '$name': $(cat "$TMP/server.out")" ;;
     esac
   done
+}
+
+# GET /api/host gives the machine's readings for the strip under its name:
+# {"machine", "tests"}, the name ocnus web gave the server, and what `ocnus
+# tests ls --json` printed, as it is. When tests ls fails, or does not answer
+# with JSON, it still answers 200, with what was wrong as tests's error, as
+# /api/card gives a part that failed, so that the page shows the rest. Like
+# every /api/ route, it is refused without the page's header, and for any
+# method but GET, running nothing.
+case_web_server_reads_the_host() {
+  local out want='{"file":"/u/settings.json","tests":"queue","cpus":10,"note":null,"runs":[{"number":1,"pid":101,"name":"LAB-248","card":"LAB-248","folder":"/t/lab-248","state":"turn","doing":"its turn","mark":null,"tip":null,"age":"4m 10s","slots":10,"holds":"10/10"}]}'
+  web_repo || return
+  stub_ocnus_for_web
+  printf '%s\n' "$want" > "$TMP/ocnus-says.tests-ls"
+  start_server || { web_cleanup; return; }
+
+  out=$(web_ask GET "$SERVER_PORT" /api/host 'X-Ocnus-Web: 1')
+  [ "$(answer_status "$out")" = 200 ] || fail "/api/host did not answer 200: $out"
+  [ "$(answer_body "$out" | jq -r .machine)" = mac-a ] || fail "/api/host did not give the machine's name: $out"
+  [ "$(answer_body "$out" | jq -c .tests)" = "$want" ] || fail "/api/host did not give what tests ls --json printed, as it is: $out"
+  [ "$(ocnus_args)" = '[tests][ls][--json]' ] || fail "/api/host did not run tests ls --json: $(ocnus_args)"
+  case $(answer_headers "$out") in *'"application/json'*) ;; *) fail "/api/host is not JSON: $out" ;; esac
+
+  : > "$TMP/ocnus-args.log"
+  out=$(web_ask GET "$SERVER_PORT" /api/host)
+  [ "$(answer_status "$out")" = 403 ] || fail "/api/host without the header was not refused: $out"
+  out=$(web_ask POST "$SERVER_PORT" /api/host 'X-Ocnus-Web: 1')
+  [ "$(answer_status "$out")" = 405 ] || fail "POST /api/host was not refused with 405: $out"
+  [ -z "$(ocnus_args)" ] || fail "a refused /api/host ran ocnus: $(ocnus_args)"
+
+  printf 'ocnus: cannot read the test runs going in /x: check its owner and permissions.\n' > "$TMP/ocnus-fails.tests-ls"
+  out=$(web_ask GET "$SERVER_PORT" /api/host 'X-Ocnus-Web: 1')
+  [ "$(answer_status "$out")" = 200 ] &&
+    [ "$(answer_body "$out" | jq -c .)" = '{"machine":"mac-a","tests":{"error":"cannot read the test runs going in /x: check its owner and permissions."}}' ] ||
+    fail "a tests ls that failed does not give the machine, with what ocnus said as the test runs' error: $out"
+  rm -f "$TMP/ocnus-fails.tests-ls"
+  printf 'not JSON\n' > "$TMP/ocnus-says.tests-ls"
+  out=$(web_ask GET "$SERVER_PORT" /api/host 'X-Ocnus-Web: 1')
+  [ "$(answer_status "$out")" = 200 ] &&
+    [ "$(answer_body "$out" | jq -c .tests)" = '{"error":"ocnus did not answer with JSON."}' ] ||
+    fail "a tests ls that did not answer with JSON does not say so as the test runs' error: $out"
+  [ ! -s "$TMP/server.err" ] || fail "the server printed on stderr: $(cat "$TMP/server.err")"
+  web_cleanup
 }
 
 # POST /api/answer runs `ocnus task answer <space> <card> <question>
@@ -1492,6 +1935,7 @@ case_web_page_names_its_machine() {
   case $html in
     *'<title>ocnus: Needs you</title>'*'<header class="top">
 <p id="machine" hidden></p>
+<section id="host" hidden></section>
 <h1 id="heading">'*'</header>
 <main id="list">'*'<section id="card" class="column" hidden></section>'*) ;;
     *) fail "index.html has no #machine line at the top of header.top, above the list and a card's view: $html" ;;
@@ -1524,7 +1968,7 @@ case_web_page_names_its_machine() {
     const on = {};
     const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, contains: () => false, querySelectorAll: () => [],
       addEventListener: (type, f) => { on[`${id} ${type}`] = f; } });
-    const els = Object.fromEntries(["machine", "heading", "status", "list", "cards", "cards-status", "card-list", "card"].map((id) => [id, el(id)]));
+    const els = Object.fromEntries(["machine", "host", "heading", "status", "list", "cards", "cards-status", "card-list", "card"].map((id) => [id, el(id)]));
     els.machine.hidden = true;
     els.card.hidden = true;
     globalThis.document = { title: "ocnus: Needs you", getElementById: (id) => els[id], activeElement: null, visibilityState: "visible",
@@ -1725,7 +2169,7 @@ case_web_page_sends_merge_and_allow_from_now_on_only_once_confirmed() {
     const docOn = {};
     const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, contains: () => false, querySelectorAll: () => [],
       addEventListener: (type, f) => { if (id === "list") on[type] = f; } });
-    const els = Object.fromEntries(["machine", "heading", "status", "list", "cards", "cards-status", "card-list", "card"].map((id) => [id, el(id)]));
+    const els = Object.fromEntries(["machine", "host", "heading", "status", "list", "cards", "cards-status", "card-list", "card"].map((id) => [id, el(id)]));
     globalThis.document = { getElementById: (id) => els[id], activeElement: null, visibilityState: "visible",
       addEventListener: (type, f) => { docOn[type] = f; } };
     globalThis.window = { addEventListener: () => {}, scrollTo: () => {} };
@@ -1924,6 +2368,16 @@ case_web_page_fits_a_phone() {
   case $rule in
     *'font-size: 16px;'*'min-height: 44px;'*) ;;
     *) fail "a card's row is not 16 pixels, and 44 pixels high at least: $rule" ;;
+  esac
+  rule=$(awk '/^\.tests-line \{/,/^\}/' "$WEB/page/style.css")
+  case $rule in
+    *'font-size: 16px;'*'min-height: 44px;'*) ;;
+    *) fail "the tests line is not 16 pixels, and 44 pixels high at least: $rule" ;;
+  esac
+  rule=$(awk '/^\.test-run \{/,/^\}/' "$WEB/page/style.css")
+  case $rule in
+    *'flex-wrap: wrap;'*'overflow-wrap: anywhere;'*) ;;
+    *) fail "a test run's row does not wrap: $rule" ;;
   esac
   css=$(grep -nE '(^|[^-])(min-)?width: *[1-9]' "$WEB/page/style.css")
   [ -z "$css" ] || fail "style.css gives something a width: $css"
@@ -2261,7 +2715,7 @@ case_web_page_opens_a_card_and_goes_back() {
     const on = {};
     const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, contains: () => false, querySelectorAll: () => [],
       addEventListener: (type, f) => { on[`${id} ${type}`] = f; } });
-    const els = Object.fromEntries(["machine", "heading", "status", "list", "cards", "cards-status", "card-list", "card"].map((id) => [id, el(id)]));
+    const els = Object.fromEntries(["machine", "host", "heading", "status", "list", "cards", "cards-status", "card-list", "card"].map((id) => [id, el(id)]));
     els.card.hidden = true;
     globalThis.document = { getElementById: (id) => els[id], activeElement: null, visibilityState: "visible", addEventListener: () => {} };
     const winOn = {};
@@ -2281,7 +2735,7 @@ case_web_page_opens_a_card_and_goes_back() {
     };
     await import(pathToFileURL(process.argv[1]).href);
     await settle();
-    console.log(reads.filter((p) => p !== "/api/asks" && p !== "/api/machine").sort().join(" "));
+    console.log(reads.filter((p) => p !== "/api/asks" && p !== "/api/machine" && p !== "/api/host").sort().join(" "));
     const logTimer = timers.find(([f]) => f.name === "readLog");
     console.log(Boolean(logTimer) && logTimer[1] <= 5000, els["card-list"].innerHTML.includes("data-card=\"ABC-5\""),
       els.card.hidden, els.list.hidden, els.cards.hidden);
@@ -2568,7 +3022,7 @@ case_web_page_starts_a_card_one_at_a_time_and_reads_again() {
     const on = {};
     const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, contains: () => false, querySelectorAll: () => [],
       addEventListener: (type, f) => { on[`${id} ${type}`] = f; } });
-    const els = Object.fromEntries(["machine", "heading", "status", "list", "cards", "cards-status", "card-list", "card"].map((id) => [id, el(id)]));
+    const els = Object.fromEntries(["machine", "host", "heading", "status", "list", "cards", "cards-status", "card-list", "card"].map((id) => [id, el(id)]));
     globalThis.document = { getElementById: (id) => els[id], activeElement: null, visibilityState: "visible", addEventListener: () => {} };
     globalThis.window = { addEventListener: () => {}, scrollTo: () => {} };
     globalThis.location = { hash: "", pathname: "/", search: "" };
@@ -2660,7 +3114,7 @@ case_web_page_keeps_what_ocnus_said_of_a_card_another_machine_took() {
     const on = {};
     const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, contains: () => false, querySelectorAll: () => [],
       addEventListener: (type, f) => { on[`${id} ${type}`] = f; } });
-    const els = Object.fromEntries(["machine", "heading", "status", "list", "cards", "cards-status", "card-list", "card"].map((id) => [id, el(id)]));
+    const els = Object.fromEntries(["machine", "host", "heading", "status", "list", "cards", "cards-status", "card-list", "card"].map((id) => [id, el(id)]));
     globalThis.document = { getElementById: (id) => els[id], activeElement: null, visibilityState: "visible", addEventListener: () => {} };
     globalThis.window = { addEventListener: () => {}, scrollTo: () => {} };
     globalThis.location = { hash: "", pathname: "/", search: "" };
@@ -2697,6 +3151,166 @@ case_web_page_keeps_what_ocnus_said_of_a_card_another_machine_took() {
     fail "what ocnus said of a close of a card mac-b took does not show under its space: $(sed -n 4p <<< "$out")"
   [ "$(sed -n 5p <<< "$out")" = '<p class="said away"><span class="space">shop</span> <span class="card">H-1</span> H-1 was taken by mac-b at 2026-12-08T10:00:00Z, and Linear has it held by mac-b now.</p>' ] ||
     fail "what ocnus said of an answer to a card mac-b took does not show above the questions: $(sed -n 5p <<< "$out")"
+}
+
+# --- this machine's test runs ---------------------------------------------------
+
+# What /api/host gives on mac-a: queue set, LAB-248's run with its turn, and
+# two runs that wait for theirs, one in a folder with HTML in its name, as
+# `tests ls --json` gives them, in the order they started.
+HOST_SAMPLE='
+const host = { machine: "mac-a", tests: { file: "/u/settings.json", tests: "queue", cpus: 10, note: null, runs: [
+  { number: 1, pid: 101, name: "LAB-248", card: "LAB-248", folder: "/t/lab-248", state: "turn", doing: "its turn", mark: null, tip: null,
+    age: "4m 10s", slots: 10, holds: "10/10" },
+  { number: 2, pid: 102, name: "<b>ocnus", card: null, folder: "/c/<b>ocnus", state: "wait", doing: "waiting", mark: null, tip: null,
+    age: "1m 05s", slots: 0, holds: "0/10" },
+  { number: 3, pid: 103, name: "LAB-12", card: "LAB-12", folder: "/t/lab-12", state: "wait", doing: "waiting", mark: null, tip: null,
+    age: "12s", slots: 0, holds: "0/10" }] } };
+'
+
+# Under the machine's name, the strip gives one line of this machine's test
+# runs: how many are going, how many wait for a turn, and how `ocnus tests`
+# is set, or tests ls's note when none is going, which takes no tap. Only a
+# run whose state is wait is waiting: share, jobs, turn and fast are going.
+# The line is a button, which shows no row while folded; opened, it shows a
+# row for each run in tests ls's order, with its name, what it is doing and
+# its mark, how long ago it started and the processors it holds, and what
+# the mark means as the row's title, each as text. The strip names a
+# reading's machine only when it is not the page's, which the top of the
+# page names already. When the test runs could not be read, the line says
+# so and why, in place of the button. It is read every 5 seconds, and sits
+# directly under #machine in index.html.
+case_web_page_shows_the_test_runs() {
+  local out html
+  out=$(view_js "$HOST_SAMPLE"'
+    console.log(HOST_MS);
+    console.log(hostStrip(host, "mac-a", false));
+    const open = hostStrip(host, "mac-a", true);
+    console.log(open.slice(open.indexOf("<ol")));
+    const each = (state) => ({ name: state, state, doing: state, age: "1s", holds: "1/10" });
+    console.log(hostStrip({ machine: "mac-a", tests: { tests: "share", runs: ["share", "jobs", "turn", "fast", "wait"].map(each) } }, "mac-a"));
+    const old = { number: 4, pid: 104, name: "LAB-7", state: "share", doing: "sharing", mark: "old mode",
+      tip: "Started before the switch to queue, so it still shares the processors", age: "3m 02s", holds: "2/10" };
+    const marked = hostStrip({ machine: "mac-a", tests: { tests: "queue", note: null, runs: [old] } }, "mac-a", true);
+    console.log(marked.slice(marked.indexOf("<ol")));
+    console.log(hostStrip({ machine: "mac-a", tests: { tests: "share", cpus: 8, note: "No test runs going", runs: [] } }, "mac-a", true));
+    console.log(hostStrip({ ...host, machine: "mac-b" }, "mac-a").split("<button")[0]);
+    console.log(hostStrip(host, null).includes("host-name"), hostStrip(host, "mac-a").includes("host-name"));
+    console.log(hostStrip({ machine: "mac-a", tests: { error: "cannot read the test runs going in <x>." } }, "mac-a", true));
+    console.log(hostStrip({ machine: "mac-a", said: "Sent." }, "mac-a"));') || { fail "$out"; return; }
+  [ "$(sed -n 1p <<< "$out")" = 5000 ] || fail "the strip is not read every 5 seconds: $out"
+  [ "$(sed -n 2p <<< "$out")" = '<button type="button" class="tests-line" data-tests="" aria-expanded="false">Tests: 1 going, 2 waiting · queue</button>' ] ||
+    fail "the folded strip is not one line of the test runs going and waiting, and the setting: $(sed -n 2p <<< "$out")"
+  [ "$(sed -n 3p <<< "$out")" = '<ol class="test-runs"><li class="test-run"><span class="name">LAB-248</span> <span class="doing">its turn</span> <span class="age">4m 10s ago</span> <span class="holds">10/10 processors</span></li><li class="test-run"><span class="name">&#60;b&#62;ocnus</span> <span class="doing">waiting</span> <span class="age">1m 05s ago</span> <span class="holds">0/10 processors</span></li><li class="test-run"><span class="name">LAB-12</span> <span class="doing">waiting</span> <span class="age">12s ago</span> <span class="holds">0/10 processors</span></li></ol>' ] ||
+    fail "the opened strip does not give a row for each run, in tests ls's order: $(sed -n 3p <<< "$out")"
+  [ "$(sed -n 4p <<< "$out")" = '<button type="button" class="tests-line" data-tests="" aria-expanded="false">Tests: 4 going, 1 waiting · share</button>' ] ||
+    fail "a run sharing, on OCNUS_TEST_JOBS, with its turn or on the fast track is not counted as going: $(sed -n 4p <<< "$out")"
+  [ "$(sed -n 5p <<< "$out")" = '<ol class="test-runs"><li class="test-run" title="Started before the switch to queue, so it still shares the processors"><span class="name">LAB-7</span> <span class="doing">sharing</span> <span class="mark">old mode</span> <span class="age">3m 02s ago</span> <span class="holds">2/10 processors</span></li></ol>' ] ||
+    fail "a run's row does not give its mark, with what it means as its title: $(sed -n 5p <<< "$out")"
+  [ "$(sed -n 6p <<< "$out")" = '<button type="button" class="tests-line" data-tests="" aria-expanded="false" disabled>No test runs going · share</button>' ] ||
+    fail "with no run going, the line does not give tests ls's note and the setting, with nothing to open: $(sed -n 6p <<< "$out")"
+  [ "$(sed -n 7p <<< "$out")" = '<p class="host-name">mac-b</p>' ] || fail "the strip of another machine does not name it: $(sed -n 7p <<< "$out")"
+  [ "$(sed -n 8p <<< "$out")" = 'false false' ] || fail "the strip names the page's own machine, or one before the page's is known: $out"
+  [ "$(sed -n 9p <<< "$out")" = '<p class="tests-problem">Could not read the test runs: cannot read the test runs going in &#60;x&#62;.</p>' ] ||
+    fail "test runs that could not be read do not say so, and why: $(sed -n 9p <<< "$out")"
+  [ "$(sed -n 10p <<< "$out")" = '<p class="tests-problem">Could not read the test runs: ocnus did not give them.</p>' ] ||
+    fail "a reading with no test runs in it does not say they could not be read: $(sed -n 10p <<< "$out")"
+  html=$(cat "$WEB/page/index.html")
+  case $html in
+    *'<header class="top">
+<p id="machine" hidden></p>
+<section id="host" hidden></section>
+<h1 id="heading">'*) ;;
+    *) fail "index.html has no #host directly under #machine at the top of header.top: $html" ;;
+  esac
+}
+
+# The page's app.js, run in node on a stand-in page and server: it reads
+# /api/host with the page, and shows the strip once it has. A tap on the
+# tests line opens a row for each run, and a second tap folds them. It reads
+# /api/host again within 5 seconds of the last read's start, and at once when
+# the page shows again: a run that starts or ends shows or goes at that read,
+# and rows that were opened stay open. A read that fails shows that the test
+# runs could not be read, and why, and the questions still show.
+case_web_page_opens_and_folds_the_test_runs() {
+  local out
+  [ -n "$NODE" ] || { fail "there is no node on the PATH the tests started with, and it takes one to run app.js"; return; }
+  mkdir -p "$TMP/page"
+  cp "$WEB/page/app.js" "$WEB/page/view.js" "$ROOT/herdr/mods/card-list/order.js" "$TMP/page/"
+  printf '{"type": "module"}\n' > "$TMP/page/package.json"
+  out=$("$NODE" --input-type=module -e "$HOST_SAMPLE"'
+    import { pathToFileURL } from "node:url";
+    const reads = [];
+    let shown = host;
+    let down = false;
+    const asks = { spaces: [{ space: "shop", questions: [{ id: "1", card: "ABC-1", kind: "choice", seconds: 5, text: "Which?", options: ["a"] }] }] };
+    globalThis.fetch = async (path) => {
+      reads.push(path);
+      if (path === "/api/host" && down) throw new TypeError("Load failed");
+      const body = path === "/api/machine" ? { machine: "mac-a" } : path === "/api/host" ? shown : path === "/api/asks" ? asks : { spaces: [] };
+      return { ok: true, status: 200, json: async () => body };
+    };
+    const timers = [];
+    globalThis.setTimeout = (f, ms) => { timers.push([f, ms]); return timers.length; };
+    globalThis.clearTimeout = () => {};
+    globalThis.HTMLTextAreaElement = class {};
+    const on = {};
+    const docOn = {};
+    const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, contains: () => false, querySelectorAll: () => [],
+      addEventListener: (type, f) => { on[`${id} ${type}`] = f; } });
+    const els = Object.fromEntries(["machine", "host", "heading", "status", "list", "cards", "cards-status", "card-list", "card"].map((id) => [id, el(id)]));
+    els.host.hidden = true;
+    globalThis.document = { title: "ocnus: Needs you", getElementById: (id) => els[id], activeElement: null, visibilityState: "visible",
+      addEventListener: (type, f) => { docOn[type] = f; } };
+    globalThis.window = { addEventListener: () => {}, scrollTo: () => {} };
+    globalThis.location = { hash: "", pathname: "/", search: "" };
+    globalThis.history = { state: null, pushState: () => {}, replaceState: () => {}, back: () => {} };
+    const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); };
+    const tap = async () => {
+      const b = { dataset: { tests: "" } };
+      b.closest = (s) => (s.includes("data-tests") ? b : null);
+      on["host click"]({ target: b });
+      await settle();
+    };
+    const strip = () => els.host.innerHTML;
+    const names = () => [...strip().matchAll(/<span class="name">([^<]*)<\/span>/g)].map((m) => m[1]).join(",") || "-";
+    const line = () => (strip().match(/data-tests="" aria-expanded="(true|false)"[^>]*>([^<]*)</) ?? []).slice(1).join(" ");
+    await import(pathToFileURL(process.argv[1]).href);
+    await settle();
+    console.log(reads.includes("/api/host"), els.host.hidden, line(), names());
+    await tap();
+    console.log(line(), names());
+    const again = timers.filter(([f]) => f.name === "readHost");
+    console.log(again.length, again.every(([, ms]) => ms <= 5000));
+    const [first, , last] = host.tests.runs;
+    shown = { ...host, tests: { ...host.tests, runs: [first, last, { ...first, number: 4, pid: 104, name: "LAB-9" }] } };
+    await again[0][0]();
+    await settle();
+    console.log(line(), names());
+    await tap();
+    console.log(line(), names());
+    reads.length = 0;
+    docOn.visibilitychange();
+    await settle();
+    console.log(reads.filter((p) => p === "/api/host").length);
+    down = true;
+    await timers.filter(([f]) => f.name === "readHost").pop()[0]();
+    await settle();
+    console.log(strip());
+    console.log(els.list.innerHTML.includes("data-card=\"ABC-1\""), els.heading.textContent);' "$TMP/page/app.js" 2>&1) ||
+    { fail "app.js did not run: $out"; return; }
+  [ "$(sed -n 1p <<< "$out")" = 'true false false Tests: 1 going, 2 waiting · queue -' ] ||
+    fail "the page does not read /api/host and show its tests line, folded: $out"
+  [ "$(sed -n 2p <<< "$out")" = 'true Tests: 1 going, 2 waiting · queue LAB-248,&#60;b&#62;ocnus,LAB-12' ] ||
+    fail "a tap on the tests line does not open a row for each run, in order: $out"
+  [ "$(sed -n 3p <<< "$out")" = '1 true' ] || fail "the page does not read /api/host again within 5 seconds: $out"
+  [ "$(sed -n 4p <<< "$out")" = 'true Tests: 2 going, 1 waiting · queue LAB-248,LAB-12,LAB-9' ] ||
+    fail "a read again does not show a run that started, or still shows one that ended, or does not keep the rows open: $out"
+  [ "$(sed -n 5p <<< "$out")" = 'false Tests: 2 going, 1 waiting · queue -' ] || fail "a second tap does not fold the rows away: $out"
+  [ "$(sed -n 6p <<< "$out")" = 1 ] || fail "the page does not read /api/host at once when it shows again: $out"
+  [ "$(sed -n 7p <<< "$out")" = '<p class="tests-problem">Could not read the test runs: could not reach the page&#39;s server: Load failed</p>' ] ||
+    fail "a read of /api/host that failed does not say the test runs could not be read, and why: $out"
+  [ "$(sed -n 8p <<< "$out")" = 'true 1 question waits on you' ] || fail "the questions do not show while the test runs cannot be read: $out"
 }
 
 # The npm package has web/, which ocnus web serves from on an install from

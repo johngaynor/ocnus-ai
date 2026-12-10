@@ -50,7 +50,10 @@
 # ready, when GitLab says it can be merged, CAN_BE_MERGED, and its head
 # pipeline passed or it has none, which leaves approvals out, as GitHub's
 # ready does; and any other open one is open, as one locked while GitLab
-# merges it is.
+# merges it is. An open one into the default branch that GitLab blocks until
+# it is rebased, its detailedMergeStatus NEED_REBASE, as only in a project
+# that merges by fast-forward or semi-linear history, is open too, and the
+# watch has GitLab rebase it (gitlab_update, by forge_update in behind.sh).
 #
 # The `ocnus pr` commands (pr.sh) ask with the same GraphQL: whether glab is
 # signed in to each host, by `glab api user`, and whether each host but
@@ -83,6 +86,9 @@
 # it there already. GitLab makes no stacks of merge requests that ocnus can
 # link, so none is ever put in one (gitlab_stacks, and FORGE_STACKS in
 # forge.sh).
+# ocnus's watch has GitLab rebase a merge request it blocks until rebased,
+# by REST, PUT projects/<path>/merge_requests/<iid>/rebase, as GitLab's
+# Rebase button does (gitlab_update).
 # Nothing else changes anything on GitLab.
 #
 # `task replay` asks for the commit that merged a miss's merge request, by
@@ -96,8 +102,8 @@ GITLAB_COM=gitlab.com
 # The oldest GitLab ocnus works with, as <major>.<minor>: the newest
 # "Introduced in" among the GraphQL fields, arguments, enum values and
 # mutations that gitlab.sh sends. It is MergeRequest.detailedMergeStatus's,
-# for `task answer`'s merge, which came in 15.3 as an Alpha field and was
-# marked stable in 15.6. Each of the others is in
+# for `task answer`'s merge and the watch's call, which came in 15.3 as an
+# Alpha field and was marked stable in 15.6. Each of the others is in
 # GitLab 15.0 already: mergeRequests(sourceBranches, state, sort:
 # CREATED_DESC), mergeStatusEnum, conflicts, diffHeadSha, targetBranch,
 # headPipeline { status }, repository { rootRef }, mergeRequest(iid),
@@ -263,7 +269,9 @@ gitlab_said() {
 # asked about, p0 to p<$n - 1>, in order: merged, ready, open, closed or
 # conflict, then the merge request's URL; below, the commit at its head, the
 # project's default branch and the URL, for one merged into another branch;
-# none when the branch has none; missing for a project GitLab answered null,
+# behind and the URL, for an open one into the default branch that GitLab
+# blocks until it is rebased, its detailedMergeStatus NEED_REBASE, with no
+# conflict; none when the branch has none; missing for a project GitLab answered null,
 # as one it cannot find or glab's sign-in cannot see, which GitLab gives no
 # error for; or failed and GitLab's words when it answered that project with
 # an error, one whose path starts with the project's alias. A closed merge
@@ -322,6 +330,8 @@ GITLAB_READ='input
              then "default" else "other" end) as $base
           | "open \($status) \($method) \($mr.iid // "-") \($mr.diffHeadSha // "-") \($checks) \($base) \($mr.webUrl)"
         elif $mr.state == "opened" and $mr.conflicts == true then "conflict \($mr.webUrl)"
+        elif $mr.state == "opened" and $mr.detailedMergeStatus == "NEED_REBASE" and ($root | type) == "string"
+          and ($mr.targetBranch | type) == "string" and $mr.targetBranch == $root then "behind \($mr.webUrl)"
         elif $mr.state == "opened" and $mr.mergeStatusEnum == "CAN_BE_MERGED"
           and ($mr.headPipeline == null or $mr.headPipeline.status == "SUCCESS") then "ready \($mr.webUrl)"
         else "open \($mr.webUrl)" end
@@ -336,7 +346,10 @@ GITLAB_READ='input
 #   <key> merged|ready|open|closed|conflict|below <the merge request's URL>
 #   <key> none                       the branch has no merge request
 #   <key> failed <the worktree's folder>: <why>
-# as GITLAB_READ reads GitLab's answer. Each worktree is asked about at the
+# as GITLAB_READ reads GitLab's answer. An open one GitLab blocks until it
+# is rebased is open, and the line <key> <the merge request's URL> goes into
+# the file behind, in the folder given, which the call empties first
+# (forge_pulls). Each worktree is asked about at the
 # host of its origin (gitlab_repo), and a call goes to one host alone, so a
 # worktree on gitlab.com and one on a GitLab of your own are asked in two
 # calls. A call that fails as a whole, such as with its host out of reach,
@@ -366,6 +379,7 @@ gitlab_pulls() {
   local batch=$GITLAB_BATCH
   [ "${2:-}" != merge ] || merge=true batch=$GITLAB_MERGE_BATCH
   FORGE_SIGN_IN=0 FORGE_CALL_WHY='' FORGE_SIGN_IN_WITH=''
+  : > "$scratch/behind"
   while IFS=$sep read -r key wt branch; do
     [ -n "$key" ] || continue
     i=${#keys[@]}
@@ -405,8 +419,9 @@ gitlab_pulls() {
 # and the branch, with the unit separator between them. Each branch is a
 # project() of its own in the query, p0, p1 and so on, with its path and
 # branch passed as variables, so that nothing in them is read as GraphQL.
-# It sets gitlab_pulls's line for each, in its lines, reading its wts for
-# the worktree's folder, and FORGE_SIGN_IN, FORGE_CALL_WHY and
+# It sets gitlab_pulls's line for each, in its lines, adds the line of each
+# that is behind to the folder's behind file, by its key in gitlab_pulls's
+# keys, reading its wts for the worktree's folder, and FORGE_SIGN_IN, FORGE_CALL_WHY and
 # FORGE_SIGN_IN_WITH when the call fails as a whole. When GitLab answers
 # that a field or an argument the query names is not in its schema, it asks
 # the host's version, once, and a host older than GITLAB_MIN_VERSION fails
@@ -418,7 +433,7 @@ gitlab_pulls() {
 gitlab_ask() {
   local scratch=$1 host=$2 merge=$3 sep=$'\x1f' ask i path branch n=0 at=() paths=() args=() vars='' body='' code=0
   local why answer line login=''
-  local fields='nodes { webUrl state conflicts mergeStatusEnum diffHeadSha targetBranch headPipeline { status } } } repository { rootRef }'
+  local fields='nodes { webUrl state conflicts mergeStatusEnum detailedMergeStatus diffHeadSha targetBranch headPipeline { status } } } repository { rootRef }'
   [ "$merge" != true ] ||
     fields='nodes { iid webUrl state detailedMergeStatus diffHeadSha squashOnMerge targetBranch headPipeline { status } } } repository { rootRef }'
   shift 3
@@ -442,6 +457,10 @@ gitlab_ask() {
         missing) lines[i]="failed ${wts[i]##*/}: $(gitlab_at "$host") cannot find ${paths[n]}, or glab's sign-in cannot see it. Check the repo's path in the worktree's origin, or sign glab in with: $(gitlab_login "$host")" ;;
         'failed '*) lines[i]="failed ${wts[i]##*/}: ${line#failed }" ;;
         'below '*) lines[i]=$(gitlab_landed "${wts[i]}" ${line#below }) ;;
+        'behind '*)
+          lines[i]="open ${line#behind }"
+          printf '%s %s\n' "${keys[i]}" "${line#behind }" >> "$scratch/behind"
+          ;;
         *) lines[i]=$line ;;
       esac
       n=$((n + 1))
@@ -876,6 +895,98 @@ gitlab_merge() {
     state=$(jq -r '.data.project.mergeRequest.state // empty | strings' <<< "$GITLAB_OUT" 2>/dev/null) || state=''
     error=$(jq -r '.data.project.mergeRequest.mergeError // empty | strings' <<< "$GITLAB_OUT" 2>/dev/null) || error=''
   done
+}
+
+# Bring a merge request up to date with its target branch (forge_update), as
+# GitLab's Rebase button does: by REST, at the host of its link, PUT
+# projects/<its path, URL-encoded>/merge_requests/<iid>/rebase, which has
+# GitLab rebase its branch onto the target branch, rewriting the branch, as
+# a project that merges by fast-forward or semi-linear history needs. GitLab
+# takes it at once, with 202, and rebases in the background, so the merge
+# request is looked at once a second, GITLAB_MERGE_WAIT times at most, by
+# GET projects/<path>/merge_requests/<iid>?include_rebase_in_progress=true,
+# until rebase_in_progress is false. GitLab's REST API takes no commit to
+# check the head against, so the head given is only what the rebase is told
+# by: the head of the merge request's branch, its source_branch, has moved
+# from it once GitLab has rebased. That head is read from the repository,
+# by GET projects/<path>/repository/branches/<branch, URL-encoded>, never
+# from the merge request's sha, which is its diff's head: GitLab moves that
+# only once it has refreshed the merge request after the rebase's push,
+# which may be after rebase_in_progress is false. It fails with why in
+# FORGE_WHY: glab's words, which hold
+# GitLab's message and its HTTP code; GitLab's merge_error, as for a rebase
+# that conflicts; that the rebase left the branch where it was; or that the
+# rebase was still going after the wait, for a later pass to take
+# (behind_take). FORGE_UPDATE_REFUSED is 1 when GitLab refused it, with 403,
+# 405 or 422, as for a token that may not push to the branch, when the
+# rebase failed with a merge_error, or when it left the branch where it was,
+# and 0 when it failed otherwise, as when GitLab could not be reached.
+#   gitlab_update <URL> <head commit>
+gitlab_update() {
+  local url=$1 head=$2 host project path n=0 answer progress branch where sha error
+  FORGE_WHY='' FORGE_UPDATE_REFUSED=0
+  if ! gitlab_pull "$url"; then
+    FORGE_WHY="$url is not a merge request on GitLab"
+    return 1
+  fi
+  host=$GITLAB_PULL_HOST
+  project=$(jq -rn --arg p "$GITLAB_PULL_PATH" '$p | @uri' 2>/dev/null) || project=''
+  if [ -z "$project" ]; then
+    FORGE_WHY="could not URL-encode $GITLAB_PULL_PATH, so GitLab could not be asked"
+    return 1
+  fi
+  path=projects/$project/merge_requests/$GITLAB_PULL_IID
+  if ! gitlab_glab "$host" api --method PUT --hostname "$host" "$path/rebase"; then
+    case $FORGE_WHY in *'(HTTP 403)'* | *'(HTTP 405)'* | *'(HTTP 422)'*) FORGE_UPDATE_REFUSED=1 ;; esac
+    return 1
+  fi
+  while :; do
+    if ! gitlab_glab "$host" api --hostname "$host" "$path?include_rebase_in_progress=true"; then
+      FORGE_WHY="GitLab took the rebase, but could not be asked what came of it ($FORGE_WHY)"
+      return 1
+    fi
+    answer=$GITLAB_OUT
+    if [ "$(jq -r 'type' <<< "$answer" 2>/dev/null)" != object ]; then
+      FORGE_WHY="GitLab took the rebase, but its answer about the merge request could not be read"
+      return 1
+    fi
+    progress=$(jq -r '.rebase_in_progress == true' <<< "$answer" 2>/dev/null) || progress=false
+    [ "$progress" = true ] || break
+    if [ "$n" -ge "$GITLAB_MERGE_WAIT" ]; then
+      FORGE_WHY="GitLab took the rebase, but it was still going after $GITLAB_MERGE_WAIT seconds"
+      return 1
+    fi
+    sleep 1 || { FORGE_WHY='stopped while waiting for GitLab to rebase'; return 1; }
+    n=$((n + 1))
+  done
+  branch=$(jq -r '.source_branch // empty | strings' <<< "$answer" 2>/dev/null) || branch=''
+  where=$(jq -rn --arg b "$branch" '$b | @uri' 2>/dev/null) || where=''
+  if [ -z "$branch" ] || [ -z "$where" ]; then
+    FORGE_WHY="GitLab took the rebase, but did not say which branch the merge request is from"
+    return 1
+  fi
+  if ! gitlab_glab "$host" api --hostname "$host" "projects/$project/repository/branches/$where"; then
+    FORGE_WHY="GitLab took the rebase, but could not be asked where $branch is now ($FORGE_WHY)"
+    return 1
+  fi
+  sha=$(jq -r '.commit.id // empty | strings' <<< "$GITLAB_OUT" 2>/dev/null) || sha=''
+  if [ -z "$sha" ]; then
+    FORGE_WHY="GitLab took the rebase, but its answer about $branch could not be read"
+    return 1
+  fi
+  # The branch moved: GitLab rebased it, whatever an older merge_error says.
+  [ "$sha" = "$head" ] || return 0
+  error=$(jq -r '.merge_error // empty | strings' <<< "$answer" 2>/dev/null) || error=''
+  error=${error//[[:cntrl:]]/ }
+  if [ -n "$error" ]; then
+    FORGE_WHY="GitLab could not rebase it: $error" FORGE_UPDATE_REFUSED=1
+    return 1
+  fi
+  # Nothing moved and nothing failed, as when GitLab found nothing to rebase
+  # by the time it came to it: a refusal, so that it is not asked again
+  # while the merge request and its target branch stay where they are.
+  FORGE_WHY="GitLab's rebase left the branch at ${head:0:12}" FORGE_UPDATE_REFUSED=1
+  return 1
 }
 
 # --- stacked slices -----------------------------------------------------------

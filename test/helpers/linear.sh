@@ -356,11 +356,16 @@ comments_sent() {
 # first, which is the highest number, up to the question's first. It keeps
 # what it answered such a question, the Nth call, in
 # $TMP/linear/judged-N.json. A question for a card, as `task pickup` asks it
-# for a research card's title, is answered with $TMP/linear/card.json, as
-# linear_holder_card leaves it, or with no such card. The question for a
+# for a research card's title, is answered with $TMP/linear/card-<card>.json
+# for the card it names by its team and number, as `task start` asks for a
+# sub-issue a pickup starts, when the case gave one, or else with
+# $TMP/linear/card.json, as linear_holder_card leaves it, or with no such
+# card. The question for a
 # card's Machine label (holder_label) is answered with the labels kept for
 # that card in $TMP/linear/labels-<card>.json, as card_labels and each
 # change leave them, and the group machine_group leaves, or mac-a and mac-b;
+# the question for a card's labels alone (handover_label_off) is answered
+# with the labels kept for it the same way;
 # a change of its labels (issueUpdate) changes the labels kept for it, and
 # is answered with them, as Linear answers it. Both homes of a case
 # ask the same stand-in, so what one writes is what the other reads. A
@@ -398,6 +403,12 @@ case $body in
       {data: {issue: {id: ("uuid-" + $card), identifier: $card, labels: {nodes: ($kept[0] // [])}},
         mine: {nodes: [$group[] | select(.name == $body.variables.machine)]},
         group: {nodes: [$group[] | {id}] | .[:1]}}}'
+    ;;
+  *'query HandoverLabel('*)
+    # A card's labels, for its before build label (handover_label_off): the
+    # labels kept for it.
+    jq -cn --arg card "$card" --slurpfile kept <(cat "$T/linear/labels-$card.json" 2>/dev/null) '
+      {data: {issue: {id: ("uuid-" + $card), identifier: $card, labels: {nodes: ($kept[0] // [])}}}}'
     ;;
   *issueUpdate*)
     # A change of a card's labels: those taken off go, and those added come
@@ -447,7 +458,11 @@ case $body in
         [$kept[] | {url: ("https://ocnus.invalid/card/" + $card), metadata: .}]}}}}'
     ;;
   *'issues('*)
-    if [ -f "$T/linear/card.json" ]; then cat "$T/linear/card.json"; else printf '{"data":{"issues":{"nodes":[]}}}'; fi
+    one=$(printf '%s' "$body" | jq -r '"\(.variables.team // "")-\(.variables.number // "")"' 2>/dev/null) || one=''
+    if [ -f "$T/linear/card-$one.json" ]; then cat "$T/linear/card-$one.json"
+    elif [ -f "$T/linear/card.json" ]; then cat "$T/linear/card.json"
+    else printf '{"data":{"issues":{"nodes":[]}}}'
+    fi
     ;;
   *) printf '{"errors":[{"message":"the stand-in knows no such question"}]}' ;;
 esac

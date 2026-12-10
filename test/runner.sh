@@ -159,16 +159,31 @@ EOF
 # terminal would, and with Ctrl-C not ignored. A case here ignores it, as all
 # a run starts does, and bash cannot undo that for what it starts, so perl
 # makes the group and lets Ctrl-C through. <jobs> is its OCNUS_TEST_JOBS;
-# with none it shares the processors. Its output, errors included, goes to
-# $TMP/<name>.out. $started is its process.
+# with none, or an empty one, it shares the processors. With whole after it,
+# it names no area, as a run of the whole suite does, which runs every area
+# the copy has: whole_suite_copy leaves it install alone. Its output, errors
+# included, goes to $TMP/<name>.out. $started is its process.
 start_suite() {
   local as_from_a_terminal='setpgrp(0, 0); $SIG{INT} = "DEFAULT"; exec @ARGV or die "$!\n"'
+  local areas=install
+  [ "${4:-}" != whole ] || areas=
+  # shellcheck disable=SC2086
   if [ -n "${3:-}" ]; then
-    OCNUS_TEST_JOBS=$3 perl -e "$as_from_a_terminal" "$1/test/run.sh" install > "$TMP/$2.out" 2>&1 &
+    OCNUS_TEST_JOBS=$3 perl -e "$as_from_a_terminal" "$1/test/run.sh" $areas > "$TMP/$2.out" 2>&1 &
   else
-    perl -e "$as_from_a_terminal" "$1/test/run.sh" install > "$TMP/$2.out" 2>&1 &
+    perl -e "$as_from_a_terminal" "$1/test/run.sh" $areas > "$TMP/$2.out" 2>&1 &
   fi
   started=$!
+}
+
+# whole_suite_copy: leave the copy last made its install area alone, so that
+# a run of it that names no area runs that area's cases, where the empty
+# areas would have it refuse to start.
+whole_suite_copy() {
+  local area
+  for area in $AREAS; do
+    [ "$area" = install ] || rm -f "$R/test/$area.sh"
+  done
 }
 
 # end_suite <process> <name>: wait for a run start_suite started, for at most
@@ -974,6 +989,104 @@ case_runner_shares_unless_set_to_queue() {
   : > "$FAKE/release"
   end_suite "$a" a
   [ "$code" = 0 ] || fail "the run holding a slot failed: $out"
+}
+
+# --- the fast track ----------------------------------------------------------
+
+# Whether the run named $1 has said it is on the fast track, as the card $2.
+says_it_is_fast() {
+  grep -q "^on the fast track: $2 is on it, so this run skips the queue of test runs and starts at once$" \
+    "$TMP/$1.out" 2>/dev/null
+}
+
+# The task's folder of the card $1, in the case's space demo, where a run
+# on the fast track is started from a worktree of ocnus.
+task_checkout() { printf '%s' "$P/demo/tasks/$1/ocnus"; }
+
+# One at a time, with LAB-548 on the fast track, a run started in its task
+# that names an area starts its cases while run a has its turn and holds its
+# slot, and says it is on the fast track, never that it waits. Run a carries
+# on, its one case run once, and run b, which was waiting before it started,
+# still has one run ahead of it, and runs once a has ended.
+case_runner_starts_a_fast_track_run_at_once() {
+  local a b f
+  "$E" tests queue >/dev/null || fail "ocnus tests queue exited non-zero"
+  "$E" tests fast lab-548 on >/dev/null || fail "ocnus tests fast lab-548 on exited non-zero"
+  a_run_holds_a_slot
+  fake_suite "$TMP/b"
+  kit_cases b note:one
+  start_suite "$TMP/b" b
+  b=$started
+  within 100 says_it_waits b 1 || fail "the second run did not say it is waiting: $(cat "$TMP/b.out")"
+  fake_suite "$(task_checkout lab-548-fix)"
+  kit_cases f note:one note:two
+  start_suite "$(task_checkout lab-548-fix)" f
+  f=$started
+  end_suite "$f" f
+  [ "$code" = 0 ] || fail "the run on the fast track failed: $out"
+  at_least 2 "$FAKE/ran.f.*" || fail "the run on the fast track did not run its cases while run a had its turn"
+  says_it_is_fast f LAB-548 || fail "the run on the fast track did not say it is on it: $out"
+  case $out in *waiting*) fail "the run on the fast track said it was waiting: $out" ;; esac
+  kill -0 "$a" 2>/dev/null || fail "run a, which had its turn, ended while the run on the fast track went"
+  [ ! -e "$FAKE/ran.b.case_01_one" ] || fail "run b started a case before run a, which had its turn, had ended"
+  ! grep -q 'are ahead of this one' "$TMP/b.out" || fail "run b came to have more than one run ahead of it: $(cat "$TMP/b.out")"
+  : > "$FAKE/release"
+  end_suite "$a" a
+  [ "$code" = 0 ] || fail "run a failed: $out"
+  [ "$out" = "1 passed" ] || fail "run a did not run its one case once, and pass: $out"
+  end_suite "$b" b
+  [ "$code" = 0 ] || fail "run b failed: $out"
+  at_least 1 "$FAKE/ran.b.*" || fail "run b did not run its case once run a had ended"
+}
+
+# One at a time, with LAB-548 on the fast track, a run of the whole suite in
+# its task, which names no area, waits its turn, and so does a run that names
+# an area in the task of lab-9, which is not on it.
+case_runner_keeps_whole_suites_and_other_cards_in_the_queue() {
+  local a w o
+  "$E" tests queue >/dev/null || fail "ocnus tests queue exited non-zero"
+  "$E" tests fast LAB-548 on >/dev/null || fail "ocnus tests fast LAB-548 on exited non-zero"
+  a_run_holds_a_slot
+  fake_suite "$(task_checkout lab-548-fix)"
+  whole_suite_copy
+  kit_cases w note:one
+  start_suite "$(task_checkout lab-548-fix)" w '' whole
+  w=$started
+  within 100 says_it_waits w 1 || fail "the whole suite of LAB-548 did not say it is waiting: $(cat "$TMP/w.out")"
+  fake_suite "$(task_checkout lab-9-other)"
+  kit_cases o note:one
+  start_suite "$(task_checkout lab-9-other)" o
+  o=$started
+  within 100 says_it_waits o 2 || fail "the run of lab-9 did not say it is waiting: $(cat "$TMP/o.out")"
+  sleep 1
+  ! at_least 1 "$FAKE/ran.*" || fail "a run started a case while run a had its turn: $(ls "$FAKE")"
+  ! grep -q 'fast track' "$TMP/w.out" "$TMP/o.out" || fail "a run said it is on the fast track: $(cat "$TMP/w.out" "$TMP/o.out")"
+  : > "$FAKE/release"
+  end_suite "$a" a
+  [ "$code" = 0 ] || fail "run a failed: $out"
+  end_suite "$w" w
+  [ "$code" = 0 ] || fail "the whole suite of LAB-548 failed: $out"
+  end_suite "$o" o
+  [ "$code" = 0 ] || fail "the run of lab-9 failed: $out"
+  at_least 2 "$FAKE/ran.*" || fail "the runs that waited did not run their cases"
+}
+
+# With share, a card on the fast track changes nothing: its run runs beside
+# run a, as any run does, and says nothing of the fast track or of waiting.
+case_runner_fast_track_changes_nothing_when_runs_share() {
+  local a
+  "$E" tests fast LAB-548 on >/dev/null || fail "ocnus tests fast LAB-548 on exited non-zero"
+  a_run_holds_a_slot
+  fake_suite "$(task_checkout lab-548-fix)"
+  kit_cases f note:one
+  start_suite "$(task_checkout lab-548-fix)" f
+  end_suite "$started" f
+  [ "$code" = 0 ] || fail "with share, the run of LAB-548 did not run beside the one going: $out"
+  case $out in *'fast track'* | *waiting*) fail "with share, the run of LAB-548 spoke of the fast track or of waiting: $out" ;; esac
+  ! at_least 1 "$(pool)/runs/*.fast" || fail "with share, the run of LAB-548 left a fast entry in the pool"
+  : > "$FAKE/release"
+  end_suite "$a" a
+  [ "$code" = 0 ] || fail "run a failed: $out"
 }
 
 # `ocnus tests ls` lists the runs of run.sh going, each started in a folder

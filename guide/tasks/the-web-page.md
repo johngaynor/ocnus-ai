@@ -21,6 +21,17 @@ A space whose questions could not be listed shows what ocnus said for it.
 The page reads the questions again every 5 seconds, and at once when it shows again, as when the phone is woken, so a question asked or answered anywhere, or its card's being parked or resumed, shows within 10 seconds, with no reload.
 It reads the cards' titles every minute.
 
+## The test runs
+
+Under the machine's name, one line gives the test runs of ocnus's own tests going on that machine, as [`ocnus tests ls`](../setting-up/test-runs.md) lists them, and whether `ocnus tests` is set to share or queue, such as `Tests: 1 going, 2 waiting · queue`.
+A run that waits for its turn counts as waiting, and any other run as going, whether it has its turn, shares the processors, runs on `OCNUS_TEST_JOBS` or is on the fast track.
+With no run going, the line says so, as in `No test runs going · share`.
+A tap on the line opens a row for each run, in the order the runs started, as [the Test runs section](../../herdr/guide/mods/test-runs.md) shows them in Herdr: its card or folder, what it is doing, such as `its turn`, `waiting` or `sharing`, with its mark, such as `old mode`, how long ago it started, its wait for a turn included, and the processors it holds.
+A second tap folds the rows away.
+The page reads the line again every 5 seconds, as it reads the questions, and at once when it shows again, so a run that starts or ends shows or goes at the next read, and rows that were opened stay open.
+When the test runs cannot be read, the line says so, and why, and the rest of the page works as before.
+It shows the test runs of the machine that serves the page alone, whose name is above it, and names no machine of its own.
+
 ## Answering a question
 
 A tap answers a question as [`task answer`](task-answer.md) does, and as the Needs you mod does with a click, with nothing typed in the agent's tab.
@@ -49,7 +60,42 @@ So does a server out of reach, and a `task answer` that has not ended after 2 mi
 Each question has its own state, so one being sent holds no other, and the page reads the questions again as soon as an answer has ended.
 
 The address serves the page only while `ocnus web` runs, until you stop it with Ctrl-C.
-It is not a service that starts with the Mac, so run it in a terminal you leave open, such as a tab of its own in Herdr.
+
+## Serving it in the background
+
+`ocnus web start` serves the page as `ocnus web` does, but in the background, so you need no terminal left open:
+
+```
+Serving the questions that wait on you at https://mac.example.ts.net/, for the devices on your tailnet, from 127.0.0.1:4317, in the background, with its output in /Users/you/.config/ocnus/web.log. ocnus web stop stops it.
+```
+
+It returns once the page serves, and prints its address.
+The page then keeps serving with no terminal held, after you close the terminal or quit Herdr too, until `ocnus web stop` or the Mac restarts.
+It does not start again by itself when the Mac starts: run `ocnus web start` again then.
+What it would have printed in a terminal goes to `~/.config/ocnus/web.log`, which each `ocnus web start` begins anew.
+
+When the page cannot serve, as with no name for the machine, Tailscale not running or a serve already on port 443, it says why, with what Tailscale said, and exits non-zero.
+While a page is serving, however it was started, it starts no second page: it says that the page is serving and at what address, and exits 0.
+
+In Herdr, [the Web section](../../herdr/guide/mods/web.md), right above Step counts in the sidebar, shows whether the page is serving, and at what address, and starts it, stops it, opens it and copies its link, with `ocnus web start`, `ocnus web status` and `ocnus web stop`.
+
+## Seeing whether it serves, and stopping it
+
+From any terminal on the Mac, `ocnus web status` says whether `ocnus web` is serving the page, and at what address and port:
+
+```
+ocnus web is serving the page at https://mac.example.ts.net/, from 127.0.0.1:4317. To stop it, run: ocnus web stop
+```
+
+With `--json`, it says the same as `{"serving":true,"url":"https://mac.example.ts.net/","port":4317}`, or `{"serving":false,"url":null,"port":null}` when the page is not serving.
+It exits 0 either way.
+
+`ocnus web stop` stops the page from any terminal, as Ctrl-C in the terminal it runs in would, so you need not find that terminal.
+It waits for the page to stop, up to 10 seconds, then says `Stopped:` and the address, as `ocnus web` says in its own terminal.
+With no page serving, it says so and changes nothing.
+
+Only one page serves at a time on a Mac.
+While one is serving, a second `ocnus web` starts no second page: it says that the page is serving, at what address, and to run `ocnus web stop` first, and exits non-zero.
 
 ## More than one machine
 
@@ -174,7 +220,42 @@ The tailnet is the only gate: the page has no login of its own, so any device yo
     Tailscale keeps what a serve in the foreground serves for as long as it runs, and drops it once it ends.
   - Ctrl-C ends the serve, then the server, and says that the address serves the page no more, and so does the end of either of them, with what it said above.
     A serve already on port 443 of the Mac, or HTTPS not turned on for the tailnet, ends the serve with what Tailscale says of it.
+  - While it serves, it keeps a record of itself in `~/.config/ocnus/web.json`: its own process, when that process started, the port and the address.
+    It writes the record as it prints the address, and removes it as it ends, unless it is killed with `kill -9`, which nothing can catch.
+    `ocnus web status` then finds the record off, though the serve and the server, which that run can no longer end, may go on until you end them.
+  - It refuses to start while the record says a page is serving, before it asks Tailscale anything.
   - A worktree's copy of ocnus refuses it, as it does every command that changes the machine (see [Tasks: working on ocnus itself](working-on-ocnus.md)).
+- **`ocnus web start [--port <port>]`** serves the page as `ocnus web` does, in the background.
+
+  ```sh
+  ocnus web start [--port <port>]
+  ```
+
+  - With a page serving already, as the record says, it says so, with the address and the port, and exits 0, starting nothing.
+  - It runs the checks `ocnus web` runs, and stops as `ocnus web` does when one fails, before it starts anything.
+  - Then it starts `ocnus web --port <port>` in a session and a process group of its own, with its input from `/dev/null` and its output in `~/.config/ocnus/web.log`, so that it holds no terminal, and no pipe of whatever started it, such as a Herdr mod.
+  - It waits, up to 20 seconds, until that run's record names it, then 2 seconds more to see that the serve holds, as one refused for a serve already on port 443 does not.
+  - It then prints the address and exits 0, or, when the run has ended, or has not served after 20 seconds and is told to stop, prints what `web.log` holds and exits 1.
+  - It writes no launchd agent, so the page does not start with the Mac.
+  - A worktree's copy refuses it, as it does `ocnus web`.
+- **`ocnus web status [--json]`** says whether the page is serving, from the record.
+
+  ```sh
+  ocnus web status [--json]
+  ```
+
+  - The page is serving while the process the record names is running and started when the record says it did.
+  - A record whose process has ended, or whose process started at another time, as when `ocnus web` was killed with `kill -9` and its process number was given to another, is off, and is removed.
+  - A worktree's copy runs it, since it only reads, and leaves a record that is off as it is.
+- **`ocnus web stop`** ends the page the record names.
+
+  ```sh
+  ocnus web stop
+  ```
+
+  - It sends TERM to the `ocnus web` the record names, which ends the serve, then the server, as Ctrl-C does, and exits 143.
+  - It waits up to 10 seconds for it to end, and exits 1, saying so, when it is still running then.
+  - A worktree's copy refuses it, as it does `ocnus web`.
 - **The page's server, `web/server.mjs`, runs the ocnus that started it.**
   It uses Node's own modules alone, so it needs nothing installed.
   It is an `.mjs` file, so that every Node from 16 on loads it as a module, from a clone as from npm.
@@ -184,6 +265,7 @@ The tailnet is the only gate: the page has no login of its own, so any device yo
   | `/` | The page, from `web/page/`, which with `/order.js` is all it serves of the files on the Mac |
   | `/order.js` | The card list's `herdr/mods/card-list/order.js`, which the page orders the running and parked cards with, as the card list does |
   | `/api/machine` | `{"machine": "<name>"}`, the name `ocnus install` gave the machine, which the page shows at its top and in its title, with no ocnus run for it |
+  | `/api/host` | `{"machine", "tests"}`, the machine's name and what `ocnus tests ls --json` prints, for the strip under the machine's name |
   | `/api/asks` | What `ocnus task asks --all --json` prints, as it is |
   | `/api/cards` | What `ocnus task ls --all --json` prints, as it is, for the cards' titles and the open cards |
   | `/api/log` | What `ocnus task log --all --json` prints, as it is, for where each card stands |
@@ -202,6 +284,7 @@ The tailnet is the only gate: the page has no login of its own, so any device yo
   - `/api/card` and `/api/brief`: Each takes a space only when `ocnus space ls --json` lists it, and a card only when it is a card's ID, and refuses anything else with 400 and why, having run nothing more.
     `/api/card` runs its three commands side by side, and gives `{"error": "<what it said>"}` in place of what one printed when it failed, so that the page shows the rest.
     `/api/brief` waits up to 3 minutes for a brief, as Needs you does, since a new one is a model call.
+  - `/api/host`: When `tests ls` fails, it still answers 200, with `{"error": "<what it said>"}` as `tests`, so that the page says so in the strip and shows the rest.
   - `/api/answer`: The answer goes to `task answer` as one argument, with no shell, and the server waits for it up to 2 minutes, as Needs you does.
     It takes a space only when `ocnus space ls --json` lists it, a card only when it is a card's ID, such as `ABC-122`, and a question only when it is an id of letters and digits.
     It refuses, with 4xx and why, and runs no `task answer` for: an answer that is empty or has a control character in it, `merge` or `allow from now on` without `"confirmed": true`, which the page sends only once you confirm, a body that is not JSON or over 64 KB, and an `Origin` that is not the page's own.
@@ -218,6 +301,6 @@ The tailnet is the only gate: the page has no login of its own, so any device yo
     The command runs on for up to 10 minutes, and the card stays taken until it has ended.
 - **The page, in `web/page/`, is one column, for a phone first.**
   It reads at 390 pixels wide without zooming or scrolling sideways, and follows the device's light or dark mode.
-  It needs nothing built and no framework: `view.js` makes the page's title and the HTML of the questions, the cards and a card's view from what ocnus prints, with what answers each question and each confirm, and what starts, resumes or closes each card, and `app.js` reads it, and the machine's name, from the server, draws it, opens and closes the confirms and a card's view and sends the answers, the starts, the resumes and the closes.
+  It needs nothing built and no framework: `view.js` makes the page's title and the HTML of the strip under the machine's name, the questions, the cards and a card's view from what ocnus prints, with what answers each question and each confirm, and what starts, resumes or closes each card, and `app.js` reads it, and the machine's name, from the server, draws it, opens and closes the confirms and a card's view and sends the answers, the starts, the resumes and the closes.
   `view.js`'s `awayOf` takes the cards another machine holds from `/api/cards`, each card whose `holder` names a machine other than the page's, as `/api/machine` gives it, and the questions, rows and view it makes leave them out.
   The buttons, rows and cards are at least 44 pixels high, and the box's text is 16 pixels, so that the phone does not zoom in on it.
