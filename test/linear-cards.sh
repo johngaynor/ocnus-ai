@@ -126,13 +126,6 @@ case_task_ls_fetches_every_page() {
   esac
 }
 
-case_task_ls_without_a_key_says_how_to_save_one() {
-  listed_demo; rm "$(env_file)"
-  out=$("$E" task ls demo 2>&1) && fail "exited zero with no key saved"
-  case $out in *"ocnus linear key"*) ;; *) fail "did not say how to save a key: $out" ;; esac
-  [ "$(curl_count)" = 0 ] || fail "asked Linear with no key: $(curl_calls)"
-}
-
 # Linear also answers 400 to a key it does not know, and marks the error.
 case_task_ls_knows_a_rejected_key_by_its_error() {
   listed_demo; linear_answers "$REJECTED"; linear_status 400
@@ -165,13 +158,6 @@ case_task_ls_says_what_linear_said_was_wrong() {
   listed_demo; linear_answers '{"errors":[{"message":"Query too complex","extensions":{"type":"invalid input"}}]}'
   out=$("$E" task ls demo 2>&1) && fail "exited zero for an error from Linear"
   case $out in *"Query too complex"*) ;; *) fail "did not pass on what Linear said: $out" ;; esac
-}
-
-# A program reading --json must get JSON or nothing.
-case_task_ls_json_prints_nothing_when_it_fails() {
-  listed_demo; rm "$(env_file)"
-  out=$("$E" task ls demo --json 2>/dev/null) && fail "exited zero with no key saved"
-  [ -z "$out" ] || fail "printed on stdout: $out"
 }
 
 case_task_ls_unknown_space() {

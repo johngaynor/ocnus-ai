@@ -1680,8 +1680,8 @@ case_status_says_herdr_core_is_not_running() {
 # Run from inside a Claude Code session, status hands hc none of the
 # session's variables: any hc command can start herdr-core, which would keep
 # them for every terminal it runs, as task new's would
-# (case_task_new_leaves_claude_variables_out_of_herdr). status asks the app
-# nothing.
+# (case_task_new_and_start_leave_claude_variables_out_of_herdr). status asks
+# the app nothing.
 case_status_leaves_claude_variables_out_of_herdr() {
   in_claude_session
   stub_core
