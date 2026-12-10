@@ -190,6 +190,8 @@ glab api projects/7/jobs/12/retry
 glab api -X GET projects/7/pipelines/9/retry
 glab api projects/7/pipelines
 glab api projects/7/pipeline
+glab api projects/7/merge_requests/12/pipelines
+glab api projects/7/pipeline_schedules/3
 glab api graphql -f query='query { project(fullPath: "g/p") { pipeline(iid: "9") { status } } }'
 grep -rn 'glab ci retry' skills
 git push
@@ -206,10 +208,11 @@ grep -rn 'glab mr merge' skills
 EOF
 }
 
-# Running a pull request's check again is denied, on GitHub and on GitLab:
-# gh run rerun and glab ci retry or run with any flags and in any form the
-# shell runs them, gh api and glab api on a path that runs a check or a
-# pipeline again, by any method but GET, and GraphQL's mutations that do.
+# Running a pull request's check again, or starting a run that may hold one,
+# is denied, on GitHub and on GitLab: gh run rerun, gh workflow run and glab
+# ci retry, run, run-trig or trigger with any flags and in any form the shell
+# runs them, gh api and glab api on a path that starts a run, a pipeline or
+# a job, by any method but GET, and GraphQL's mutations that do.
 case_rules_deny_running_a_check_again() {
   env_file
   local c
@@ -236,12 +239,19 @@ gh api --method=POST repos/o/r/actions/jobs/2/rerun
 gh api repos/o/r/actions/jobs/2/rerun -F enable_debug_logging=true
 gh api -X POST repos/o/r/check-suites/3/rerequest
 gh api -X POST repos/o/r/check-runs/4/rerequest
+gh api -X POST repos/o/r/actions/runs/1/approve
+gh workflow run tests.yml --ref feat/x
+gh workflow run -R o/r tests.yml
+gh api -X POST repos/o/r/actions/workflows/tests.yml/dispatches -f ref=feat/x
+gh api repos/o/r/dispatches -f event_type=tests
 gh api graphql -f query='mutation { rerequestCheckSuite(input: {repositoryId: "R_1", checkSuiteId: "CS_1"}) { clientMutationId } }'
 glab ci retry 12
 glab ci retry
 glab ci run
 glab ci run -b main --variables X:1
 glab ci create -b main
+glab ci run-trig -t tok -b main
+glab ci trigger 12
 glab pipeline retry 12
 glab pipe run
 glab -R g/p ci retry 12
@@ -257,8 +267,13 @@ glab api projects/7/pipeline -f ref=main
 glab api -X POST 'projects/7/pipeline?ref=main'
 glab api -X POST https://gitlab.com/api/v4/projects/7/pipeline
 glab api projects/7/trigger/pipeline -f ref=main -f token=x
+glab api -X POST projects/7/merge_requests/12/pipelines
+glab api -X POST projects/7/pipeline_schedules/3/play
+glab api -X POST projects/7/jobs/12/play
 glab api graphql -f query='mutation { pipelineRetry(input: {id: "gid://gitlab/Ci::Pipeline/9"}) { errors } }'
 glab api graphql -f query='mutation { jobRetry(input: {id: "gid://gitlab/Ci::Build/12"}) { errors } }'
+glab api graphql -f query='mutation { jobPlay(input: {id: "gid://gitlab/Ci::Build/12"}) { errors } }'
+glab api graphql -f query='mutation { pipelineSchedulePlay(input: {id: "gid://gitlab/Ci::PipelineSchedule/3"}) { errors } }'
 EOF
 }
 
@@ -327,6 +342,9 @@ gh api repos/o/r/actions/runs/1/rerun
 gh api -X GET repos/o/r/actions/runs/1/rerun-failed-jobs
 gh api repos/o/r/actions/runs/1/jobs
 gh api repos/o/r/check-suites/3
+gh workflow list
+gh workflow view tests.yml
+gh api repos/o/r/actions/workflows/tests.yml/runs
 grep -rn 'gh pr merge' skills
 grep -rn 'gh run rerun' guide
 grep -rn '~/.config/ocnus/.env' cli
