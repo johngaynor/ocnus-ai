@@ -1461,9 +1461,9 @@ case_task_merges_waits_for_a_merge_below_on_gitlab() {
     fail "the merge does not name the merge request: $(store_q "select summary from handoffs where next = 'merged'")"
 }
 
-# A pass asks about 15 projects' branches a call at most, as GitLab caps a
-# query's complexity: 16 worktrees take two calls, the first of 15.
-case_task_merges_asks_about_15_worktrees_a_call_on_gitlab() {
+# A pass asks about 10 projects' branches a call at most, as GitLab caps a
+# query's complexity: 16 worktrees take two calls, the first of 10.
+case_task_merges_asks_about_10_worktrees_a_call_on_gitlab() {
   gitlab_demo api web
   herdr_as stopped
   local n
@@ -1479,11 +1479,12 @@ case_task_merges_asks_about_15_worktrees_a_call_on_gitlab() {
   merges --once
   [ "$MERGES_CODE" = 0 ] || fail "exited $MERGES_CODE: $MERGES_OUT"
   [ "$(glab_count)" = 2 ] || fail "asked GitLab $(glab_count) times about 16 worktrees, not twice: $(glab_calls)"
-  [ "$(glab_calls | awk '{ print NF - 1 }' | tr '\n' ' ')" = '15 1 ' ] ||
-    fail "did not ask about 15 worktrees, then 1: $(glab_calls | awk '{ print NF - 1 }' | tr '\n' ' ')"
+  [ "$(glab_calls | awk '{ print NF - 1 }' | tr '\n' ' ')" = '10 6 ' ] ||
+    fail "did not ask about 10 worktrees, then 6: $(glab_calls | awk '{ print NF - 1 }' | tr '\n' ' ')"
   # The task's worktrees are asked about in the order of their names, so
   # api-9 is the last.
-  [ "$(glab_calls | tail -n 1)" = 'graphql acme/sub/api:feat/abc-2-y-9' ] || fail "the second call is not for the last worktree: $(glab_calls | tail -n 1)"
+  [ "$(glab_calls | tail -n 1 | awk '{ print $NF }')" = 'acme/sub/api:feat/abc-2-y-9' ] ||
+    fail "the second call does not end with the last worktree: $(glab_calls | tail -n 1)"
   abc1_saw open 'ABC-1, in the first call'
   card_saw demo ABC-2 'closed https://gitlab.com/acme/sub/api/-/merge_requests/9' 'ABC-2, its last in the second call'
 }
