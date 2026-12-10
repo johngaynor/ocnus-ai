@@ -356,7 +356,6 @@ case "$*" in
   *) exit 2 ;;
 esac
 EOF
-  chmod +x "$TMP/bin/herdr-app" "$TMP/bin/hc"
 }
 
 # Run the throwaway worktree's window.sh with the arguments given, from the

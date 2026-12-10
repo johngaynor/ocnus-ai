@@ -393,8 +393,7 @@ case_report_reads_an_older_store() {
   host_sql "drop table readings; drop table test_runs; drop table run_shares; drop table splits; drop table model_waits;
     $older" >/dev/null
   # run_repo took the stand-in date away, for the test run: now is NOW again.
-  printf '#!/usr/bin/env bash\n[ "$*" != +%%s ] || { echo %s; exit 0; }\nexec /bin/date "$@"\n' "$NOW" > "$TMP/bin/date"
-  chmod +x "$TMP/bin/date"
+  printf '#!/usr/bin/env bash\n[ "$*" != +%%s ] || { echo %s; exit 0; }\nexec /bin/date "$@"\n' "$NOW" | stand_in "$TMP/bin/date"
   reading $((NOW - 100)) 10 50 1 50
   share_in $((NOW - 100)) ABC-1 build build 20 500
   schema=$(sqlite3 -init /dev/null "$(host_db)" .schema 2>&1)

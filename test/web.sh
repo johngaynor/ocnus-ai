@@ -65,7 +65,7 @@ stub_tailscale() {
       '{BackendState: $s, Self: (if $n == "" then {} else {DNSName: $n} end)}' > "$dir/tailscale-status.json"
   fi
   mkdir -p "$(dirname "$at")"
-  { printf '#!/usr/bin/env bash\nT=%q\n' "$dir"; cat <<'EOF'; } > "$at"
+  { printf '#!/usr/bin/env bash\nT=%q\n' "$dir"; cat <<'EOF'; } | stand_in "$at"
 printf '%s\n' "$*" >> "$T/tailscale-calls.log"
 case ${1:-} in
   status)
@@ -79,7 +79,6 @@ case ${1:-} in
 esac
 exit 1
 EOF
-  chmod +x "$at"
 }
 tailscale_calls() { cat "$TMP/tailscale-calls.log" 2>/dev/null; }
 
@@ -113,7 +112,7 @@ tailscale_peers() {
 stub_peer_curl() {
   mkdir -p "$TMP/peers"
   rm -f "$TMP/bin/curl"
-  { printf '#!/usr/bin/env bash\nT=%q\nNODE=%q\n' "$TMP" "$NODE"; cat <<'EOF'; } > "$TMP/bin/curl"
+  { printf '#!/usr/bin/env bash\nT=%q\nNODE=%q\n' "$TMP" "$NODE"; cat <<'EOF'; } | stand_in "$TMP/bin/curl"
 printf -v args '[%s]' "$@"
 printf '%s\n' "$args" >> "$T/curl-calls.log"
 url=${!#}
@@ -153,7 +152,6 @@ if [ "$status" -ge 400 ]; then
 fi
 cat "$T/peers/$name.body"
 EOF
-  chmod +x "$TMP/bin/curl"
 }
 curl_peer_calls() { cat "$TMP/curl-calls.log" 2>/dev/null; }
 
@@ -189,14 +187,13 @@ tailscale_served() { grep -q '^serve ' "$1/tailscale-calls.log" 2>/dev/null && [
 # sees what ocnus web gives the server with nothing listening.
 stub_node() {
   rm -f "$TMP/bin/node"
-  { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'EOF'; } > "$TMP/bin/node"
+  { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'EOF'; } | stand_in "$TMP/bin/node"
 printf '%s\n' "$*" >> "$T/node-calls.log"
 port=''
 while [ "$#" -gt 0 ]; do [ "$1" != --port ] || port=$2; shift; done
 echo "listening 127.0.0.1 $port"
 exec sleep 600
 EOF
-  chmod +x "$TMP/bin/node"
 }
 node_calls() { cat "$TMP/node-calls.log" 2>/dev/null; }
 
@@ -357,7 +354,7 @@ post_answer() {
 # its newline, let another call's arguments in between them, as
 # [task][events][shop][ABC-3][--json][linear][read][ABC-3][--json].
 stub_ocnus_for_web() {
-  { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'EOF'; } > "$TMP/bin/ocnus-for-web"
+  { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'EOF'; } | stand_in "$TMP/bin/ocnus-for-web"
 printf '%s\n' "$*" >> "$T/ocnus-calls.log"
 printf -v args '[%s]' "$@"
 printf '%s\n' "$args" >> "$T/ocnus-args.log"
@@ -369,7 +366,6 @@ done
 if [ -f "$T/ocnus-says.$k" ]; then cat "$T/ocnus-says.$k"; else cat "$T/ocnus-says"; fi
 [ ! -f "$T/ocnus-exits.$k" ] || exit 1
 EOF
-  chmod +x "$TMP/bin/ocnus-for-web"
 }
 ocnus_calls() { cat "$TMP/ocnus-calls.log" 2>/dev/null; }
 ocnus_args() { cat "$TMP/ocnus-args.log" 2>/dev/null; }

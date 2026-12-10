@@ -1909,7 +1909,7 @@ every_write_fails() {
 # catch.
 case_every_setter_checks_the_file_it_wrote() {
   settings_made
-  { printf '#!/usr/bin/env bash\nreal=%q\n' "$(command -v jq)"; cat <<'EOF'; } > "$TMP/bin/jq"
+  { printf '#!/usr/bin/env bash\nreal=%q\n' "$(command -v jq)"; cat <<'EOF'; } | stand_in "$TMP/bin/jq"
 for a in "$@"; do
   case $a in
     '.approval[$k] = $on' | '.archive = $on' | '.billing = $v' | '.chain = $on' | '.channel = $v' | '.forge = $v' | \
@@ -1918,7 +1918,6 @@ for a in "$@"; do
 done
 exec "$real" "$@"
 EOF
-  chmod +x "$TMP/bin/jq"
   every_write_fails 'with a change that changed nothing'
 }
 

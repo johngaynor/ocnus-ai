@@ -403,8 +403,7 @@ case_a_step_that_fails_stops_the_picture() {
   local code got
   picture_case
   stub_sleep_briefly
-  printf '#!/usr/bin/env bash\necho "ln: $*: Operation not permitted" >&2\nexit 1\n' > "$TMP/bin/ln"
-  chmod +x "$TMP/bin/ln"
+  printf '#!/usr/bin/env bash\necho "ln: $*: Operation not permitted" >&2\nexit 1\n' | stand_in "$TMP/bin/ln"
   "$E" install > "$TMP/piped" 2>&1 && code=0 || code=$?
   [ "$code" != 0 ] || fail "install exited zero piped with ln failing"
   grep -q '^ln: ' "$TMP/piped" || fail "install, piped, did not print what ln said: $(cat "$TMP/piped")"

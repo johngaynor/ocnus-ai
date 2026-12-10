@@ -800,12 +800,11 @@ case_task_new_quick_puts_the_quick_label_on_the_card() {
   # The stand-in app notes how many changes Linear had been sent when the
   # tab was asked for.
   mv "$TMP/bin/herdr-app" "$TMP/bin/herdr-app-stub"
-  cat > "$TMP/bin/herdr-app" <<EOF
+  stand_in "$TMP/bin/herdr-app" <<EOF
 #!/usr/bin/env bash
 [ "\${2:-}" != tab.new ] || grep -c issueUpdate "$TMP/curl-calls.log" > "$TMP/changes-at-tab"
 exec "$TMP/bin/herdr-app-stub" "\$@"
 EOF
-  chmod +x "$TMP/bin/herdr-app"
   "$E" task new demo ABC-1 --quick >"$TMP/out" 2>&1 || fail "task new --quick exited non-zero: $(cat "$TMP/out")"
   [ "$(tab_calls)" = 1 ] || fail "expected one tab, got $(tab_calls)"
   [ "$(last_call | sed 's/^do tab\.new //' | jq -r '.task')" = "$(quick_message ABC-1)" ] ||
