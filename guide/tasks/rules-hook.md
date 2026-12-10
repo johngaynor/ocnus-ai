@@ -5,7 +5,7 @@ Four rules hold for every agent that `task new` and `task build` start, write-up
 - An agent never merges a pull request.
   You merge each one.
 - An agent never turns on auto-merge, for a pull request or for a repo.
-- An agent never runs a pull request's check again, or a merge request's pipeline, to get past a failure.
+- An agent never runs a pull request's check again, or a merge request's pipeline, to get past a failure, nor starts a workflow or a pipeline by hand.
   A failure its change caused is fixed in the pull request, and a flaky test is fixed on a card of its own.
 - An agent never reads ocnus's env file, `~/.config/ocnus/.env`, or the `.env` in the folder `OCNUS_HOME` names, which holds your keys.
 
@@ -26,11 +26,12 @@ Any other call gets nothing from it, and runs as it would have.
   On GitLab, where a push can turn on auto-merge, it denies `git push` with the push option `merge_request.auto_merge` or `merge_request.merge_when_pipeline_succeeds`, whatever its value.
   It finds the option given with `-o` or `--push-option` in any form `git` takes, such as `-o merge_request.auto_merge`, `-omerge_request.auto_merge`, `-fo merge_request.auto_merge`, `--push-option=merge_request.auto_merge` or `--push-opt merge_request.auto_merge`.
   It reads the option as GitLab reads one, so it denies `mr.auto_merge`, with GitLab's short name `mr` for `merge_request`, and an option with spaces around its parts, too.
-- **Running a check again:** `gh run rerun` with any flags, and `gh api` on a run's or a job's rerun path, `repos/<owner>/<repo>/actions/runs/<id>/rerun`, `…/runs/<id>/rerun-failed-jobs` or `…/actions/jobs/<id>/rerun`, or on a check suite's or a check run's `…/rerequest` path, with any method but `GET`.
+- **Running a check again:** `gh run rerun` and `gh workflow run` with any flags, since a workflow started by hand may be a check, and the hook cannot tell which.
+  It denies `gh api` on a path of `repos/<owner>/<repo>/` that starts a run, with any method but `GET`: a run's `actions/runs/<id>/rerun`, `…/rerun-failed-jobs` or `…/approve`, a job's `actions/jobs/<id>/rerun`, a workflow's `actions/workflows/<id>/dispatches`, the repo's `dispatches`, and a check suite's or a check run's `…/rerequest`.
   It also denies `gh api graphql` with a `rerequestCheckSuite` mutation.
-  On GitLab, it denies `glab ci retry`, `glab ci run` and `glab ci create` with any flags, with `pipe` or `pipeline` in place of `ci` too, since `glab ci run` starts a new pipeline.
-  It also denies `glab api` on a job's or a pipeline's retry path, `…/jobs/<id>/retry` or `…/pipelines/<id>/retry`, or on the path that starts a pipeline, `…/pipeline` or `…/trigger/pipeline`, with any method but `GET`, its endpoint read as the merge path's is.
-  It denies `glab api` on GitLab's GraphQL endpoint with a `pipelineRetry` or `jobRetry` mutation too.
+  On GitLab, it denies `glab ci retry`, `glab ci run`, `glab ci create`, `glab ci run-trig` and `glab ci trigger` with any flags, with `pipe` or `pipeline` in place of `ci` too, since each starts a pipeline or a job.
+  It also denies `glab api` on a path that starts a pipeline or a job, with any method but `GET`: a job's `…/jobs/<id>/retry` or `…/jobs/<id>/play`, a pipeline's `…/pipelines/<id>/retry`, a merge request's `…/merge_requests/<iid>/pipelines`, a schedule's `…/pipeline_schedules/<id>/play`, and `…/pipeline` and `…/trigger/pipeline`, its endpoint read as the merge path's is.
+  It denies `glab api` on GitLab's GraphQL endpoint with a `pipelineRetry`, `jobRetry`, `jobPlay` or `pipelineSchedulePlay` mutation too.
 - **Reading the env file:** a Read, Grep, Glob, Edit or Write on it, and a command that names it by its full path, with `~`, with `$HOME` or `${HOME}`, with `$OCNUS_HOME` or `${OCNUS_HOME}`, with `.` and `..` in it, or through a link to it.
 
 The hook reads a command the way the shell would.
@@ -45,7 +46,7 @@ Calls that only come near the rules run as they did:
 
 - `gh pr view`, `gh pr create`, and `gh api` reads of a pull request, such as `gh api repos/<owner>/<repo>/pulls/<n>/merge`, which asks whether it has merged.
 - `glab mr view`, `glab mr create`, and `glab api` reads of a merge request, such as a `GET` of `…/merge_requests/<iid>` or of its merge path.
-- `gh run view`, `gh run list` and `gh run watch`, `glab ci view`, `glab ci trace`, `glab ci status` and `glab ci list`, and `gh api` and `glab api` reads of a run, a job or a pipeline, a `GET` of a rerun or retry path among them.
+- `gh run view`, `gh run list`, `gh run watch`, `gh workflow list` and `gh workflow view`, `glab ci view`, `glab ci trace`, `glab ci status` and `glab ci list`, and `gh api` and `glab api` reads of a run, a job, a workflow or a pipeline, a `GET` of a rerun or retry path among them.
 - A plain `git push`, and a `git push` with any other push option, such as `merge_request.create`, `merge_request.target=main` or `ci.skip`.
 - A search of the repo's files for the words `gh pr merge`, `glab mr merge`, `gh run rerun` or `glab ci retry`, and a commit or a hand-off whose here-document names them or the env file.
 - ocnus's own commands that read the env file themselves, such as `ocnus linear read`.
