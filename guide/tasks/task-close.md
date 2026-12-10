@@ -49,7 +49,7 @@ ocnus task close <space> <card> [--write-up] --asked <question>
   It tells such a turn from the card's turn file, by a `go` written from that terminal since `/exit` was sent, and not from hc, which says the agent started on `/exit` while a background shell its session started still runs, though it read `/exit` as the command (see [Tasks: the turn hooks](turn-ends.md)).
   When hc refuses `/exit`, it says hc's reason.
 - **While background work runs, it chooses "Exit and stop tasks".**
-  Claude Code asks before it exits while background work its session started still runs, such as a shell waiting on tests, with its "Background work is running" dialog: "1. Exit and stop tasks", "2. Move to background and exit" and "3. Stay".
+  Claude Code asks before it exits while background work its session started still runs, such as a shell waiting on tests, with its "Background work is running" dialog, whose options are "Exit and stop tasks", "Move to background and exit" and "Stay", numbered from 1.
   While it waits for the agent to exit, `task close` reads the terminal's screen with `hc read`, and once that dialog is there it presses the number of "Exit and stop tasks", once, with `hc keys`, and says so.
   It presses nothing unless the screen has the dialog's title on a line of its own and that option below it, so any other prompt or screen, or one hc will not read, is left alone, and the agent left running once the 30 seconds have passed.
   It never chooses "Move to background and exit", which would leave the session running in the background.
