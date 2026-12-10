@@ -73,7 +73,7 @@ It shows the cards of the space that is showing in three views, so that you can 
 
   | Status | Colour | The card |
   |---|---|---|
-  | Stuck | Red | `task log` says its agent is stuck or has stopped: it hit an error, stopped without handing off, had its question dismissed, is not running, can't be read, is still working 10 minutes after it asked or waits on a subagent of its own that has run in the background for 30 minutes, or a pull request of the card's is closed, in conflict or unwatched |
+  | Stuck | Red | `task log` says its agent is stuck or has stopped: it hit an error, stopped without handing off, had its question dismissed, is not running, can't be read, is still working 10 minutes after it asked or waits on a subagent of its own that has run in the background for 30 minutes, or a pull request of the card's is closed, in conflict, has a check that failed or is unwatched |
   | Permission | Amber | Its agent waits on a permission prompt in its tab |
   | Approve? | Amber | `sdlc-breakdown` asks you to approve the card |
   | Asking | Amber | It waits on you for anything else: a question its step asked, its agent asking in its tab or waiting for a sign-in, or the question ocnus's watch asks about a card a canceled card holds (see [Tasks: the chain](../../../guide/tasks/the-chain.md)) |
@@ -86,7 +86,7 @@ It shows the cards of the space that is showing in three views, so that you can 
   A card whose pr step waits for the pull request below is Waiting whether it is running or parked, and is not Stuck for having no agent running.
   A Delegating card is not Stuck, and has no Close, as a Working card has none: it only waits on its subagents.
   Once the first of them has run for 30 minutes, as when one has hung, it is Stuck, and has Close.
-  A parked card has the status of what it asks, Asking, Approve? or Merge?, and is not Stuck for having no agent running, but is Stuck for its pull requests as any card with no agent running is: while one is closed or in conflict, until ocnus's watch has resumed it, and while nothing can watch them (see [Hand-offs](../hand-offs/stuck-agents.md)).
+  A parked card has the status of what it asks, Asking, Approve? or Merge?, and is not Stuck for having no agent running, but is Stuck for its pull requests as any card with no agent running is: while one is closed, in conflict or has a check that failed, until ocnus's watch has resumed it, and while nothing can watch them (see [Hand-offs](../hand-offs/stuck-agents.md)).
 
   Answering is Needs you's: a row only shows that a card is asking.
 - **Linear lists every open card of the space's teams**, the cards `ocnus task ls <space>` lists, each under the row of its parent card, parents in the order of their IDs, the highest number first, and each sub-issue in its place, which its row starts with, as `2/4`.

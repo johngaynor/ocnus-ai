@@ -1138,24 +1138,29 @@ says_of_pr() {
   pr_is "$what" .agent.kind "$([ "$state" = blocked ] && echo permission || echo null)"
 }
 
-# A pull request in conflict with its default branch, or closed without
-# merging, while the card has no agent running to wake, since its tab is
-# closed or its own shell is back in the foreground: the log names the pull
-# request and says that no agent is running, and the JSON gives its URL. An
-# agent idle in the tab is the watch's to wake, so it shows as today. Before
-# this change, each showed only that the card waits on the human.
+# A pull request in conflict with its default branch, or with a check that
+# failed, or closed without merging, while the card has no agent running to
+# wake, since its tab is closed or its own shell is back in the foreground:
+# the log names the pull request and says that no agent is running, the JSON
+# gives its URL, and the card is stuck. An agent idle in the tab is the
+# watch's to wake, so it shows as today. Before this change, each showed only
+# that the card waits on the human.
 case_log_names_a_pull_request_with_no_agent_to_wake() {
   pr_waits
   merges_alive 10
-  local tab tb
+  local tab tb row state label
   for tab in closed shell; do
     pr_tab "$tab"
     tb=null
     [ "$tab" = closed ] || tb=abc-122-fix-it
-    merges_file demo ABC-122 10 "conflict $API7"
-    says_of_pr conflict 'acme/api#7 in conflict, no agent running' "tab $tab, in conflict"
-    pr_is "tab $tab, in conflict" '.agent.pulls | join(" ")' "$API7"
-    pr_is "tab $tab, in conflict" .agent.tab "$tb"
+    for row in 'conflict|acme/api#7 in conflict, no agent running' 'failing|acme/api#7: a check failed, no agent running'; do
+      state=${row%%|*} label=${row#*|}
+      merges_file demo ABC-122 10 "$state $API7"
+      says_of_pr "$state" "$label" "tab $tab, $state"
+      pr_is "tab $tab, $state" '.agent.pulls | join(" ")' "$API7"
+      pr_is "tab $tab, $state" .agent.tab "$tb"
+      pr_marked "tab $tab, $state" stuck Stuck
+    done
     merges_file demo ABC-122 10 "closed $API7 $WEB8"
     says_of_pr closed 'acme/api#7, acme/web#8 closed without merging, no agent running' "tab $tab, closed"
     pr_is "tab $tab, closed" '.agent.pulls | join(" ")' "$API7 $WEB8"
@@ -1166,8 +1171,43 @@ case_log_names_a_pull_request_with_no_agent_to_wake() {
   touch "$TMP/herdr-closed"
   says_of_pr closed 'acme/api#7, acme/web#8 closed without merging, no agent running' 'the app closed'
   pr_tab idle
-  merges_file demo ABC-122 10 "conflict $API7"
-  pr_as_today 'an idle agent, in conflict'
+  for state in conflict failing; do
+    merges_file demo ABC-122 10 "$state $API7"
+    pr_as_today "an idle agent, $state"
+  done
+}
+
+# The pr step's mark of demo's cards, as `task log --json` counts them for
+# the Step counts section, with a comma between, and the card list's word for
+# ABC-122. $1 says what the case is, $2 the mark and $3 the word.
+pr_marked() {
+  local got
+  got=$("$E" task log demo --json | jq -r '(.counts[] | select(.step == "pr") | .marks | join(",")),
+    (.cards[] | select(.card == "ABC-122") | .word)' | paste -sd ' ' -)
+  [ "$got" = "$2 $3" ] || fail "$1: the pr step's mark and the card's word are '$got', not '$2 $3'"
+}
+
+# The checks of a pull request that waits on the human, while ocnus's watch
+# saw them still running within the last minutes: the log names the pull
+# requests and says so, whatever the agent in the tab is doing, the JSON gives
+# their URLs, and the card keeps its needs-human mark and the word it has
+# with no agent state, Asking for pr_waits's question, since it is no stall.
+# A check that failed is case_log_names_a_pull_request_with_no_agent_to_wake's.
+# Seen long ago, it shows as today. Before this change, each showed only that
+# the card waits on the human.
+case_log_shows_checks_running() {
+  pr_waits
+  merges_alive 10
+  local tab
+  for tab in closed shell idle; do
+    pr_tab "$tab"
+    merges_file demo ABC-122 10 "checking $API7 $WEB8"
+    says_of_pr checking 'acme/api#7, acme/web#8: checks running' "tab $tab, checks running"
+    pr_is "tab $tab, checks running" '.agent.pulls | join(" ")' "$API7 $WEB8"
+    pr_marked "tab $tab, checks running" needs-human Asking
+  done
+  merges_file demo ABC-122 600 "checking $API7"
+  pr_as_today 'the watch saw checks running long ago'
 }
 
 # While ABC-122's pull requests wait on the human, and ocnus's watch

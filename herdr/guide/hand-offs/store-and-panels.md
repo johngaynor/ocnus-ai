@@ -13,7 +13,7 @@
   A card whose pull requests have merged shows as merged.
   Click a card to see its steps, even when its tab is closed, and "All cards" to go back; selecting another tab goes back too.
   The panel draws what `ocnus task log <space> [<card>] --json` prints, which names the space under the key `space`, and works nothing out itself, so the two always agree.
-  When `task log` says a card's agent is stuck or has stopped, or that a pull request of the card's is closed or in conflict with no agent running, or that nothing is watching its pull requests, the list shows that in place of where the card stands, with how long it has been so, and the card's steps end with a line that starts `now` and says the same, both in the colour of a wait on you.
+  When `task log` says a card's agent is stuck or has stopped, or that a pull request of the card's is closed, in conflict or has a check that failed with no agent running, or that nothing is watching its pull requests, the list shows that in place of where the card stands, with how long it has been so, and the card's steps end with a line that starts `now` and says the same, both in the colour of a wait on you.
   A card with no agent state shows as before.
 - **The panels show a change in an agent's state within 5 seconds.**
   While Herdr's window is visible, the Steps and Cards panels look at Herdr's tabs in the space every second or two, and read `task log` again as soon as a tab opens, closes or is renamed, or one of its terminals reports another status.
