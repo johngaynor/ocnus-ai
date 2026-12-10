@@ -24,10 +24,9 @@ plain_repo() {
 # every call to a stand-in so far is forgotten.
 guard_machine() {
   claude_state
-  "$E" install >/dev/null
   plain_repo "$HOME/Dev/api"
-  "$E" space new demo "$HOME/Dev/api" >/dev/null
-  "$E" space team demo ABC >/dev/null
+  space_made demo "$HOME/Dev/api"
+  space_team_made demo ABC
   "$E" task handoff demo ABC-122 <<< "$BLOCK" >/dev/null || fail "could not record a hand-off to start from"
   saved_key
   stub claude

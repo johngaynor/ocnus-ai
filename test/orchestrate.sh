@@ -551,8 +551,8 @@ case_orchestrate_brings_back_the_dashboards_chats_after_a_restart() {
 case_orchestrate_tells_the_dashboards_chat_every_space() {
   chat_demo
   mkdir -p "$HOME/Dev/ops/.git"
-  "$E" space new other "$HOME/Dev/ops" "$HOME/Dev/api" >/dev/null 2>&1 || fail "space new other exited non-zero"
-  "$E" space team other OPS >/dev/null || fail "space team exited non-zero"
+  space_made other "$HOME/Dev/ops" "$HOME/Dev/api"
+  space_team_made other OPS
   SHELL=/bin/zsh "$E" orchestrate --dashboard --json >/dev/null 2>"$TMP/err" ||
     fail "orchestrate --dashboard exited non-zero: $(cat "$TMP/err")"
   local prompt want demo other

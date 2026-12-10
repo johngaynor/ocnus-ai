@@ -72,8 +72,7 @@ handover_demo() {
   herdr_tabs ABC-122:t1
   close_term t1 idle; close_term t1 shell after-send
   app_in_hc_log
-  as_b install >/dev/null || fail "install exited non-zero on B"
-  as_b space new demo >/dev/null || fail "space new exited non-zero on B"
+  OCNUS_HOME=$TMP/b space_made demo
   machine_named mac-b "$TMP/b"
   : > "$TMP/hc-calls.log"; : > "$TMP/herdr-calls.log"
 }
@@ -154,9 +153,9 @@ research_handover_demo() {
   handover_row "$a" new done research 'Took the research step first, since the card is typed research.'
   handover_row "$a" research needs-human '' 'Wrote the Research.' 'Which things should the card do?' 'all of them | look further'
   make_git_repo "$HOME/Dev/api"
-  "$E" space add demo "$HOME/Dev/api" >/dev/null || fail "space add exited non-zero on A"
+  space_repo_made demo "$HOME/Dev/api"
   git clone -q "$HOME/Dev/api.origin.git" "$TMP/b-dev/api" || fail "could not clone api for B"
-  as_b space add demo "$TMP/b-dev/api" >/dev/null || fail "space add exited non-zero on B"
+  OCNUS_HOME=$TMP/b space_repo_made demo "$TMP/b-dev/api"
   RA=$P/demo/tasks/abc-122-how-are-orders-exported
   RB=$TMP/b/spaces/demo/tasks/abc-122-how-are-orders-exported
   mkdir -p "$RA"
@@ -682,9 +681,9 @@ build_handover_demo() {
   handover_row "$a" refresh done build 'The Plan stands.'
   handover_row "$a" build done review 'Built it.'
   make_git_repo "$HOME/Dev/api"
-  "$E" space add demo "$HOME/Dev/api" >/dev/null || fail "space add exited non-zero on A"
+  space_repo_made demo "$HOME/Dev/api"
   git clone -q "$HOME/Dev/api.origin.git" "$TMP/b-dev/api" || fail "could not clone api for B"
-  as_b space add demo "$TMP/b-dev/api" >/dev/null || fail "space add exited non-zero on B"
+  OCNUS_HOME=$TMP/b space_repo_made demo "$TMP/b-dev/api"
   ORIGIN=$HOME/Dev/api.origin.git
   BRANCH=feat/abc-122-export-orders
   BA=$P/demo/tasks/abc-122-export-orders
@@ -1619,7 +1618,7 @@ typed_card_answer() {
 # on B to make a task of.
 b_repo() {
   make_git_repo "$TMP/b-dev/api"
-  as_b space add demo "$TMP/b-dev/api" >/dev/null || fail "space add exited non-zero on B"
+  OCNUS_HOME=$TMP/b space_repo_made demo "$TMP/b-dev/api"
 }
 
 # B's pickup of a card of one piece that A approved and released starts its
@@ -2048,8 +2047,8 @@ stack_handover_demo() {
     git -C "$r" config "url.$ORIGIN.insteadOf" https://github.com/acme/api.git
     git -C "$r" remote set-url origin https://github.com/acme/api.git
   done
-  "$E" space add demo "$HOME/Dev/api" >/dev/null || fail "space add exited non-zero on A"
-  as_b space add demo "$TMP/b-dev/api" >/dev/null || fail "space add exited non-zero on B"
+  space_repo_made demo "$HOME/Dev/api"
+  OCNUS_HOME=$TMP/b space_repo_made demo "$TMP/b-dev/api"
   "$E" stack on >/dev/null || fail "could not turn stacking on on A"
   as_b stack on >/dev/null || fail "could not turn stacking on on B"
   S1=feat/abc-121-first-slice S2=feat/abc-122-second-slice S3=feat/abc-123-third-slice
@@ -2642,12 +2641,12 @@ case_pickup_keeps_the_slice_a_repo_sits_on() {
 as_c() { OCNUS_HOME=$TMP/c "$E" "$@"; }
 as_d() { OCNUS_HOME=$TMP/d "$E" "$@"; }
 
-# Set up machine C, or D with d as $1, as handover_demo sets up B: ocnus
-# installed in $TMP/c, a space demo there, and the name mac-c.
+# Set up machine C, or D with d as $1, as handover_demo sets up B: the
+# skills and profiles linked, a space demo in $TMP/c, and the name mac-c.
 #   another_machine <c|d>
 another_machine() {
-  OCNUS_HOME=$TMP/$1 "$E" install >/dev/null || fail "install exited non-zero on $1"
-  OCNUS_HOME=$TMP/$1 "$E" space new demo >/dev/null || fail "space new exited non-zero on $1"
+  claude_links_made
+  OCNUS_HOME=$TMP/$1 space_made demo
   machine_named "mac-$1" "$TMP/$1"
 }
 
@@ -3153,9 +3152,9 @@ case_handover_without_a_card_needs_check() {
 case_handover_check_all_names_each_space() {
   handover_demo
   local out space one before
-  "$E" space new other >/dev/null || fail "space new other exited non-zero"
-  "$E" space new broken >/dev/null || fail "space new broken exited non-zero"
-  "$E" space new quiet >/dev/null || fail "space new quiet exited non-zero"
+  space_made other
+  space_made broken
+  space_made quiet
   card_row other XYZ-1 define done plan
   chmod 000 "$P/broken"
   before=$(shasum "$HOME/.config/ocnus/ocnus.db" 2>&1)

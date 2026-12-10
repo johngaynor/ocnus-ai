@@ -450,7 +450,7 @@ case_task_new_needs_the_research_skill_linked() {
     fail "did not say the research skill is missing: $(cat "$TMP/err")"
   [ "$(tab_calls)" = 0 ] || fail "opened a tab"
   grep -Eq '  new +done' <<< "$(log_of ABC-1)" && fail "recorded a start: $(log_of ABC-1)"
-  "$E" install >/dev/null
+  claude_links_made
   "$E" task new demo ABC-1 --research >/dev/null 2>"$TMP/err" ||
     fail "a researched card needed the research profile: $(cat "$TMP/err")"
 }
@@ -628,7 +628,7 @@ case_task_close_throws_an_ended_task_away_with_no_tab() {
   out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-1 2>&1) || fail "task close exited non-zero with nothing left: $out"
   case $out in *'Throwing'*) fail "threw away a task that is not there: $out" ;; esac
   make_git_repo "$HOME/Dev/api"
-  "$E" space add demo "$HOME/Dev/api" >/dev/null
+  space_repo_made demo "$HOME/Dev/api"
   linear_answers "$(card_answer ABC-2 Y feat)"
   "$E" task start demo ABC-2 >/dev/null 2>&1 || fail "task start exited non-zero"
   store_q "insert into handoffs (at, space, card, step, status, next)
