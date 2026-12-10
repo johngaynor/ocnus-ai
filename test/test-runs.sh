@@ -84,7 +84,7 @@ has_run_line() {
 # each. It runs the real one for anything else.
 stub_etimes() {
   printf '%s\n' "$@" > "$TMP/etimes"
-  cat > "$TMP/bin/ps" <<EOF
+  stand_in "$TMP/bin/ps" <<EOF
 #!/usr/bin/env bash
 if [ "\$#" = 4 ] && [ "\$1 \$2 \$3" = '-o pid=,etime= -p' ]; then
   for p in \$(printf '%s' "\$4" | tr , ' '); do
@@ -94,7 +94,6 @@ if [ "\$#" = 4 ] && [ "\$1 \$2 \$3" = '-o pid=,etime= -p' ]; then
 fi
 PATH=/usr/bin:/bin exec ps "\$@"
 EOF
-  chmod +x "$TMP/bin/ps"
 }
 
 # --- the runs going ---------------------------------------------------------

@@ -1323,7 +1323,7 @@ options: merged | stop here' 2>&1) || fail "the pr hand-off exited non-zero: $ou
 # in Git LFS what $TMP/lfs-files holds, or none, and at a push logs too the
 # commit origin's wip ref of feat/abc-122-x is at then, or none.
 stub_git_lfs() {
-  { printf '#!/usr/bin/env bash\nT=%q\nO=%q\n' "$TMP" "$HOME/Dev/api.origin.git"; cat <<'STUB'; } > "$TMP/bin/git-lfs"
+  { printf '#!/usr/bin/env bash\nT=%q\nO=%q\n' "$TMP" "$HOME/Dev/api.origin.git"; cat <<'STUB'; } | stand_in "$TMP/bin/git-lfs"
 printf '%s\n' "$*" >> "$T/git-lfs-calls.log"
 case ${1:-} in
   version) echo 'git-lfs/3.4.0 (stand-in)' ;;
@@ -1331,7 +1331,6 @@ case ${1:-} in
   push) printf 'wip ref then: %s\n' "$(git --git-dir="$O" rev-parse -q --verify refs/ocnus/wip/feat/abc-122-x || echo none)" >> "$T/git-lfs-calls.log" ;;
 esac
 STUB
-  chmod +x "$TMP/bin/git-lfs"
 }
 
 # The repo's pre-push hook is how Git LFS uploads the objects of the

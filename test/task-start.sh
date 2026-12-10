@@ -595,8 +595,7 @@ case_task_start_refuses_a_repo_with_no_commits() {
 case_task_start_undoes_an_interrupted_run() {
   task_demo api web
   mkdir -p "$HOME/Dev/web/.git/hooks"
-  printf '#!/bin/sh\nkill -TERM "$(ps -o ppid= -p $PPID | tr -d " ")"\n' > "$HOME/Dev/web/.git/hooks/post-checkout"
-  chmod +x "$HOME/Dev/web/.git/hooks/post-checkout"
+  printf '#!/bin/sh\nkill -TERM "$(ps -o ppid= -p $PPID | tr -d " ")"\n' | stand_in "$HOME/Dev/web/.git/hooks/post-checkout"
   "$E" task start demo ABC-1 >/dev/null 2>&1 && fail "exited zero after being interrupted"
   [ ! -e "$T" ] || fail "left a tasks folder behind: $(ls "$T" "$T"/* 2>/dev/null | tr '\n' ' ')"
   has_branch "$API" feat/abc-1-x && fail "left the branch behind in api"

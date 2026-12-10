@@ -495,9 +495,8 @@ case_machine_snapshot_sees_each_change_with_a_few_programs() {
   snapshot_sees "a folder removed" rmdir "$d/new-folder"
 
   for p in perl find sort cksum readlink stat md5 md5sum shasum sha1sum xargs cat ls wc tr sed awk grep head tail; do
-    printf '#!/usr/bin/env bash\necho %s >> "%s"\nPATH=/usr/bin:/bin exec %s "$@"\n' "$p" "$TMP/starts.log" "$p" > "$TMP/bin/$p"
+    printf '#!/usr/bin/env bash\necho %s >> "%s"\nPATH=/usr/bin:/bin exec %s "$@"\n' "$p" "$TMP/starts.log" "$p" | stand_in "$TMP/bin/$p"
   done
-  chmod +x "$TMP/bin/"*
   rm -rf "$d" && mkdir "$d"
   for i in 1 2 3 4 5; do echo "$i" > "$d/f$i"; done
   : > "$TMP/starts.log"
@@ -816,14 +815,13 @@ pr diff $url"
 spy_sqlite() {
   local real
   real=$(command -v sqlite3)
-  cat > "$TMP/bin/sqlite3" <<EOF
+  stand_in "$TMP/bin/sqlite3" <<EOF
 #!/usr/bin/env bash
 ro=rw
 for a in "\$@"; do [ "\$a" != -readonly ] || ro=ro; done
 echo "\$ro" >> "$TMP/sqlite3-calls.log"
 exec "$real" "\$@"
 EOF
-  chmod +x "$TMP/bin/sqlite3"
 }
 
 case_guard_opens_the_store_read_only() {
@@ -846,8 +844,7 @@ case_guard_opens_the_store_read_only() {
 case_guard_lets_host_report_run() {
   guard_machine
   # Now is the same for both copies, so that their reports are too.
-  printf '#!/usr/bin/env bash\n[ "$*" != +%%s ] || { echo 1795953600; exit 0; }\nexec /bin/date "$@"\n' > "$TMP/bin/date"
-  chmod +x "$TMP/bin/date"
+  printf '#!/usr/bin/env bash\n[ "$*" != +%%s ] || { echo 1795953600; exit 0; }\nexec /bin/date "$@"\n' | stand_in "$TMP/bin/date"
   mkdir -p "$HOME/.config/ocnus/host"
   sqlite3 "$HOME/.config/ocnus/host/readings.db" "create table readings (at integer not null, secs integer not null,
     agents integer not null, cpu_busy real, mem_pressure integer, disk_free_pct real, cpu_self real);
@@ -874,8 +871,7 @@ case_guard_lets_a_cards_host_report_run() {
   local now=1795953600 usual worktree before form
   # Now is the same for both copies, so that the step under way ends at one
   # time in both.
-  printf '#!/usr/bin/env bash\n[ "$*" != +%%s ] || { echo %s; exit 0; }\nexec /bin/date "$@"\n' "$now" > "$TMP/bin/date"
-  chmod +x "$TMP/bin/date"
+  printf '#!/usr/bin/env bash\n[ "$*" != +%%s ] || { echo %s; exit 0; }\nexec /bin/date "$@"\n' "$now" | stand_in "$TMP/bin/date"
   # ABC-122's task started 10 minutes before now, and its build step handed
   # on 5 minutes later to the review step, which is under way.
   sqlite3 "$HOME/.config/ocnus/ocnus.db" "delete from handoffs;

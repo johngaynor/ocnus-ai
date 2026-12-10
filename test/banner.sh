@@ -292,13 +292,12 @@ case_other_commands_show_no_banner() {
 # between two frames. It logs the seconds each call was given, as
 # stub_sleep's does, and every later call returns at once.
 stub_sleep_holds_the_first() {
-  { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'EOF'; } > "$TMP/bin/sleep"
+  { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'EOF'; } | stand_in "$TMP/bin/sleep"
 echo "$*" >> "$T/sleep-calls.log"
 [ ! -e "$T/sleep-began" ] || exit 0
 : > "$T/sleep-began"
 PATH=/usr/bin:/bin exec sleep 30
 EOF
-  chmod +x "$TMP/bin/sleep"
 }
 
 # How many bytes the files named hold between them, not counting carriage
