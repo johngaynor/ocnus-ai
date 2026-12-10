@@ -1635,6 +1635,7 @@ case_card_list_narrows_rows_to_a_search() {
       ["status", row("ABC-1", { word: "In Review" }), "in review"],
       ["waits", row("ABC-1", { waits: "waits on ABC-9, ABC-10" }), "abc-10"],
       ["waiting", row("ABC-1", { waiting: "waiting on ABC-15\x27s pull request" }), "abc-15\x27s pull"],
+      ["fast", row("ABC-1", { fast: "fast track" }), "FAST TRACK"],
       ["merged", { head: true, id: "ABC-30", title: "Vibe", word: "no agent", merged: "1/4 merged" }, "1/4 merged"],
       ["no agent", { head: true, id: "ABC-30", title: "Vibe", word: "no agent", merged: "1/4 merged" }, "NO AGENT"],
     ];
@@ -1677,7 +1678,7 @@ case_card_list_narrows_rows_to_a_search() {
       ids(narrowAgents(agents, "")), JSON.stringify(narrowLinear(undefined, "x")), JSON.stringify(narrowAgents(null, "x")));') ||
     { fail "$out"; return; }
   want='casing: true true true true true
-matches: id=true title=true parent=true place=true of=true on=true stack=true word=true status=true waits=true waiting=true merged=true no agent=true
+matches: id=true title=true parent=true place=true of=true on=true stack=true word=true status=true waits=true waiting=true fast=true merged=true no agent=true
 not: time=false tokens=false across=false other=false
 linear: ABC-30 ABC-15 ABC-16* ABC-21 | ABC-8 ABC-9* ABC-12 loose ABC-11* | loose ABC-20* | ABC-8* ABC-9* ABC-12* | none
 agents: ABC-9 ABC-12 ABC-17* | ABC-9* ABC-12 ABC-17 | ABC-15* | ABC-5* | none
@@ -1876,6 +1877,122 @@ and not:
 $want"
 }
 
+# fast_js <checks>: what node prints for the checks, run after fast.js as
+# order_js runs them after order.js. Fails, saying why, when there is no
+# node or no fast.js.
+fast_js() {
+  [ -n "$NODE" ] ||
+    { echo "there is no node on the PATH the tests started with, and it takes one to run fast.js"; return 1; }
+  [ -f "$CARD_LIST/fast.js" ] || { echo "there is no herdr/mods/card-list/fast.js"; return 1; }
+  { cat "$CARD_LIST/fast.js"; printf '\n%s\n' "$1"; } | "$NODE" --input-type=module 2>&1
+}
+
+# The row of a card on this machine's test fast track has the mark `fast
+# track`, which fast.js gives it from what `ocnus tests fast --json` prints,
+# and imports nothing, so node runs it here:
+#   - fastOf() gives the cards on it, in upper case, and whether test runs
+#     share, which they do unless the setting is queue. It gives null for
+#     what has no list of cards: an old ocnus's usage text, what is not JSON
+#     and a fast that is not a list.
+#   - markFast() marks the row of every card on the list, whatever the case
+#     of its ID, in Agents, in Linear, a parent's row too, in Machines and on
+#     the Dashboard. A machine's head, No machine, No parent card and a line
+#     about a space are never marked, nor is a card not on the list: each
+#     such row is the one given.
+#   - With no list, or an empty one, every row is the one given, and the rows
+#     given are left as they were.
+case_card_list_marks_the_cards_on_the_fast_track() {
+  local out want
+  out=$(fast_js '
+    const fast = fastOf(JSON.parse("{\"file\":\"/s.json\",\"tests\":\"queue\",\"fast\":[\"lab-5\",\"ABC-14\",\"ABC-30\",\"SHOP-2\"]}"));
+    console.log("fast:", JSON.stringify(fast));
+    console.log("share:", JSON.stringify(fastOf({ tests: "share", fast: [] })), JSON.stringify(fastOf({ fast: ["X-1"] })));
+    console.log("none:", ["usage: ocnus tests fast", "{", "{\"fast\":\"ABC-1\"}", "{\"tests\":\"queue\"}", "null", "[]"]
+      .map((t) => { let got; try { got = JSON.parse(t); } catch { got = null; } return String(fastOf(got)); }).join(" "));
+    const views = {
+      agents: [{ id: "ABC-9", depth: 0 }, { id: "Abc-14", depth: 1 }, { id: "LAB-5", depth: 0 }],
+      linear: [
+        { head: true, id: "ABC-30", title: "Vibe", word: "no agent", merged: "0/2 merged" },
+        { id: "ABC-15", place: "1/2" }, { id: "ABC-14", place: "2/2" },
+        { loose: true, text: "No parent card" }, { id: "ABC-20" },
+      ],
+      machines: [
+        { head: true, machine: "mac-a", title: "mac-a", word: "this machine", count: 1 }, { id: "ABC-14" },
+        { loose: true, title: "No machine", count: 2 }, { id: "ABC-20" }, { id: "LAB-5" },
+      ],
+      dashboard: [
+        { note: "notes: no team", error: true }, { head: true, machine: "SHOP-2", title: "SHOP-2", count: 1 },
+        { space: "shop", id: "SHOP-2" }, { space: "site", id: "WEB-7" },
+      ],
+    };
+    const kept = JSON.stringify(views);
+    const name = (r) => (r.machine ? "head:" + r.machine : r.loose ? "loose" : r.note ? "note" : r.id);
+    for (const [view, rows] of Object.entries(views)) {
+      const got = markFast(rows, fast);
+      const same = got.every((r, i) => r.fast !== undefined || JSON.stringify(r) === JSON.stringify(rows[i]));
+      console.log(view + ":", got.map((r) => name(r) + (r.fast ? "=" + r.fast : "")).join(" "), "others the same:", same,
+        "length:", got.length === rows.length);
+    }
+    console.log("no list:", [null, undefined, { cards: [], share: false }].map((f) => Object.values(views)
+      .every((rows) => JSON.stringify(markFast(rows, f)) === JSON.stringify(rows))).join(" "),
+      JSON.stringify(markFast(undefined, fast)));
+    console.log("left as they were:", JSON.stringify(views) === kept);') || { fail "$out"; return; }
+  want='fast: {"cards":["LAB-5","ABC-14","ABC-30","SHOP-2"],"share":false}
+share: {"cards":[],"share":true} {"cards":["X-1"],"share":true}
+none: null null null null null null
+agents: ABC-9 Abc-14=fast track LAB-5=fast track others the same: true length: true
+linear: ABC-30=fast track ABC-15 ABC-14=fast track loose ABC-20 others the same: true length: true
+machines: head:mac-a ABC-14=fast track loose ABC-20 LAB-5=fast track others the same: true length: true
+dashboard: note head:SHOP-2 SHOP-2=fast track WEB-7 others the same: true length: true
+no list: true true true []
+left as they were: true'
+  [ "$out" = "$want" ] || fail "fast.js did not mark the rows of the cards on the fast track as it should. It gave:
+$out
+and not:
+$want"
+}
+
+# The mark's tooltip, which fast.js writes, says what the fast track does
+# for the card, a run in its task that names areas skipping the queue, and
+# ends with the command that takes that card off it, with its own ID:
+#   - On the row of a card another machine holds and has not released, it
+#     says the list is this machine's, so that it does not say whether that
+#     machine, which it names, has the card on its fast track. A card a
+#     machine has released, and one no machine holds, has no such words.
+#   - While test runs share, the mark is dimmed, and its tooltip says the
+#     fast track changes nothing until `ocnus tests queue`. With queue, it is
+#     not dimmed, and says nothing of it.
+case_card_list_says_what_a_fast_track_mark_means() {
+  local out want
+  out=$(fast_js '
+    const rows = [
+      { id: "ABC-14" },
+      { id: "ABC-27", pick: { machine: "mac-b", released: false, at: "x" } },
+      { id: "ABC-26", pick: { machine: "mac-b", released: true, at: "x" } },
+    ];
+    for (const tests of ["queue", "share"]) {
+      for (const r of markFast(rows, fastOf({ tests, fast: ["ABC-14", "ABC-27", "ABC-26"] }))) {
+        const tip = r.fastTip;
+        console.log(tests, r.id, "dim=" + r.fastDim,
+          "areas=" + tip.includes("a test run in its task that names areas skips the queue"),
+          "off=" + tip.endsWith("Take it off with: ocnus tests fast " + r.id + " off"),
+          "mine=" + tip.includes("The list is this machine\x27s, so this does not say whether mac-b, which holds " + r.id
+            + ", has it on its fast track."),
+          "queue=" + tip.includes("the fast track changes nothing until: ocnus tests queue"));
+      }
+    }') || { fail "$out"; return; }
+  want='queue ABC-14 dim=false areas=true off=true mine=false queue=false
+queue ABC-27 dim=false areas=true off=true mine=true queue=false
+queue ABC-26 dim=false areas=true off=true mine=false queue=false
+share ABC-14 dim=true areas=true off=true mine=false queue=true
+share ABC-27 dim=true areas=true off=true mine=true queue=true
+share ABC-26 dim=true areas=true off=true mine=false queue=true'
+  [ "$out" = "$want" ] || fail "fast.js did not say what a fast-track mark means as it should. It gave:
+$out
+and not:
+$want"
+}
+
 # The card list draws what `ocnus task ls <space> --json` and `ocnus task
 # log <space> --json` give for the space that is showing, joined by card ID,
 # and holds no rules of its own: outside the sample `herdr-app check` draws,
@@ -2002,8 +2119,10 @@ case_card_list_mod_asks_ocnus() {
   ! grep -qE '^import |require\(|process\.' <<< "$order" ||
     fail "order.js imports something, or reads the process it runs in, so node cannot run it as Herdr does"
   from=$(grep -v '^ *//' "$f" | sed -n 's/^import .* from "\(.*\)";$/\1/p' | LC_ALL=C sort | tr '\n' ' ')
-  [ "$from" = './machines.js ./order.js ./search.js ./show.js gpui-base gpui-kit herdr ' ] ||
-    fail "main.js imports from something other than Herdr's modules, machines.js, order.js, search.js and show.js: $from"
+  [ "$from" = './fast.js ./machines.js ./order.js ./search.js ./show.js gpui-base gpui-kit herdr ' ] ||
+    fail "main.js imports from something other than Herdr's modules, fast.js, machines.js, order.js, search.js and show.js: $from"
+  [ -f "$CARD_LIST/fast.js" ] && ! grep -qE '^import |require\(|process\.' <<<"$(grep -v '^ *//' "$CARD_LIST/fast.js")" ||
+    fail "there is no fast.js, or it imports something or reads the process it runs in, so node cannot run it as Herdr does"
   [ -f "$CARD_LIST/search.js" ] && ! grep -qE '^import |require\(|process\.' <<<"$(grep -v '^ *//' "$CARD_LIST/search.js")" ||
     fail "there is no search.js, or it imports something or reads the process it runs in, so node cannot run it as Herdr does"
   [ -f "$CARD_LIST/machines.js" ] && ! grep -qE '^import |require\(|process\.' <<<"$(grep -v '^ *//' "$CARD_LIST/machines.js")" ||
@@ -2072,6 +2191,34 @@ case_card_list_mod_asks_ocnus() {
     'Date.now() - this.logAt < LOG_MS' 'const space = found.dashboard ? null : found.space;' \
     'if (log.parts) for (const p of log.parts) this.closeEnded(p.space, p, at, cx);'; do
     case $part in *"$want"*) ;; *) fail "lookLog() does not have: $want" ;; esac
+  done
+  # The fast track: read on each look, one read at a time, with the fallback
+  # of the other reads, and none when it fails, then marked on what shown()
+  # gives, a space's or the Dashboard's, and drawn after a row's title and a
+  # parent's, dimmed while test runs share.
+  case $(mod_method "$code" 'look(cx)') in *'this.readFast(cx);'*) ;; *) fail "look() does not read the fast track" ;; esac
+  part=$(mod_method "$code" 'readFast(cx)')
+  for want in 'if (this.fastBusy) return;' 'await this.ocnus(["tests", "fast", "--json"], { fallback: true });' \
+    'fast = r.code === 0 ? fastOf(parse(r.stdout)) : null;' 'fast = null;' 'this.fast = fast;' 'this.redraw(cx);'; do
+    case $part in *"$want"*) ;; *) fail "readFast() does not have: $want" ;; esac
+  done
+  part=$(mod_method "$code" 'shown()')
+  for want in 'return marked(board(this.found.dashboard, this.got, log), this.fast);' \
+    'return marked(shape(folder, mine ? this.found : null, mine ? this.got : null, log), this.fast);'; do
+    case $part in *"$want"*) ;; *) fail "shown() does not mark the fast track on: $want" ;; esac
+  done
+  part=$(printf '%s\n' "$code" | awk '/^function marked\(/{ on = 1 } on { print } on && /^}$/{ exit }')
+  for want in 'rows: markFast(v.rows, fast)' 'rows: markFast(p.rows, fast)'; do
+    case $part in *"$want"*) ;; *) fail "marked() does not have: $want" ;; esac
+  done
+  for want in 'row(r, key, space, open, starting, wide, t)' 'head(r, key, space, open, t)'; do
+    case $(mod_method "$code" "$want") in *'.when(Boolean(r.fast), (el) => el.child(this.fastMark(key, r, t)))'*) ;;
+      *) fail "${want%%(*}() does not draw the fast track's mark after its title" ;;
+    esac
+  done
+  part=$(mod_method "$code" 'fastMark(key, r, t)')
+  for want in '.id(`${key}-fast`)' '.tooltip(r.fastTip)' '.when(Boolean(r.fastDim), (el) => el.opacity(0.45))' '.child(r.fast)'; do
+    case $part in *"$want"*) ;; *) fail "fastMark() does not have: $want" ;; esac
   done
   part=$(mod_method "$code" 'readCards(cx)')
   case $part in *'found.dashboard ? await this.readList(null)'*) ;; *) fail "readCards() does not read every space's cards on the Dashboard" ;; esac
@@ -2258,7 +2405,7 @@ case_card_list_mod_asks_ocnus() {
   grep -qF ': { space: String(p?.space ?? ""), error: p?.error || "ocnus task ls failed" }' "$f" ||
     fail "readList() does not keep what task ls --all says for a space it could not list"
   part=$(mod_method "$code" 'shown()')
-  case $part in *'if (mine && this.found?.dashboard) return board(this.found.dashboard, this.got, log);'*) ;;
+  case $part in *'if (mine && this.found?.dashboard) return marked(board(this.found.dashboard, this.got, log), this.fast);'*) ;;
     *) fail "shown() does not draw the Dashboard with board()" ;;
   esac
   # It runs a command only in ocnus(): ocnus, and readlink to find the copy
@@ -2295,6 +2442,17 @@ case_card_list_mod_asks_ocnus() {
   done
   for want in '...this.parts(b.agents, "agents", SAMPLE_STARTING, t),' '...this.parts(b.linear, "linear", SAMPLE_STARTING, t),'; do
     grep -qF -- "$want" "$f" || fail "the check does not draw the Dashboard's sample: $want"
+  done
+  # The fast track's mark in every view of the sample and the Dashboard's,
+  # on a running card, one mac-b holds, a running parent and SHOP-2, and
+  # dimmed in Linear with test runs shared.
+  case $sample in *'const SAMPLE_FAST = { cards: ["ABC-14", "ABC-27", "ABC-30", "SHOP-2"], share: false };'*) ;;
+    *) fail "main.js's sample has no SAMPLE_FAST with a running card, one mac-b holds, a running parent and SHOP-2" ;;
+  esac
+  for want in 'const s = marked(shape("sample", { space: "sample" }, SAMPLE_CARDS, SAMPLE_LOG), SAMPLE_FAST);' \
+    'const b = marked(board(SAMPLE_BOARD, SAMPLE_ALL_CARDS, SAMPLE_ALL_LOG), SAMPLE_FAST);' \
+    '{ ...SAMPLE_FAST, share: true });' '...this.items(shared.linear.rows, "linear", "shared", SAMPLE_OPEN, SAMPLE_STARTING, t),'; do
+    grep -qF -- "$want" "$f" || fail "the check does not draw the fast track's mark: $want"
   done
   # The search: a box for each view, with what it lists as its placeholder,
   # in place of that text, sharing one search, empty as Herdr starts, which
