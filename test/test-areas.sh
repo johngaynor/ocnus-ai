@@ -8,14 +8,16 @@
 # two commands, alpha, whose arms up and down call alpha_up and alpha_down,
 # and beta, which calls "${KIND}_go", as red_go; two files of cli/lib; the
 # helpers setup, which reaches stand_up, lone, which one area calls, and
-# chain_a, which calls chain_b; a here-string and a shift in a function of a
-# helper and of cli/lib, before a statement each file runs as it loads;
+# chain_a, which calls chain_b; a here-string and a shift, one with
+# parentheses in it, in a function of a helper and of cli/lib, before a
+# statement each file runs as it loads;
 # docs_files; a test/shared family, fam; and
 # three areas:
 #   up    sources fam, runs alpha up, and calls lone and fam_used, and names
 #         skills/demo/SKILL.md
 #   down  sources fam, runs alpha down, through as_me, a wrapper with a
-#         here-string before its run of the CLI, and beta, and calls chain_a
+#         here-string and a shift before its run of the CLI, and beta, and
+#         calls chain_a
 #   any   runs alpha "$sub", calls chain_a and docs_files, and names
 #         fam_used, which it has not sourced
 areas_repo() {
@@ -71,6 +73,7 @@ red_go() {
 }
 two_words() {
   grep -q two <<< 'two words'
+  : $(( (n*(m)) << m ))
 }
 TWO_LATE=1
 EOF
@@ -99,6 +102,7 @@ chain_b() {
 shifted() {
   grep -q x <<< "abc"
   : $((1 << 2))
+  : $(( (n*(m)) << m ))
 }
 CASE_LATE=1
 EOF
@@ -126,6 +130,7 @@ EOF
 . "${BASH_SOURCE[0]%/*}/shared/fam.sh"
 as_me() {
   grep -q x <<< "abc"
+  : $(( (n*(m)) << m ))
   "$E" "$@"
 }
 case_down() {
