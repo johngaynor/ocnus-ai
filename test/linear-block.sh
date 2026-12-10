@@ -149,15 +149,15 @@ case_linear_block_with_a_key_without_write_says_so() {
 # catch-up has just run, so the pass asks Linear nothing else.
 blocks_demo() {
   local api=$HOME/Dev/api
-  "$E" space new demo >/dev/null
+  space_made demo
   mkdir -p "$HOME/Dev"
   git init -q -b main "$api.seed"
   git -C "$api.seed" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
   git clone -q --bare "$api.seed" "$api.origin.git"
   git clone -q "$api.origin.git" "$api"
   rm -rf "$api.seed"
-  "$E" space add demo "$api" >/dev/null
-  "$E" space team demo ABC >/dev/null || fail "could not set demo's team"
+  space_repo_made demo "$api"
+  space_team_made demo ABC
   saved_key; stub_linear; stub_core; stub_gh; stub_sleep
   linear_answers "$(card_answer ABC-1 X feat)"
   "$E" task start demo ABC-1 >/dev/null 2>&1 || fail "task start exited non-zero"
