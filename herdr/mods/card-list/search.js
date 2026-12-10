@@ -10,8 +10,8 @@
 // the parent's ID and title, which its parent's row shows above it, the
 // card it is built on, its stack's line, the machine that holds it and its
 // step there, its word, what it waits on, as a Held card's line or a
-// Waiting card's line under its title, and on a parent's row how many of
-// its sub-issues have merged. Its time and its
+// Waiting card's line under its title, its fast-track mark (fast.js), and
+// on a parent's row how many of its sub-issues have merged. Its time and its
 // tokens are left out: they change every few seconds, so a row would come
 // and go as its clock ticked.
 //
@@ -30,7 +30,7 @@ const norm = (query) => String(query ?? "").trim().toLowerCase();
 // that a search cannot match across two of them.
 function text(r) {
   return [r?.id, r?.title, r?.parent, r?.place, r?.of, r?.on ? `on ${r.on}` : null, r?.held, r?.stack, r?.word, r?.waits,
-    r?.waiting, r?.merged].filter((v) => typeof v === "string" && v !== "").join("\n").toLowerCase();
+    r?.waiting, r?.fast, r?.merged].filter((v) => typeof v === "string" && v !== "").join("\n").toLowerCase();
 }
 
 // Whether the row `r` matches the search `query`. An empty search matches
