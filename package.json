@@ -12,6 +12,7 @@
     "cli/host-mark",
     "cli/agent-mark",
     "cli/agent-rules",
+    "cli/lib-index",
     "cli/turn-mark",
     "cli/lib/",
     "guide/",
