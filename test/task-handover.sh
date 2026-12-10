@@ -349,7 +349,7 @@ case_handover_hands_over_a_card_whose_ended_turn_left_a_shell_running() {
   : > "$TMP/hc-send-starts"
   rm -f "$TMP/hc-get-t1.after-send.json"
   close_term t1 shell after-keys
-  exit_dialog t1
+  exit_dialog_screen "$TMP/hc-read-t1.txt"
   out=$("$E" task handover demo ABC-122 2>&1) || fail "task handover exited non-zero for an agent at the exit dialog: $out"
   grep -qx 'keys t1 1' "$TMP/hc-calls.log" || fail "did not choose Exit and stop tasks: $(hc_calls)"
   grep -q '^app do tab.close' "$TMP/hc-calls.log" || fail "did not close the tab: $(hc_calls)"

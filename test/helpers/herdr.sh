@@ -51,11 +51,21 @@ EOF
 #                    "labels" have every --label given. As the real one does,
 #                    it shows no labels: `get` does.
 #   get <t> --json   with $TMP/hc-get-<t>.json, as stub_hc_status does
-#   send <t> <text>, wait <t>
-#                    by moving $TMP/hc-get-<t>.after-send.json, or
-#                    .after-wait.json, over $TMP/hc-get-<t>.json when it is
-#                    there: what hc shows once the agent has exited, or once
-#                    its turn has ended. A send ends first, with TERM, the
+#   read <t>         with $TMP/hc-read-<t>.txt, the terminal's screen, or
+#                    fails as for an unknown terminal when it is not there
+#   send <t> <text>, wait <t>, keys <t> <keys...>
+#                    by moving $TMP/hc-get-<t>.after-send.json,
+#                    .after-wait.json or .after-keys.json, over
+#                    $TMP/hc-get-<t>.json when it is there: what hc shows
+#                    once the agent has exited, once its turn has ended, or
+#                    once it has taken the keys. Each moves
+#                    $TMP/hc-read-<t>.after-<send|wait|keys>.txt over
+#                    $TMP/hc-read-<t>.txt the same way, for the screen then.
+#                    Keys end first, with TERM, the process whose pid
+#                    $TMP/hc-keys-ends-<t> holds, when it is there, as a
+#                    send does with hc-send-ends-<t>, and fail, as hc
+#                    refusing them, with hc's reason, while $TMP/hc-keys-fails
+#                    exists. A send ends first, with TERM, the
 #                    process whose pid $TMP/hc-send-ends-<t> holds, when it
 #                    is there, as the agent exits on /exit and leaves what it
 #                    started running. When $TMP/hc-send-turn-<t> is there,
@@ -71,15 +81,6 @@ EOF
 #                    the agent began a turn on the text, is true while
 #                    $TMP/hc-send-starts exists, as when it took /exit as a
 #                    message, and false otherwise.
-#   read <t> --lines 0
-#                    with the screen in $TMP/hc-read-<t>.txt, as exit_dialog
-#                    writes it, or an empty screen, or fails as hc refusing it
-#                    while $TMP/hc-read-fails exists
-#   keys <t> <keys>...
-#                    by moving $TMP/hc-get-<t>.after-keys.json over
-#                    $TMP/hc-get-<t>.json when it is there: what hc shows once
-#                    the agent has exited on the keys, as on its choice in
-#                    Claude Code's exit dialog
 #   label, keep, kill
 #                    by doing nothing
 # and fails as hc does for anything else. The environment each call sees goes
@@ -153,13 +154,23 @@ case $1 in
       cat "$T/hc-get-$2.json"
       exit 0
     fi ;;
-  send | wait)
+  read)
+    if [ "$#" = 2 ] && [ -f "$T/hc-read-$2.txt" ]; then
+      cat "$T/hc-read-$2.txt"
+      exit 0
+    fi ;;
+  send | wait | keys)
     if [ "$1" = send ] && [ -e "$T/hc-send-fails" ]; then
       echo '{"error":{"kind":"busy","message":"the terminal did not take the text"}}' >&2
       exit 1
     fi
-    [ "$1" != send ] || [ ! -f "$T/hc-send-ends-${2:-}" ] || kill "$(cat "$T/hc-send-ends-$2")" 2>/dev/null
+    if [ "$1" = keys ] && [ -e "$T/hc-keys-fails" ]; then
+      echo '{"error":{"kind":"busy","message":"the terminal did not take the keys"}}' >&2
+      exit 1
+    fi
+    [ ! -f "$T/hc-$1-ends-${2:-}" ] || [ "$1" = wait ] || kill "$(cat "$T/hc-$1-ends-$2")" 2>/dev/null
     [ ! -f "$T/hc-get-${2:-}.after-$1.json" ] || mv "$T/hc-get-$2.after-$1.json" "$T/hc-get-$2.json"
+    [ ! -f "$T/hc-read-${2:-}.after-$1.txt" ] || mv "$T/hc-read-$2.after-$1.txt" "$T/hc-read-$2.txt"
     if [ "$1" = send ] && [ -f "$T/hc-send-turn-${2:-}" ]; then
       printf 'go %s %s\n' "$(date +%s)" "$2" > "$(cat "$T/hc-send-turn-$2")"
     fi
@@ -171,49 +182,12 @@ case $1 in
       printf '{"turn":1,"status":"idle","started":%s}\n' "$started"
     fi
     exit 0 ;;
-  read)
-    if [ -e "$T/hc-read-fails" ]; then
-      echo '{"error":{"kind":"not_found","message":"no such terminal"}}' >&2
-      exit 3
-    fi
-    cat "$T/hc-read-${2:-}.txt" 2>/dev/null
-    exit 0 ;;
-  keys)
-    [ ! -f "$T/hc-get-${2:-}.after-keys.json" ] || mv "$T/hc-get-$2.after-keys.json" "$T/hc-get-$2.json"
-    exit 0 ;;
   label | keep | kill) exit 0 ;;
 esac
 echo '{"error":{"kind":"not_found","message":"no such terminal"}}' >&2
 exit 3
 EOF
   chmod +x "$TMP/bin/hc"
-}
-
-# What Claude Code 2.1.341 shows in the terminal $1 once it has read /exit as
-# the command while background work its session started still runs: its
-# "Background work is running" dialog, under the end of the agent's last
-# reply, with "Exit and stop tasks" picked, for stub_core's `hc read` to
-# print. Without --lines, hc reads the screen alone, as here.
-#   exit_dialog <terminal>
-exit_dialog() {
-  cat > "$TMP/hc-read-$1.txt" <<'EOF'
-  step: build
-  status: done
-  next: review
-
-✻ Baked for 24m 59s · done 4:42 AM
-▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
-  Background work is running
-  The following will stop when you exit:
-
-  shell · Wait for test run to finish and show result
-
-  ❯ 1. Exit and stop tasks
-    2. Move to background and exit
-    3. Stay
-
-  Enter to confirm · Esc to cancel
-EOF
 }
 
 # herdr-core slow to answer: the stand-in for hc that is in place, whichever

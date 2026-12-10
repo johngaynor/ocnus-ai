@@ -516,13 +516,13 @@ case_task_restart_restarts_an_agent_whose_ended_turn_left_a_shell_running() {
   : > "$TMP/hc-send-starts"
   rm -f "$TMP/hc-get-t3.after-send.json"
   close_term t3 shell after-keys
-  exit_dialog t3
+  exit_dialog_screen "$TMP/hc-read-t3.txt"
   rm -f "$TMP/hc-calls.log"
   out=$("$E" task restart demo ABC-1 2>&1) || fail "task restart exited non-zero for an agent at the exit dialog: $out"
   [ "$(grep -E '^(send|keys) ' "$TMP/hc-calls.log")" = "send t3 /exit
 keys t3 1
 $(typed_restart ABC-1 t3 build)" ] || fail "did not send /exit, choose Exit and stop tasks, then type the fresh start: $(hc_calls)"
-  case $out in *'t3 asked to confirm its exit, as Claude Code does while background work runs, so chose Exit and stop tasks'*) ;;
+  case $out in *'t3 asks to confirm the exit, as background work still runs there: chose Exit and stop tasks'*) ;;
     *) fail "did not say it chose Exit and stop tasks: $out" ;; esac
   case $out in *"Restarted ABC-1's build session in its tab abc-1-x, in t3"*) ;;
     *) fail "did not say it restarted the build session: $out" ;; esac
