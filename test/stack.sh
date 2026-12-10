@@ -140,10 +140,10 @@ needs_answer() {
 stack_demo() {
   git config --global user.name t
   git config --global user.email t@t
-  "$E" space new demo >/dev/null
+  space_made demo
   make_repo "$HOME/Dev/api"
-  "$E" space add demo "$HOME/Dev/api" >/dev/null
-  "$E" space team demo ABC >/dev/null || fail "could not set demo's team"
+  space_repo_made demo "$HOME/Dev/api"
+  space_team_made demo ABC
   API=$HOME/Dev/api T=$P/demo/tasks
   export LINEAR_API_KEY=$KEY
   stub_linear
@@ -2660,10 +2660,10 @@ CLOSED_BELOW="ocnus-merges: $PR1, the pull request of ABC-101, the slice below A
 SLICE_BUILD=77777777-7777-4777-8777-777777777777
 # ABC-102's build session recorded, with the transcript Claude Code keeps of
 # it in its worktree, where its agent runs, so that the wait parks the card,
-# and no tab open for it. ocnus is installed, so that the build profile is
-# linked, and claude is on the PATH.
+# and no tab open for it. The build profile is linked (claude_links_made),
+# and claude is on the PATH.
 slice_session_kept() {
-  "$E" install >/dev/null || fail "install exited non-zero"
+  claude_links_made
   stub claude
   session_at ABC-102 build "$SLICE_BUILD" 10:00:00
   write_transcript "$SLICE_BUILD" "$W2" >/dev/null
@@ -2934,7 +2934,7 @@ PRW=https://github.com/acme/web/pull/11
 web_demo() {
   stack_demo
   make_repo "$HOME/Dev/web"
-  "$E" space add demo "$HOME/Dev/web" >/dev/null || fail "could not add web to demo"
+  space_repo_made demo "$HOME/Dev/web"
   WEB=$HOME/Dev/web WEB1=$T/abc-101-first-slice/web WEB2=$T/abc-102-second-slice/web
   start_slice ABC-101 'First slice'
   [ -f "$WEB1/.git" ] || fail "ABC-101 got no worktree of web: $(ls -A "$T/abc-101-first-slice" 2>&1)"
@@ -3193,7 +3193,7 @@ PRW1=https://github.com/acme/web/pull/10 PRW3=https://github.com/acme/web/pull/1
 further_down_demo() {
   stack_demo
   make_repo "$HOME/Dev/web"
-  "$E" space add demo "$HOME/Dev/web" >/dev/null || fail "could not add web to demo"
+  space_repo_made demo "$HOME/Dev/web"
   WEB=$HOME/Dev/web WEB1=$T/abc-101-first-slice/web WEB2=$T/abc-102-second-slice/web
   start_slice ABC-101 'First slice'
   commit_in "$W1" one.txt

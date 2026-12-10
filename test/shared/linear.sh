@@ -13,8 +13,8 @@ REJECTED='{"errors":[{"message":"Authentication required, not authenticated","ex
 # The space "demo" on a machine with a key saved. Its Linear teams are the
 # ones named, or ABC.
 listed_demo() {
-  "$E" space new demo >/dev/null
-  "$E" space team demo "${@:-ABC}" >/dev/null
+  space_made demo
+  space_team_made demo "${@:-ABC}"
   saved_key
   stub_linear
 }
@@ -43,8 +43,8 @@ spaces_with_teams() {
   saved_key
   stub_linear_by_team
   for spec in "$@"; do
-    "$E" space new "${spec%%:*}" >/dev/null || fail "could not make the space ${spec%%:*}"
-    case $spec in *:*) "$E" space team "${spec%%:*}" "${spec#*:}" >/dev/null || fail "could not set ${spec%%:*}'s team" ;; esac
+    space_made "${spec%%:*}"
+    case $spec in *:*) space_team_made "${spec%%:*}" "${spec#*:}" ;; esac
   done
 }
 
@@ -53,10 +53,10 @@ spaces_with_teams() {
 # The space "demo" with one repo of one commit, the key saved, and Linear
 # answering with $1, for `task start` to ask it about a card.
 card_asked() {
-  "$E" space new demo >/dev/null
+  space_made demo
   git init -q -b main "$HOME/Dev/api"
   git -C "$HOME/Dev/api" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
-  "$E" space add demo "$HOME/Dev/api" >/dev/null
+  space_repo_made demo "$HOME/Dev/api"
   saved_key; stub_linear; linear_answers "$1"
   stub_core
 }

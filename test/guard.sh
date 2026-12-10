@@ -17,17 +17,18 @@ plain_repo() {
   git -C "$1" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
 }
 
-# A machine with something in each place ocnus changes, made by the usual
-# copy: Herdr's links and the skills, a space with a repo and a team, a
-# hand-off, a saved Linear key, Claude Code's own file, an agent, and
+# A machine with something in each place ocnus changes: Herdr's links, the
+# skills and the settings file, made by the usual copy's install, so that a
+# refused command that changed them would show, a space with a repo and a
+# team, a hand-off, a saved Linear key, Claude Code's own file, an agent, and
 # stand-ins for hc and Linear. Linear has the card ABC-122, of type feat. Then
 # every call to a stand-in so far is forgotten.
 guard_machine() {
   claude_state
   "$E" install >/dev/null
   plain_repo "$HOME/Dev/api"
-  "$E" space new demo "$HOME/Dev/api" >/dev/null
-  "$E" space team demo ABC >/dev/null
+  space_made demo "$HOME/Dev/api"
+  space_team_made demo ABC
   "$E" task handoff demo ABC-122 <<< "$BLOCK" >/dev/null || fail "could not record a hand-off to start from"
   saved_key
   stub claude
