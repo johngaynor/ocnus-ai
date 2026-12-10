@@ -1,0 +1,461 @@
+#!/usr/bin/env bash
+# lib-index: write cli/lib.index from the files of cli/lib, beside this
+# script, and from what cli/ocnus reads of them. cli/ocnus sources the index
+# in place of every file of cli/lib while it is fresh, which none of those
+# files, nor this one, is newer than, so that a start parses only what its
+# command reaches.
+#
+# The index holds:
+#   - A stand-in for each function cli/lib defines. Its first call sources
+#     the files the real function can reach, which defines the real one in
+#     its place, then calls it.
+#   - What the files of cli/lib run as they load that a function of another
+#     file may need before that file is loaded: each statement that sets a
+#     variable a function of another file names, or cli/ocnus does, with
+#     each statement it needs, and any statement that is no assignment, as
+#     forge.sh's call of forge_words. So such a variable is set from the
+#     start, as when every file is loaded, and the rest are set when their
+#     file is. A file sourced later sets its variables again, so the loader
+#     keeps each variable the index set as it was, whatever a function has
+#     made of it since the start.
+# A function's reach is a static call graph of cli/lib:
+#   - a word in its body that names another function is a call, and so are
+#     the functions a name built at run time can be, as "${FORGE}_cli" can
+#     be github_cli or gitlab_cli;
+#   - a dispatch arm's call, as `new) shift; task_new "$@" ;;`, is not
+#     followed, or cmd_task alone would reach most of cli/lib: the
+#     subcommand's own stand-in loads its reach when the arm calls it.
+# A call the graph misses still works, since the function it calls is a
+# stand-in until its file is loaded.
+#
+# The files are read by bash itself: each is sourced alone in a subshell, to
+# list the functions and variables it defines, and each function's body is
+# the one `declare -f` prints, with no comments. Each file is split in two,
+# its functions and what it runs as it loads, and both parts are checked, or
+# lib-index writes nothing and fails: its functions, sourced alone, define
+# each function as the file does and set no variable, and the statements
+# the index takes of the rest, run again once the file's functions are
+# defined, define no function and set each variable the loader keeps as the
+# file does.
+#
+# Each set of files is written once, by number. The index is written to a
+# temporary file and moved into place, so that a hard link to the old one,
+# as a test case's, is never written through. With no file in cli/lib it
+# writes nothing and fails.
+set -euo pipefail
+
+_li_self=${BASH_SOURCE[0]}
+while [ -L "$_li_self" ]; do
+  _li_dir=$(cd -P "$(dirname "$_li_self")" && pwd)
+  _li_self=$(readlink "$_li_self")
+  case $_li_self in /*) ;; *) _li_self=$_li_dir/$_li_self ;; esac
+done
+_li_cli=$(cd -P "$(dirname "$_li_self")" && pwd)
+_li_lib=$_li_cli/lib
+_li_index=$_li_cli/lib.index
+
+[ -f "$(set -- "$_li_lib"/*.sh; printf '%s' "$1")" ] ||
+  { printf 'lib-index: %s has no files to index\n' "$_li_lib" >&2; exit 1; }
+
+_li_work=$(mktemp -d "$_li_index.XXXXXX")
+trap 'rm -rf "$_li_work"' EXIT
+
+# split_lib: each file of cli/lib in two, by its number n in the order
+# cli/ocnus loads them: $_li_work/n.f, its functions, and $_li_work/n.0, the
+# rest, which $_li_work/n.1 holds too without its comment lines and blank
+# lines. In n.0 and n.1 a line #@ ends each statement.
+#
+# A function starts at a line `name() {` and ends at the next line that is
+# `}` alone, or on its first line when that ends with `}`. A line inside
+# quotes, as a line of a jq program in a variable, is never taken for a
+# comment or a blank line, nor for the start of a function, and a statement
+# goes on past the end of a line inside quotes or parentheses, or one that
+# ends with \, | or &&.
+split_lib() {
+  local _li_f='' _li_n=0
+  set --
+  for _li_f in "$_li_lib"/*.sh; do
+    : > "$_li_work/$_li_n.f"; : > "$_li_work/$_li_n.0"; : > "$_li_work/$_li_n.1"
+    set -- "$@" "n=$_li_n" "$_li_f"
+    _li_n=$((_li_n + 1))
+  done
+  awk -v dir="$_li_work" '
+    # q: the quote open at the end of the line, if any: s for single, d for
+    # double, a for an ANSI-C string, which starts with a dollar sign. depth:
+    # the parentheses open. last: the last character outside quotes and
+    # comments.
+    function scan(line,   i, c, k) {
+      k = length(line)
+      for (i = 1; i <= k; i++) {
+        c = substr(line, i, 1)
+        if (q == "s") { if (c == "\047") q = ""; continue }
+        if (q == "d") { if (c == "\\") i++; else if (c == "\"") q = ""; continue }
+        if (q == "a") { if (c == "\\") i++; else if (c == "\047") q = ""; continue }
+        if (c == "\\") { last = (i == k) ? "\\" : substr(line, i + 1, 1); i++; continue }
+        if (c == "#" && (i == 1 || substr(line, i - 1, 1) ~ /[ \t;]/)) return
+        if (c !~ /[ \t]/) last = c
+        if (c == "$" && substr(line, i + 1, 1) == "\047") { q = "a"; i++; continue }
+        if (c == "\047") q = "s"
+        else if (c == "\"") q = "d"
+        else if (c == "(") depth++
+        else if (c == ")") depth--
+      }
+    }
+    FNR == 1 {
+      if (fs != "") { close(fs); close(t0); close(t1) }
+      fs = dir "/" n ".f"; t0 = dir "/" n ".0"; t1 = dir "/" n ".1"
+      inf = 0; q = ""; depth = 0; last = ""
+    }
+    !inf && q == "" && depth == 0 && /^[A-Za-z_][A-Za-z0-9_]*\(\)[ \t]*\{/ {
+      if ($0 !~ /\}[ \t]*$/) inf = 1
+      print > fs
+      next
+    }
+    inf { if ($0 ~ /^\}[ \t]*$/) inf = 0; print > fs; next }
+    q == "" && depth == 0 && ($0 ~ /^[ \t]*#/ || $0 ~ /^[ \t]*$/) { print > t0; next }
+    {
+      last = ""
+      scan($0)
+      print > t0; print > t1
+      if (q == "" && depth == 0 && last != "\\" && last != "|" && last != "&") { print "#@" > t0; print "#@" > t1 }
+    }
+  ' "$@"
+}
+
+# What each file defines, then each function's body. Lines that start with
+# \034 are this script's: B for a function the shell has before any file
+# loads, @ for a file, V for a variable it sets, D and E around what
+# declare -p prints of them, F for a function, and { and } around a
+# function's body.
+read_lib() {
+  local _li_f='' _li_n=0 _li_v=''
+  for _li_v in $(compgen -A function); do printf '\034B %s\n' "$_li_v"; done
+  for _li_f in "$_li_lib"/*.sh; do
+    _li_v=${_li_f##*/}
+    printf '\034@ %s\n' "${_li_v%.sh}"
+    ( read_file "$_li_f" "$_li_work/$_li_n" ) || return 1
+    _li_n=$((_li_n + 1))
+  done
+}
+
+# keep <command> [<arg>...]: what the command prints, as $_li_out.
+keep() { _li_out=$("$@" 2>&1); }
+
+# new_vars: the variables set now that the shell did not have before any
+# file loaded, one a line, as $_li_out.
+new_vars() {
+  local _li_v='' _li_list=''
+  for _li_v in $(compgen -v); do
+    case $_li_base in *" $_li_v "*) continue ;; esac
+    case $_li_v in _li_* | FUNCNAME) continue ;; esac
+    _li_list="$_li_list$_li_v"$'\n'
+  done
+  _li_out=$_li_list
+}
+
+# file_fns: the functions defined now that the shell did not have before
+# any file loaded, as $_li_out.
+file_fns() {
+  local _li_v='' _li_list=''
+  for _li_v in $(compgen -A function); do
+    case $_li_basefns in *" $_li_v "*) ;; *) _li_list="$_li_list $_li_v" ;; esac
+  done
+  _li_out=$_li_list
+}
+
+# read_file <file> <n>, in a subshell of its own: source <file> and say what
+# it defines. Then check that <n>.f, sourced alone with no program on PATH,
+# defines each function as <file> does and sets no variable, so that what
+# was taken out of <file> is its functions, and what is left, <n>.0 and
+# <n>.1, is what it runs as it loads.
+read_file() {
+  local _li_vars='' _li_fns='' _li_v='' _li_wantf='' _li_path=$PATH
+  set +eu
+  # shellcheck source=/dev/null
+  . "$1" > /dev/null 2>&1 < /dev/null
+  new_vars; _li_vars=$_li_out
+  file_fns; _li_fns=$_li_out
+  for _li_v in $_li_vars; do printf '\034V %s\n' "$_li_v"; done
+  if [ -n "$_li_vars" ]; then
+    printf '\034D\n'
+    # shellcheck disable=SC2086
+    declare -p $_li_vars
+    printf '\034E\n'
+  fi
+  for _li_v in $_li_fns; do
+    printf '\034F %s\n\034{\n' "$_li_v"
+    declare -f "$_li_v"
+    printf '\034}\n'
+  done
+  keep declare -f; _li_wantf=$_li_out
+  # shellcheck disable=SC2086
+  unset -f $_li_fns
+  # shellcheck disable=SC2086
+  unset $_li_vars
+  PATH=''
+  # shellcheck source=/dev/null
+  . "$2.f" > /dev/null 2>&1 < /dev/null
+  PATH=$_li_path
+  keep declare -f
+  [ "$_li_out" = "$_li_wantf" ] && new_vars && [ -z "$_li_out" ] && return 0
+  printf 'lib-index: cannot tell where the functions of %s end\n' "$1" >&2
+  return 1
+}
+
+# check_kept <file> <n> <variant>, in a subshell of its own: the statements
+# the index takes of what <file> runs as it loads, <n>.h<variant>, run once
+# <file> is loaded and its variables unset, define no function and set each
+# variable the loader keeps, those <n>.v<variant> and <n>.a<variant> name,
+# as <file> does.
+check_kept() {
+  local _li_vars='' _li_keep='' _li_v='' _li_wantf='' _li_wantv=''
+  set +eu
+  # shellcheck source=/dev/null
+  . "$1" > /dev/null 2>&1 < /dev/null
+  new_vars; _li_vars=$_li_out
+  for _li_v in $(cat "$2.v$3" "$2.a$3"); do _li_keep="$_li_keep $_li_v"; done
+  [ -z "$_li_keep" ] || { keep declare -p $_li_keep; _li_wantv=$_li_out; }
+  keep declare -f; _li_wantf=$_li_out
+  # shellcheck disable=SC2086
+  unset $_li_vars
+  # shellcheck source=/dev/null
+  . "$2.h$3" > /dev/null 2>&1 < /dev/null
+  keep declare -f
+  [ "$_li_out" = "$_li_wantf" ] || return 1
+  [ -z "$_li_keep" ] && return 0
+  # shellcheck disable=SC2086
+  keep declare -p $_li_keep
+  [ "$_li_out" = "$_li_wantv" ]
+}
+
+# The variables and functions the shell has before any file loads, which no
+# file sets.
+_li_base=" $(compgen -v | tr '\n' ' ') "
+_li_basefns=" $(compgen -A function | tr '\n' ' ') "
+split_lib
+read_lib > "$_li_work/raw"
+
+# The call graph, the stand-ins and the loader, into $_li_work/stand, and
+# for each file and each of its two texts, <n>.h<variant>, the statements
+# the index takes, with <n>.v<variant> and <n>.a<variant>, the scalars and
+# the arrays they set that the loader keeps.
+LC_ALL=C awk -v q="'" -v dir="$_li_work" -v ocnus="$_li_cli/ocnus" '
+  # A word that names a function is a call.
+  function edge(from, w) {
+    if ((w in file_of) && w != from) calls[from] = calls[from] " " w
+  }
+  function words(line, parts) {
+    gsub(/[^A-Za-z0-9_]+/, " ", line)
+    return split(line, parts, " ")
+  }
+  function body_words(fn,   i, line, w, n, parts, rest, pre, suf, g) {
+    for (i = 1; i <= nlines; i++) {
+      line = lines[i]
+      n = words(line, parts)
+      for (w = 1; w <= n; w++) named[parts[w], file_of[fn]] = 1
+      # A dispatch arm: shift; alone on a line, then a call of "$@", then ;;.
+      if (i > 1 && i < nlines && lines[i - 1] ~ /^[ \t]*shift;[ \t]*$/ &&
+          line ~ /^[ \t]*[A-Za-z_][A-Za-z0-9_]* "\$@"( \|\| true)?[ \t]*$/ &&
+          lines[i + 1] ~ /^[ \t]*;;[ \t]*$/) continue
+      # Names built at run time: ${X}_suffix, and prefix_${X} or prefix_$X.
+      rest = line
+      while (match(rest, /\$\{[A-Za-z_][A-Za-z0-9_]*\}_[A-Za-z0-9_]+/)) {
+        suf = substr(rest, RSTART, RLENGTH); sub(/^[^}]*\}/, "", suf)
+        for (g in file_of)
+          if (length(g) > length(suf) && substr(g, length(g) - length(suf) + 1) == suf) edge(fn, g)
+        rest = substr(rest, RSTART + RLENGTH)
+      }
+      rest = line
+      while (match(rest, /[A-Za-z_][A-Za-z0-9_]*_\$\{?[A-Za-z_]/)) {
+        pre = substr(rest, RSTART, RLENGTH); sub(/\$.*$/, "", pre)
+        for (g in file_of)
+          if (length(g) > length(pre) && substr(g, 1, length(pre)) == pre) edge(fn, g)
+        rest = substr(rest, RSTART + RLENGTH)
+      }
+      for (w = 1; w <= n; w++) edge(fn, parts[w])
+    }
+  }
+  # Whether a function of a file other than f, or cli/ocnus, names v.
+  function shared(v, f,   g) {
+    if ((v, "ocnus") in named) return 1
+    for (g = 0; g < nfiles; g++) if (g != f && ((v, g) in named)) return 1
+    return 0
+  }
+  # The statements of file f the index takes from its text <variant>, into
+  # <n>.h<variant>, and the variables they set that the loader keeps, into
+  # <n>.v<variant> and <n>.a<variant>.
+  function take(f, variant,   file, l, ns, st, i, k, n, parts, keep, more, took, out, vs, as, s) {
+    file = dir "/" f "." variant
+    ns = 1; st[1] = ""
+    while ((getline l < file) > 0) {
+      if (l == "#@") { ns++; st[ns] = ""; continue }
+      st[ns] = st[ns] l "\n"
+    }
+    close(file)
+    for (k in keep) delete keep[k]
+    for (k in took) delete took[k]
+    for (k = 1; k <= nv[f]; k++) if (shared(fvar[f, k], f)) keep[fvar[f, k]] = 1
+    # A statement that is no assignment, as a call, is taken whatever it
+    # sets, and so is one that names a variable kept, which then keeps each
+    # variable of the file the statement names. Until none is new.
+    more = 1
+    while (more) {
+      more = 0
+      for (i = 1; i <= ns; i++) {
+        if (i in took) continue
+        # The statement without the comment lines and blank lines before it.
+        s = st[i]
+        while (s ~ /^[ \t]*(#[^\n]*)?\n/) sub(/^[^\n]*\n/, "", s)
+        if (s == "") continue
+        n = words(st[i], parts)
+        if (s !~ /^[ \t]*[A-Za-z_][A-Za-z0-9_]*(\[[^]]*\])?\+?=/) took[i] = 1
+        else for (k = 1; k <= n; k++) if (parts[k] in keep) { took[i] = 1; break }
+        if (!(i in took)) continue
+        more = 1
+        for (k = 1; k <= n; k++)
+          if (((f, parts[k]) in is_var) && !(parts[k] in keep)) keep[parts[k]] = 1
+      }
+    }
+    out = dir "/" f ".h" variant
+    printf "" > out
+    for (i = 1; i <= ns; i++) if (i in took) printf "%s", st[i] > out
+    close(out)
+    vs = ""; as = ""
+    for (k = 1; k <= nv[f]; k++) {
+      if (!(fvar[f, k] in keep)) continue
+      if ((f, fvar[f, k]) in is_arr) as = as (as == "" ? "" : " ") fvar[f, k]
+      else vs = vs (vs == "" ? "" : " ") fvar[f, k]
+    }
+    print vs > (dir "/" f ".v" variant); close(dir "/" f ".v" variant)
+    print as > (dir "/" f ".a" variant); close(dir "/" f ".a" variant)
+  }
+  BEGIN { nfiles = 0; nfns = 0; indecl = 0 }
+  indecl && /^\034E/ { indecl = 0; next }
+  indecl {
+    # What declare -p prints of a variable the file sets: an array is
+    # declare -a, as is one with more flags than a.
+    if (match($0, /^declare -[A-Za-z-]+ [A-Za-z_][A-Za-z0-9_]*=/)) {
+      split(substr($0, 1, RLENGTH - 1), d, " ")
+      if (((cur, d[3]) in is_var) && d[2] ~ /a/) is_arr[cur, d[3]] = 1
+    }
+    next
+  }
+  /^\034D/ { indecl = 1; next }
+  /^\034B / { base_fn[$2] = 1; next }
+  /^\034@ / { cur = nfiles++; fname[cur] = $2; nv[cur] = 0; next }
+  /^\034V / { is_var[cur, $2] = 1; fvar[cur, ++nv[cur]] = $2; next }
+  /^\034F / {
+    infn = $2
+    if (infn in base_fn) { infn = ""; next }
+    if (!(infn in file_of)) { file_of[infn] = cur; fns[nfns++] = infn }
+    next
+  }
+  /^\034\{/ { nlines = 0; next }
+  /^\034\}/ {
+    if (infn != "") { nb[infn] = nlines; for (k = 1; k <= nlines; k++) body[infn, k] = lines[k] }
+    next
+  }
+  { lines[++nlines] = $0 }
+  END {
+    # Bodies are read once every function is known.
+    for (i = 0; i < nfns; i++) {
+      fn = fns[i]; nlines = nb[fn]
+      for (k = 1; k <= nlines; k++) lines[k] = body[fn, k]
+      body_words(fn)
+    }
+    # cli/ocnus names what it reads too.
+    while ((getline l < ocnus) > 0) {
+      n = words(l, parts)
+      for (k = 1; k <= n; k++) named[parts[k], "ocnus"] = 1
+    }
+    close(ocnus)
+    for (f = 0; f < nfiles; f++) { take(f, 1); take(f, 0) }
+    nsets = 0
+    for (i = 0; i < nfns; i++) {
+      fn = fns[i]
+      # The functions fn reaches, then their files.
+      for (k in seen) delete seen[k]
+      for (k in have) delete have[k]
+      sp = 0; stack[++sp] = fn; seen[fn] = 1
+      while (sp > 0) {
+        g = stack[sp--]; have[file_of[g]] = 1
+        m = split(calls[g], cs, " ")
+        for (k = 1; k <= m; k++) if (!(cs[k] in seen)) { seen[cs[k]] = 1; stack[++sp] = cs[k] }
+      }
+      set = ""
+      for (k = 0; k < nfiles; k++) if (k in have) set = set (set == "" ? "" : " ") k
+      if (!(set in set_no)) { set_no[set] = nsets; sets[nsets++] = set }
+      stand[i] = fn "() { _ocnus_lib " set_no[set] "; " fn " \"$@\"; }"
+    }
+    print "# cli/lib.index: written by cli/lib-index from cli/lib and cli/ocnus. Do"
+    print "# not edit it: cli/ocnus sources it in place of cli/lib while none of"
+    print "# them, nor cli/lib-index, is newer, and every file of cli/lib otherwise."
+    print "# The files, and each set of them a stand-in loads."
+    line = "_OCNUS_LIB_FILES=("
+    for (k = 0; k < nfiles; k++) line = line (k ? " " : "") fname[k]
+    print line ")"
+    print "_OCNUS_LIB_SETS=("
+    for (k = 0; k < nsets; k++) print "  " q sets[k] q
+    print ")"
+    print "_OCNUS_LIB_DONE=" q " " q
+    print "_ocnus_lib() {"
+    print "  local IFS=" q " " q " _ocnus_lib_n=" q q " _ocnus_lib_v=" q q
+    print "  for _ocnus_lib_n in ${_OCNUS_LIB_SETS[$1]}; do"
+    print "    case $_OCNUS_LIB_DONE in *\" $_ocnus_lib_n \"*) continue ;; esac"
+    print "    _OCNUS_LIB_DONE=\"$_OCNUS_LIB_DONE$_ocnus_lib_n \""
+    print "    for _ocnus_lib_v in ${_OCNUS_LIB_VARS[_ocnus_lib_n]}; do"
+    print "      eval \"_ocnus_lib_k_$_ocnus_lib_v=\\${$_ocnus_lib_v-}\""
+    print "    done"
+    print "    for _ocnus_lib_v in ${_OCNUS_LIB_ARRAYS[_ocnus_lib_n]}; do"
+    print "      eval \"_ocnus_lib_k_$_ocnus_lib_v=(\\${$_ocnus_lib_v[@]+\\\"\\${$_ocnus_lib_v[@]}\\\"})\""
+    print "    done"
+    print "    # shellcheck source=/dev/null"
+    print "    . \"$LIB/${_OCNUS_LIB_FILES[_ocnus_lib_n]}.sh\""
+    print "    for _ocnus_lib_v in ${_OCNUS_LIB_VARS[_ocnus_lib_n]}; do"
+    print "      eval \"$_ocnus_lib_v=\\$_ocnus_lib_k_$_ocnus_lib_v\""
+    print "    done"
+    print "    for _ocnus_lib_v in ${_OCNUS_LIB_ARRAYS[_ocnus_lib_n]}; do"
+    print "      eval \"$_ocnus_lib_v=(\\${_ocnus_lib_k_$_ocnus_lib_v[@]+\\\"\\${_ocnus_lib_k_$_ocnus_lib_v[@]}\\\"})\""
+    print "    done"
+    print "  done"
+    print "}"
+    print "# A stand-in for each function of cli/lib."
+    for (i = 0; i < nfns; i++) print stand[i]
+  }
+' "$_li_work/raw" > "$_li_work/stand"
+
+# For each file, the statements of its text without comments, or of its
+# whole text when those do not set what they should, and the variables of
+# them the loader keeps.
+_li_n=0 _li_vars='' _li_arrays='' _li_kept=''
+for _li_f in "$_li_lib"/*.sh; do
+  _li_t=''
+  for _li_v in 1 0; do
+    if ( check_kept "$_li_f" "$_li_work/$_li_n" "$_li_v" ); then _li_t=$_li_v; break; fi
+  done
+  [ -n "$_li_t" ] ||
+    { printf 'lib-index: cannot tell what %s runs as it loads\n' "$_li_f" >&2; exit 1; }
+  IFS= read -r _li_v < "$_li_work/$_li_n.v$_li_t" || true
+  _li_vars="$_li_vars  '$_li_v'"$'\n'
+  IFS= read -r _li_v < "$_li_work/$_li_n.a$_li_t" || true
+  _li_arrays="$_li_arrays  '$_li_v'"$'\n'
+  _li_kept="$_li_kept $_li_work/$_li_n.h$_li_t"
+  _li_n=$((_li_n + 1))
+done
+
+{
+  cat "$_li_work/stand"
+  printf '%s\n' "# The variables of each file the loader keeps as they were, scalars and" \
+    "# arrays: those the statements below set."
+  printf '_OCNUS_LIB_VARS=(\n%s)\n' "$_li_vars"
+  printf '_OCNUS_LIB_ARRAYS=(\n%s)\n' "$_li_arrays"
+  printf '%s\n' "# What the files of cli/lib run as they load that a function of another" \
+    "# file may need first, after the stand-ins, since forge.sh calls one."
+  # shellcheck disable=SC2086
+  cat $_li_kept
+} > "$_li_work/index"
+
+grep -q '^_ocnus_lib()' "$_li_work/index" ||
+  { printf 'lib-index: could not read %s\n' "$_li_lib" >&2; exit 1; }
+chmod 644 "$_li_work/index"
+mv -f "$_li_work/index" "$_li_index"

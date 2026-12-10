@@ -431,6 +431,18 @@ stack_slice_sql() {
   fi
 }
 
+# SQL for whether the merge of a slice of a space is recorded, 1 or 0: its
+# latest hand-off is done with merged next. The slice is given as SQL, such
+# as a column of the query it goes in. The hand-offs' table is named with its
+# schema, main, so that it reads the same in `task log`, which attaches a
+# cost file beside the store. stack_below_of leaves such a slice out of
+# those a card waits on, and stack_waits_sql out of the text that names them.
+#   stack_merged_slice_sql <space> <the SQL for the slice>
+stack_merged_slice_sql() {
+  printf "coalesce((select h.status = 'done' and h.next = 'merged' from main.handoffs h
+        where h.space = %s and h.card = %s order by h.id desc limit 1), 0)" "$(sql_str "$1")" "$2"
+}
+
 # Whether the store has the stacks table, which only a stacked start makes.
 stack_has_table() {
   have_sqlite && [ -e "$STORE" ] &&
@@ -596,34 +608,9 @@ stack_group() {
   if [ -n "$out" ]; then printf '%s\n' "$out"; else printf '%s\n' "$card"; fi
 }
 
-# Why a card is in a stack of slices, as the attachment of a card that is
-# says at each hand-off, which task pickup --take refuses it with
-# (holder_sync, in linear-holder.sh): the other slices of its stack
-# (stack_group), else the slice below it, else that its pull request is in
-# a stack on GitHub, as its own rows of the stacks table say. It fails,
-# printing nothing, for a card in no stack, and when the store cannot be
-# read.
-#   stack_said <space> <card ID, in upper case>
-stack_said() {
-  local name=$1 card=$2 group rows below others
-  stack_has_table || return 1
-  group=$(stack_group "$name" "$card") || return 1
-  rows=$(stack_rows "$name" "$card") || return 1
-  others=$(printf '%s\n' "$group" | jq -Rsc --arg c "$card" 'split("\n") | map(select(length > 0 and . != $c))') || return 1
-  below=$(awk -F $'\x1f' '$2 != "" { print $2; exit }' <<< "$rows")
-  if [ "$others" != '[]' ]; then
-    printf '%s is in a stack of slices with %s (see: ocnus task stack %s %s).' "$card" "$(stack_ids_said "$others")" "$name" "$card"
-  elif [ -n "$below" ]; then
-    printf '%s is stacked on %s (see: ocnus task stack %s %s).' "$card" "$below" "$name" "$card"
-  elif [ -n "$rows" ]; then
-    printf "%s's pull request is in a stack on GitHub (see: ocnus task stack %s %s)." "$card" "$name" "$card"
-  else
-    return 1
-  fi
-}
-
 # A card's part of the stack it is in, as one line of JSON, for the
-# attachment a handover writes (handover.sh): cards, the IDs of the slices
+# attachment a handover writes (handover.sh), and each hand-off of a slice
+# (holder_sync, in linear-holder.sh): cards, the IDs of the slices
 # given, the stack as stack_group lists it, which the pickup picks up as
 # one; rows, the card's rows of the stacks table, each as {repo, below,
 # base, sha, at, onto, lease, base_slice}, onto and lease null but while a
@@ -754,6 +741,44 @@ stack_import() {
 stack_below_sql() {
   if stack_has_table; then
     printf "(select nullif(max(below), '') from main.stacks where space = %s and card = %s)" "$(sql_str "$1")" "$2"
+  else
+    printf 'null'
+  fi
+}
+
+# SQL for the pull requests a stacked slice's pr step waits for, as the log
+# names them (log_view, in handoff.sh) and gives the card list a Waiting
+# card's waits (cards_sql): the slice each repo of the card sits on
+# (stack_slice_sql), leaving out a repo on its default branch, whose slice is
+# empty, and one whose slice's merge is recorded (stack_merged_slice_sql), as
+# stack_below_of leaves it out. Where every repo left sits on one slice, it
+# is that slice's pull request, as ABC-102's pull request; else each repo's,
+# in the order of the repos' names, as ABC-102's pull request in api and
+# ABC-101's in web, or ABC-102's pull request in api, ABC-102's in docs and
+# ABC-101's in web. A card with no repo left, as once the slices below have
+# merged and its repos moved to the default branch, names the slice below
+# instead (stack_below_sql), as stack_below_of always keeps it, so that a
+# wait that has ended keeps the name it had. It is null when the stacks
+# table names no slice below either, and plain null when the store has no
+# stacks table, as stack_below_sql is.
+#   stack_waits_sql <space> <the SQL for the card>
+stack_waits_sql() {
+  local slice='' merged=''
+  if stack_has_table; then
+    slice=$(stack_slice_sql s.)
+    merged=$(stack_merged_slice_sql "$1" "$slice")
+    printf "coalesce((select case when count(distinct slice) = 1 then max(slice) || '''s pull request'
+          else max(case when n = total then said end) end
+        from (select slice, n, total,
+            group_concat(case when n = 1 then slice || '''s pull request in '
+                when n = total then ' and ' || slice || '''s in '
+                else ', ' || slice || '''s in ' end || repo, '')
+              over (order by n rows between unbounded preceding and current row) as said
+          from (select repo, slice, row_number() over (order by repo) as n, count(*) over () as total
+            from (select s.repo as repo, %s as slice from main.stacks s
+              where s.space = %s and s.card = %s and %s <> '' and %s = 0)))),
+        %s || '''s pull request')" \
+      "$slice" "$(sql_str "$1")" "$2" "$slice" "$merged" "$(stack_below_sql "$1" "$2")"
   else
     printf 'null'
   fi
@@ -1653,10 +1678,9 @@ stack_restack_run() {
       fi
       rebased=1
     fi
-    # The one forced push in ocnus: a stacked slice's own branch, rebased,
-    # with lease.
-    if [ "$rebased" = 1 ] && [ -n "$lease" ] &&
-      ! err=$(git -C "$wt" push -q --force-with-lease="$branch:$lease" origin "$branch" 2>&1); then
+    # A stacked slice's own branch, rebased, pushed with lease.
+    if [ "$rebased" = 1 ] && [ -n "$lease" ] && ! stack_lease_push "$wt" "$branch" "$lease"; then
+      err=$STACK_PUSH_ERR
       git -C "$wt" reset -q --hard "$old" 2>/dev/null || true
       case $err in
         *'stale info'* | *rejected*)
@@ -1752,6 +1776,97 @@ stack_restack_run() {
     [ -n "$STACK_REBUILT" ] || STACK_REBUILT=$under
   fi
   return 0
+}
+
+# The one forced push in ocnus: a stacked slice's own branch $2, rebased in
+# the worktree $1, pushed to origin with lease, against the commit $3 that
+# GitHub had of it, which GitHub refuses when the branch has moved there
+# since. What git said goes in STACK_PUSH_ERR, and it fails as git does.
+# Task restack pushes so (stack_restack_run), and task handover, through
+# stack_push_settled.
+#   stack_lease_push <worktree> <branch> <lease>
+STACK_PUSH_ERR=''
+stack_lease_push() {
+  local wt=$1 branch=$2 lease=$3
+  STACK_PUSH_ERR=$(git -C "$wt" push -q --force-with-lease="$branch:$lease" origin "$branch" 2>&1)
+}
+
+# Whether a rebase of one repo of a card that task restack left to settle
+# (stack_hold), in the worktree $2, is one onto the branch of the slice the
+# repo sits on that is settled, so that pushing it and recording it at the
+# commit it was rebased onto is what task restack would do with it
+# (stack_restack_run): that slice, $3, the slice below or one further down,
+# as its stacks row names it (stack_rows), has not merged here; its base,
+# $4, that slice's branch, is not the default branch; the commit it rebased
+# onto, $5, is a commit of that branch, as this machine last saw it there or
+# here; GitHub
+# had the card's own branch when it began, at the lease $6; and it is
+# settled, the worktree on its branch, holding that commit. Task restack
+# holds other rebases too, which it records otherwise: one onto the default
+# branch, as once the slice below has merged, one onto a commit of the
+# card's own branch, as when it takes a branch GitHub rewrote in a stack,
+# and one being adopted or rebuilt on the default branch. It fails for
+# them, and for one still under way.
+#   stack_settled_below <space> <worktree> <the slice the repo sits on> <base> <onto> <lease>
+stack_settled_below() {
+  local name=$1 wt=$2 slice=$3 base=$4 onto=$5 lease=$6
+  [ -n "$onto" ] && [ -n "$lease" ] && [ -n "$slice" ] && [ "$base" != "$(stack_default "$wt")" ] || return 1
+  ! chain_merged "$name" "$slice" || return 1
+  git -C "$wt" symbolic-ref -q HEAD >/dev/null 2>&1 || return 1
+  git -C "$wt" merge-base --is-ancestor "$onto" HEAD 2>/dev/null || return 1
+  git -C "$wt" merge-base --is-ancestor "$onto" "refs/remotes/origin/$base" 2>/dev/null ||
+    git -C "$wt" merge-base --is-ancestor "$onto" "refs/heads/$base" 2>/dev/null
+}
+
+# Push a rebase of one repo of a stacked slice onto the slice below's
+# branch that task restack left to settle (stack_hold), once it is settled,
+# as task restack pushes it (stack_restack_run), but without bringing it up
+# to date with a newer commit of the slice below: with lease, against the
+# commit GitHub had of the branch when the rebase began, and then recorded
+# at the commit it was rebased onto, which holds it no more (stack_record).
+# Task handover pushes one so before it hands the slice over (handover.sh).
+# It fails, saying why in STACK_WHY, having changed nothing, when the repo
+# holds no such rebase, one onto the slice below's branch whose branch
+# GitHub had, settled (stack_settled_below), and when the push fails, with STACK_HOW moved when GitHub refused
+# it as the branch moved there since; and when the push went through but
+# could not be recorded.
+#   stack_push_settled <space> <card> <repo> <the repo's worktree in the card's task>
+stack_push_settled() {
+  local name=$1 card=$2 repo=$3 wt=$4 sep=$'\x1f' rows='' r='' below='' base='' sha='' at='' onto='' lease=''
+  local slice='' found=0 branch='' err=''
+  STACK_WHY='' STACK_HOW=''
+  rows=$(stack_rows "$name" "$card") || rows=''
+  while IFS=$sep read -r r below base sha at onto lease slice; do
+    [ "$r" = "$repo" ] || continue
+    found=1
+    break
+  done <<< "$rows"
+  if [ "$found" = 0 ] || [ -z "$onto" ]; then
+    STACK_WHY="$card has no rebase of $repo's branch that task restack left to settle, so nothing was pushed."
+    return 1
+  fi
+  if ! stack_settled_below "$name" "$wt" "$slice" "$base" "$onto" "$lease" ||
+      ! branch=$(git -C "$wt" symbolic-ref -q --short HEAD 2>/dev/null); then
+    STACK_WHY="$card's rebase of $repo's branch onto ${onto:0:12}, which task restack left to settle, is not a settled rebase onto the slice below's branch $base whose branch $FORGE_NAME has, so nothing was pushed: settle it, and push it with: ocnus task restack $name $card"
+    return 1
+  fi
+  if ! stack_lease_push "$wt" "$branch" "$lease"; then
+    err=$STACK_PUSH_ERR
+    case $err in
+      *'stale info'* | *rejected*)
+        STACK_HOW=moved
+        STACK_WHY="$FORGE_NAME refused the push of $repo's $branch, since it has moved there since task restack began its rebase, when it was at ${lease:0:12}, so the branch was left as it was, there and here."
+        ;;
+      *)
+        STACK_WHY="could not push $repo's $branch, so it was left as it was: $(printf '%s' "$err" | sed -n '/[^[:space:]]/{p;q;}')"
+        ;;
+    esac
+    return 1
+  fi
+  if ! stack_record "$name" "$card" "$below" "$repo" "$base" "$onto" "$slice"; then
+    STACK_WHY="$repo's $branch is pushed, rebased onto ${onto:0:12}, but that could not be recorded in $STORE."
+    return 1
+  fi
 }
 
 # Take the pull request of one repo of a card off its stack on GitHub, where
@@ -2744,8 +2859,7 @@ stack_below_of() {
   sits="select below as slice, 0 as n from stacks where space = $(sql_str "$1") and card = $(sql_str "$2") and below <> ''
     union select $(stack_slice_sql), 1 from stacks where space = $(sql_str "$1") and card = $(sql_str "$2")
       and $(stack_slice_sql) <> ''"
-  merged="coalesce((select h.status = 'done' and h.next = 'merged' from handoffs h
-        where h.space = $(sql_str "$1") and h.card = s.slice order by h.id desc limit 1), 0)"
+  merged=$(stack_merged_slice_sql "$1" s.slice)
   if [ "$3" = 1 ]; then
     out=$(store "$STORE" "select slice from ($sits) s where n = 0
       and not exists (select 1 from ($sits) s where $merged = 0) limit 1;") || return 1
