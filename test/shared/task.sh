@@ -423,6 +423,26 @@ close_term() {
     "$t" "$labels" "$fgpid" "$argv" "$status" > "$file"
 }
 
+# Write into the file $1 the screen of a Claude Code session that holds at
+# its exit dialog after /exit, since background work still runs there, as
+# `hc read` prints it (stub_core): a turn of the transcript, then the dialog
+# at the bottom, as Claude Code 2.1.330 draws it, with three choices. With
+# two as $2, it has two, as with agent view off, which leaves out Move to
+# background and exit.
+#   exit_dialog_screen <file> [two]
+exit_dialog_screen() {
+  local bg='    2. Move to background and exit' stay='    3. Stay'
+  [ "${2:-}" != two ] || bg='' stay='    2. Stay'
+  {
+    printf '%s\n' '⏺ The question is recorded, and the card waits on the human.' ''
+    printf '%s\n' '▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔' \
+      '  Background work is running' '  The following will stop when you exit:' '' \
+      '  shell · ocnus tests run npm test' '' '  ❯ 1. Exit and stop tasks'
+    [ -z "$bg" ] || printf '%s\n' "$bg"
+    printf '%s\n' "$stay" '' '  Enter to confirm · Esc to cancel' ''
+  } > "$1"
+}
+
 # A real process tree for a terminal of a card's tab, made in the case's
 # folder: the terminal's own shell, which runs the agent, a shell whose
 # background job is a sleep, as the background shell a Claude Code session

@@ -519,6 +519,33 @@ case_task_merges_records_a_merge_with_an_idle_agent() {
   esac
 }
 
+# An idle agent that /exit leaves at Claude Code's exit dialog, since
+# background work still runs in its session, does not hold the task up: a
+# pass records the merge, presses 1, Exit and stop tasks, in the agent's
+# terminal once, after /exit, and finishes the task once the agent's shell
+# is back. Before this change the agent was left running, and the task with
+# it.
+case_task_merges_finishes_past_the_background_work_exit_dialog() {
+  merges_demo api web
+  local exit pressed
+  rm -f "$TMP/hc-ls.json" "$TMP"/hc-get-t1*.json
+  herdr_tabs 1:t5
+  core_terminals abc-1-x:t1; hc_term t1 idle; herdr_tabs abc-1-x:t1
+  close_term t1 idle after-send
+  exit_dialog_screen "$TMP/hc-read-t1.after-send.txt"
+  close_term t1 shell after-keys
+  herdr_as running; app_in_hc_log; : > "$TMP/herdr-calls.log"
+  both_merged
+  merges --once
+  [ "$MERGES_CODE" = 0 ] || fail "exited $MERGES_CODE: $MERGES_OUT"
+  merge_recorded_once 'at the exit dialog'
+  task_finished 'at the exit dialog'
+  exit=$(hc_line_of '^send t1 /exit$') pressed=$(hc_line_of '^keys t1 1$')
+  [ -n "$exit" ] && [ -n "$pressed" ] && [ "$exit" -lt "$pressed" ] ||
+    fail "did not press 1 in t1 after /exit: $(hc_calls)"
+  [ "$(grep -c '^keys ' "$TMP/hc-calls.log")" = 1 ] || fail "did not press a key once: $(hc_calls)"
+}
+
 # An agent that works, waits on a person or hit an error is left to go on;
 # so is a program in the tab that reports no status. Once its turn has ended,
 # the merge is recorded.
