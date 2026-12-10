@@ -77,6 +77,7 @@ No agent is woken, nothing asks you, and no test runs on the machine: the pull r
 GitHub will not merge it until those checks pass on its merge, so when the card was waiting on its merge question, the watch withdraws the question as GitHub takes the update, and asks it again once they pass, as [The wait for the checks](#the-wait-for-the-checks) says.
 It records `checking` in its place, with the question's summary, and in its flags the pull request brought up to date and the commit its checks run on, so that `task log` shows the card waiting on its checks, and the question drops out of `task asks` and Needs you.
 It does so in one statement, only while the merge question is still the card's latest hand-off, so that an answer you gave first stands, and only for the merge question, so that a question about a check that failed stays.
+It leaves the question too where a pull request of the card had no check on its newest commit, as in a repo whose pull requests run no checks, where the agent asked it itself and the forge merges the update at once.
 A card already at `checking` gets no second wait, and the agent is told nothing.
 It does so only while the agent is not at work in the task's tab, the worktree has no changes that are not committed, and its branch is at the commit GitHub has; otherwise it says why in its terminal, and tries again at a later pass.
 A pull request in conflict goes to the agent as above, and GitHub never says a pull request is behind in a repo that does not require branches to be up to date, so one there is left as it is.

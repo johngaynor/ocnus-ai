@@ -1611,7 +1611,7 @@ merges_check() {
   # Each pull request behind its default branch, and each merge GitHub made
   # for one that the worktree has not taken yet.
   if [ "$CHECK_BEHIND" -gt 0 ] || [ -s "$update" ]; then
-    behind_pass "$space" "$dir" "$card" "$pulls" "$behind"
+    behind_pass "$space" "$dir" "$card" "$pulls" "$behind" "$scratch/check" "$scratch/checks"
     merges_saw "$scratch/check" "$behind" "$update" "$scratch/checks"
   fi
   # A card whose pull requests wait on their checks is done with here.

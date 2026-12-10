@@ -173,10 +173,11 @@ behind_clean() {
 # before is taken into the worktree (behind_take), then each pull request
 # the forge saw behind its default branch is brought up to date
 # (behind_update). It needs the task's tabs read (AGENTS_ON), as it reads
-# what the agent is doing.
-#   behind_pass <space> <the space's folder> <card ID, in upper case> <the card's lines of forge_pulls> <the card's lines of the behind file>
+# what the agent is doing. The check's lines and the checks file tell
+# whether the merge question waits on checks (behind_checked).
+#   behind_pass <space> <the space's folder> <card ID, in upper case> <the card's lines of forge_pulls> <the card's lines of the behind file> [<the check's lines> <the checks file>]
 behind_pass() {
-  local space=$1 dir=$2 card=$3 lines=$4 behind=$5 file tdir
+  local space=$1 dir=$2 card=$3 lines=$4 behind=$5 check=${6:-} checks=${7:-} file tdir
   file=$(behind_file "$space" "$card")
   [ -s "$behind" ] || [ -s "$file" ] || return 0
   [ "$AGENTS_ON" = 1 ] || return 0
@@ -184,17 +185,20 @@ behind_pass() {
   task_worktrees "$dir" "$tdir" "$card" || return 0
   BEHIND_AGENT=''
   behind_take "$space" "$card" "$tdir" "$file" || true
-  behind_update "$space" "$card" "$tdir" "$file" "$lines" "$behind"
+  behind_update "$space" "$card" "$tdir" "$file" "$lines" "$behind" "$check" "$checks"
 }
 
 # Have the forge bring each of a card's pull requests that it saw behind its
 # default branch up to date, as the top of this file says, then take its
 # commit into the worktree. TASK_WTS and TASK_BRANCHES are the card's
 # worktrees, in the order of its lines of forge_pulls. A refused line of a
-# pull request that is not behind any more goes first.
-#   behind_update <space> <card ID, in upper case> <the task's folder> <the card's .update file> <the card's lines of forge_pulls> <the card's lines of the behind file>
+# pull request that is not behind any more goes first. Once the forge has
+# taken an update, the merge question the card waits on is withdrawn
+# (behind_recheck), but only while every open pull request of the card had
+# a check on its newest commit (behind_checked).
+#   behind_update <space> <card ID, in upper case> <the task's folder> <the card's .update file> <the card's lines of forge_pulls> <the card's lines of the behind file> [<the check's lines> <the checks file>]
 behind_update() {
-  local space=$1 card=$2 tdir=$3 file=$4 lines=$5 behind=$6 sep=$'\x1f'
+  local space=$1 card=$2 tdir=$3 file=$4 lines=$5 behind=$6 check=${7:-} checks=${8:-} sep=$'\x1f'
   local url kind u rest j wt branch repo default rows links base head tip now kept='' notes='' line list=()
   if [ -f "$file" ]; then
     while read -r kind u rest; do
@@ -275,18 +279,41 @@ behind_update() {
       say "$card in '$space': $PULL_NAME is behind its default branch, but $FORGE_NAME could not be asked to bring it up to date ($FORGE_WHY). Trying again at the next pass."
     fi
   done
-  [ -z "$notes" ] || behind_recheck "$space" "$card" "$notes" || true
+  [ -n "$notes" ] || return 0
+  behind_checked "$check" "$checks" || return 0
+  behind_recheck "$space" "$card" "$notes" || true
+}
+
+# Whether every open pull request of a card had a check on its newest
+# commit, passed, running or failed, as the checks file of forge_pulls says,
+# with at least one open: so that its merge question waits on checks, which
+# run again once it is brought up to date. Where one has none, as in a repo
+# whose pull requests run no checks, the question is the one the agent asks
+# itself once the watch has woken it for that (merges_bare_wake), and the
+# forge merges the update at once, with no check to wait for, so it is not
+# withdrawn: withdrawn, the watch would wake the agent to ask it again.
+#   behind_checked <the check's lines> <the checks file>
+behind_checked() {
+  local check=$1 checks=$2 state url u s sum n=0
+  [ -f "$check" ] && [ -f "$checks" ] || return 1
+  while read -r state url; do
+    [ "$state" = open ] && [ -n "$url" ] || continue
+    sum=''
+    while read -r u s _; do [ "$u" != "$url" ] || sum=$s; done < "$checks"
+    case $sum in passed | running | failed) n=$((n + 1)) ;; *) return 1 ;; esac
+  done < "$check"
+  [ "$n" -gt 0 ]
 }
 
 # Withdraw the merge question once the forge has taken an update of the
 # card's pull requests: the forge runs their checks again on its new commit,
 # and will not merge them until those pass, so the human is not to be asked
 # meanwhile. When the card's latest row is the merge question, pr
-# needs-human with the options MERGES_ASK_OPTIONS, as ocnus's watch asks it
-# (merges_ask, in merges.sh), or the agent after a pull request on which no
-# check runs, it records pr checking, with the question's summary as its
-# own, since merges_ask puts that summary on the question it asks again once
-# every check has passed, and the note given, which pull requests were
+# needs-human with the options MERGES_ASK_OPTIONS, on pull requests that
+# each have a check (behind_checked, which behind_update asks first), it
+# records pr checking, with the question's summary as its own, since
+# merges_ask, in merges.sh, puts that summary on the question it asks again
+# once every check has passed, and the note given, which pull requests were
 # brought up to date and the commit their checks run on, as its flags. It
 # does so in one statement, and only while that question is still the
 # card's latest row, so that an answer recorded first wins. Another question

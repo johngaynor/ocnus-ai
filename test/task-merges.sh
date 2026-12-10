@@ -1811,10 +1811,11 @@ abc1_asks_merge() {
 }
 # One pass of the watch with ABC-1's pull request on api, on the forge $1,
 # as the forge says of it $2: behind its default branch, its checks passed
-# on the head it had; running, its checks running on the commit $3, as while
+# on the head it had; bare, behind it on GitHub with no check on that head;
+# running, its checks running on the commit $3, as while
 # they run again on an update; or passed, every check passed on $3, ready to
 # merge.
-#   recheck_pass <github|gitlab> <behind|running|passed> [<head commit>]
+#   recheck_pass <github|gitlab> <behind|bare|running|passed> [<head commit>]
 recheck_pass() {
   local forge=$1 how=$2 head=${3:-}
   if [ "$forge" = gitlab ]; then
@@ -1829,7 +1830,9 @@ recheck_pass() {
   else
     gh_reset
     case $how in
-      behind) gh_answers api "$(behind_answer feat/abc-1-x "$API_PR" BEHIND)" ;;
+      behind) gh_answers api "$(pr_with_checks "$(behind_answer feat/abc-1-x "$API_PR" BEHIND)" - \
+        "$(check_run lint COMPLETED SUCCESS 300 11 api)")" ;;
+      bare) gh_answers api "$(pr_merge_state "$(pr_on feat/abc-1-x "$(pr_answer OPEN "$API_PR" 600 '' none)")" BEHIND)" ;;
       running) gh_answers api "$(pr_with_checks "$(pr_merge_state "$(pr_on feat/abc-1-x \
         "$(pr_answer OPEN "$API_PR" 600 '' PENDING)")" BLOCKED)" "$head" "$(check_run 'shard 1' IN_PROGRESS - 300 11 api)")" ;;
       passed) gh_answers api "$(pr_with_checks "$(pr_merge_state "$(pr_on feat/abc-1-x \
@@ -1901,16 +1904,31 @@ EOF
   done
 }
 
-# A card already waiting on its checks, pr checking, whose pull request is
-# brought up to date gets no second wait: the pass records nothing.
-case_task_merges_adds_no_wait_to_a_card_at_its_checks() {
+# A pass that brings a pull request up to date records nothing for a card
+# whose question does not wait on checks: one already waiting on its checks,
+# pr checking, gets no second wait, and one whose pull request had no check
+# on its newest commit, as in a repo whose pull requests run no checks,
+# keeps the merge question its agent asked, which the forge would take at
+# once, with no check to wait for. Withdrawn, the watch would wake the agent
+# to ask it again once no check had run on the update for 3 minutes.
+case_task_merges_adds_no_wait_but_to_a_question_on_checks() {
   behind_demo
-  abc1_checking
-  local before
-  before=$(abc1_rows)
-  recheck_pass github behind
-  holds_main api feat/abc-1-x || fail "the branch was not brought up to date: $MERGES_OUT"
-  nothing_recorded 'a card at pr checking, brought up to date' "$before"
+  local how asked
+  asked=$(store_q "select max(id) from handoffs where card = 'ABC-1'")
+  for how in bare checking; do
+    main_moves api "$how"
+    store_q "delete from handoffs where card = 'ABC-1' and id > $asked;" >/dev/null
+    if [ "$how" = checking ]; then
+      abc1_checking
+      recheck_pass github behind
+    else
+      abc1_asks_merge "$API_PR" GitHub
+      recheck_pass github bare
+    fi
+    holds_main api feat/abc-1-x || fail "$how: the branch was not brought up to date: $MERGES_OUT"
+    [ "$(abc1_rows | tail -n 1)" = "$([ "$how" = checking ] && echo 'pr checking ' || echo 'pr needs-human ')" ] ||
+      fail "$how: recorded a wait: $(abc1_rows) $MERGES_OUT"
+  done
 }
 
 # --- tasks: ocnus's watch on a GitLab of your own -----------------------------
