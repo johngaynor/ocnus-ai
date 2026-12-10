@@ -13,8 +13,8 @@
 # ABC-100 in demo, which has no flags. Times are in UTC.
 flags_spaces() {
   export TZ=UTC
-  "$E" space new demo >/dev/null || fail "could not make the space demo"
-  "$E" space new web >/dev/null || fail "could not make the space web"
+  space_made demo
+  space_made web
   "$E" task handoff demo ABC-100 >/dev/null <<< 'step: define
 status: done
 next: plan
@@ -179,7 +179,7 @@ case_flags_with_nothing_new_says_so_and_gives_through() {
 # A machine with no hand-offs has nothing to sweep: `task flags` says so,
 # with through 0, and `task swept` records that.
 case_flags_with_no_store_has_nothing_to_sweep() {
-  "$E" space new demo >/dev/null || fail "could not make the space demo"
+  space_made demo
   flags_run flags demo --json
   flags_hold '.flags == [] and .through == 0 and .since == null' "with no store, it does not give nothing through 0"
   flags_run flags demo
