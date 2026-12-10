@@ -11,8 +11,10 @@
 # names every problem in every repo of the task in one go. What would be
 # lost:
 #   - changes that are not committed: staged, unstaged or untracked;
-#   - commits on the branch that are not in the remote's default branch, even
-#     pushed ones, such as a fix pushed after the pull request merged;
+#   - commits on the branch that are neither in the remote's default branch
+#     nor in the head of the branch's pull request as it merged, which the
+#     forge is asked about (finish_landed), even pushed ones, such as a fix
+#     pushed after the pull request merged;
 #   - ignored files that the repo's setup does not make again (setup_makes,
 #     in recipes.sh), which `git worktree remove` deletes without a word,
 #     other than what gpui-shell writes into a mod's folder (gpui_shells);
@@ -128,8 +130,12 @@ worktree_record() {
 }
 
 # What check_worktree found: the problems, as lines under the worktree's name,
-# and the repo, branch and commit to remove once there are none.
-FOUND='' WT_REPO='' WT_BRANCH='' WT_HEAD=''
+# those it found before it looked at the branch's commits in WT_BEFORE and
+# the rest in FOUND, and the repo, branch and commit to remove once there are
+# none. WT_BASE is the default branch, as origin/<branch>, when the
+# worktree's HEAD is not in it, so that finish_landed asks the forge about
+# the branch's pull request, and empty otherwise.
+FOUND='' WT_BEFORE='' WT_REPO='' WT_BRANCH='' WT_HEAD='' WT_BASE=''
 add_problem() { FOUND=$FOUND$*$'\n'; }
 add_list() { FOUND=$FOUND$(listed)$'\n'; }
 
@@ -138,7 +144,7 @@ add_list() { FOUND=$FOUND$(listed)$'\n'; }
 #   $1 the worktree   $2 the task's name   $3 a folder for the checks' files
 check_worktree() {
   local wt=$1 task=$2 scratch=$3 record out base why
-  FOUND='' WT_REPO='' WT_BRANCH='' WT_HEAD=''
+  FOUND='' WT_BEFORE='' WT_REPO='' WT_BRANCH='' WT_HEAD='' WT_BASE=''
   # git names the worktree's repo. A .git file that leads nowhere names none.
   if ! WT_REPO=$(worktree_repo "$wt"); then
     WT_REPO=''
@@ -164,8 +170,11 @@ check_worktree() {
   fi
 
   # Every commit up to the worktree's HEAD has to be in the remote's default
-  # branch: ancestry, since pull requests here merge with a merge commit. A
-  # branch merged by squash or rebase is refused, which loses nothing. A fetch
+  # branch, by ancestry, as once its pull request merged with a merge
+  # commit. When some are not, as once it merged by squash or rebase, the
+  # forge is asked about the branch's pull request, for every worktree of the
+  # task at once, once each has been checked (finish_landed), and only the
+  # commits that are not in its head as it merged either are named. A fetch
   # that fails leaves what is local, which can only refuse more.
   if has_origin "$WT_REPO" && ! git -C "$WT_REPO" fetch -q origin 2>/dev/null; then
     say "  warning: could not fetch ${wt##*/}; checking it against what is local"
@@ -174,10 +183,9 @@ check_worktree() {
   if [ -z "$base" ] || [ "$base" = "$WT_BRANCH" ] || ! resolves "$WT_REPO" "$base"; then
     add_problem "  it has no default branch to check the branch's commits against"
   elif ! git -C "$WT_REPO" merge-base --is-ancestor "$WT_HEAD" "$base" 2>/dev/null; then
-    out=$(git -C "$WT_REPO" log --oneline "$base..$WT_HEAD" 2>&1) || true
-    add_problem "  commits that are not in $base:"
-    add_list <<< "$out"
+    WT_BASE=$base
   fi
+  WT_BEFORE=$FOUND FOUND=''
 
   # Changed, staged and untracked files, each one by name.
   if ! out=$(git -C "$wt" status --porcelain --untracked-files=all 2>&1); then
@@ -582,6 +590,73 @@ end_task_terminals() {
   done
 }
 
+# What finish_landed found: for each of task_finish's worktrees, at the same
+# place, the lines that name the commits removing it would lose, or nothing.
+LANDED_FOUND=()
+
+# The commits of each of task_finish's worktrees whose HEAD is not in its
+# default branch, its bases (check_worktree's WT_BASE), that removing it
+# would lose. The forge is asked about the newest pull request of each of
+# their branches, in one call (forge_pulls). For each that has merged, its
+# head as it merged is fetched from origin, from the ref where the forge
+# keeps it (forge_head_ref), and only the commits that are in neither the
+# default branch nor that head are named: so a branch merged by squash or
+# rebase, on the forge's own page or by ocnus, loses nothing, but a commit
+# pushed to it after its pull request merged, or never pushed, is still
+# named. When the pull request has not merged, or the forge cannot be asked,
+# as with its tool not installed, or the head cannot be fetched, every
+# commit that is not in the default branch is named, with why when it is
+# not that the pull request has not merged. It reads task_finish's lists,
+# wts, repos, branches, heads and bases, and sets LANDED_FOUND.
+#   finish_landed <a folder for the forge's answers>
+finish_landed() {
+  local scratch=$1 sep=$'\x1f' n=${#wts[@]} i key state rest why='' note url ref merged out states=() rests=()
+  LANDED_FOUND=()
+  : > "$scratch/branches"
+  for ((i = 0; i < n; i++)); do
+    LANDED_FOUND+=('') states+=('') rests+=('')
+    [ -n "${bases[i]}" ] && [ -n "${branches[i]}" ] || continue
+    printf '%s\n' "$i$sep${wts[i]}$sep${branches[i]}" >> "$scratch/branches"
+  done
+  if [ -s "$scratch/branches" ]; then
+    if ! forge_cli; then
+      why="$FORGE_CLI is not installed, so $FORGE_NAME could not be asked whether its $FORGE_PULL merged"
+    else
+      forge_pulls "$scratch" < "$scratch/branches" > "$scratch/pulls" 2>/dev/null || true
+      while read -r key state rest; do
+        case $key in '' | *[!0123456789]*) continue ;; esac
+        [ "$key" -lt "$n" ] || continue
+        states[key]=$state rests[key]=$rest
+      done < "$scratch/pulls"
+    fi
+  fi
+  for ((i = 0; i < n; i++)); do
+    [ -n "${bases[i]}" ] || continue
+    note=$why merged='' url=''
+    case ${states[i]} in
+      merged)
+        url=${rests[i]}
+        if ! ref=$(forge_head_ref "$url") ||
+          ! git -C "${wts[i]}" fetch -q origin "$ref" </dev/null 2>/dev/null ||
+          ! merged=$(git -C "${wts[i]}" rev-parse -q --verify 'FETCH_HEAD^{commit}' 2>/dev/null); then
+          merged=''
+          note="the head of $url, which $FORGE_NAME says has merged, could not be fetched from origin"
+        fi
+        ;;
+      failed) note="$FORGE_NAME could not be asked whether its $FORGE_PULL merged: ${rests[i]#*: }" ;;
+    esac
+    if [ -n "$merged" ]; then
+      out=$(git -C "${repos[i]}" log --oneline "${heads[i]}" --not "${bases[i]}" "$merged" 2>&1) || true
+      [ -n "$out" ] || continue
+      LANDED_FOUND[i]="  commits that are in neither ${bases[i]} nor the head of $url as it merged:"$'\n'
+    else
+      out=$(git -C "${repos[i]}" log --oneline "${bases[i]}..${heads[i]}" 2>&1) || true
+      LANDED_FOUND[i]="  commits that are not in ${bases[i]}${note:+ ($note)}:"$'\n'
+    fi
+    LANDED_FOUND[i]=${LANDED_FOUND[i]}$(listed <<< "$out")$'\n'
+  done
+}
+
 task_finish() {
   local name=${1:-} card=${2:-} dir tdir task
   dir=$(space_dir "$name")
@@ -605,15 +680,21 @@ task_finish() {
   done
 
   # Check everything before removing anything.
-  local scratch wt problems='' repos=() branches=() heads=()
+  local scratch wt problems='' repos=() branches=() heads=() bases=() befores=() afters=() i=0 found
   scratch=$(mktemp -d) || die "could not make a folder for the checks. Nothing was changed."
   trap "rm -rf $(sh_quote "$scratch")" EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM
   for wt in ${wts[@]+"${wts[@]}"}; do
     check_worktree "$wt" "$task" "$scratch"
-    [ -z "$FOUND" ] || problems=$problems"${wt##*/}, in ${wt#"$dir"/}:"$'\n'$FOUND
-    repos+=("$WT_REPO"); branches+=("$WT_BRANCH"); heads+=("$WT_HEAD")
+    repos+=("$WT_REPO"); branches+=("$WT_BRANCH"); heads+=("$WT_HEAD"); bases+=("$WT_BASE")
+    befores+=("$WT_BEFORE"); afters+=("$FOUND")
+  done
+  finish_landed "$scratch"
+  for wt in ${wts[@]+"${wts[@]}"}; do
+    found=${befores[i]}${LANDED_FOUND[i]}${afters[i]}
+    i=$((i + 1))
+    [ -z "$found" ] || problems=$problems"${wt##*/}, in ${wt#"$dir"/}:"$'\n'$found
   done
   if [ "${#others[@]}" -gt 0 ]; then
     problems=$problems"the task folder, ${tdir#"$dir"/}, outside its worktrees:"$'\n'
@@ -629,7 +710,8 @@ task_finish() {
   # The command may be running in a worktree it is about to remove.
   cd "$dir"
   say "Finishing task '$task' in $tdir"
-  local i=0 repo branch head base=''
+  local repo branch head base=''
+  i=0
   for wt in ${wts[@]+"${wts[@]}"}; do
     repo=${repos[$i]} branch=${branches[$i]} head=${heads[$i]}
     i=$((i + 1))

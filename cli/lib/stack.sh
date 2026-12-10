@@ -2580,7 +2580,7 @@ stack_link_below() {
 # card's task is finished (merge_finish, in merges.sh): GitHub's own rebase of
 # the stack may have rewritten its branch after the worktree last took it,
 # and `task finish` removes only a worktree whose commits are all in the
-# default branch. The head is fetched from GitHub's ref for the pull request
+# default branch or in that head (finish_landed, in finish.sh). The head is fetched from GitHub's ref for the pull request
 # (forge_head_ref), or else from its branch. A worktree is moved to it only
 # when it has no changes, and holds no commit of its own that GitHub's head
 # lacks, as git cherry tells by what each commit changes: so nothing is lost.

@@ -39,13 +39,16 @@ ocnus task finish <space> <card>
   | It stops for | It names |
   |---|---|
   | Changes that are not committed: staged, unstaged or untracked | each file, as `git status` shows it |
-  | Commits on the branch that are not in the remote's default branch, pushed or not, such as a fix pushed to the branch after its pull request merged | each commit |
+  | Commits on the branch that are neither in the remote's default branch nor in the head of its pull request as it merged, pushed or not, such as a fix pushed to the branch after its pull request merged | each commit |
   | Git-ignored files that the repo's setup does not make again (see [What a repo provides](../../herdr/guide/what-a-repo-provides.md)), such as `.env` or notes in an ignored `docs/` | each file |
   | Anything in the task folder outside its worktrees | each one |
   | A worktree that is locked, or not on the task's branch | the worktree |
 
-- **Merged means in the default branch's history**, where a merge commit puts a pull request's commits.
-  A pull request merged by squash or rebase leaves them out, so its task is refused, which loses nothing.
+- **Merged means in the default branch's history, or in the head of the branch's merged pull request, as the forge says.**
+  A merge commit puts a pull request's commits in the default branch's history, and a squash or a rebase leaves them out.
+  So when a worktree's commits are not all there, it asks the forge, in one call for every repo of the task, about the newest pull request of each such branch, and for each that has merged it fetches its head, as it merged, from the ref where the forge keeps it: `refs/pull/<number>/head` on GitHub, and `refs/merge-requests/<iid>/head` on GitLab.
+  It names only the commits that are in neither, so a task whose pull requests merged by squash or rebase, by ocnus or on the forge's own page, is finished as one merged with a merge commit is, and a commit pushed after the merge, or never pushed, is still named.
+  When the pull request has not merged, the forge cannot be asked, as with its command line tool not installed, or that head cannot be fetched, it names every commit that is not in the default branch, with why when it is not that the pull request has not merged.
 - **It fetches each repo first.**
   A repo that cannot be fetched is checked against what is local, with a warning, which can only make it refuse.
 - **Ignored files the repo's setup makes again**, such as `node_modules`, are removed with the worktree without a word.
