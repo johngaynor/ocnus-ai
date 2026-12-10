@@ -1896,6 +1896,149 @@ case_stack_leaves_a_change_below_to_a_working_agent() {
   [ "$(on_origin "$API" "$B2")" = "$(head_of "$W2")" ] || fail "task restack did not push the branch with lease: $out"
 }
 
+# What GitHub answers about api's PR2, open on B2 into the branch $3, B1
+# when left out, with the checks $1 on its head commit $2, beside PR1, open
+# on B1, when the branch is B1, or merged when it is main:
+#   running  shard 1 still runs
+#   passed   shard 1 passed
+#   failed   shard 1 failed
+#   pr2_checks <running|passed|failed> <head commit> [<base>]
+pr2_checks() {
+  local state=PENDING check below
+  case $1 in
+    running) check=$(check_run 'shard 1' IN_PROGRESS - 300 11 api) ;;
+    passed) state=SUCCESS check=$(check_run 'shard 1' COMPLETED SUCCESS 300 11 api) ;;
+    *) state=FAILURE check=$(check_run 'shard 1' COMPLETED FAILURE 300 11 api) ;;
+  esac
+  below=$(pr_of "$B1" "$PR1" OPEN)
+  [ "${3:-$B1}" = "$B1" ] || below=$(pr_of "$B1" "$PR1" MERGED)
+  gh_now "$below" "$(pr_on "$B2" "$(pr_base "${3:-$B1}" "$(pr_with_checks "$(pr_answer OPEN "$PR2" 600 '' "$state")" "$2" "$check")")")"
+}
+# ABC-102's latest hand-off, as its step and its status.
+latest_102() { store_q "select step || ' ' || status from handoffs where card = 'ABC-102' order by id desc limit 1"; }
+
+# A slice whose pr step waits on its checks, on the branch of a slice below
+# whose pull request is still open, is the stack pass's, as any slice there
+# is, yet the watch asks the human to merge it once every check on its pull
+# request has passed, and not while one runs, as for a card on its default
+# branch, and a check that failed wakes its agent. A change pushed below,
+# which the pass's follow brings into the slice at the end of the pass, holds
+# the question until a pass sees the checks of the slice's new head. Before
+# LAB-553's fix the stack pass's return left it waiting for ever.
+case_stack_asks_for_the_merge_of_a_slice_once_its_checks_pass() {
+  two_waiting_demo
+  hand ABC-102 'step: pr' 'status: checking' 'summary: Opened the pull request into the slice below.'
+  local head how
+  head=$(on_origin "$API" "$B2")
+  for how in running failed; do
+    pr2_checks "$how" "$head"
+    rm -f "$TMP/hc-calls.log"
+    ANSWERS=()
+    above_answer ABC-102
+    linear_next "${ANSWERS[@]}"
+    merges_pass
+    [ "$(latest_102)" = 'pr checking' ] || fail "asked for the merge while a check $how: $(latest_102) $MERGES_OUT"
+  done
+  case $(sends) in *"has a check that failed on its commit"*) ;;
+    *) fail "did not wake the agent for the check that failed: $(sends) $MERGES_OUT" ;; esac
+  # A change pushed below, not yet in the slice: the pass moves the slice,
+  # and asks nothing on its old head's checks.
+  commit_on_origin "$API" "$B1" fix.txt 'from a suggestion on GitHub'
+  pr2_checks passed "$head"
+  rm -f "$TMP/hc-calls.log"
+  ANSWERS=()
+  above_answer ABC-102
+  linear_next "${ANSWERS[@]}"
+  merges_pass
+  [ "$(latest_102)" = 'pr checking' ] || fail "asked for the merge on the checks of the head a change below replaced: $(latest_102) $MERGES_OUT"
+  head=$(on_origin "$API" "$B2")
+  git -C "$W2" merge-base --is-ancestor "$(on_origin "$API" "$B1")" "$head" || fail "the pass did not bring the change below in: $MERGES_OUT"
+  pr2_checks passed "$head"
+  ANSWERS=()
+  above_answer ABC-102
+  linear_next "${ANSWERS[@]}"
+  merges_pass
+  [ "$(latest_102)" = 'pr needs-human' ] || fail "did not ask for the merge of the slice once its checks passed: $(latest_102) $MERGES_OUT"
+  [ "$(store_q "select question from handoffs where card = 'ABC-102' and status = 'needs-human' order by id desc limit 1")" = \
+    "Merge $PR2. ocnus's watch sees the merge on GitHub and records it; tell me here if you want a change instead." ] ||
+    fail "the question is not sdlc-pr's: $(store_q "select question from handoffs where card = 'ABC-102' order by id desc limit 1")"
+  [ -z "$(sends)" ] || fail "woke the agent to ask for the merge: $(sends)"
+  [ -z "$(retargets)" ] || fail "moved a pull request: $(retargets)"
+}
+
+# A slice waiting on its checks at the top of a stack of three, every check
+# on its pull request passed, is not asked about in a pass whose follow
+# carries a change pushed to the bottom slice's branch up the stack, though
+# its own base had not moved when its turn came: the question is held till
+# the follow is done, and dropped once its branch has moved. It is asked once
+# every check on its new head has passed. Nor is it asked in a pass whose
+# follow moves the slice below onto a change that conflicts with its work,
+# which leaves it on its old head and wakes its agent.
+case_stack_asks_for_the_merge_of_a_slice_only_once_the_follow_leaves_it() {
+  three_slices_demo
+  local head passed
+  passed=$(check_run 'shard 1' COMPLETED SUCCESS 300 11 api)
+  git -C "$W3" push -q -u origin "$B3"
+  reviewed ABC-103
+  hand ABC-103 'step: pr' 'status: checking' 'summary: Opened the pull request into the slice below.'
+  agents_are idle idle
+  head=$(on_origin "$API" "$B3")
+  gh_now "$(pr_of "$B1" "$PR1" OPEN)" "$(pr_of "$B2" "$PR2" OPEN "$B1")" \
+    "$(pr_on "$B3" "$(pr_base "$B2" "$(pr_with_checks "$(pr_answer OPEN "$PR3" 600 '' SUCCESS)" "$head" "$passed")")")"
+  commit_in "$W1" fix.txt
+  git -C "$W1" push -q origin "$B1"
+  merges_pass
+  [ "$(on_origin "$API" "$B3")" != "$head" ] || fail "the follow did not carry the change below up to ABC-103: $MERGES_OUT"
+  [ "$(store_q "select step || ' ' || status from handoffs where card = 'ABC-103' order by id desc limit 1")" = 'pr checking' ] ||
+    fail "asked for the merge on the checks of the head the follow replaced: $MERGES_OUT"
+  case $MERGES_OUT in *"ABC-103 in 'demo': a branch of its pull requests, or one it sits on, moved in this pass"*) ;;
+    *) fail "did not say why it held the question: $MERGES_OUT" ;; esac
+  [ ! -e "$HOME/.config/ocnus/merges/demo/ABC-103.held" ] || fail "left the held question behind"
+  head=$(on_origin "$API" "$B3")
+  gh_now "$(pr_of "$B1" "$PR1" OPEN)" "$(pr_of "$B2" "$PR2" OPEN "$B1")" \
+    "$(pr_on "$B3" "$(pr_base "$B2" "$(pr_with_checks "$(pr_answer OPEN "$PR3" 600 '' SUCCESS)" "$head" "$passed")")")"
+  merges_pass
+  [ "$(store_q "select step || ' ' || status from handoffs where card = 'ABC-103' order by id desc limit 1")" = 'pr needs-human' ] ||
+    fail "did not ask for the merge once the checks on the new head passed: $MERGES_OUT"
+  # Waiting on its checks again, every one passed, a change pushed below that
+  # conflicts with its work: the follow moves ABC-102 but not ABC-103, and
+  # wakes its agent, and the human is not asked on ABC-103's old head.
+  hand ABC-103 'step: pr' 'status: answered' 'answer: a change you want made'
+  hand ABC-103 'step: pr' 'status: checking' 'summary: Pushed the change.'
+  agents_are idle idle
+  commit_on_origin "$API" "$B1" three.txt 'not what the slice above wrote'
+  rm -f "$TMP/hc-calls.log"
+  merges_pass
+  [ "$(on_origin "$API" "$B3")" = "$head" ] || fail "moved ABC-103's branch over a conflict: $MERGES_OUT"
+  case $(sends) in *"conflicts with ABC-103's work"*) ;;
+    *) fail "did not wake ABC-103's agent for the change below that conflicts: $(sends) $MERGES_OUT" ;; esac
+  [ "$(store_q "select step || ' ' || status from handoffs where card = 'ABC-103' order by id desc limit 1")" = 'pr checking' ] ||
+    fail "asked for the merge on the head whose base the same pass moved: $MERGES_OUT"
+}
+
+# A slice waiting on its checks that the stack pass moves into the default
+# branch, once the slice below has merged, rebased and pushed, is not asked
+# about in that pass, on the checks of the head it replaced, but in a later
+# one, once every check on its new head has passed.
+case_stack_asks_for_the_merge_of_a_moved_slice_on_its_new_head() {
+  below_merges_demo
+  hand ABC-102 'step: pr' 'status: checking' 'summary: Opened the pull request into the slice below.'
+  agent_is idle
+  gh_now "$(pr_of "$B1" "$PR1" MERGED)" "$(pr_on "$B2" "$(pr_base "$B1" "$(pr_with_checks "$(pr_answer OPEN "$PR2" 600 '' SUCCESS)" \
+    "$(on_origin "$API" "$B2")" "$(check_run 'shard 1' COMPLETED SUCCESS 300 11 api)")")")"
+  ANSWERS=()
+  above_answer ABC-102
+  merge_answers ABC-101
+  linear_next "${ANSWERS[@]}"
+  merges_pass
+  [ "$(retargets)" = "pr edit $PR2 --base main" ] || fail "did not move the pull request above into main: $MERGES_OUT"
+  [ "$(latest_102)" = 'pr checking' ] || fail "asked for the merge on the checks of the head the move replaced: $(latest_102) $MERGES_OUT"
+  pr2_checks passed "$(on_origin "$API" "$B2")" main
+  linear_next
+  merges_pass
+  [ "$(latest_102)" = 'pr needs-human' ] || fail "did not ask for the merge once the checks on the new head passed: $(latest_102) $MERGES_OUT"
+}
+
 # A change below that conflicts with a slice's work leaves the worktree as
 # it was, with no rebase under way, and its branch on GitHub too, and wakes
 # its agent once, telling it why and to bring it up to date with `task
@@ -3135,6 +3278,57 @@ case_stack_stacks_a_repo_once_the_slice_below_changes_it() {
   merges_pass
   [ "$(head_of "$WEB2") $(on_origin "$WEB" "$B2")" = "$head" ] || fail "the pass after it moved web again: $MERGES_OUT"
   [ "$(retargets | grep -c '')" = 1 ] || fail "the pass after it moved web's pull request again: $(retargets)"
+}
+
+# A slice waiting on its checks, with a repo on its default branch that the
+# slice below then comes to change, is not asked about in the pass whose
+# follow stacks that repo on the slice below's branch, on the checks of the
+# head the follow replaces, but once every check on its new head has passed.
+# First, while its work leaves web unchanged, with no branch or pull request
+# there, it is asked once every check on its pull request in api has passed:
+# a repo with no pull request holds nothing back.
+case_stack_asks_for_the_merge_of_a_slice_once_a_repo_the_slice_below_changed_is_stacked() {
+  web_demo
+  local api web passed fix
+  passed=$(check_run 'shard 1' COMPLETED SUCCESS 300 11 api)
+  commit_in "$W2" two.txt
+  git -C "$W2" push -q -u origin "$B2"
+  reviewed ABC-102
+  hand ABC-102 'step: pr' 'status: checking' 'summary: Opened the pull request in api.'
+  agent_is idle
+  api=$(pr_on "$B2" "$(pr_base "$B1" "$(pr_with_checks "$(pr_answer OPEN "$PR2" 600 '' SUCCESS)" "$(on_origin "$API" "$B2")" "$passed")")")
+  gh_now "$(pr_of "$B1" "$PR1" OPEN)" "$api"
+  ANSWERS=()
+  above_answer ABC-102
+  linear_next "${ANSWERS[@]}"
+  merges_pass
+  [ "$(latest_102)" = 'pr needs-human' ] ||
+    fail "did not ask for the merge of a slice whose work left web unchanged: $(latest_102) $MERGES_OUT"
+  # A change in web, asked for in the tab, and its pull request there.
+  hand ABC-102 'step: pr' 'status: answered' 'answer: a change you want made'
+  commit_in "$WEB2" two-web.txt
+  git -C "$WEB2" push -q -u origin "$B2"
+  hand ABC-102 'step: pr' 'status: checking' 'summary: Opened the pull requests.'
+  gh_web "$(pr_on "$B2" "$(pr_with_checks "$(pr_answer OPEN "$PRW" 600 '' SUCCESS)" "$(on_origin "$WEB" "$B2")" "$passed")")"
+  commit_in "$WEB1" one-web.txt
+  git -C "$WEB1" push -q -u origin "$B1"
+  fix=$(head_of "$WEB1")
+  ANSWERS=()
+  above_answer ABC-102
+  linear_next "${ANSWERS[@]}"
+  merges_pass
+  [ "$(retargets)" = "pr edit $PRW --base $B1" ] || fail "did not stack web on ABC-101's branch: $(retargets) $MERGES_OUT"
+  git -C "$WEB2" merge-base --is-ancestor "$fix" HEAD || fail "ABC-102's web does not hold ABC-101's change"
+  [ "$(latest_102)" = 'pr checking' ] ||
+    fail "asked for the merge on the checks of web's head the follow replaced: $(latest_102) $MERGES_OUT"
+  web=$(on_origin "$WEB" "$B2")
+  gh_web "$(pr_on "$B2" "$(pr_base "$B1" "$(pr_with_checks "$(pr_answer OPEN "$PRW" 600 '' SUCCESS)" "$web" "$passed")")")"
+  ANSWERS=()
+  above_answer ABC-102
+  linear_next "${ANSWERS[@]}"
+  merges_pass
+  [ "$(latest_102)" = 'pr needs-human' ] ||
+    fail "did not ask for the merge once the checks on web's new head passed: $(latest_102) $MERGES_OUT"
 }
 
 # The same, through `task restack`, as the build step, the review step and

@@ -1376,6 +1376,65 @@ case_log_times_a_wait_for_the_pull_request_below() {
   j_is '.steps[-2].label' 'pr waits for the pull request below'
 }
 
+# The pr step's wait for the checks of its pull requests, pr checking, is no
+# wait on the human either. While it waits, the row is pr waits for its
+# checks, the card stands waiting on its checks, how long it has waited is
+# its waiting_below, never its waiting, and its pr step is open. In the list
+# it is Waiting, waiting on its checks, marked as working at pr, whatever
+# its tab, and while ocnus's watch saw its checks running, too; a check that
+# failed with no agent running marks it stuck. The row after the wait, the
+# merge question ocnus's watch records once every check has passed, is timed
+# as that wait, waited 30m 00s for its checks, its kind checks, and the
+# Trace gives it no room. Before this change the pr step asked for the
+# merge at once, and the log knew no such wait.
+case_log_shows_a_wait_for_the_checks() {
+  pr_waits
+  pr_tab closed
+  q "update handoffs set status = 'checking', summary = 'Opened them.' where card = 'ABC-122' and step = 'pr';"
+  latest_ago 125
+  out=$("$E" task log demo ABC-122) || fail "task log exited non-zero: $out"
+  log_has '^[0-9TZ:-]+  pr +checking +[0-9]'
+  log_has "^    waiting on its checks for 2m 0[5-9]s$"
+  case $out in *'waiting on the human'*) fail "the wait is said to be on the human: $out" ;; esac
+  out=$("$E" task log demo ABC-122 --json) || fail "task log --json exited non-zero: $out"
+  j_is .state 'waiting on its checks'
+  [[ $(j .waiting_below) =~ ^"waiting on its checks for 2m 0"[5-9]s$ ]] || fail "the card's waiting_below is '$(j .waiting_below)'"
+  j_is .waiting null
+  j_is '.steps[-1] | [.label, .kind] | join(" / ")' 'pr waits for its checks / step'
+  out=$("$E" task events demo ABC-122 --json) || fail "task events --json exited non-zero: $out"
+  j_is '.steps[-1] | [.step, .open] | join(" ")' 'pr true'
+  local tab
+  merges_alive 10
+  merges_file demo ABC-122 10 open
+  for tab in closed idle; do
+    pr_tab "$tab"
+    pr_marked "tab $tab" working Waiting
+    out=$("$E" task log demo --json) || fail "task log --json exited non-zero: $out"
+    j_is "$CARD | .waits" 'its checks'
+    j_is "$CARD | .waiting" null
+  done
+  merges_file demo ABC-122 10 "checking $API7"
+  pr_marked 'checks running' working Waiting
+  rm -rf "$HOME/.config/ocnus/merges"
+  pr_marked 'no watch running' stuck Stuck
+  merges_alive 10
+  pr_tab closed
+  merges_file demo ABC-122 10 "failing $API7"
+  pr_marked 'a check failed, no agent running' stuck Stuck
+  rm -rf "$HOME/.config/ocnus/merges"
+  q "update handoffs set at = '2026-01-01T11:26:30Z' where card = 'ABC-122' and status = 'checking';
+    insert into handoffs (at, space, card, step, status, summary, question, options)
+      values ('2026-01-01T11:56:30Z', 'demo', 'ABC-122', 'pr', 'needs-human', 'Opened them.', 'Merge it?', '$MERGE');"
+  out=$("$E" task log demo ABC-122) || fail "task log exited non-zero: $out"
+  log_has "^2026-01-01T11:56:30Z  pr +needs-human +waited 30m 00s for its checks$"
+  out=$("$E" task log demo ABC-122 --json) || fail "task log --json exited non-zero: $out"
+  j_is '.steps[-1] | [.kind, .took, .seconds] | join(" / ")' 'checks / waited 30m 00s for its checks / 1800'
+  j_is '.steps[-2].label' 'pr waits for its checks'
+  j_is .state 'waiting on the human'
+  [ "$(j '[.trace.steps[] | select(.step == "pr") | .passes[].stretches[] | select(.seconds == 1800)] | length')" = 0 ] ||
+    fail "the Trace gave the wait for the checks room: $(j .trace)"
+}
+
 # A stacked slice's repos can sit on different slices below, a repo on the
 # nearest slice down that changed it, so its wait names the slice each repo
 # waits on, as ABC-122's api on ABC-102 and its web on ABC-101 do: the row

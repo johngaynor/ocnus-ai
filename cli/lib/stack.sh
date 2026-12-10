@@ -1100,6 +1100,10 @@ STACK_SAID=() STACK_WHY='' STACK_HOW='' STACK_REPO='' STACK_TIP='' STACK_WAIT=()
 # So it is for the bottom slice of a stack on GitHub that it brings up to
 # date with the default branch, or would.
 STACK_TOOK=0
+# Whether the last stack_move took the card only to link its open pull
+# requests with the ones below them, the slice below and every slice it sits
+# on still unmerged, having moved, pushed and woken nothing: 1 when it did.
+STACK_LINKED=0
 
 # Bring a stacked card's branches up to date by a rebase onto the newest
 # commit of each one's base, as the header says, one repo at a time. Every
@@ -2227,6 +2231,26 @@ stack_starts() {
   done <<< "$pending"
 }
 
+# Whether nothing of a stacked card is to be brought up to date onto a change
+# below, as the stack pass's follow would at the end of this pass
+# (stack_moves), each base fetched now: no repo's base has a commit its
+# branch does not hold, and no repo is to be stacked on a slice below that
+# has come to change it, or on a nearer slice. The watch asks the human to
+# merge such a card's pull requests only then (merges_checking), so that it
+# never asks on the checks of a head the follow replaces. It fails for a card
+# with a rebase left to settle, or a repo whose worktree is gone.
+#   stack_current <space> <the space's folder> <card>
+stack_current() {
+  local name=$1 dir=$2 card=$3 sep=$'\x1f' rows tdir repo onto
+  rows=$(stack_rows "$name" "$card") || return 1
+  tdir=$(task_folder "$dir" "$card" 2>/dev/null) || return 1
+  while IFS=$sep read -r repo _ _ _ _ onto _ _; do
+    [ -n "$repo" ] || continue
+    [ -z "$onto" ] && [ -e "$tdir/$repo/.git" ] || return 1
+  done <<< "$rows"
+  ! stack_moves "$name" "$dir" "$card" "$tdir" "$rows"
+}
+
 # The stack pass's move of a card that waits on its merge, in merges_check:
 # once the merge of a slice a repo of the card sits on is recorded, the slice
 # below or one further down, each repo of the card still on that slice's
@@ -2259,7 +2283,7 @@ stack_starts() {
 stack_move() {
   local name=$1 dir=$2 card=$3 lines=$4 rows tdir sep=$'\x1f' repo below base sha at stacked=0 low under=
   local j=0 key state rest file rc=0 said url msg tries links bottom=0 behind=0 wt default tip why r slice gone=''
-  STACK_TOOK=0
+  STACK_TOOK=0 STACK_LINKED=0
   settings_load 2>/dev/null && [ "$SET_STACK" = true ] || return 0
   rows=$(stack_rows "$name" "$card") || return 0
   [ -n "$rows" ] || return 0
@@ -2288,7 +2312,7 @@ stack_move() {
     j=$((j + 1))
   done < "$lines"
   if [ "$stacked" = 1 ] && [ -z "$gone" ]; then
-    STACK_TOOK=1
+    STACK_TOOK=1 STACK_LINKED=1
     stack_link "$name" "$dir" "$card" "$tdir" "$rows" "$file"
     rm -f "$file"
     return 0
@@ -2615,6 +2639,60 @@ stack_finish() {
   done <<< "$links"
 }
 
+# Whether a stacked card's branches are to be brought up to date onto a
+# change below, as the stack pass's follow does (stack_follow), fetching each
+# base: a repo whose base has a commit its branch does not hold. Only the
+# base is fetched, so that what this machine last saw of the slice's own
+# branch on GitHub is still the lease its push is made with. A repo on its
+# default branch that a slice below has come to change, to be stacked on the
+# nearest such slice's branch (stack_adopt), counts as one whose base moved,
+# but while the card is being rebuilt, and so does one on the branch of a
+# slice further down than the slice below, once a nearer slice has come to
+# change it (stack_adopt, given the slice it sits on), whether or not its
+# pull request is in a stack on GitHub, which it is taken off then
+# (stack_restack). A repo with a rebase left to settle is not counted. It
+# succeeds when one is to move, with STACK_MOVES_UNDER the slice whose
+# branch moved, the first such, as the pass says it, and leaves in
+# STACK_MOVES_BELOW the slice below the card, either way.
+#   stack_moves <space> <the space's folder> <card> <the task's folder> <the card's lines of stack_rows>
+STACK_MOVES_UNDER='' STACK_MOVES_BELOW=''
+stack_moves() {
+  local space=$1 dir=$2 card=$3 tdir=$4 rows=$5 sep=$'\x1f' repo below base sha at onto held slice wt
+  local tipref tip found moved=0 under='' building=0 cbelow=''
+  ! stack_rebuilds "$space" "$card" "$tdir" "$rows" || building=1
+  while IFS=$sep read -r repo below base sha at onto held slice; do
+    [ -n "$repo" ] || continue
+    [ -z "$below" ] || cbelow=$below
+    wt=$tdir/$repo
+    [ -e "$wt/.git" ] && [ -z "$onto" ] || continue
+    if [ "$base" = "$(stack_default "$wt")" ]; then
+      [ "$building" = 0 ] && [ -z "$(stack_linked "$space" "$card" "$repo" 2>/dev/null)" ] &&
+        slice=$(stack_adopt "$space" "$dir" "$below" "$repo" "$wt" "$sha" "$card") || continue
+      [ "$moved" = 1 ] || under=${slice%% *}
+      moved=1
+      continue
+    fi
+    slice=${slice:-$below}
+    if [ "$building" = 0 ] && [ "$slice" != "$below" ] && ! chain_merged "$space" "$slice" &&
+      found=$(stack_adopt "$space" "$dir" "$below" "$repo" "$wt" "$sha" "$card" "$slice"); then
+      [ "$moved" = 1 ] || under=${found%% *}
+      moved=1
+      continue
+    fi
+    ! has_origin "$wt" || git -C "$wt" fetch -q origin "$base" </dev/null 2>/dev/null || true
+    tipref=refs/remotes/origin/$base
+    resolves "$wt" "$tipref" || tipref=refs/heads/$base
+    tip=$(git -C "$wt" rev-parse -q --verify "$tipref^{commit}" 2>/dev/null) || continue
+    ! git -C "$wt" merge-base --is-ancestor "$tip" HEAD 2>/dev/null || continue
+    [ "$(git -C "$wt" rev-parse HEAD 2>/dev/null)" = "$sha" ] ||
+      ! git -C "$wt" merge-base --is-ancestor HEAD "$tip" 2>/dev/null || continue
+    [ "$moved" = 1 ] || under=$slice
+    moved=1
+  done <<< "$rows"
+  STACK_MOVES_UNDER=$under STACK_MOVES_BELOW=$cbelow
+  [ "$moved" = 1 ]
+}
+
 # The stack pass's follow, at the end of each pass: each card whose stack is
 # open (stack_cards), each slice it sits on first, whose base has a commit
 # that its branch does not hold, a change pushed below it: in a repo, the
@@ -2672,48 +2750,13 @@ stack_follow() {
     rows=$(stack_rows "$space" "$card") || continue
     tries=$(stack_tries "$space" "$card")
     stack_settled "$tries" "$tdir"
-    # Whether a repo's base has a commit its branch does not hold. Only the
-    # base is fetched, so that what this machine last saw of the slice's own
-    # branch on GitHub is still the lease its push is made with. A repo on its
-    # default branch that a slice below has come to change, to be stacked on
-    # the nearest such slice's branch (stack_adopt), counts as one whose base
-    # moved, but while the card is being rebuilt, and so does one on the
-    # branch of a slice further down than the slice below, once a nearer
-    # slice has come to change it (stack_adopt, given the slice it sits on),
-    # whether or not its pull request is in a stack on GitHub, which it is
-    # taken off then (stack_restack). under is the slice whose branch moved,
-    # as the pass says it.
-    moved=0 under='' building=0 cbelow=''
-    ! stack_rebuilds "$space" "$card" "$tdir" "$rows" || building=1
-    while IFS=$sep read -r repo below base sha at onto held slice; do
-      [ -n "$repo" ] || continue
-      [ -z "$below" ] || cbelow=$below
-      wt=$tdir/$repo
-      [ -e "$wt/.git" ] && [ -z "$onto" ] || continue
-      if [ "$base" = "$(stack_default "$wt")" ]; then
-        [ "$building" = 0 ] && [ -z "$(stack_linked "$space" "$card" "$repo" 2>/dev/null)" ] &&
-          slice=$(stack_adopt "$space" "$dir" "$below" "$repo" "$wt" "$sha" "$card") || continue
-        [ "$moved" = 1 ] || under=${slice%% *}
-        moved=1
-        continue
-      fi
-      slice=${slice:-$below}
-      if [ "$building" = 0 ] && [ "$slice" != "$below" ] && ! chain_merged "$space" "$slice" &&
-        found=$(stack_adopt "$space" "$dir" "$below" "$repo" "$wt" "$sha" "$card" "$slice"); then
-        [ "$moved" = 1 ] || under=${found%% *}
-        moved=1
-        continue
-      fi
-      ! has_origin "$wt" || git -C "$wt" fetch -q origin "$base" </dev/null 2>/dev/null || true
-      tipref=refs/remotes/origin/$base
-      resolves "$wt" "$tipref" || tipref=refs/heads/$base
-      tip=$(git -C "$wt" rev-parse -q --verify "$tipref^{commit}" 2>/dev/null) || continue
-      ! git -C "$wt" merge-base --is-ancestor "$tip" HEAD 2>/dev/null || continue
-      [ "$(git -C "$wt" rev-parse HEAD 2>/dev/null)" = "$sha" ] ||
-        ! git -C "$wt" merge-base --is-ancestor HEAD "$tip" 2>/dev/null || continue
-      [ "$moved" = 1 ] || under=$slice
-      moved=1
-    done <<< "$rows"
+    # Whether a repo's base has a commit its branch does not hold, and the
+    # slice whose branch moved (stack_moves).
+    moved=0 under='' cbelow=''
+    if stack_moves "$space" "$dir" "$card" "$tdir" "$rows"; then
+      moved=1 under=$STACK_MOVES_UNDER
+    fi
+    cbelow=$STACK_MOVES_BELOW
     [ "$moved" = 1 ] || continue
     low=$(printf '%s' "$card" | tr '[:upper:]' '[:lower:]')
     card_seen "$card" "$low" build

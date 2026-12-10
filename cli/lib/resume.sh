@@ -171,7 +171,7 @@ resume_pick() {
 # Whether a card is parked: it waits on the human with no agent running, and
 # can be resumed. Its latest hand-off is a needs-human question of its
 # agent's, or the pr step's wait for the pull request below, pr waiting,
-# and not ocnus's watch's question about a card it could not start
+# or for the checks of its pull requests, pr checking, and not ocnus's watch's question about a card it could not start
 # (chain.sh), which has no agent. Herdr's tabs of the space were read
 # (agents_read), and card_seen, run last for the card, found its tab closed,
 # or holding only its own shell, as once its agent has exited there. And the
@@ -203,7 +203,7 @@ card_parked() {
   fi
   case $last in
     'start needs-human') RESUME_WHY="$card waits on the question of ocnus's watch, which no agent takes, so there is no agent to resume." ;;
-    *' needs-human' | 'pr waiting') ;;
+    *' needs-human' | 'pr waiting' | 'pr checking') ;;
     *) RESUME_WHY="$card waits on no question of its agent's, so it is not parked." ;;
   esac
   [ -z "$RESUME_WHY" ] || return 1

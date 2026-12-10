@@ -23,7 +23,13 @@ Once every one is open, it moves the card in Linear to In Review, the team's las
 When the card's team maps this move, prs-open, the card goes to the status the map names instead, or stays where it is at `leave` (see [Setting up a machine: team moves](../setting-up/team-moves.md)).
 When the card cannot be moved, it says so, and why, and goes on.
 
-Then it asks you to merge them, as `needs-human` with their links, and waits, running no watch of its own.
+Then it waits for the checks on them, as `checking`, with a summary alone, which asks you nothing, and runs no watch of its own.
+ocnus's watch asks you to merge them only once every check on each of them has passed, on its newest commit, so you are never asked to merge work whose check may yet fail.
+It records the question itself, `needs-human` with their links and the agent's summary, while the agent is not at work in the tab, and your answer resumes the agent, as any answer does.
+While a check still runs, you are not asked.
+The pr step waits for the checks the same way after each push it makes: after a change you asked for, after a stacked slice is brought up to date with no conflict, and after the fix for a check that failed, so the merge is asked for again only once the checks on the new commit have passed.
+In a repo whose pull requests run no checks, the whole suite never runs on the work, since the pr step runs only the test areas the card's files map to.
+Once no check has run on a pull request's newest commit for 3 minutes, while every check on the others has passed, ocnus's watch wakes the agent, which adds a line under **No whole run:** to its description, saying that the whole suite was not run on its work and naming the areas that did run, then asks you to merge itself.
 Merge each one on GitHub yourself, or have `ocnus task answer <space> <card> <question> merge` merge them (see [Tasks: `task answer`](task-answer.md)); you don't have to tell the agent.
 ocnus's watch on the merges (see [Tasks: ocnus's watch on the merges](merge-watch.md)) asks GitHub every minute, however long the pull requests have been open, whatever the agent is doing, so a merge is seen within a minute or so.
 Once every one has merged, it records the merge, as your answer, so `task log` shows how long the pull requests waited on you, then `done` with `merged` next, which ends the card, and finishes the task: `task log` shows the card as merged, and recording it moves the card to Done in Linear, as your approval moved it to Todo, `task start` moved it to In Progress and opening the pull requests moved it to In Review.
@@ -51,7 +57,7 @@ It asks you, as `needs-human` naming the pull request and the files in conflict,
 
 To have something changed instead of merging, say what in the tab, or with `task answer` in your own words.
 The agent makes the change on the task's branch, with its test, runs the test areas the files it changed map to, then commits and pushes it, never forced, so the pull request shows it, and adds it to the pull request's description.
-Then it asks you again, and `task log` shows another `pr` `needs-human` after your answer.
+Then it waits for the checks on the change, and once they have passed ocnus's watch asks you again, so `task log` shows `pr` `checking`, then another `pr` `needs-human`, after your answer.
 A change that would alter what you approved on the card, such as a Done when item or a new dependency, it asks you about before it makes it.
 It takes changes only from what you say in the tab, not from GitHub review comments or CI.
 
@@ -61,7 +67,8 @@ When a check fails on the newest commit of one of the card's pull requests, once
 The agent records what the watch saw as your answer, `check failed on GitHub, seen by ocnus's watch, <url> at <commit>`, takes any merge the watch had GitHub make with [`task take`](task-take.md), and reads the failed job with [`ocnus pr checks`](pr-commands.md#pr-checks).
 It runs the failed cases' test areas on the task's branch, and on the default branch in a throwaway worktree, never in the task's worktree.
 When the card's change caused the failure, as when the case fails on the task's branch and not on the default branch, or the job's log points at what the card changed, it fixes it in the same pull request and commits the fix, then hands off `done` with `review` next, so that the review step checks the fix before anything is pushed.
-Back from the review step, it pushes, never forced, adds a line under **Fixed after a failed check:** to the pull request's description, and asks you to merge again.
+Back from the review step, it pushes, never forced, adds a line under **Fixed after a failed check:** to the pull request's description, and waits for the checks again, so that you are asked to merge only once the checks on the fix have passed.
 When the change does not explain the failure, as for a flaky case, or one that fails the same way on the default branch, it changes and pushes nothing for it, and asks you, as `needs-human`, naming the case, the job it failed in and why the change does not explain it, with the options to wait for the check to pass or to stop.
 A flaky case found this way is fixed on a card of its own, never in this card's pull request.
 When it cannot tell, it asks you the same way, saying why.
+When you say to wait for the check to pass, it waits for the checks again, as `checking`, and ocnus's watch asks you to merge once every check has passed, as after you have run the failed one again.

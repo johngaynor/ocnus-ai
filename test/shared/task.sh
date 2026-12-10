@@ -589,7 +589,10 @@ merges() {
 }
 # Fail unless ABC-1's merge is recorded, once, as the agent records it: the
 # log shows the card as merged, with how long the pull requests waited on the
-# human, and Linear was asked to move it to Done. $1 says what the case is.
+# human, and Linear was asked to move it to Done. $1 says what the case is,
+# and $2 what the wait was for, as the log says it after the time, as " for
+# its checks", when it was not the merge question.
+#   merge_recorded_once <what the case is> [<what the wait was for>]
 merge_recorded_once() {
   local out
   [ "$(abc1_rows | grep -c '^pr done merged$')" = 1 ] ||
@@ -597,7 +600,7 @@ merge_recorded_once() {
   out=$("$E" task log demo 2>&1)
   grep -Eq '^ABC-1 +merged +for ' <<<"$out" || fail "$1: the log does not show ABC-1 as merged: $out"
   out=$("$E" task log demo ABC-1 2>&1)
-  grep -Eq '  pr +answered +waited 10m [0-9]{2}s$' <<<"$out" ||
+  grep -Eq "  pr +answered +waited 10m [0-9]{2}s${2:-}\$" <<<"$out" ||
     fail "$1: the card's log does not show how long the pull requests waited on the human: $out"
   grep -Eq '  pr +done, then merged( |$)' <<<"$out" || fail "$1: the card's log has no merge: $out"
   case $(changes_sent) in
@@ -642,6 +645,21 @@ wake_pass() {
   api_is "$1"
   merges --once
   [ "$MERGES_CODE" = 0 ] || fail "with api $1, exited $MERGES_CODE: $MERGES_OUT"
+}
+# The summary of ABC-1's pr step's wait for the checks (abc1_checking).
+ABC1_CHECKING='Opened acme/api#7 and acme/web#8, and moved ABC-1 to In Review.'
+# ABC-1's pr step waits for the checks of its pull requests, as pr checking
+# with the summary ABC1_CHECKING, in place of the question merges_demo
+# recorded, ten minutes ago. It is put straight into the store, so nothing
+# has woken a watch.
+abc1_checking() {
+  store_q "update handoffs set status = 'checking', summary = '$ABC1_CHECKING', question = null, options = null
+    where card = 'ABC-1' and step = 'pr' and status = 'needs-human';" >/dev/null
+}
+# Put ABC-1's rows back to its wait for the checks (abc1_checking).
+checking_back() {
+  store_q "delete from handoffs where card = 'ABC-1' and id > (select max(id) from handoffs
+    where card = 'ABC-1' and step = 'pr' and status = 'checking');" >/dev/null
 }
 # Record a block for ABC-1, given a line each.
 abc1_block() { printf '%s\n' "$@" | "$E" task handoff demo ABC-1 >/dev/null || fail "could not record: $*"; }

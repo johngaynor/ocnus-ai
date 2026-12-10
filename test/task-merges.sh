@@ -21,27 +21,35 @@ both_merged() {
 # closed, the agent has exited, leaving its shell in the tab, or its turn has
 # ended. With the Herdr app closed or open, a pass of ocnus's watch
 # records the merge, as the human's answer and then the merge, and moves the
-# card to Done. Before `task merges` there was nothing to record it, and the
-# card stayed waiting on the human.
+# card to Done, whether the pr step waits on its merge question or on the
+# checks of its pull requests, pr checking, as when the human merged them
+# before the watch asked. The answer is timed as the wait it ends. Before
+# `task merges` there was nothing to record it, and the card stayed waiting
+# on the human, and before LAB-553 only pr needs-human was watched.
 case_task_merges_records_a_merge_no_agent_watches() {
   merges_demo api web
-  local agent herdr
-  for agent in closed exited idle; do
-    rm -f "$TMP/hc-ls.json" "$TMP"/hc-get-t1.json
-    herdr_tabs 1:t5
-    case $agent in
-      exited) core_terminals abc-1-x:t1; hc_term t1 none '' shell; herdr_tabs abc-1-x:t1 ;;
-      idle) core_terminals abc-1-x:t1; hc_term t1 idle; herdr_tabs abc-1-x:t1 ;;
-    esac
-    for herdr in stopped running; do
-      merges_reset
-      herdr_as "$herdr"
-      both_merged
-      merges --once
-      [ "$MERGES_CODE" = 0 ] || fail "agent $agent, Herdr $herdr: exited $MERGES_CODE: $MERGES_OUT"
-      merge_recorded_once "agent $agent, Herdr $herdr"
-      grep -qx 'pr answered  pr done merged ' <<<"$(abc1_rows | tail -n 2 | tr '\n' ' ')" ||
-        fail "agent $agent, Herdr $herdr: did not record the answer, then the merge: $(abc1_rows)"
+  local wait waited agent herdr
+  for wait in needs-human checking; do
+    waited=''
+    [ "$wait" = needs-human ] || waited=' for its checks'
+    for agent in closed exited idle; do
+      rm -f "$TMP/hc-ls.json" "$TMP"/hc-get-t1.json
+      herdr_tabs 1:t5
+      case $agent in
+        exited) core_terminals abc-1-x:t1; hc_term t1 none '' shell; herdr_tabs abc-1-x:t1 ;;
+        idle) core_terminals abc-1-x:t1; hc_term t1 idle; herdr_tabs abc-1-x:t1 ;;
+      esac
+      for herdr in stopped running; do
+        merges_reset
+        if [ "$wait" = checking ]; then abc1_checking; checking_back; fi
+        herdr_as "$herdr"
+        both_merged
+        merges --once
+        [ "$MERGES_CODE" = 0 ] || fail "pr $wait, agent $agent, Herdr $herdr: exited $MERGES_CODE: $MERGES_OUT"
+        merge_recorded_once "pr $wait, agent $agent, Herdr $herdr" "$waited"
+        grep -qx "pr $wait  pr answered  pr done merged " <<<"$(abc1_rows | tail -n 3 | tr '\n' ' ')" ||
+          fail "pr $wait, agent $agent, Herdr $herdr: did not record the answer, then the merge: $(abc1_rows)"
+      done
     done
   done
   # What it recorded, as the agent would: the answer, then the merge with
@@ -384,13 +392,18 @@ case_task_merges_checks_every_minute_until_no_card_waits() {
   merge_recorded_once 'merged at the second check'
 }
 
+PR_CHECKS='step: pr
+status: checking
+summary: Opened acme/api#7 into main.'
+
 # Recording the agent's question with the pull requests' links wakes the
-# watch, and nothing else it records does. herdr-core not running, it starts
-# nothing, and the hand-off is recorded all the same.
+# watch, and so does its wait for their checks, pr checking, and nothing
+# else it records does. herdr-core not running, it starts nothing, and the
+# hand-off is recorded all the same.
 case_task_handoff_wakes_the_merges_watch() {
   watch_demo api
+  local out block wake
   hc_forget
-  local out block
   for block in 'step: build
 status: needs-human
 question: Build on top of it?
@@ -401,19 +414,23 @@ summary: Merged.'; do
     out=$(printf '%s\n' "$block" | "$E" task handoff demo ABC-9 2>&1) || fail "task handoff exited non-zero: $out"
   done
   [ -z "$(merges_runs)" ] || fail "woke the watch with no card waiting on its merge: $(merges_runs)"
-  out=$(printf '%s\n' "$PR_WAITS" | "$E" task handoff demo ABC-1 2>&1) || fail "task handoff exited non-zero: $out"
-  [ "$out" = "$PR_WAITS" ] || fail "did not print the block back as it is: $out"
-  [ "$(hc_run_opts)" = "$(merges_run_want | jq -c '.[:index("--")]')" ] || fail "did not start the watch as it should: $(hc_run_opts)"
-  [ "$(hc_run_argv)" = "$(merges_run_want | jq -c '.[(index("--") + 1):]')" ] ||
-    fail "the watch does not run task merges: $(hc_run_argv)"
-  [ "$(merges_runs | grep -c '')" = 1 ] || fail "did not start the watch once: $(merges_runs)"
-  hc_forget
-  : > "$TMP/core-stopped"
-  out=$(printf '%s\n' "$PR_WAITS" | "$E" task handoff demo ABC-1 2>&1) || fail "with herdr-core stopped, task handoff exited non-zero: $out"
-  [ -z "$(merges_runs)" ] || fail "woke the watch with herdr-core stopped: $(merges_runs)"
-  ! grep -q '^server start' <<<"$(hc_calls)" || fail "started herdr-core: $(hc_calls)"
-  [ "$(store_q "select count(*) from handoffs where card = 'ABC-1' and status = 'needs-human'")" = 2 ] ||
-    fail "did not record both hand-offs: $(abc1_rows)"
+  for wake in "$PR_WAITS" "$PR_CHECKS"; do
+    hc_forget
+    rm -f "$TMP/core-stopped"
+    out=$(printf '%s\n' "$wake" | "$E" task handoff demo ABC-1 2>&1) || fail "task handoff exited non-zero: $out"
+    [ "$out" = "$wake" ] || fail "did not print the block back as it is: $out"
+    [ "$(hc_run_opts)" = "$(merges_run_want | jq -c '.[:index("--")]')" ] || fail "did not start the watch as it should: $(hc_run_opts)"
+    [ "$(hc_run_argv)" = "$(merges_run_want | jq -c '.[(index("--") + 1):]')" ] ||
+      fail "the watch does not run task merges: $(hc_run_argv)"
+    [ "$(merges_runs | grep -c '')" = 1 ] || fail "did not start the watch once for $wake: $(merges_runs)"
+    hc_forget
+    : > "$TMP/core-stopped"
+    out=$(printf '%s\n' "$wake" | "$E" task handoff demo ABC-1 2>&1) || fail "with herdr-core stopped, task handoff exited non-zero: $out"
+    [ -z "$(merges_runs)" ] || fail "woke the watch with herdr-core stopped: $(merges_runs)"
+    ! grep -q '^server start' <<<"$(hc_calls)" || fail "started herdr-core: $(hc_calls)"
+  done
+  [ "$(store_q "select count(*) from handoffs where card = 'ABC-1' and status in ('needs-human', 'checking')")" = 4 ] ||
+    fail "did not record every hand-off: $(abc1_rows)"
 }
 
 # `task merges --wake`, which the launchd agent runs every minute, wakes the

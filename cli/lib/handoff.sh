@@ -96,8 +96,10 @@ EOF
 status is done (needs next and summary, may have flags), needs-human (needs
 question and options, may have summary), waiting (needs summary: the pr step
 of a stacked slice waits for the pull request of the slice below to open,
-and ocnus's watch resumes it then), answered (needs answer: what the human
-replied to a needs-human hand-off) or failed (needs reason). step and next
+and ocnus's watch resumes it then), checking (needs summary: the pr step
+waits for the checks of its pull requests, and ocnus's watch asks the human
+to merge once every check has passed), answered (needs answer: what the
+human replied to a needs-human hand-off) or failed (needs reason). step and next
 are one of: $HANDOFF_STEPS.
 start and merged are only ever next: \`ocnus task start\` records start,
 and merged is where a card ends. No step names next: research, and only a
@@ -331,15 +333,15 @@ task_handoff() {
     die "'merged' is where a card ends, so it can only come next. The steps that hand on to it are pr and, for a card closed before it was built, define, plan, breakdown and research."
   [ "$step" != start ] ||
     die "'start' is recorded by \`ocnus task start\`, so it can only come next. The steps that hand on to it are breakdown and, for a quick card, quick."
-  [ -n "$status" ] || die "the block has no 'status:' line. Use done, needs-human, waiting, answered or failed."
+  [ -n "$status" ] || die "the block has no 'status:' line. Use done, needs-human, waiting, checking, answered or failed."
   local need allow
   case $status in
     done) need='next summary' allow='flags' ;;
     needs-human) need='question options' allow='summary' ;;
-    waiting) need='summary' allow='' ;;
+    waiting | checking) need='summary' allow='' ;;
     answered) need='answer' allow='' ;;
     failed) need='reason' allow='' ;;
-    *) die "'$status' is not a status. Use done, needs-human, waiting, answered or failed." ;;
+    *) die "'$status' is not a status. Use done, needs-human, waiting, checking, answered or failed." ;;
   esac
   for key in $need; do
     [ -n "${!key}" ] || die "a hand-off with status $status needs a '$key:' line."
@@ -355,6 +357,11 @@ task_handoff() {
   # ocnus's watch resumes it once that one opens (stack_waits, in stack.sh).
   [ "$status" != waiting ] || [ "$step" = pr ] ||
     die "waiting is for the pr step alone, which waits for the pull request of the slice below to open: write 'step: pr', or another status for the $step step. Nothing was recorded."
+  # Nor is a wait for the checks: only the pr step records one, once its pull
+  # requests are open and pushed, and ocnus's watch asks the human to merge
+  # them once every check on them has passed (merges_ask, in merges.sh).
+  [ "$status" != checking ] || [ "$step" = pr ] ||
+    die "checking is for the pr step alone, which waits for the checks of its pull requests: write 'step: pr', or another status for the $step step. Nothing was recorded."
   # A card is researched only when `task new` starts it so, before its run
   # starts, so no step hands a card on to research.
   [ "$next" != research ] ||
@@ -604,7 +611,8 @@ task_handoff() {
   # (handoff_park): its session is put away once the turn that asked ends,
   # with the card's task left as it is, and an answer brings it back. So
   # does the pr step's wait for the pull request below, which ocnus's watch
-  # brings back once that one opens.
+  # brings back once that one opens, and its wait for the checks, whose
+  # merge question ocnus's watch records, and an answer to it brings back.
   if [ "$status" = done ] && [ "$next" = start ] && { [ "$step" = breakdown ] || [ "$step" = quick ]; }; then
     if [ "$step" = breakdown ]; then
       holder_approve "$card" >&2
@@ -634,7 +642,7 @@ task_handoff() {
     ask_kind "$step" "$options"
     [ "$ASK_KIND" != approval ] || ! moves_mapped "$card" written-up || handoff_move "$card" written-up "$id"
     handoff_park "$name" "$card" "$id"
-  elif [ "$status" = waiting ]; then
+  elif [ "$status" = waiting ] || [ "$status" = checking ]; then
     handoff_park "$name" "$card" "$id"
   fi
   # The pull requests wait on the human now, so ocnus's watch on the
@@ -642,8 +650,9 @@ task_handoff() {
   # or in conflict. With stacking on, a review step that hands on to pr has
   # it run too, to start the slice above on this one (stack.sh). A wait for
   # the pull request below has it run, to resume the card once that one
-  # opens (stack_waits).
-  if [ "$step $status" = 'pr needs-human' ] || [ "$status" = waiting ]; then
+  # opens (stack_waits). A wait for the checks has it run, to ask the human
+  # to merge once every check has passed (merges_ask).
+  if [ "$step $status" = 'pr needs-human' ] || [ "$status" = waiting ] || [ "$status" = checking ]; then
     merges_wake
   elif [ "$step $status $next" = 'review done pr' ] && settings_load 2>/dev/null && [ "$SET_STACK" = true ]; then
     merges_wake
@@ -849,6 +858,14 @@ sql_took() {
 # alone, as the mods that draw the view read it. The row after it, once
 # ocnus's watch has resumed the card, is timed as that wait, its kind below,
 # never wait, and the Trace gives it no room (trace.sh).
+# The pr step's wait for the checks of its pull requests, pr checking
+# (task_handoff), is no wait on the human either: it reads as pr waits for
+# its checks, the card stands waiting on its checks, and how long it has
+# waited is its waiting_below, as for the pull request below. The row after
+# it, the merge question ocnus's watch records once every check has passed
+# (merges_ask, in merges.sh), or the agent's answer to what the watch woke
+# it for, is timed as that wait, waited 4m 10s for its checks, its kind
+# checks, and the Trace gives it no room either.
 # A store made before the approved line, the closed line, the risk line or
 # the findings line has no column for it until a hand-off is recorded in it,
 # and the log never adds one,
@@ -874,9 +891,10 @@ log_view() {
       select *,
         case when step in ('new', 'merged', 'handover') or (step = 'start' and status <> 'answered') or prev_at is null then null
           else max(cast(strftime('%%s', at) - strftime('%%s', prev_at) as integer), 0) end as seconds,
-        case when after is null and status in ('needs-human', 'waiting')
+        case when after is null and status in ('needs-human', 'waiting', 'checking')
           then max(cast(strftime('%%s', 'now') - strftime('%%s', at) as integer), 0) end as open_seconds,
-        case when status = 'waiting' or before = 'waiting'
+        case when status = 'checking' or before = 'checking' then 'its checks'
+          when status = 'waiting' or before = 'waiting'
           then coalesce(%s, 'the pull request below') end as pull
       from base),
     labeled as (
@@ -884,6 +902,7 @@ log_view() {
         case when step = 'new' or (step = 'start' and status = 'done') then 'start'
           when status = 'answered' and before = 'needs-human' then 'wait'
           when before = 'waiting' then 'below'
+          when before = 'checking' then 'checks'
           else 'step' end as kind,
         case when step = 'merged' then 'its last slice merged'
           when step = 'handover' then 'handed over'
@@ -897,23 +916,23 @@ log_view() {
           when status = 'needs-human' then step || ' asked a question'
           when status = 'answered' then 'answered'
           when status = 'failed' then step || ' failed'
-          when status = 'waiting' then step || ' waits for ' || pull
+          when status in ('waiting', 'checking') then step || ' waits for ' || pull
           else step || ' ' || status end as label,
         case when seconds is null then '' else (%s) end as short,
         case when seconds is null then ''
           when status = 'answered' and before = 'needs-human' then 'waited ' || (%s)
-          when before = 'waiting' then 'waited ' || (%s) || ' for ' || pull
+          when before in ('waiting', 'checking') then 'waited ' || (%s) || ' for ' || pull
           when before = 'needs-human' then (%s) || ', includes waiting on the human'
           else (%s) end as took,
-        case when open_seconds is null or status = 'waiting' then ''
+        case when open_seconds is null or status in ('waiting', 'checking') then ''
           else 'waiting on the human for ' || (%s) end as waiting,
-        case when open_seconds is null or status <> 'waiting' then ''
+        case when open_seconds is null or status not in ('waiting', 'checking') then ''
           else 'waiting on ' || pull || ' for ' || (%s) end as waiting_below
       from timed),
     shown as (
       select *,
         case when status = 'needs-human' then 'waiting on the human'
-          when status = 'waiting' then 'waiting on ' || pull
+          when status in ('waiting', 'checking') then 'waiting on ' || pull
           when step = 'new' or (step = 'start' and status = 'done') then 'started'
           when step = 'handover' then 'handed over'
           when step in ($CLOSED_STEPS_SQL) and status = 'done' and next = 'merged' then 'closed'
@@ -940,7 +959,8 @@ log_view() {
 # human's answer to it, are no step's time either. The step under way runs
 # to <now> and is open: the one the log counts as under way (card_agent in
 # agents.sh), one whose question still waits, or the pr step while it
-# waits for the pull request of the slice below to open (pr waiting).
+# waits for the pull request of the slice below to open (pr waiting), or for
+# the checks of its pull requests (pr checking).
 # Each table is worked out once, whatever the card's length:
 #   flagged, grouped  the card's rows, numbered by the time it was in a step
 #   spans, latest     each of those times' first and last row, and the
@@ -966,7 +986,7 @@ log_steps() {
       select g, min(id), max(id) from grouped where kind != 'start' and step not in ('start', 'handover') group by g),
     latest(run, step, t, under) as (
       select run, step, t, case when step = 'start' and status <> 'done' then null
-        when status in ('answered', 'needs-human', 'waiting') then step
+        when status in ('answered', 'needs-human', 'waiting', 'checking') then step
         when status = 'done' and coalesce(next, '') not in ('', 'start', 'setup', 'merged') then next end
       from grouped where after is null),
     ended(o, run, step, s, e, open) as (
@@ -1053,7 +1073,8 @@ stand_sql() {
 #   - needs-human  it waits on the human
 #   - working      anything else: its step is under way, or its pr step
 #                  waits for the pull request of the slice below (pr
-#                  waiting), which is no wait on the human
+#                  waiting), or for the checks of its pull requests (pr
+#                  checking), neither of which is a wait on the human
 # A step's marks come most urgent first: stuck, needs-human, ready, working.
 counts_sql() {
   local s n=0 steps=''
@@ -1149,9 +1170,11 @@ counts_none() {
 #               or ready           them: ready once ocnus's watch says they
 #                               are ready (the agents table's ready)
 #   Waiting     working      3  its pr step waits for the pull request of
-#                               the slice below to open (pr waiting), which
-#                               is no question to the human, whether it is
-#                               parked, as a wait parks it, or running
+#                               the slice below to open (pr waiting), or
+#                               for the checks of its pull requests (pr
+#                               checking), which is no question to the
+#                               human, whether it is parked, as a wait
+#                               parks it, or running
 #   Delegating  working      3  it is running, and its agent has ended its
 #                               turn to wait on subagents it runs in the
 #                               background (delegating, in agents.sh)
@@ -1159,8 +1182,9 @@ counts_none() {
 # A card none of these holds for is not running, and its word, mark and need
 # are null. waits is the pull requests a Waiting card waits on, as the log
 # names them, as ABC-102's pull request in api and ABC-101's in web
-# (stack_waits_sql, in stack.sh), or null for a card whose stacks rows name
-# none and for any other card. An approval and a merge are told as `task asks` tells them
+# (stack_waits_sql, in stack.sh), or its checks for a card at pr checking,
+# or null for a card whose stacks rows name none and for any other card,
+# so that the card list says waiting on its checks. An approval and a merge are told as `task asks` tells them
 # (ask_kind_sql, in asks.sh).
 #
 # label is what the card list shows first under the card's title: its
@@ -1201,7 +1225,7 @@ cards_sql() {
             when asked = 'approval' then 'Approve?'
             when doing = 'blocked' or asked = 'choice' then 'Asking'
             when asked = 'merge' then 'Merge?'
-            when status = 'waiting' then 'Waiting'
+            when status in ('waiting', 'checking') then 'Waiting'
             when doing = 'delegating' and running then 'Delegating'
             when running then 'Working' end as word
         from (
@@ -1209,7 +1233,7 @@ cards_sql() {
             json_extract(agent, '\$.state') as doing, json_extract(agent, '\$.kind') as prompt,
             json_extract(agent, '\$.label') as said,
             case when status = 'needs-human' then %s end as asked,
-            case when status = 'waiting' then %s end as waits,
+            case when status = 'waiting' then %s when status = 'checking' then 'its checks' end as waits,
             coalesce(seen, 'closed') as seen, coalesce(closing, 0) <> 0 as closing,
             coalesce(parked, 0) <> 0 as parked,
             coalesce(parked, 0) = 0 and coalesce(seen, 'closed') <> 'closed' and stand is not null
