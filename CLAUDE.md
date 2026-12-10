@@ -14,6 +14,7 @@ The `banner` and `progress` cases run ocnus in a terminal, which `in_terminal` i
 No test reaches Linear: a stand-in `curl` answers from canned files.
 Cases run side by side, each in a process of its own, so a case must not depend on another case or on anything outside its own throwaway folder.
 In a run, `setup` links the CLI, the skills, prompts, agents and the other read-only trees it gives each case to the run's one copy of them, rather than copying them into the case's folder.
+When the run cannot make that copy, its cases copy the trees into their own folders, and the run says once, above its last line, why it could not.
 A case that changes one of them calls `own_copy <path>` first, for a copy of its own, or the run fails as it ends, naming what changed.
 A case writes each program it puts in its folder, such as a stand-in in its `bin` folder, with `stand_in <path>`, which in a run links it to the run's one copy of that program, read-only, so that macOS checks it once a run rather than once a case.
 A case that changes such a program for itself writes it again with `stand_in`, since writing over it the old way fails, with Permission denied.

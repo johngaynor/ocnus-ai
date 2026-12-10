@@ -136,7 +136,11 @@
 # that changes one of those trees calls own_copy first, for a copy of its
 # own, so after the last case is counted the run checks the copy against
 # shared.sum, and when a case has changed it, names each path that changed
-# and own_copy, and fails, though every case passed.
+# and own_copy, and fails, though every case passed. When the copy could not
+# be made, each case copies the trees into its own folder, and the run says
+# so once, above its last line, with why: which step of making it failed and
+# what it printed, or that the case making it went away (shared_missing in
+# helpers/case.sh).
 set -uo pipefail
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -725,6 +729,12 @@ while read -r n area c; do
 done < "$OUT/list"
 waiting=
 [ -z "$xpid" ] || wait "$xpid" 2>/dev/null
+
+# A run with no one copy of what setup links, whose cases copied the trees
+# themselves, says so once, and why, whether its cases passed or failed:
+# the reason is in the run's folder, since a case that passed shows nothing
+# it printed. It is no failure of its own.
+shared_missing "$RUN_DIR"
 
 # The run's one copy of what setup links into every case's folder is read by
 # every case, so a case that changed it may have changed what the others saw.
