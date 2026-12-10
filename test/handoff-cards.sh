@@ -936,8 +936,8 @@ case_log_words_a_parked_cards_pull_requests_that_wait_on_the_human() {
 # A stacked slice whose pr step waits for the pull request below to open, as
 # pr waiting, asks the human nothing, so the card list never says Asking
 # for it: its word is Waiting, marked working, at need 3, and its waits
-# names the slice below, ABC-101, as the stacks table does, so that its row
-# says whose pull request it waits on. With its tab closed, or holding only
+# names the pull request of the slice below, ABC-101's pull request, as the
+# stacks table does, so that its row says whose pull request it waits on. With its tab closed, or holding only
 # its own shell, and a session ocnus can continue, it is parked, as a wait
 # parks it, with no agent state, so it keeps its row in Agents and is never
 # Stuck. With its agent idle in its tab, it is running, and Waiting still.
@@ -961,7 +961,7 @@ case_log_gives_a_wait_for_the_pull_request_below_its_own_word() {
     pr_tab "$tab"
     parked_is "waiting, tab $tab" 'true null false'
     shows_are "waiting, tab $tab" ABC-122 'pr false Waiting working 3'
-    pr_is "waiting, tab $tab" "$CARD | .waits" ABC-101
+    pr_is "waiting, tab $tab" "$CARD | .waits" "ABC-101's pull request"
     [ "$(counts | grep '^pr ')" = 'pr 1 [working] 1' ] || fail "waiting, tab $tab: the counts are: $(counts)"
   done
   j_is '[.cards[] | select(.card != "ABC-122") | .waits] | unique | tojson' '[null]'
@@ -970,10 +970,49 @@ case_log_gives_a_wait_for_the_pull_request_below_its_own_word() {
   pr_tab idle
   parked_is 'waiting, its agent idle in its tab' 'false null true'
   shows_are 'waiting, its agent idle in its tab' ABC-122 'pr true Waiting working 3'
-  pr_is 'waiting, its agent idle in its tab' "$CARD | .waits" ABC-101
+  pr_is 'waiting, its agent idle in its tab' "$CARD | .waits" "ABC-101's pull request"
   q "delete from stacks where card = 'ABC-122';"
   shows_are 'waiting, no slice below recorded' ABC-122 'pr true Waiting working 3'
   pr_is 'waiting, no slice below recorded' "$CARD | .waits" null
+}
+
+# A stacked slice's repos can sit on different slices below, a repo on the
+# nearest slice down that changed it, so a Waiting card's waits names the
+# slice each repo waits on, as ABC-122's api on ABC-102 and its web on
+# ABC-101 do: ABC-102's pull request in api and ABC-101's in web, the text
+# its row in the card list shows after waiting on. Repos on one slice name
+# it once, with no repo, as before, and a repo on its default branch, or on
+# a slice whose merge is recorded, is not named, but a card with no repo
+# left, as once the slices below have merged, names the slice below. Before
+# this change waits was ABC-102 alone.
+case_log_gives_a_wait_the_slice_each_repo_waits_on() {
+  pr_waits
+  pr_tab closed
+  q "delete from handoffs where card = 'ABC-122' and step = 'pr';
+    insert into handoffs (at, space, card, step, status, summary)
+      values ('2026-01-01T11:26:30Z', 'demo', 'ABC-122', 'pr', 'waiting', 'The pull requests below are not open yet.');"
+  stack_recorded demo ABC-122 ABC-102 api feat/abc-102-export
+  stack_recorded demo ABC-122 ABC-102 web feat/abc-101-export
+  q "update stacks set base_slice = 'ABC-102' where card = 'ABC-122' and repo = 'api';
+    update stacks set base_slice = 'ABC-101' where card = 'ABC-122' and repo = 'web';"
+  out=$("$E" task log demo --json) || fail "task log --json exited non-zero: $out"
+  pr_is 'two slices' "$CARD | .waits" "ABC-102's pull request in api and ABC-101's in web"
+  q "update stacks set base_slice = 'ABC-102' where card = 'ABC-122' and repo = 'web';"
+  out=$("$E" task log demo --json) || fail "task log --json exited non-zero: $out"
+  pr_is 'both repos on ABC-102' "$CARD | .waits" "ABC-102's pull request"
+  q "update stacks set base = 'main', base_slice = '' where card = 'ABC-122' and repo = 'web';"
+  out=$("$E" task log demo --json) || fail "task log --json exited non-zero: $out"
+  pr_is 'web on its default branch' "$CARD | .waits" "ABC-102's pull request"
+  q "update stacks set base = 'feat/abc-101-export', base_slice = 'ABC-101' where card = 'ABC-122' and repo = 'web';
+    insert into handoffs (at, space, card, step, status, next, summary)
+      values ('2026-01-01T11:30:00Z', 'demo', 'ABC-101', 'pr', 'done', 'merged', 'Merged on GitHub.');"
+  out=$("$E" task log demo --json) || fail "task log --json exited non-zero: $out"
+  pr_is 'web on ABC-101, whose merge is recorded' "$CARD | .waits" "ABC-102's pull request"
+  q "update stacks set base = 'main', base_slice = '' where card = 'ABC-122';
+    insert into handoffs (at, space, card, step, status, next, summary)
+      values ('2026-01-01T11:40:00Z', 'demo', 'ABC-102', 'pr', 'done', 'merged', 'Merged on GitHub.');"
+  out=$("$E" task log demo --json) || fail "task log --json exited non-zero: $out"
+  pr_is 'every repo on its default branch once the slices below merged' "$CARD | .waits" "ABC-102's pull request"
 }
 
 # Read demo's list again, into $out, and fail unless ABC-122's closing and
@@ -1990,13 +2029,13 @@ case_card_list_mod_asks_ocnus() {
   # unread alone, or the label the log gives the card, as for a Delegating
   # card, from the log's label alone, then the mark of a card whose agent is
   # out of date, naming the command that starts it afresh, from the log's
-  # outdated alone, then whose pull request a Waiting card waits on, from the
+  # outdated alone, then the pull requests a Waiting card waits on, from the
   # log's waits alone, then the card it is built on, from its on alone.
   grep -qE '^const STACK_PX = 20;' "$f" || fail "main.js does not start a row 20px further in for each level of its depth"
   part=$(printf '%s\n' "$code" | awk '/^function runningRow\(/{ on = 1 } on { print } on && /^}$/{ exit }')
   case $part in
-    *'waiting: typeof c.waits === "string" && c.waits ? `waiting on ${c.waits}'"'"'s pull request` : null,'*) ;;
-    *) fail "runningRow() does not name the slice whose pull request a card waits on from the log's waits: $part" ;;
+    *'waiting: typeof c.waits === "string" && c.waits ? `waiting on ${c.waits}` : null,'*) ;;
+    *) fail "runningRow() does not name the pull requests a card waits on from the log's waits: $part" ;;
   esac
   part=$(mod_method "$code" 'row(r, key, space, open, starting, wide, t)')
   for want in '.when(r.depth > 0, (el) => el.pl(10 + STACK_PX * r.depth))' \

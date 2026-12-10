@@ -431,6 +431,18 @@ stack_slice_sql() {
   fi
 }
 
+# SQL for whether the merge of a slice of a space is recorded, 1 or 0: its
+# latest hand-off is done with merged next. The slice is given as SQL, such
+# as a column of the query it goes in. The hand-offs' table is named with its
+# schema, main, so that it reads the same in `task log`, which attaches a
+# cost file beside the store. stack_below_of leaves such a slice out of
+# those a card waits on, and stack_waits_sql out of the text that names them.
+#   stack_merged_slice_sql <space> <the SQL for the slice>
+stack_merged_slice_sql() {
+  printf "coalesce((select h.status = 'done' and h.next = 'merged' from main.handoffs h
+        where h.space = %s and h.card = %s order by h.id desc limit 1), 0)" "$(sql_str "$1")" "$2"
+}
+
 # Whether the store has the stacks table, which only a stacked start makes.
 stack_has_table() {
   have_sqlite && [ -e "$STORE" ] &&
@@ -729,6 +741,44 @@ stack_import() {
 stack_below_sql() {
   if stack_has_table; then
     printf "(select nullif(max(below), '') from main.stacks where space = %s and card = %s)" "$(sql_str "$1")" "$2"
+  else
+    printf 'null'
+  fi
+}
+
+# SQL for the pull requests a stacked slice's pr step waits for, as the log
+# names them (log_view, in handoff.sh) and gives the card list a Waiting
+# card's waits (cards_sql): the slice each repo of the card sits on
+# (stack_slice_sql), leaving out a repo on its default branch, whose slice is
+# empty, and one whose slice's merge is recorded (stack_merged_slice_sql), as
+# stack_below_of leaves it out. Where every repo left sits on one slice, it
+# is that slice's pull request, as ABC-102's pull request; else each repo's,
+# in the order of the repos' names, as ABC-102's pull request in api and
+# ABC-101's in web, or ABC-102's pull request in api, ABC-102's in docs and
+# ABC-101's in web. A card with no repo left, as once the slices below have
+# merged and its repos moved to the default branch, names the slice below
+# instead (stack_below_sql), as stack_below_of always keeps it, so that a
+# wait that has ended keeps the name it had. It is null when the stacks
+# table names no slice below either, and plain null when the store has no
+# stacks table, as stack_below_sql is.
+#   stack_waits_sql <space> <the SQL for the card>
+stack_waits_sql() {
+  local slice='' merged=''
+  if stack_has_table; then
+    slice=$(stack_slice_sql s.)
+    merged=$(stack_merged_slice_sql "$1" "$slice")
+    printf "coalesce((select case when count(distinct slice) = 1 then max(slice) || '''s pull request'
+          else max(case when n = total then said end) end
+        from (select slice, n, total,
+            group_concat(case when n = 1 then slice || '''s pull request in '
+                when n = total then ' and ' || slice || '''s in '
+                else ', ' || slice || '''s in ' end || repo, '')
+              over (order by n rows between unbounded preceding and current row) as said
+          from (select repo, slice, row_number() over (order by repo) as n, count(*) over () as total
+            from (select s.repo as repo, %s as slice from main.stacks s
+              where s.space = %s and s.card = %s and %s <> '' and %s = 0)))),
+        %s || '''s pull request')" \
+      "$slice" "$(sql_str "$1")" "$2" "$slice" "$merged" "$(stack_below_sql "$1" "$2")"
   else
     printf 'null'
   fi
@@ -2719,8 +2769,7 @@ stack_below_of() {
   sits="select below as slice, 0 as n from stacks where space = $(sql_str "$1") and card = $(sql_str "$2") and below <> ''
     union select $(stack_slice_sql), 1 from stacks where space = $(sql_str "$1") and card = $(sql_str "$2")
       and $(stack_slice_sql) <> ''"
-  merged="coalesce((select h.status = 'done' and h.next = 'merged' from handoffs h
-        where h.space = $(sql_str "$1") and h.card = s.slice order by h.id desc limit 1), 0)"
+  merged=$(stack_merged_slice_sql "$1" s.slice)
   if [ "$3" = 1 ]; then
     out=$(store "$STORE" "select slice from ($sits) s where n = 0
       and not exists (select 1 from ($sits) s where $merged = 0) limit 1;") || return 1
