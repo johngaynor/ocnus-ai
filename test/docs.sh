@@ -16,6 +16,7 @@ CLAUDE.md
 README.md
 REVIEW.md
 herdr/README.md
+test/TIMES.md
 '
 
 # Text that the line before each list cards add to holds, which finds it.
