@@ -134,14 +134,13 @@ run_repo() {
   mkdir -p "${WT%/*}"
   git -C "$API" worktree add -q -b feat/abc-2-x "$WT" main
   export OCNUS_SPACE=demo OCNUS_CARD=ABC-2
-  cat > "$TMP/suite" <<'EOF'
+  stand_in "$TMP/suite" <<'EOF'
 #!/usr/bin/env bash
 line=
 read -r line || true
 printf '%s %s\n' "${2:-}" "$line"
 exit "${1:-0}"
 EOF
-  chmod +x "$TMP/suite"
 }
 # The rows of test_runs, a line each in order of id.
 test_runs() { host_sql 'select * from test_runs order by id;'; }

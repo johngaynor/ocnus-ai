@@ -129,14 +129,13 @@ case_space_new_without_jq_leaves_claude_state() {
 # and so is every copy of it.
 case_space_new_survives_a_temp_file_it_cannot_remove() {
   claude_state
-  cat > "$TMP/bin/rm" <<'EOF'
+  stand_in "$TMP/bin/rm" <<'EOF'
 #!/usr/bin/env bash
 for a in "$@"; do
   case $a in *.claude.json.ocnus.*) echo "rm: $a: Operation not permitted" >&2; exit 1 ;; esac
 done
 exec /bin/rm "$@"
 EOF
-  chmod +x "$TMP/bin/rm"
   local out
   out=$("$E" space new demo 2>&1) || fail "new exited non-zero: $out"
   case $out in *"Made space 'demo'"*) ;; *) fail "the space was not reported made: $out" ;; esac
@@ -360,8 +359,7 @@ case_space_ls_json_lists() {
 case_space_ls_json_starts_no_helpers_for_plain_paths() {
   make_repo "$HOME/code/api"
   space_made demo; space_repo_made demo "$HOME/code/api"
-  printf '#!/bin/sh\necho x >> "%s"\nexec /usr/bin/awk "$@"\n' "$TMP/awk-calls.log" > "$TMP/bin/awk"
-  chmod +x "$TMP/bin/awk"
+  printf '#!/bin/sh\necho x >> "%s"\nexec /usr/bin/awk "$@"\n' "$TMP/awk-calls.log" | stand_in "$TMP/bin/awk"
   out=$("$E" space ls --json) || fail "ls --json exited non-zero"
   [ "$out" = "{\"spaces\":[{\"name\":\"demo\",\"folder\":\"$P/demo\",\"repos\":[\"$HOME/code/api\"]}],\"dashboard\":{\"folder\":\"$HOME/.config/ocnus/dashboard\"}}" ] || fail "listing is: $out"
   [ ! -e "$TMP/awk-calls.log" ] ||

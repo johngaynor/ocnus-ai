@@ -162,12 +162,11 @@ case_task_start_when_the_terminal_cannot_be_labelled() {
   setup_on
   stub_just; task_demo api; give_setup api
   mv "$TMP/bin/hc" "$TMP/bin/hc-core"
-  cat > "$TMP/bin/hc" <<EOF
+  stand_in "$TMP/bin/hc" <<EOF
 #!/usr/bin/env bash
 [ "\$1" = label ] && { echo "\$*" >> "$TMP/hc-calls.log"; exit 3; }
 exec "$TMP/bin/hc-core" "\$@"
 EOF
-  chmod +x "$TMP/bin/hc"
   out=$("$E" task start demo ABC-1) || fail "task start exited non-zero when hc could not label the terminal"
   [ -d "$T/abc-1-x/api" ] || fail "no worktree"
   grep -qx "label t9 $TASK_LABELS" <<<"$(hc_calls)" || fail "did not try to label the terminal: $(hc_calls)"

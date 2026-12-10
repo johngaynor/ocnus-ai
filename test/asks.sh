@@ -22,8 +22,7 @@ real_sleep() { PATH=/usr/bin:/bin sleep "$1"; }
 # up, however busy the machine is.
 stub_short_sleep() {
   printf '#!/usr/bin/env bash\necho "$*" >> "%s"\nPATH=/usr/bin:/bin exec sleep "${ASKS_PAUSE:-0.1}"\n' \
-    "$TMP/sleep-calls.log" > "$TMP/bin/sleep"
-  chmod +x "$TMP/bin/sleep"
+    "$TMP/sleep-calls.log" | stand_in "$TMP/bin/sleep"
 }
 
 # The space demo, with a stand-in for herdr-core that runs no terminal yet,
@@ -956,14 +955,13 @@ case_hold_tidies_its_folders_when_stopped_as_it_ends() {
   hc_term t4 blocked permission
   hold_start ABC-4 t4 "$(permission_input 'npm test')"
   [ -n "$HOOK_ID" ] || { hold_stop "$HOOK_PID"; return; }
-  { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'EOF'; } > "$TMP/bin/rm"
+  { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'EOF'; } | stand_in "$TMP/bin/rm"
 if [ "$#" = 3 ] && [ "$1" = -f ] && [ "$3" = "$2.new" ]; then
   echo "$PPID ${2##*/}" >> "$T/rm-terms.log"
   kill -TERM "$PPID"
 fi
 PATH=/usr/bin:/bin exec rm "$@"
 EOF
-  chmod +x "$TMP/bin/rm"
   hc_term t4 working
   hold_ends 'stopped as it ends'
   [ "$(cat "$TMP/rm-terms.log" 2>/dev/null)" = "$HOOK_PID $HOOK_ID.json" ] ||
@@ -1200,7 +1198,7 @@ case_answer_waits_for_an_agent_ending_its_turn() {
   [ ! -e "$ASKS_HOME" ] || fail "a refused answer left a file: $(asks_files)"
   # Its turn ends at the third look: the sleep stand-in has hc say so.
   hc_after t2 ended done
-  cat > "$TMP/bin/sleep" <<EOF
+  stand_in "$TMP/bin/sleep" <<EOF
 #!/usr/bin/env bash
 echo "\$*" >> "$TMP/sleep-calls.log"
 [ "\$(grep -c '' "$TMP/sleep-calls.log")" != 2 ] || mv "$TMP/hc-get-t2.after-ended.json" "$TMP/hc-get-t2.json"
@@ -1240,7 +1238,7 @@ case_answer_goes_to_an_agent_whose_turn_has_ended_while_a_shell_runs() {
   printf 'stop %s t2\n' "$(/bin/date +%s)" > "$f"
   # The agent takes the answer by the first look after the send: the sleep
   # stand-in writes go, as its prompt hook would.
-  cat > "$TMP/bin/sleep" <<EOF
+  stand_in "$TMP/bin/sleep" <<EOF
 #!/usr/bin/env bash
 echo "\$*" >> "$TMP/sleep-calls.log"
 printf 'go %s t2\n' "\$(/bin/date +%s)" > "$f"
@@ -1910,7 +1908,7 @@ case_answer_is_not_sent_twice() {
   hc_term t2 done
   mv "$TMP/hc-get-t2.json" "$TMP/hc-get-t2.ended.json"
   hc_term t2 working
-  cat > "$TMP/bin/sleep" <<EOF
+  stand_in "$TMP/bin/sleep" <<EOF
 #!/usr/bin/env bash
 echo "\$*" >> "$TMP/sleep-calls.log"
 [ -e "$TMP/hc-get-t2.ended.json" ] || exit 0
@@ -2067,7 +2065,7 @@ case_answer_resumes_a_parked_card() {
   # working once claude has started, after the second look.
   hc_term t9 none '' shell
   hc_after t9 started working
-  cat > "$TMP/bin/sleep" <<EOF
+  stand_in "$TMP/bin/sleep" <<EOF
 #!/usr/bin/env bash
 echo "\$*" >> "$TMP/sleep-calls.log"
 [ "\$(grep -c '' "$TMP/sleep-calls.log")" != 2 ] || mv "$TMP/hc-get-t9.after-started.json" "$TMP/hc-get-t9.json"
@@ -2215,7 +2213,7 @@ case_answer_waits_for_a_close_that_puts_the_session_away() {
   close_waits ABC-1 '' "$a"
   hc_term t9 none '' shell
   hc_after t9 started working
-  cat > "$TMP/bin/sleep" <<EOF
+  stand_in "$TMP/bin/sleep" <<EOF
 #!/usr/bin/env bash
 echo "\$*" >> "$TMP/sleep-calls.log"
 case \$(grep -c '' "$TMP/sleep-calls.log") in
@@ -2226,7 +2224,6 @@ case \$(grep -c '' "$TMP/sleep-calls.log") in
   2) mv "$TMP/hc-get-t9.after-started.json" "$TMP/hc-get-t9.json" ;;
 esac
 EOF
-  chmod +x "$TMP/bin/sleep"
   rm -f "$TMP/sleep-calls.log"
   herdr_forget
   answer demo ABC-1 "$a" approve
