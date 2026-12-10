@@ -2029,7 +2029,8 @@ slice_row() {
 # with a commit of its own. ABC-121's and ABC-122's branches are on origin,
 # with their pull requests waiting on the human, and ABC-123 has built, with
 # review next. The stacks table has each slice on the slice below, as a
-# stacked start records it, ABC-121 on main. The space has the repo api on
+# stacked start records it, ABC-121 on main. Linear has each slice, as a
+# card sliced from none. The space has the repo api on
 # each machine, A's at ~/Dev/api and B's at $TMP/b-dev/api, both cloned from
 # one bare origin, ORIGIN, which each reaches as GitHub's acme/api. SB1, SB2
 # and SB3 are where B's worktrees go.
@@ -2070,6 +2071,7 @@ stack_handover_demo() {
     slice_row "$c" build done review
   done
   slice_row ABC-121 pr needs-human '' 'Merge https://github.com/acme/api/pull/7.'
+  for c in ABC-121 ABC-122 ABC-123; do sliced_card_answer "$c" '{}' > "$TMP/linear/card-$c.json"; done
   slice_row ABC-122 pr needs-human '' 'Merge https://github.com/acme/api/pull/8.'
   a_q "create table if not exists stacks (space text not null, card text not null, repo text not null,
       below text not null, base text not null, sha text not null, at text not null, onto text, lease text,
@@ -2304,6 +2306,109 @@ case_pickup_of_a_slice_picks_up_the_whole_stack() {
     fail "B's pass did not push ABC-122's branch: $out"
   git -C "$SB3" merge-base --is-ancestor "$(head_of "$SB2")" HEAD 2>/dev/null ||
     fail "B's pass did not bring ABC-122's change into ABC-123: $out"
+}
+
+# stack_handover_demo's stack, of slices of ABC-100, with ABC-123 past its
+# review step, and the rest of ABC-100 in Linear: ABC-120, below the stack,
+# done, ABC-124, which needs ABC-123 and has not started, held by mac-a
+# from its approval, with mac-a's Machine label, as holder_approve wrote it,
+# ABC-125, canceled, and ABC-126, held by mac-b. Linear says ABC-122 was
+# sliced from ABC-100, and has ABC-124 blocked by ABC-123.
+unstarted_demo() {
+  local mine='[{"id":"machine-mac-a","name":"mac-a","parent":{"name":"Machine"}}]'
+  stack_handover_demo
+  slice_row ABC-123 review done pr
+  sliced_card_answer ABC-100 \
+    '{"ABC-120":"Done","ABC-121":"In Review","ABC-122":"In Review","ABC-123":"In Progress","ABC-124":"Backlog","ABC-125":"Canceled","ABC-126":"Todo"}' \
+    > "$TMP/linear/card-ABC-100.json"
+  sliced_card_answer ABC-122 '{}' | jq -c '.data.issues.nodes[0].parent = {identifier: "ABC-100", title: "Whole"}' \
+    > "$TMP/linear/card-ABC-122.json"
+  blocked_card_answer ABC-124 'Fourth slice' feat Backlog '{"ABC-123":{"status":"In Progress","parent":"ABC-100"}}' ABC-100 \
+    > "$TMP/linear/card-ABC-124.json"
+  b_approval | jq -c '.machine = "mac-a"' > "$TMP/linear/attachment-ABC-124.json"
+  card_labels ABC-124 "$mine"
+  b_approval > "$TMP/linear/attachment-ABC-126.json"
+}
+
+# The slices of the stack's card that have not started go with the stack:
+# ABC-124, which mac-a holds from its approval, is released by mac-a with
+# ABC-100 as its parent and ABC-122, the slice handed over, as the stack it
+# went with, its Machine label off, and each slice's attachment names it.
+# ABC-126, which mac-b holds, stays as it is, saying so, and ABC-120, done,
+# and ABC-125, canceled, are not written. Before that, a handover that
+# cannot ask Linear for ABC-100's sub-issues changes nothing. Then A leaves
+# ABC-124 alone: its task start refuses it, naming the stack's pickup, and
+# its watch, though ABC-123 has passed its review step here, starts nothing.
+case_handover_of_a_stack_releases_its_slices_not_started() {
+  unstarted_demo
+  local out c
+  cp "$TMP/linear/card-ABC-100.json" "$TMP/linear/card-ABC-100.kept"
+  printf '%s\n' '{"errors":[{"message":"Linear is down for maintenance"}]}' > "$TMP/linear/card-ABC-100.json"
+  out=$("$E" task handover demo ABC-122 2>&1) && fail "task handover exited zero with no answer from Linear: $out"
+  case $out in *"Linear could not be asked for ABC-100's sub-issues"*'Nothing was changed.') ;;
+    *) fail "did not stop, saying Linear could not be asked: $out" ;; esac
+  [ -z "$(attachments_sent)" ] || fail "wrote in Linear with no answer from Linear: $(attachments_sent)"
+  [ "$(a_q "select count(*) from handoffs where step = 'handover'")" = 0 ] || fail "recorded a handover with no answer from Linear"
+  [ -d "$SA1" ] && [ -d "$SA2" ] && [ -d "$SA3" ] || fail "did not leave every task as it was"
+  mv "$TMP/linear/card-ABC-100.kept" "$TMP/linear/card-ABC-100.json"
+  out=$("$E" task handover demo ABC-122 2>&1) || fail "task handover exited non-zero: $out"
+  [ "$(jq -c '[.machine, .released, .parent, .with, .step, .status, .next, .repos, .log]' <<< "$(kept_of ABC-124)")" = \
+    '["mac-a",true,"ABC-100","ABC-122","breakdown","done","start",[],"[]"]' ] ||
+    fail "Linear does not have ABC-124 released by mac-a with the stack: $(kept_of ABC-124)"
+  [ "$(machine_label ABC-124)" = '' ] || fail "ABC-124 kept a Machine label: $(machine_label ABC-124)"
+  [ "$(kept_of ABC-126)" = "$(b_approval)" ] || fail "changed ABC-126, which mac-b holds: $(kept_of ABC-126)"
+  [ -z "$(kept_of ABC-120)" ] && [ -z "$(kept_of ABC-125)" ] || fail "wrote ABC-120 or ABC-125"
+  for c in ABC-121 ABC-122 ABC-123; do
+    [ "$(jq -c '.unstarted' <<< "$(kept_of "$c")")" = '{"parent":"ABC-100","cards":["ABC-124"]}' ] ||
+      fail "$c's attachment does not name ABC-124: $(kept_of "$c")"
+  done
+  case $out in
+    *'ABC-126, a slice of ABC-100, stays as it is: mac-b holds it in Linear'*'released  ABC-124, slices of ABC-100 that had not started, with the stack of ABC-121, ABC-122 and ABC-123'*'Handed over ABC-121'*) ;;
+    *) fail "did not say it left ABC-126 and released ABC-124 with the stack: $out" ;;
+  esac
+  case $out in *'ABC-126, a slice of ABC-100, stays as it is'*'ABC-126, a slice of ABC-100, stays as it is'*)
+    fail "said twice that ABC-126 stays: $out" ;; esac
+
+  out=$("$E" task start demo ABC-124 2>&1) && fail "A's task start of ABC-124 exited zero: $out"
+  case $out in
+    *'ABC-124 is released by mac-a in Linear, a slice of ABC-100 that had not started, with the stack of slices ABC-122 is in, for another machine to pick up, so this machine leaves it alone until that stack is picked up here again, with: ocnus task pickup demo ABC-122.'*) ;;
+    *) fail "A's task start did not refuse ABC-124, naming the stack's pickup: $out" ;;
+  esac
+  stub_gh
+  out=$(HC_TERMINAL_ID=t9 "$E" task merges --once 2>&1) || fail "A's pass exited non-zero: $out"
+  [ -z "$(ls -d "$P"/demo/tasks/abc-124-* 2>/dev/null)" ] || fail "A made a task for ABC-124: $out"
+  [ "$(a_q "select count(*) from handoffs where card = 'ABC-124'")" = 0 ] || fail "A recorded a row of ABC-124: $out"
+  [ "$(jq -c '[.machine, .released]' <<< "$(kept_of ABC-124)")" = '["mac-a",true]' ] ||
+    fail "A's pass changed ABC-124 in Linear: $(kept_of ABC-124)"
+}
+
+# B's pickup of the stack holds ABC-124, which mac-a released with it, for
+# mac-b, with mac-b's Machine label and nothing left of the release, and
+# starts it no more than A would have: no task. B's task start of it, with
+# ABC-123, the slice below it, past its review step, cuts its branch from
+# ABC-123's, stacked on it.
+case_pickup_of_a_stack_holds_its_slices_not_started() {
+  unstarted_demo
+  local out w=$TMP/b/spaces/demo/tasks/abc-124-fourth-slice/api
+  "$E" task handover demo ABC-122 >/dev/null 2>&1 || fail "A's handover exited non-zero"
+  agent_stub claude
+  out=$(as_b task pickup demo ABC-123 2>&1) || fail "B's pickup exited non-zero: $out"
+  [ "$(jq -c '[.machine, .released, has("parent"), has("with"), has("from"), .step, .status, .next]' <<< "$(kept_of ABC-124)")" = \
+    '["mac-b",false,false,false,false,"breakdown","done","start"]' ] ||
+    fail "Linear does not have ABC-124 held by mac-b: $(kept_of ABC-124)"
+  [ "$(machine_label ABC-124)" = mac-b ] || fail "ABC-124 has not mac-b's Machine label alone: $(machine_label ABC-124)"
+  case $out in *"held      ABC-124, slices of ABC-100 that had not started, which mac-a released with the stack"*) ;;
+    *) fail "B's pickup did not say it held ABC-124: $out" ;; esac
+  [ -z "$(ls -d "$TMP"/b/spaces/demo/tasks/abc-124-* 2>/dev/null)" ] || fail "B's pickup made a task for ABC-124: $out"
+  [ "$(kept_of ABC-126)" = "$(b_approval)" ] || fail "B's pickup changed ABC-126: $(kept_of ABC-126)"
+
+  out=$(as_b task start demo ABC-124 2>&1) || fail "B's task start of ABC-124 exited non-zero: $out"
+  [ "$(git -C "$w" branch --show-current 2>&1)" = feat/abc-124-fourth-slice ] ||
+    fail "B's task start did not make ABC-124's task on its branch: $out"
+  [ "$(head_of "$w")" = "$(head_of "$SB3")" ] ||
+    fail "ABC-124's branch was not cut from ABC-123's: $(git -C "$w" log --oneline -3 2>&1)"
+  [ "$(as_b task stack demo ABC-124 --json 2>&1 | jq -c '[.below, (.repos[] | .base)]' 2>&1)" = "[\"ABC-123\",\"$S3\"]" ] ||
+    fail "task stack on B does not have ABC-124 on ABC-123: $(as_b task stack demo ABC-124 --json 2>&1)"
 }
 
 # The stack of stack_handover_demo, with ABC-122's rebase onto a commit
