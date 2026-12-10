@@ -13,11 +13,16 @@
 # title or the body too, which runs the check again on the same commit.
 #
 # The suite is split into shards that run side by side, one job each, so
-# that the check takes 10 minutes at most. Each shard runs every n-th case of
-# the whole run, through OCNUS_TEST_SHARD=<i>/<n> in test/run.sh, so a new
-# area or case needs no change here. To change how many shards there are,
-# change the list of shards alone: the n each shard is given is the number
-# of jobs the matrix makes.
+# that the check takes 3.5 minutes at most. Each shard runs its share of the
+# whole run, through OCNUS_TEST_SHARD=<i>/<n> in test/run.sh, which splits
+# the cases among the shards by how long each takes, from the times in
+# test/case-times, so that the shards take about as long as each other. A
+# case with no time there yet weighs the median, so a new area or case needs
+# no change here. Each shard that passes uploads its cases' times, as the
+# artifact case-times-<i>-of-<n>, and scripts/refresh-case-times brings
+# test/case-times up to date from them. To change how many shards there are,
+# change the list of shards alone, here and in publish.yml: the n each shard
+# is given is the number of jobs the matrix makes.
 #
 # The check to wait for is the job named tests, which passes only when every
 # shard passed, so that its name stays the same however many shards there
@@ -52,7 +57,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v6
@@ -61,6 +66,15 @@ jobs:
       - run: npm test
         env:
           OCNUS_TEST_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+          OCNUS_TEST_TIMES: ${{ runner.temp }}/case-times
+      # With no if of its own, it runs only once npm test has passed, so a
+      # run's times are those of a shard that passed, which
+      # scripts/refresh-case-times takes test/case-times from.
+      - name: Upload the case times
+        uses: actions/upload-artifact@v7
+        with:
+          name: case-times-${{ matrix.shard }}-of-${{ strategy.job-total }}
+          path: ${{ runner.temp }}/case-times
 
   # It runs in every run, a cancelled one too, and fails there. An edit right
   # after a push cancels the push's run of the commit that is still the head,

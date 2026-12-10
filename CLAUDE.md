@@ -18,7 +18,9 @@ A case that changes one of them calls `own_copy <path>` first, for a copy of its
 Test runs going at the same time on one machine share its processors, through `test-runs` in ocnus's folder: together they run one case per processor, and a run alone runs one per processor.
 `OCNUS_TEST_JOBS` still sets how many cases a run runs at a time, however many others are going.
 To run one case at a time, set `OCNUS_TEST_JOBS=1`.
-`OCNUS_TEST_SHARD=<i>/<n>` has a run run only the i-th of n shards of the cases, those whose number in the whole run's order is i, i+n, i+2n and so on, as each job of the [pull request check](guide/pull-request-checks.md) does.
+`OCNUS_TEST_SHARD=<i>/<n>` has a run run only the i-th of n shards of the cases, as each job of the [pull request check](guide/pull-request-checks.md) does.
+The cases are split among the shards by how long each takes, from the times in `test/case-times`, so that the shards take about as long as each other, and a case with no time there, such as a new one, weighs the median.
+`scripts/refresh-case-times --run` brings `test/case-times` up to date from the newest Tests run on GitHub that passed, as that guide says, and the change is committed.
 `ocnus tests queue` has the runs go one at a time instead, which `ocnus tests share` undoes: a run that starts while another is going waits its turn, saying so, then has every processor, and a run with `OCNUS_TEST_JOBS` set waits too.
 The setting is `"tests"` in `settings.json`, which `test/run.sh` reads with `jq` as it starts.
 `ocnus tests fast <card> on` puts a card on the fast track, `"fast"` in the same file, which only the human does: with the runs set to queue, a run started in that card's task that names areas starts at once, saying so, while a run of the whole suite still waits its turn.
