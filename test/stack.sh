@@ -1971,7 +1971,9 @@ case_stack_asks_for_the_merge_of_a_slice_once_its_checks_pass() {
 # carries a change pushed to the bottom slice's branch up the stack, though
 # its own base had not moved when its turn came: the question is held till
 # the follow is done, and dropped once its branch has moved. It is asked once
-# every check on its new head has passed.
+# every check on its new head has passed. Nor is it asked in a pass whose
+# follow moves the slice below onto a change that conflicts with its work,
+# which leaves it on its old head and wakes its agent.
 case_stack_asks_for_the_merge_of_a_slice_only_once_the_follow_leaves_it() {
   three_slices_demo
   local head passed
@@ -1989,7 +1991,7 @@ case_stack_asks_for_the_merge_of_a_slice_only_once_the_follow_leaves_it() {
   [ "$(on_origin "$API" "$B3")" != "$head" ] || fail "the follow did not carry the change below up to ABC-103: $MERGES_OUT"
   [ "$(store_q "select step || ' ' || status from handoffs where card = 'ABC-103' order by id desc limit 1")" = 'pr checking' ] ||
     fail "asked for the merge on the checks of the head the follow replaced: $MERGES_OUT"
-  case $MERGES_OUT in *"ABC-103 in 'demo': a branch of its pull requests moved in this pass"*) ;;
+  case $MERGES_OUT in *"ABC-103 in 'demo': a branch of its pull requests, or one it sits on, moved in this pass"*) ;;
     *) fail "did not say why it held the question: $MERGES_OUT" ;; esac
   [ ! -e "$HOME/.config/ocnus/merges/demo/ABC-103.held" ] || fail "left the held question behind"
   head=$(on_origin "$API" "$B3")
@@ -1998,6 +2000,20 @@ case_stack_asks_for_the_merge_of_a_slice_only_once_the_follow_leaves_it() {
   merges_pass
   [ "$(store_q "select step || ' ' || status from handoffs where card = 'ABC-103' order by id desc limit 1")" = 'pr needs-human' ] ||
     fail "did not ask for the merge once the checks on the new head passed: $MERGES_OUT"
+  # Waiting on its checks again, every one passed, a change pushed below that
+  # conflicts with its work: the follow moves ABC-102 but not ABC-103, and
+  # wakes its agent, and the human is not asked on ABC-103's old head.
+  hand ABC-103 'step: pr' 'status: answered' 'answer: a change you want made'
+  hand ABC-103 'step: pr' 'status: checking' 'summary: Pushed the change.'
+  agents_are idle idle
+  commit_on_origin "$API" "$B1" three.txt 'not what the slice above wrote'
+  rm -f "$TMP/hc-calls.log"
+  merges_pass
+  [ "$(on_origin "$API" "$B3")" = "$head" ] || fail "moved ABC-103's branch over a conflict: $MERGES_OUT"
+  case $(sends) in *"conflicts with ABC-103's work"*) ;;
+    *) fail "did not wake ABC-103's agent for the change below that conflicts: $(sends) $MERGES_OUT" ;; esac
+  [ "$(store_q "select step || ' ' || status from handoffs where card = 'ABC-103' order by id desc limit 1")" = 'pr checking' ] ||
+    fail "asked for the merge on the head whose base the same pass moved: $MERGES_OUT"
 }
 
 # A slice waiting on its checks that the stack pass moves into the default

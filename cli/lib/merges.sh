@@ -1389,10 +1389,13 @@ merges_hold() {
 # Take up each question or wake held this pass (merges_hold), once the stack
 # pass's follow has run: it is asked, or the agent woken, as merges_checking
 # would have, only while the card's latest hand-off is still the pr checking
-# it was held for, and the forge still has each open pull request's branch at
-# the commit its checks were on, so that a slice the follow moved, or one a
-# turn of the pass moved after it was held, waits for the checks on its new
-# head at a later pass. Each held file goes, whatever becomes of it.
+# it was held for, the forge still has each open pull request's branch at the
+# commit its checks were on, the task's worktrees are at those commits, and
+# each branch the slice sits on is one it holds the newest commit of
+# (stack_current), so that a slice the follow moved, one a turn of the pass
+# moved after it was held, and one whose base the follow moved without it,
+# as when its rebase conflicts, waits for the checks on its new head at a
+# later pass. Each held file goes, whatever becomes of it.
 #   merges_held
 merges_held() {
   local f space card dir='' tdir kind id urls wants bare url head heads sha i ok last='' low
@@ -1411,19 +1414,27 @@ merges_held() {
     [ -n "$dir" ] || continue
     tdir=$(task_folder "$dir" "$card" 2>/dev/null) || continue
     task_worktrees "$dir" "$tdir" "$card" || continue
-    # The head of each of the task's branches on the forge, now.
+    # The head of each of the task's branches on the forge, now, which its
+    # worktree has to be at too, as a follow whose push was refused leaves it
+    # otherwise.
     heads=' ' ok=1 i=0
     while [ "$i" -lt "${#TASK_WTS[@]}" ]; do
       sha=$(git -C "${TASK_WTS[i]}" ls-remote origin "refs/heads/${TASK_BRANCHES[i]}" </dev/null 2>/dev/null) || { ok=0; break; }
-      heads="$heads${sha%%[[:space:]]*} "
+      sha=${sha%%[[:space:]]*}
+      [ -n "$sha" ] && [ "$(git -C "${TASK_WTS[i]}" rev-parse HEAD 2>/dev/null)" = "$sha" ] || { ok=0; break; }
+      heads="$heads$sha "
       i=$((i + 1))
     done
     while read -r url head; do
       [ -n "$url" ] && [ "$head" != - ] || continue
       case $heads in *" $head "*) ;; *) ok=0 ;; esac
     done <<< "$wants"
+    # And each branch it sits on, as the follow has left it: one the follow
+    # moved without moving the slice, as when its rebase conflicts, is a
+    # change the slice does not hold yet (stack_current).
+    [ "$ok" = 0 ] || stack_current "$space" "$dir" "$card" || ok=0
     if [ "$ok" = 0 ]; then
-      say "$card in '$space': a branch of its pull requests moved in this pass, so the checks on its new head are waited for"
+      say "$card in '$space': a branch of its pull requests, or one it sits on, moved in this pass, so the checks on its new head are waited for"
       continue
     fi
     [ "$space" = "$last" ] || { last=$space; agents_read "$space" "$dir"; }
