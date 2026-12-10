@@ -9,30 +9,6 @@
 # shellcheck source=/dev/null
 . "${BASH_SOURCE[0]%/*}/shared/linear.sh"
 
-# --- tasks: watching the pull requests --------------------------------------
-
-# `task watch` is gone, --once and all: ocnus's watch on the merges is the
-# only one. It is refused as any unknown subcommand is, asking GitHub
-# nothing, and neither the usage nor the help names it. Before this change
-# it watched the card's pull requests until they had merged.
-case_task_watch_is_gone() {
-  watch_demo api
-  gh_answers api "$(pr_answer OPEN "$API_PR" 60)"
-  local out args
-  for args in '' --once; do
-    # shellcheck disable=SC2086
-    out=$("$E" task watch demo ABC-1 $args 2>&1) && fail "task watch ${args:-alone} exited zero: $out"
-    case $out in
-      *'usage: ocnus task ls '*) ;;
-      *) fail "task watch ${args:-alone} was not refused as an unknown subcommand: $out" ;;
-    esac
-    case $out in *'task watch'*) fail "the usage for task watch ${args:-alone} still names task watch: $out" ;; esac
-  done
-  [ "$(gh_count)" = 0 ] || fail "asked GitHub: $(gh_calls)"
-  out=$("$E" help 2>&1) || fail "help exited non-zero: $out"
-  case $out in *'task watch'*) fail "the help still names task watch: $(printf '%s\n' "$out" | grep -F 'task watch')" ;; esac
-}
-
 # --- tasks: ocnus's watch on the merges -------------------------------------
 
 # Both of ABC-1's pull requests have merged.
@@ -275,7 +251,7 @@ case_task_merges_finishes_the_task() {
 # terminal started.
 case_task_merges_finishes_a_parked_card_without_resuming_it() {
   merges_demo api web
-  "$E" install >/dev/null || fail "install exited non-zero"
+  claude_links_made
   stub claude
   session_at ABC-1 build 77777777-7777-4777-8777-777777777777 10:00:00
   write_transcript 77777777-7777-4777-8777-777777777777 "$T/abc-1-x/api" >/dev/null
@@ -759,7 +735,7 @@ case_task_new_start_and_build_wake_the_merges_watch() {
   [ "$(merges_runs)" = "$(merges_run_want)" ] || fail "task start did not wake the watch once: $(merges_runs)"
   hc_forget
   stub claude
-  "$E" install >/dev/null
+  claude_links_made
   "$E" task new demo ABC-2 >/dev/null 2>"$TMP/err" || fail "task new exited non-zero: $(cat "$TMP/err")"
   [ "$(merges_runs)" = "$(merges_run_want)" ] || fail "task new did not wake the watch once: $(merges_runs)"
   hc_forget
@@ -778,7 +754,7 @@ case_task_new_starts_a_new_run_after_the_merge() {
   merges --once
   merge_recorded_once 'before task new'
   stub claude
-  "$E" install >/dev/null
+  claude_links_made
   "$E" task new demo ABC-1 >/dev/null 2>"$TMP/err" || fail "task new exited non-zero: $(cat "$TMP/err")"
   start_logged ABC-1 || fail "the new run was not recorded: $("$E" task log demo ABC-1 2>&1)"
   printf 'step: define\nstatus: done\nnext: plan\nsummary: Set the type.\n' | "$E" task handoff demo ABC-1 >/dev/null ||
@@ -830,8 +806,8 @@ card_saw() {
 case_task_merges_asks_github_once_a_pass() {
   merges_demo api web
   herdr_as stopped
-  "$E" space new other >/dev/null || fail "could not make the space other"
-  "$E" space add other "$HOME/Dev/web" >/dev/null || fail "could not add web to other"
+  space_made other
+  space_repo_made other "$HOME/Dev/web"
   card_waits_in demo ABC-2 abc-2-y api
   card_waits_in other ABC-3 abc-3-z web
   gh_answers api "$(pr_all "$(pr_on feat/abc-1-x "$(pr_answer OPEN "$API_PR" 600)")" \
@@ -896,7 +872,7 @@ case_task_merges_marks_only_the_card_github_could_not_answer() {
   merges_demo api web
   herdr_as stopped
   make_git_repo "$HOME/Dev/ops"
-  "$E" space add demo "$HOME/Dev/ops" >/dev/null || fail "could not add ops to demo"
+  space_repo_made demo "$HOME/Dev/ops"
   card_waits_in demo ABC-2 abc-2-y api
   card_waits_in demo ABC-3 abc-3-z ops
   local before not_github how

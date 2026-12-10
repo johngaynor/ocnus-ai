@@ -1,8 +1,9 @@
 # Tests for writing a card up with `task new`: the write-up agent it starts
 # in the card's tab, with the Herdr app open or closed, the harness it takes
 # from the env file, its check of the card with Linear, the quick path, and
-# a quick card its build step hands back for the full write-up. Sourced by
-# test/run.sh.
+# a quick card its build step hands back for the full write-up. The cases it
+# shares with task start, of Herdr and herdr-core, are in test/task-start.sh.
+# Sourced by test/run.sh.
 
 # What the task areas share.
 # shellcheck source=/dev/null
@@ -81,27 +82,6 @@ case_task_new_stops_at_a_card_another_machine_holds() {
   esac
   [ "$(tab_calls)" = 0 ] && [ "$(hc_runs)" = 0 ] || fail "opened a tab or started an agent for a card handed over: $(cat "$TMP/herdr-calls.log")"
   [ "$(store_q "select count(*) from handoffs where card = 'ABC-122'")" = 1 ] || fail "recorded more of ABC-122"
-}
-
-case_task_new_selects_an_open_space() {
-  card_demo
-  cat > "$TMP/herdr-ls.json" <<EOF
-{
-  "spaces": [
-    {
-      "id": "spcmine",
-      "name": "demo",
-      "folder": "$P/demo",
-      "tabs": []
-    }
-  ],
-  "recent": []
-}
-EOF
-  "$E" task new demo ABC-122 >/dev/null || fail "task new exited non-zero"
-  grep -qF 'do space.select {"id":"spcmine"}' "$TMP/herdr-calls.log" || fail "did not select the open space"
-  grep -q 'space.new' "$TMP/herdr-calls.log" && fail "made a second space"
-  case $(last_call) in "do tab.new "*) ;; *) fail "the tab was not opened last: $(last_call)" ;; esac
 }
 
 # With --no-focus, as the card list and the Cards panel run it while the
@@ -245,7 +225,7 @@ case_task_new_refuses_unknown_space() {
 }
 
 case_task_new_needs_the_skills_linked() {
-  "$E" space new demo >/dev/null
+  space_made demo
   stub claude
   stub_core
   "$E" task new demo ABC-122 >/dev/null 2>"$TMP/err" && fail "started an agent with no skills linked"
@@ -254,8 +234,8 @@ case_task_new_needs_the_skills_linked() {
 }
 
 case_task_new_needs_a_harness() {
-  "$E" install >/dev/null
-  "$E" space new demo >/dev/null
+  claude_links_made
+  space_made demo
   stub_core
   : > "$TMP/herdr-calls.log"
   "$E" task new demo ABC-122 >/dev/null 2>"$TMP/err" && fail "exited zero with no harness on PATH"
@@ -425,78 +405,6 @@ case_task_new_starts_herdr_core() {
   "$E" task new demo ABC-123 >/dev/null 2>"$TMP/err" || fail "task new exited non-zero with the app closed: $(cat "$TMP/err")"
   [ "$(hc_calls | grep -E '^(server start|run )' | cut -d' ' -f1 | tr '\n' ' ')" = 'server run ' ] ||
     fail "did not start herdr-core, then the agent: $(hc_calls)"
-}
-
-# Run from inside a Claude Code session, as an agent runs it, task new hands
-# hc and herdr-app none of the session's variables. herdr-core, which it
-# starts here, would keep them for every terminal it runs, and a claude that
-# sees CLAUDE_CODE_CHILD_SESSION saves no transcript. With herdr-core
-# stopped, with the app open, then closed.
-case_task_new_leaves_claude_variables_out_of_herdr() {
-  in_claude_session
-  card_demo; : > "$TMP/core-stopped"; env_logs_afresh
-  "$E" task new demo ABC-122 >/dev/null 2>"$TMP/err" || fail "task new exited non-zero: $(cat "$TMP/err")"
-  local calls want
-  calls=$(env_calls hc | tr '\n' ',')
-  for want in 'server status' 'server start' 'label t9'; do
-    case ",$calls" in *",$want,"*) ;; *) fail "hc was not asked for $want with the app open: $calls" ;; esac
-  done
-  calls=$(env_calls herdr | tr '\n' ',')
-  for want in status 'do space.new' 'do tab.new'; do
-    case ",$calls" in *",$want,"*) ;; *) fail "herdr-app was not asked for $want with the app open: $calls" ;; esac
-  done
-  saw_no_session hc "app open"
-  saw_no_session herdr "app open"
-  : > "$TMP/core-stopped"; app_closed; env_logs_afresh
-  "$E" task new demo ABC-123 >/dev/null 2>"$TMP/err" || fail "task new exited non-zero with the app closed: $(cat "$TMP/err")"
-  calls=$(env_calls hc | tr '\n' ',')
-  for want in 'server status' 'server start' 'run --bg'; do
-    case ",$calls" in *",$want,"*) ;; *) fail "hc was not asked for $want with the app closed: $calls" ;; esac
-  done
-  saw_no_session hc "app closed"
-  saw_no_session herdr "app closed"
-}
-
-# herdr-core does not start: stop before anything is started, and say what hc
-# said and how to start it. Never that Herdr is not running.
-case_task_new_says_when_herdr_core_will_not_start() {
-  card_demo; : > "$TMP/core-stopped"; : > "$TMP/core-wont-start"
-  local closed
-  for closed in no yes; do
-    [ "$closed" = no ] || app_closed
-    : > "$TMP/herdr-calls.log"; : > "$TMP/hc-calls.log"
-    "$E" task new demo ABC-122 >"$TMP/out" 2>"$TMP/err"
-    [ "$?" = 1 ] || fail "did not exit 1 when herdr-core would not start (app closed: $closed)"
-    grep -q 'herdr-core' "$TMP/err" && grep -q 'hc server start' "$TMP/err" ||
-      fail "did not name herdr-core and hc server start: $(cat "$TMP/err")"
-    grep -q 'address already in use' "$TMP/err" || fail "did not say what hc said: $(cat "$TMP/err")"
-    ! grep -q 'Herdr is not running' "$TMP/out" "$TMP/err" || fail "said Herdr is not running: $(cat "$TMP/err")"
-    [ "$(hc_runs)" = 0 ] || fail "started an agent in herdr-core: $(hc_calls)"
-    [ "$(tab_calls)" = 0 ] || fail "opened a tab"
-    ! grep -q '^do ' "$TMP/herdr-calls.log" || fail "asked the app to do something: $(cat "$TMP/herdr-calls.log")"
-    ! start_logged ABC-122 || fail "recorded a start"
-  done
-}
-
-# herdr-app and hc both come with Herdr, so either one missing is Herdr not
-# installed: say how to install it, and start nothing.
-case_task_new_without_herdr() {
-  card_demo
-  mkdir "$TMP/away"
-  local gone c
-  for gone in "herdr-app hc" hc herdr-app; do
-    for c in $gone; do mv "$TMP/bin/$c" "$TMP/away/$c"; done
-    : > "$TMP/herdr-calls.log"; : > "$TMP/hc-calls.log"
-    "$E" task new demo ABC-122 >"$TMP/out" 2>"$TMP/err"
-    [ "$?" = 1 ] || fail "did not exit 1 with no $gone"
-    grep -qF 'curl -fsSL https://releases.herdr.dev/app/install.sh | sh' "$TMP/err" ||
-      fail "did not give the install line with no $gone: $(cat "$TMP/err")"
-    ! grep -q 'not running' "$TMP/out" "$TMP/err" || fail "said something is not running with no $gone: $(cat "$TMP/err")"
-    [ ! -s "$TMP/herdr-calls.log" ] && [ ! -s "$TMP/hc-calls.log" ] ||
-      fail "asked Herdr something with no $gone: $(cat "$TMP/herdr-calls.log" "$TMP/hc-calls.log")"
-    ! start_logged ABC-122 || fail "recorded a start with no $gone"
-    for c in $gone; do mv "$TMP/away/$c" "$TMP/bin/$c"; done
-  done
 }
 
 case_task_new_says_when_the_tab_fails() {
@@ -681,7 +589,7 @@ case_task_new_starts_anyway_without_jq() {
   # The stand-in curl goes first on PATH, before jq is hidden. With a
   # settings file and no jq it stops (case_task_new_needs_jq_only_for_a_settings_file).
   card_demo; saved_key; stub_linear; hide_cmd jq
-  rm "$HOME/.config/ocnus/settings.json"
+  rm -f "$HOME/.config/ocnus/settings.json"
   out=$("$E" task new demo ABC-122 2>&1) || fail "task new exited non-zero: $out"
   [ "$(tab_calls)" = 1 ] || fail "expected one tab, got $(tab_calls)"
   [ "$(curl_count)" = 0 ] || fail "asked Linear with no jq to read the answer: $(curl_calls)"
@@ -1098,7 +1006,7 @@ quick_task_demo() {
   card_demo
   for r in "$@"; do
     make_git_repo "$HOME/Dev/$r"
-    "$E" space add demo "$HOME/Dev/$r" >/dev/null
+    space_repo_made demo "$HOME/Dev/$r"
   done
   API=$HOME/Dev/api WEB=$HOME/Dev/web T=$P/demo/tasks BT=$P/demo/tasks/abc-1-x
   linear_has_card ABC-1 X feat

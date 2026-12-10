@@ -140,10 +140,10 @@ needs_answer() {
 stack_demo() {
   git config --global user.name t
   git config --global user.email t@t
-  "$E" space new demo >/dev/null
+  space_made demo
   make_repo "$HOME/Dev/api"
-  "$E" space add demo "$HOME/Dev/api" >/dev/null
-  "$E" space team demo ABC >/dev/null || fail "could not set demo's team"
+  space_repo_made demo "$HOME/Dev/api"
+  space_team_made demo ABC
   API=$HOME/Dev/api T=$P/demo/tasks
   export LINEAR_API_KEY=$KEY
   stub_linear
@@ -2660,10 +2660,10 @@ CLOSED_BELOW="ocnus-merges: $PR1, the pull request of ABC-101, the slice below A
 SLICE_BUILD=77777777-7777-4777-8777-777777777777
 # ABC-102's build session recorded, with the transcript Claude Code keeps of
 # it in its worktree, where its agent runs, so that the wait parks the card,
-# and no tab open for it. ocnus is installed, so that the build profile is
-# linked, and claude is on the PATH.
+# and no tab open for it. The build profile is linked (claude_links_made),
+# and claude is on the PATH.
 slice_session_kept() {
-  "$E" install >/dev/null || fail "install exited non-zero"
+  claude_links_made
   stub claude
   session_at ABC-102 build "$SLICE_BUILD" 10:00:00
   write_transcript "$SLICE_BUILD" "$W2" >/dev/null
@@ -2934,7 +2934,7 @@ PRW=https://github.com/acme/web/pull/11
 web_demo() {
   stack_demo
   make_repo "$HOME/Dev/web"
-  "$E" space add demo "$HOME/Dev/web" >/dev/null || fail "could not add web to demo"
+  space_repo_made demo "$HOME/Dev/web"
   WEB=$HOME/Dev/web WEB1=$T/abc-101-first-slice/web WEB2=$T/abc-102-second-slice/web
   start_slice ABC-101 'First slice'
   [ -f "$WEB1/.git" ] || fail "ABC-101 got no worktree of web: $(ls -A "$T/abc-101-first-slice" 2>&1)"
@@ -3193,7 +3193,7 @@ PRW1=https://github.com/acme/web/pull/10 PRW3=https://github.com/acme/web/pull/1
 further_down_demo() {
   stack_demo
   make_repo "$HOME/Dev/web"
-  "$E" space add demo "$HOME/Dev/web" >/dev/null || fail "could not add web to demo"
+  space_repo_made demo "$HOME/Dev/web"
   WEB=$HOME/Dev/web WEB1=$T/abc-101-first-slice/web WEB2=$T/abc-102-second-slice/web
   start_slice ABC-101 'First slice'
   commit_in "$W1" one.txt
@@ -3386,23 +3386,30 @@ case_stack_rebuilds_only_a_repo_on_a_closed_slice() {
 
 # The stack of three of further_down_demo, where ABC-103 sits on ABC-101's
 # branch in web, as ABC-102 had not changed web when it started, and ABC-103
-# has pushed web, its pull request there open into ABC-101's branch. ABC-102
-# then commits and pushes a change in web: the card list says a change is on
-# its way up to ABC-103, and the watch's pass moves ABC-103's web onto
+# has pushed web, its pull request there open into ABC-101's branch, PRW3.
+# ABC-102 then commits the file $1 in web, two-web.txt when left out, holding
+# $2, or its name, and pushes it, as a change the human asked for in its tab.
+# TWO is that commit.
+nearer_demo() {
+  further_down_demo
+  commit_in "$WEB3" three-web.txt
+  git -C "$WEB3" push -q -u origin "$B3"
+  gh_now "$(pr_of "$B1" "$PR1" OPEN)" "$(pr_of "$B2" "$PR2" OPEN "$B1")"
+  gh_web "$(pr_of "$B1" "$PRW1" OPEN)" "$(pr_of "$B3" "$PRW3" OPEN "$B1")"
+  commit_in "$WEB2" "${1:-two-web.txt}" "${2:-${1:-two-web.txt}}"
+  git -C "$WEB2" push -q -u origin "$B2"
+  TWO=$(head_of "$WEB2")
+}
+
+# The stack of three of nearer_demo: the card list says a change is on its
+# way up to ABC-103, and the watch's pass moves ABC-103's web onto
 # ABC-102's branch, the nearest slice down that changed it now, its own
 # commit rebased onto ABC-102's and pushed, and its pull request moved into
 # ABC-102's branch. `task stack` names ABC-102's branch as web's base, and
 # the pass after it changes nothing.
 case_stack_moves_a_repo_onto_a_nearer_slice_once_it_changes_it() {
-  further_down_demo
-  local two pushed
-  commit_in "$WEB3" three-web.txt
-  git -C "$WEB3" push -q -u origin "$B3"
-  gh_now "$(pr_of "$B1" "$PR1" OPEN)" "$(pr_of "$B2" "$PR2" OPEN "$B1")"
-  gh_web "$(pr_of "$B1" "$PRW1" OPEN)" "$(pr_of "$B3" "$PRW3" OPEN "$B1")"
-  commit_in "$WEB2" two-web.txt
-  git -C "$WEB2" push -q -u origin "$B2"
-  two=$(head_of "$WEB2")
+  nearer_demo
+  local two=$TWO pushed
   [ "$(stacks_listed | jq -c '."ABC-103".changeComing')" = true ] ||
     fail "the card list does not say a change is on its way up to ABC-103: $(stacks_listed)"
   agents_are idle idle
@@ -3431,6 +3438,264 @@ case_stack_moves_a_repo_onto_a_nearer_slice_once_it_changes_it() {
   esac
   [ "$(head_of "$WEB3") $(on_origin "$WEB" "$B3")" = "$pushed" ] || fail "the pass after it moved web: $MERGES_OUT"
   [ "$(retargets | grep -c '')" = 1 ] || fail "the pass after it moved a pull request again: $(retargets)"
+}
+
+# The merge of the card $1 recorded, as the watch records it.
+slice_merged() {
+  store_q "insert into handoffs (at, space, card, step, status, next, summary)
+    values (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'demo', '$1', 'pr', 'done', 'merged', 'Merged.');" >/dev/null
+}
+
+# The stack of three of further_down_demo, with stacks on for web on GitHub,
+# where ABC-103's pull request in web, into ABC-101's branch, is in a stack
+# there with ABC-101's, which a pass records. ABC-102 then commits and pushes
+# a change in web, and opens its pull request there into ABC-101's branch:
+# the next pass holds ABC-102's pull request back from that stack, since
+# GitHub has room for one pull request alone on ABC-101's, and moves
+# ABC-103's web onto ABC-102's branch, pushing it there, but GitHub refuses
+# to take the stack apart that time, so the stack stays as it was and the
+# pull request where it was. The pass after it takes the stack apart and
+# moves the pull request into ABC-102's branch, with no rebase or push. The
+# passes after it put the three pull requests in one stack, ABC-101's,
+# ABC-102's and ABC-103's, and neither card is noted as one GitHub would not
+# stack in web.
+case_stack_moves_a_repo_up_into_the_nearer_slice_s_stack_on_github() {
+  gh_stacks_on web
+  further_down_demo
+  local prw2=https://github.com/acme/web/pull/11 notes=$HOME/.config/ocnus/merges/demo pushed
+  commit_in "$WEB3" three-web.txt
+  git -C "$WEB3" push -q -u origin "$B3"
+  gh_stack_made web main 10 12
+  gh_now "$(pr_of "$B1" "$PR1" OPEN)" "$(pr_of "$B2" "$PR2" OPEN "$B1")"
+  gh_web "$(pr_of "$B1" "$PRW1" OPEN)" "$(pr_of "$B3" "$PRW3" OPEN "$B1")"
+  reviewed ABC-103
+  pr_waits ABC-103 "$PRW3"
+  agents_are idle idle
+  linear_next "$(blocks_answer ABC-103 'In Progress')"
+  merges_pass
+  [ "$("$E" task stack demo ABC-103 --json | jq -r '.repos[] | select(.repo == "web") | .stack')" = 1 ] ||
+    fail "did not record ABC-103's web pull request in its stack on GitHub: $("$E" task stack demo ABC-103 --json) $MERGES_OUT"
+  # ABC-102 changes web, and its pull request there opens.
+  commit_in "$WEB2" two-web.txt
+  git -C "$WEB2" push -q -u origin "$B2"
+  pr_waits ABC-102 "$PR2 and $prw2"
+  gh_web "$(pr_of "$B1" "$PRW1" OPEN)" "$(pr_of "$B2" "$prw2" OPEN "$B1")" "$(pr_of "$B3" "$PRW3" OPEN "$B1")"
+  touch "$TMP/gh-stacks/web.busy"
+  linear_next
+  rm -f "$TMP/gh-calls.log"
+  merges_pass
+  [ "$(gh_stacks web)" = '1 10 12' ] || fail "the stack is not as it was once GitHub refused to take it apart: '$(gh_stacks web)' $MERGES_OUT"
+  [ "$("$E" task stack demo ABC-103 --json | jq -r '.repos[] | select(.repo == "web") | [.base, .stack] | join(" ")')" = "$B1 1" ] ||
+    fail "ABC-103's web is not on ABC-101's branch in its stack once GitHub refused to take it apart: $("$E" task stack demo ABC-103 --json) $MERGES_OUT"
+  [ -z "$(retargets)" ] || fail "moved ABC-103's web pull request though its stack is as it was: $(retargets)"
+  [ "$(on_origin "$WEB" "$B3")" = "$(head_of "$WEB3")" ] && git -C "$WEB3" merge-base --is-ancestor "$(head_of "$WEB2")" HEAD ||
+    fail "did not push ABC-103's web onto ABC-102's change before taking the stack apart: $MERGES_OUT"
+  pushed=$(head_of "$WEB3")
+  linear_next
+  rm -f "$TMP/gh-calls.log"
+  merges_pass
+  [ "$(head_of "$WEB3") $(on_origin "$WEB" "$B3")" = "$pushed $pushed" ] || fail "the pass after it rebased or pushed ABC-103's web again: $MERGES_OUT"
+  [ "$(third_base_of web)" = "$B2" ] ||
+    fail "did not move ABC-103's web onto ABC-102's branch: $("$E" task stack demo ABC-103 --json) $MERGES_OUT"
+  [ -z "$(gh_stacks web)" ] || fail "did not take the stack apart, or put ABC-102's pull request in it: '$(gh_stacks web)' $MERGES_OUT"
+  [ "$(retargets)" = "pr edit $PRW3 --base $B2" ] || fail "did not move ABC-103's web pull request into $B2 once: $(retargets) $MERGES_OUT"
+  [ "$(on_origin "$WEB" "$B3")" = "$(head_of "$WEB3")" ] || fail "did not push ABC-103's web: $MERGES_OUT"
+  [ -z "$("$E" task stack demo ABC-103 --json | jq -r '.repos[] | select(.repo == "web") | .stack // empty')" ] ||
+    fail "task stack still says ABC-103's web pull request is in a stack: $("$E" task stack demo ABC-103 --json)"
+  # GitHub has ABC-103's pull request in ABC-102's branch now.
+  gh_web "$(pr_of "$B1" "$PRW1" OPEN)" "$(pr_of "$B2" "$prw2" OPEN "$B1")" "$(pr_of "$B3" "$PRW3" OPEN "$B2")"
+  linear_next
+  merges_pass
+  linear_next
+  merges_pass
+  [ "$(gh_stacks web | grep -c '')" = 1 ] && [ "$(gh_stacks web | cut -d ' ' -f 2-)" = '10 11 12' ] ||
+    fail "did not put the pull requests of ABC-101, ABC-102 and ABC-103 in web in one stack: '$(gh_stacks web)' $MERGES_OUT"
+  ! grep -q '^web ' "$notes/ABC-102.unstacked" "$notes/ABC-103.unstacked" 2>/dev/null ||
+    fail "noted a pull request in web as one GitHub would not stack: $(cat "$notes"/*.unstacked 2>&1)"
+}
+
+# The stack of three of the case above, where ABC-103's pull request in web
+# is in a stack on GitHub with ABC-101's, and ABC-102 pushes a change in web.
+# GitHub then merges ABC-101's pull request in web, which merges none in api,
+# so ABC-101's merge is not recorded, and rebases ABC-103's branch onto main
+# and moves its pull request there, as its stack rebase does. The passes
+# leave ABC-103's web in its stack, on ABC-101's branch, never moved onto
+# ABC-102's, take the branch as GitHub rewrote it, and never try to push over
+# it; `task restack` says so, and goes through.
+case_stack_leaves_a_repo_github_rewrote_in_its_stack() {
+  gh_stacks_on web
+  further_down_demo
+  local one out
+  commit_in "$WEB3" three-web.txt
+  git -C "$WEB3" push -q -u origin "$B3"
+  gh_stack_made web main 10 12
+  gh_now "$(pr_of "$B1" "$PR1" OPEN)" "$(pr_of "$B2" "$PR2" OPEN "$B1")"
+  gh_web "$(pr_of "$B1" "$PRW1" OPEN)" "$(pr_of "$B3" "$PRW3" OPEN "$B1")"
+  reviewed ABC-103
+  pr_waits ABC-103 "$PRW3"
+  agents_are idle idle
+  linear_next "$(blocks_answer ABC-103 'In Progress')"
+  merges_pass
+  commit_in "$WEB2" two-web.txt
+  git -C "$WEB2" push -q -u origin "$B2"
+  one=$(head_of "$WEB1")
+  merge_on_origin "$WEB" "$B1"
+  gh_rebases "$WEB" "$B3" main "$one" || fail "could not rebase ABC-103's web on GitHub"
+  echo '[{"number":1,"base":"main","pulls":[10,12]}]' > "$TMP/gh-stacks/web.json"
+  gh_web "$(pr_of "$B1" "$PRW1" MERGED)" "$(pr_of "$B3" "$PRW3" OPEN main)"
+  rm -f "$TMP/gh-calls.log"
+  linear_next
+  merges_pass
+  linear_next
+  merges_pass
+  case $MERGES_OUT in
+    *'a push would lose it'* | *'refused the push'*) fail "tried to push over the branch GitHub rewrote: $MERGES_OUT" ;;
+  esac
+  ! grep -q '/unstack' <<< "$(gh_rest)" || fail "took ABC-103's web pull request off its stack: $(gh_rest)"
+  [ "$(gh_stacks web)" = '1 10 12' ] || fail "changed the stack GitHub has: '$(gh_stacks web)'"
+  [ "$("$E" task stack demo ABC-103 --json | jq -r '.repos[] | select(.repo == "web") | [.base, .stack] | join(" ")')" = "$B1 1" ] ||
+    fail "ABC-103's web left ABC-101's branch or its stack: $("$E" task stack demo ABC-103 --json)"
+  [ -z "$(retargets)" ] || fail "moved ABC-103's web pull request, which GitHub moves: $(retargets)"
+  [ "$(head_of "$WEB3")" = "$(on_origin "$WEB" "$B3")" ] || fail "did not take ABC-103's web as GitHub rewrote it: $MERGES_OUT"
+  out=$("$E" task restack demo ABC-103 2>&1) || fail "task restack exited non-zero: $out"
+  case $out in
+    *"web: on $B1, ABC-101's branch, though ABC-102 has changed it since, since GitHub does not have its pull request, $PRW3, going into $B1"*) ;;
+    *) fail "task restack did not say web is left to its stack: $out" ;;
+  esac
+}
+
+# The stack of three of further_down_demo, where ABC-103's agent is at work
+# when ABC-102 commits in web: while GitHub does not have ABC-102's branch
+# there, `task restack` says web waits for it and changes nothing. Once
+# ABC-102 has pushed it, the pass leaves ABC-103's web, its branch on GitHub
+# and its pull request as they were, as its agent is at work, and the `task
+# restack` its next step begins with moves web onto ABC-102's branch, saying
+# so.
+case_stack_restack_moves_a_repo_onto_a_nearer_slice() {
+  further_down_demo
+  local out head pushed
+  commit_in "$WEB3" three-web.txt
+  git -C "$WEB3" push -q -u origin "$B3"
+  gh_now "$(pr_of "$B1" "$PR1" OPEN)" "$(pr_of "$B2" "$PR2" OPEN "$B1")"
+  gh_web "$(pr_of "$B1" "$PRW1" OPEN)" "$(pr_of "$B3" "$PRW3" OPEN "$B1")"
+  commit_in "$WEB2" two-web.txt
+  head=$(head_of "$WEB3") pushed=$(on_origin "$WEB" "$B3")
+  rm -f "$TMP/gh-calls.log"
+  out=$("$E" task restack demo ABC-103 2>&1) || fail "task restack exited non-zero: $out"
+  case $out in
+    *"web: on $B1, ABC-101's branch, though ABC-102 has changed it since, since GitHub does not have ABC-102's branch, $B2, yet: it moves there once GitHub has"*) ;;
+    *) fail "task restack did not say web waits for GitHub to have ABC-102's branch: $out" ;;
+  esac
+  [ "$(third_base_of web) $(head_of "$WEB3") $(on_origin "$WEB" "$B3")" = "$B1 $head $pushed" ] ||
+    fail "task restack moved web before GitHub had ABC-102's branch: $out"
+  git -C "$WEB2" push -q -u origin "$B2"
+  agents_are idle working
+  linear_next
+  merges_pass
+  [ "$(third_base_of web) $(head_of "$WEB3") $(on_origin "$WEB" "$B3")" = "$B1 $head $pushed" ] ||
+    fail "the pass moved web while ABC-103's agent is at work: $MERGES_OUT"
+  [ -z "$(retargets)" ] || fail "the pass moved web's pull request while ABC-103's agent is at work: $(retargets)"
+  out=$("$E" task restack demo ABC-103 2>&1) || fail "task restack exited non-zero: $out"
+  case $out in
+    *"web: stacked on $B2 at $(head_of "$WEB2" | cut -c1-12), now that ABC-102 has changed it, rebased and pushed, and its pull request moved into $B2"*) ;;
+    *) fail "task restack did not say it moved web onto ABC-102's branch: $out" ;;
+  esac
+  [ "$(third_base_of web)" = "$B2" ] || fail "task restack did not move web onto ABC-102's branch: $out"
+  [ "$(own_commits "$WEB3" "$(head_of "$WEB2")")" = 'change three-web.txt' ] ||
+    fail "ABC-103's web holds other commits than its own on ABC-102's: $(own_commits "$WEB3" "$(head_of "$WEB2")")"
+  [ "$(on_origin "$WEB" "$B3")" = "$(head_of "$WEB3")" ] || fail "task restack did not push ABC-103's web: $out"
+  [ "$(retargets)" = "pr edit $PRW3 --base $B2" ] || fail "task restack did not move web's pull request into $B2 once: $(retargets)"
+}
+
+# The stack of three of nearer_demo, once the pass has moved ABC-103's web
+# onto ABC-102's branch. A change ABC-101 then pushes in web reaches
+# ABC-103 through ABC-102's branch, and its web stays there, never moved
+# further down. Once ABC-101's merge is recorded, ABC-103's web stays on
+# ABC-102's branch, its pull request moved nowhere; once ABC-102's merge is
+# recorded, it moves onto the default branch, and its pull request there.
+case_stack_keeps_a_repo_moved_up_on_the_nearer_slice_till_it_merges() {
+  nearer_demo
+  local one
+  reviewed ABC-103
+  pr_waits ABC-103 "$PRW3"
+  agents_are idle idle
+  linear_next "$(blocks_answer ABC-103 'In Progress')"
+  merges_pass
+  [ "$(third_base_of web)" = "$B2" ] || fail "did not move ABC-103's web onto ABC-102's branch: $MERGES_OUT"
+  gh_web "$(pr_of "$B1" "$PRW1" OPEN)" "$(pr_of "$B3" "$PRW3" OPEN "$B2")"
+  # A change below ABC-102 reaches ABC-103 through ABC-102's branch.
+  commit_in "$WEB1" one-again.txt
+  git -C "$WEB1" push -q origin "$B1"
+  one=$(head_of "$WEB1")
+  linear_next
+  merges_pass
+  git -C "$WEB2" merge-base --is-ancestor "$one" HEAD || fail "ABC-102's web does not hold ABC-101's change: $MERGES_OUT"
+  git -C "$WEB3" merge-base --is-ancestor "$(head_of "$WEB2")" HEAD ||
+    fail "ABC-103's web does not hold ABC-102's branch with ABC-101's change: $MERGES_OUT"
+  [ "$(third_base_of web) $(base_of web)" = "$B2 $B1" ] ||
+    fail "a change on ABC-101's branch moved ABC-103's web off ABC-102's: $("$E" task stack demo ABC-103 --json) $MERGES_OUT"
+  [ "$(own_commits "$WEB3" "$(head_of "$WEB2")")" = 'change three-web.txt' ] ||
+    fail "ABC-103's web holds other commits than its own on ABC-102's: $(own_commits "$WEB3" "$(head_of "$WEB2")")"
+  # ABC-101 merges: web stays on ABC-102's branch.
+  merge_on_origin "$API" "$B1"
+  merge_on_origin "$WEB" "$B1"
+  slice_merged ABC-101
+  gh_now "$(pr_of "$B1" "$PR1" MERGED)" "$(pr_of "$B2" "$PR2" OPEN "$B1")"
+  gh_web "$(pr_of "$B1" "$PRW1" MERGED)" "$(pr_of "$B3" "$PRW3" OPEN "$B2")"
+  rm -f "$TMP/gh-calls.log"
+  linear_next
+  merges_pass
+  [ "$(third_base_of web)" = "$B2" ] || fail "ABC-101's merge moved ABC-103's web off ABC-102's branch: $MERGES_OUT"
+  ! grep -qF "pr edit $PRW3 " <<< "$(retargets)" || fail "ABC-101's merge moved ABC-103's web pull request: $(retargets)"
+  # ABC-102 merges: web goes onto main, and its pull request into main.
+  git -C "$WEB" fetch -q origin
+  merge_on_origin "$API" "$B2"
+  merge_on_origin "$WEB" "$B2"
+  slice_merged ABC-102
+  gh_now "$(pr_of "$B1" "$PR1" MERGED)" "$(pr_of "$B2" "$PR2" MERGED)"
+  gh_web "$(pr_of "$B1" "$PRW1" MERGED)" "$(pr_of "$B3" "$PRW3" OPEN "$B2")"
+  linear_next
+  merges_pass
+  [ "$(third_base_of web)" = main ] || fail "ABC-102's merge did not move ABC-103's web onto main: $("$E" task stack demo ABC-103 --json) $MERGES_OUT"
+  grep -qxF "pr edit $PRW3 --base main" <<< "$(retargets)" || fail "did not move ABC-103's web pull request into main: $(retargets) $MERGES_OUT"
+}
+
+# The stack of three of nearer_demo, where ABC-102's change in web conflicts
+# with ABC-103's own commit there: the pass leaves ABC-103's web as it was,
+# on ABC-101's branch, there and on GitHub, and wakes its agent once, as a
+# conflicting change below does. The `task restack` it runs stops with the
+# rebase under way, and once that is settled, `task restack` puts web on
+# ABC-102's branch.
+case_stack_wakes_an_agent_once_for_a_move_up_that_conflicts() {
+  nearer_demo three-web.txt 'not what ABC-103 wrote'
+  local head pushed out
+  head=$(head_of "$WEB3") pushed=$(on_origin "$WEB" "$B3")
+  agents_are idle idle
+  linear_next
+  rm -f "$TMP/gh-calls.log"
+  merges_pass
+  [ "$(head_of "$WEB3")" = "$head" ] || fail "left ABC-103's web on another commit: $MERGES_OUT"
+  [ -z "$(git -C "$WEB3" status --porcelain)" ] || fail "left ABC-103's web changed: $(git -C "$WEB3" status --porcelain)"
+  ! rebasing "$WEB3" || fail "left a rebase under way"
+  [ "$(on_origin "$WEB" "$B3") $(third_base_of web)" = "$pushed $B1" ] || fail "moved ABC-103's web: $MERGES_OUT"
+  [ -z "$(retargets)" ] || fail "moved ABC-103's web pull request: $(retargets)"
+  [ "$(sends | grep -c '')" = 1 ] || fail "did not wake ABC-103's agent once: $(sends)"
+  case $(sends) in
+    "send t2 ocnus-merges: a change pushed to the branch of ABC-102, the slice below ABC-103, conflicts with ABC-103's work: rebasing web's $B3 onto $B2 conflicts in three-web.txt, so it was left as it was."*) ;;
+    *) fail "did not tell ABC-103's agent why it was woken: $(sends)" ;;
+  esac
+  linear_next
+  merges_pass
+  [ "$(sends | grep -c '')" = 1 ] || fail "the next pass woke ABC-103's agent again: $(sends)"
+  out=$("$E" task restack demo ABC-103 2>&1) && fail "task restack exited zero at a conflict: $out"
+  rebasing "$WEB3" || fail "task restack did not leave the rebase under way: $out"
+  printf 'both\n' > "$WEB3/three-web.txt"
+  git -C "$WEB3" add three-web.txt
+  GIT_EDITOR=true git -C "$WEB3" rebase --continue >/dev/null 2>&1 || fail "could not settle the rebase"
+  out=$("$E" task restack demo ABC-103 2>&1) || fail "task restack exited non-zero once the rebase was settled: $out"
+  [ "$(third_base_of web)" = "$B2" ] || fail "task restack did not put web on ABC-102's branch once settled: $out"
+  [ "$(on_origin "$WEB" "$B3")" = "$(head_of "$WEB3")" ] || fail "task restack did not push the settled branch: $out"
+  [ "$(retargets)" = "pr edit $PRW3 --base $B2" ] || fail "did not move web's pull request into $B2 once: $(retargets)"
 }
 
 # The stack of three of further_down_demo, where ABC-103 sits on ABC-101's

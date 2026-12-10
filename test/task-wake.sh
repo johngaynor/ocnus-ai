@@ -77,10 +77,10 @@ WAKE_BUILD=66666666-6666-4666-8666-666666666666
 # ABC-1's build session recorded, with the transcript Claude Code keeps of it
 # in the task's folder, where its agent runs above the task's two worktrees,
 # so that the card is parked while it waits on its merge with no agent
-# running. ocnus is installed, so that the build profile is linked, and
-# claude is on PATH.
+# running. The build profile is linked (claude_links_made), and claude
+# is on PATH.
 build_session_kept() {
-  "$E" install >/dev/null || fail "install exited non-zero"
+  claude_links_made
   stub claude
   session_at ABC-1 build "$WAKE_BUILD" 10:00:00
   write_transcript "$WAKE_BUILD" "$T/abc-1-x" >/dev/null

@@ -39,6 +39,15 @@
 // the list updates, and the toggle's counts stay as they were. Escape in the
 // box, or its ×, empties it.
 //
+// The row of a card on this machine's test fast track has a `fast track`
+// mark after its title, in every view and on the Dashboard, from `ocnus
+// tests fast --json`, which the list reads on each look, every 2 seconds, as
+// the Test runs mod reads `tests ls --json`. fast.js marks the rows, before a
+// search narrows them, so that a search for the mark finds them. The mark's
+// tooltip names the command that takes the card off, and it is dimmed while
+// test runs share the processors, when the fast track changes nothing. When
+// the list can't be read, no row is marked.
+//
 // A click on a running card's row sets Herdr's shared value `ocnus.open` to
 // that card, which the opened agent shows on the right of the layout, and the
 // row is drawn selected while that value names it. A click on a parked card's
@@ -84,6 +93,7 @@ import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { exec, spaces, panes, terminals, notify, theme, window, checking, appHome, shared, setShared, run, layout } from "herdr";
 import { idOrder, agentOrder } from "./order.js";
 import { narrowAgents, narrowLinear } from "./search.js";
+import { fastOf, markFast } from "./fast.js";
 import { machineRows, machineCount, holderOf } from "./machines.js";
 import { commands, opened } from "./show.js";
 
@@ -177,7 +187,10 @@ const colors = (t) => ({ stuck: t.ansi1, "needs-human": t.ansi3, ready: t.ansi2,
 // mac-b and mac-c, and the rest, ABC-26, which mac-b released, among them,
 // under No machine, each name with its count. Then Machines again, of only
 // the cards a machine holds, which draws No machine (0) with no card under
-// it.
+// it. Every view is marked from SAMPLE_FAST, with test runs queued: a running
+// card, ABC-14, one mac-b holds, ABC-27, a running parent, ABC-30, and on
+// the Dashboard SHOP-2. Then Linear once more with test runs shared, under a
+// space of its own, so that the dimmed mark is drawn.
 const SAMPLE_STEPS = ["research", "define", "plan", "breakdown", "start", "refresh", "build", "review", "pr"];
 const SAMPLE_LOG = {
   steps: SAMPLE_STEPS,
@@ -266,6 +279,7 @@ const SAMPLE_PICKS = [
   { id: "ABC-27", pick: { machine: "mac-b", released: false, at: "2026-12-08 09:30 UTC" } },
 ];
 const SAMPLE_OPEN = { space: "sample", card: "ABC-14" };
+const SAMPLE_FAST = { cards: ["ABC-14", "ABC-27", "ABC-30", "SHOP-2"], share: false };
 // Below them, the views of the Dashboard, with three spaces: the first with
 // a running card that can be closed and a card to start; the second with a
 // card of its own, running; and the
@@ -732,6 +746,20 @@ function searched(s, query) {
   return out;
 }
 
+// What shape() or board() gives, `s`, with the row of each card on the fast
+// track `fast` marked, as fast.js marks each view's rows: a space's own rows,
+// or on the Dashboard each space's. A view that is one line stays as it is,
+// and so do the counts. With no fast track, nothing is marked.
+function marked(s, fast) {
+  const out = { ...s };
+  for (const name of ["agents", "linear", "machines"]) {
+    const v = s[name];
+    if (v?.rows) out[name] = { ...v, rows: markFast(v.rows, fast) };
+    else if (v?.parts) out[name] = { ...v, parts: v.parts.map((p) => (p.rows ? { ...p, rows: markFast(p.rows, fast) } : p)) };
+  }
+  return out;
+}
+
 export default class CardList extends View {
   init(_props, cx) {
     this.cmd = "ocnus"; // the one on PATH, until that cannot start
@@ -756,6 +784,10 @@ export default class CardList extends View {
     this.logBusy = false;
     this.logAgain = false; // read again as soon as the read under way is done
     this.seen = null;
+    // The cards on this machine's test fast track, as fast.js reads `tests
+    // fast --json`: { cards, share }, or null when it can't be read.
+    this.fast = null;
+    this.fastBusy = false;
     this.starting = null; // the card whose `task new` is running, by its key (cardKey)
     this.closing = null; // the card whose `task close` is running, by its key
     this.resuming = null; // the card whose `task resume` is running, by its key
@@ -809,14 +841,36 @@ export default class CardList extends View {
   }
 
   // Read the cards again when another space is showing, or when they are a
-  // minute old, and the log as `lookLog` says. When ocnus could not list
-  // the spaces, they are tried again as often as the log is read. Nothing is
-  // read while nobody can see the window.
+  // minute old, the log as `lookLog` says, and the fast track each time.
+  // When ocnus could not list the spaces, they are tried again as often as
+  // the log is read. Nothing is read while nobody can see the window.
   look(cx) {
     if (window()?.visible === false) return;
     const every = this.found?.error ? LOG_MS : CARDS_MS;
     if (shownFolder() !== this.folder || Date.now() - this.cardsAt >= every) this.readCards(cx);
     this.lookLog(cx);
+    this.readFast(cx);
+  }
+
+  // Read the cards on this machine's test fast track, with whether test runs
+  // share, from `tests fast --json`, one read at a time, then redraw, which
+  // draws only on a change. When it fails, or gives no list, as an ocnus too
+  // old to have the fast track, there is none, and no row is marked.
+  readFast(cx) {
+    if (this.fastBusy) return;
+    this.fastBusy = true;
+    cx.spawn(async (cx) => {
+      let fast = null;
+      try {
+        const r = await this.ocnus(["tests", "fast", "--json"], { fallback: true });
+        fast = r.code === 0 ? fastOf(parse(r.stdout)) : null;
+      } catch {
+        fast = null;
+      }
+      this.fast = fast;
+      this.fastBusy = false;
+      this.redraw(cx);
+    });
   }
 
   // Look up the ocnus space of the shown folder, then read its log at once,
@@ -884,13 +938,14 @@ export default class CardList extends View {
   }
 
   // What both views show of the space that is showing, or on the Dashboard
-  // of every space, from what was read for it.
+  // of every space, from what was read for it, with the cards on the fast
+  // track marked.
   shown() {
     const folder = shownFolder();
     const mine = folder === this.folder;
     const log = folder === this.logFor ? this.log : null;
-    if (mine && this.found?.dashboard) return board(this.found.dashboard, this.got, log);
-    return shape(folder, mine ? this.found : null, mine ? this.got : null, log);
+    if (mine && this.found?.dashboard) return marked(board(this.found.dashboard, this.got, log), this.fast);
+    return marked(shape(folder, mine ? this.found : null, mine ? this.got : null, log), this.fast);
   }
 
   // Whether the Dashboard shows, as the shown folder was last looked up.
@@ -1307,6 +1362,16 @@ export default class CardList extends View {
       .child(busy ? "Closing…" : "Close");
   }
 
+  // The mark on the row of a card on the fast track, after its title, with
+  // what fast.js says in its tooltip, and dimmed while test runs share, when
+  // the fast track changes nothing. `key` is its row's id.
+  fastMark(key, r, t) {
+    return div().id(`${key}-fast`).flex_none().px(5).rounded(4).border_1().border_color(t.ansi5).text_size(10.5)
+      .text_color(t.ansi5).tooltip(r.fastTip)
+      .when(Boolean(r.fastDim), (el) => el.opacity(0.45))
+      .child(r.fast);
+  }
+
   // A card's row: its place under its parent in Linear, or its space in
   // Machines on the Dashboard, its ID, its title and, in Agents, the line
   // under it, or in Linear and Machines the line that names the machine
@@ -1329,7 +1394,8 @@ export default class CardList extends View {
   // has resumed it (openRow), and it is drawn selected while its agent is
   // the one open. A parked card's row has no Close: the log gives it none. A
   // row that matches the search has a border in the accent colour
-  // (search.js), which the rows shown with it do not.
+  // (search.js), which the rows shown with it do not. A card on the fast
+  // track has its mark after its title, which is cut short first.
   row(r, key, space, open, starting, wide, t) {
     const word = colors(t)[r.tone] ?? t.dim;
     const end = v_flex().w(wide ? 96 : 60).flex_none().items_end().justify_center().text_size(11.5).text_color(t.dim);
@@ -1346,7 +1412,9 @@ export default class CardList extends View {
         .child(r.space)))
       .child(div().w(58).flex_none().truncate().text_size(11.5).text_color(t.dim).child(r.id))
       .child(v_flex().flex_1().min_w(0)
-        .child(div().truncate().text_color(r.opens ? t.foreground : t.muted).child(r.title))
+        .child(h_flex().min_w(0).gap(6).items_center()
+          .child(div().min_w(0).truncate().text_color(r.opens ? t.foreground : t.muted).child(r.title))
+          .when(Boolean(r.fast), (el) => el.child(this.fastMark(key, r, t))))
         .when(Boolean(r.held), (el) => el.child(div().truncate().text_size(11).text_color(t.dim).child(r.held)))
         .when(under !== "", (el) => el.child(div().truncate().text_size(11).text_color(t.dim).child(under)))
         .when(Boolean(r.stack), (el) => el.child(div().truncate().text_size(11)
@@ -1369,7 +1437,8 @@ export default class CardList extends View {
   // parked or "no agent", and how many of its sub-issues have merged. It has
   // no steps and no Start. When it is running or parked, a click opens its
   // agent, as a card's row does (openRow). It has the border of a row that
-  // matches the search when it does.
+  // matches the search when it does, and the fast track's mark after its
+  // title when it is on it.
   head(r, key, space, open, t) {
     const word = colors(t)[r.tone] ?? t.dim;
     return h_flex().id(key).flex_none().min_h(32).mt(6).px(10).gap(10).items_center().rounded(8)
@@ -1378,7 +1447,9 @@ export default class CardList extends View {
       .when(r.opens && !open, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)))
       .when(r.opens, (el) => el.on_click((_e, cx) => this.openRow(space, r, cx)))
       .child(div().w(58).flex_none().truncate().text_size(11.5).text_color(t.dim).child(r.id))
-      .child(div().flex_1().min_w(0).truncate().font_semibold().text_color(t.foreground).child(r.title))
+      .child(h_flex().flex_1().min_w(0).gap(6).items_center()
+        .child(div().min_w(0).truncate().font_semibold().text_color(t.foreground).child(r.title))
+        .when(Boolean(r.fast), (el) => el.child(this.fastMark(key, r, t))))
       .child(h_flex().flex_none().gap(6).items_center().text_size(11.5)
         .child(div().text_color(word).when(Boolean(r.tone), (el) => el.font_semibold()).child(r.word))
         .child(div().text_color(t.dim).child(`· ${r.merged}`)));
@@ -1443,12 +1514,14 @@ export default class CardList extends View {
     const rows = (items) => v_flex().id("card-list-rows").flex_1().min_h(0).px(10).pb(10).overflow_y_scrollbar()
       .children(items);
     if (checking()) {
-      const s = shape("sample", { space: "sample" }, SAMPLE_CARDS, SAMPLE_LOG);
+      const s = marked(shape("sample", { space: "sample" }, SAMPLE_CARDS, SAMPLE_LOG), SAMPLE_FAST);
       // The sample's cards that a machine holds, alone, so that Machines
       // draws No machine (0).
-      const held = shape("sample", { space: "sample" }, { ...SAMPLE_CARDS, statuses: SAMPLE_CARDS.statuses
-        .map((st) => ({ ...st, cards: st.cards.filter((k) => holderOf(k) !== null) })) }, SAMPLE_LOG);
-      const b = board(SAMPLE_BOARD, SAMPLE_ALL_CARDS, SAMPLE_ALL_LOG);
+      const held = marked(shape("sample", { space: "sample" }, { ...SAMPLE_CARDS, statuses: SAMPLE_CARDS.statuses
+        .map((st) => ({ ...st, cards: st.cards.filter((k) => holderOf(k) !== null) })) }, SAMPLE_LOG), SAMPLE_FAST);
+      const b = marked(board(SAMPLE_BOARD, SAMPLE_ALL_CARDS, SAMPLE_ALL_LOG), SAMPLE_FAST);
+      // The sample's Linear with test runs shared, so that the mark is dimmed.
+      const shared = marked(shape("sample", { space: "sample" }, SAMPLE_CARDS, SAMPLE_LOG), { ...SAMPLE_FAST, share: true });
       // Searched, the sample's views under the space found, and the
       // Dashboard's spaces each under its name and found, so that no row's
       // id is another's. The second header has the × of a search.
@@ -1469,6 +1542,7 @@ export default class CardList extends View {
           ...this.items(s.linear.rows, "linear", "sample", SAMPLE_OPEN, SAMPLE_STARTING, t),
           ...byMachine(s.machines.rows, "sample by machine", ""),
           ...byMachine(held.machines.rows, "held by machine", ""),
+          ...this.items(shared.linear.rows, "linear", "shared", SAMPLE_OPEN, SAMPLE_STARTING, t),
           ...SAMPLE_LINES.map((v) => this.line(v, t)),
           ...SAMPLE_PICKS.map((r) => this.pickButton("picking", r, t, true)),
           ...this.parts(b.agents, "agents", SAMPLE_STARTING, t),

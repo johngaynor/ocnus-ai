@@ -1,11 +1,35 @@
 # Tests for starting the work with `task start`: the task's worktrees and
 # branches, its tab, with the Herdr app open or closed, what must survive a
-# run that fails or is stopped, and the targets that choose its repos.
-# Sourced by test/run.sh.
+# run that fails or is stopped, and the targets that choose its repos. The
+# cases task new shares with task start, of Herdr and herdr-core, are here
+# too, with a row for each. Sourced by test/run.sh.
 
 # What the task areas share.
 # shellcheck source=/dev/null
 . "${BASH_SOURCE[0]%/*}/shared/task.sh"
+
+# --- tasks: what task new and task start share ------------------------------
+
+# The space "demo" set up for both task new and task start: card_demo's
+# machine, with task_demo's repo api and its Linear.
+new_and_start_demo() {
+  claude_links_made
+  task_demo api
+  stub claude
+  : > "$TMP/herdr-calls.log"
+}
+# Run `task $1`, new or start, in the space demo on the card $2, with no
+# input. Task new runs with no Linear key, as on card_demo's machine, so
+# that it reads none of the answers task_demo's Linear keeps for task start.
+task_row() {
+  case $1 in
+    new) env -u LINEAR_API_KEY "$E" task new demo "$2" </dev/null ;;
+    start) "$E" task start demo "$2" </dev/null ;;
+  esac
+}
+# The card a row of `task $1` runs on: ABC-122 for task new, as card_demo's
+# cases took, and ABC-1, task_demo's card, for task start.
+row_card() { case $1 in new) echo ABC-122 ;; start) echo ABC-1 ;; esac; }
 
 # --- tasks: starting the work -----------------------------------------------
 
@@ -21,11 +45,14 @@ case_task_usage_on_unknown_subcommand() {
 
 # The usage of `ocnus task` gives task close and task restack as the help
 # does: task close with --write-up and --detach, with --task, or with
-# --asked, and task restack with --onto-default.
+# --asked, and task restack with --onto-default. Neither names task watch,
+# gone since 2026-11-30, which is refused as any unknown subcommand is.
 case_task_usage_gives_close_and_restack_as_help_does() {
   local out help form
   out=$("$E" task frob 2>&1) && fail "'task frob' exited zero"
   help=$("$E" help 2>&1) || fail "help exited non-zero"
+  case $out in *'task watch'*) fail "the usage of task still names task watch: $out" ;; esac
+  case $help in *'task watch'*) fail "the help still names task watch: $(grep -F 'task watch' <<< "$help")" ;; esac
   for form in 'ocnus task close <space> <card> [--write-up] [--detach]' \
     'ocnus task close <space> <card> --task' \
     'ocnus task close <space> <card> [--write-up] --asked <question>' \
@@ -304,9 +331,11 @@ opened_by_the_app() {
   [ "$(hc_runs)" = 0 ] || fail "started a terminal in herdr-core too: $(hc_calls)"
 }
 
-case_task_start_selects_an_open_space() {
-  task_demo api
-  cat > "$TMP/herdr-ls.json" <<EOF
+# Herdr has the space open already: task new and task start each select it,
+# make no second one, and open the tab last.
+case_task_new_and_start_select_an_open_space() {
+  new_and_start_demo
+  cat > "$TMP/herdr-ls.json" <<JSON
 {
   "spaces": [
     {
@@ -318,11 +347,15 @@ case_task_start_selects_an_open_space() {
   ],
   "recent": []
 }
-EOF
-  "$E" task start demo ABC-1 >/dev/null || fail "task start exited non-zero"
-  grep -qF 'do space.select {"id":"spcmine"}' "$TMP/herdr-calls.log" || fail "did not select the open space"
-  grep -q 'space.new' "$TMP/herdr-calls.log" && fail "made a second space"
-  case $(last_call) in "do tab.new "*) ;; *) fail "the tab was not opened last: $(last_call)" ;; esac
+JSON
+  local cmd
+  for cmd in new start; do
+    : > "$TMP/herdr-calls.log"
+    task_row "$cmd" "$(row_card "$cmd")" >/dev/null || fail "task $cmd exited non-zero"
+    grep -qF 'do space.select {"id":"spcmine"}' "$TMP/herdr-calls.log" || fail "task $cmd: did not select the open space"
+    ! grep -q 'space.new' "$TMP/herdr-calls.log" || fail "task $cmd: made a second space"
+    case $(last_call) in "do tab.new "*) ;; *) fail "task $cmd: the tab was not opened last: $(last_call)" ;; esac
+  done
 }
 
 # An app that answers with no layout, as with its window closed, is no reason
@@ -338,9 +371,9 @@ case_task_start_runs_with_the_app_closed() {
 }
 
 case_task_start_repo_path_with_a_space() {
-  "$E" space new demo >/dev/null
+  space_made demo
   make_git_repo "$HOME/Dev/my api"
-  "$E" space add demo "$HOME/Dev/my api" >/dev/null
+  space_repo_made demo "$HOME/Dev/my api"
   linear_has_card ABC-1 X feat
   stub_core
   "$E" task start demo ABC-1 >/dev/null || fail "task start exited non-zero"
@@ -448,73 +481,101 @@ case_task_start_starts_herdr_core() {
     fail "did not start herdr-core, then the agent: $(hc_calls)"
 }
 
-# Run from inside a Claude Code session, as a write-up agent runs it, task
-# start hands hc and herdr-app none of the session's variables, as task new
-# does (case_task_new_leaves_claude_variables_out_of_herdr). With herdr-core
-# stopped, with the app open, then closed.
-case_task_start_leaves_claude_variables_out_of_herdr() {
+# Run from inside a Claude Code session, as an agent runs task new and a
+# write-up agent runs task start, each hands hc and herdr-app none of the
+# session's variables. herdr-core, which it starts here, would keep them for
+# every terminal it runs, and a claude that sees
+# CLAUDE_CODE_CHILD_SESSION saves no transcript. With herdr-core stopped
+# before each row, with the app open, then closed.
+case_task_new_and_start_leave_claude_variables_out_of_herdr() {
   in_claude_session
-  task_demo api; : > "$TMP/core-stopped"; env_logs_afresh
+  new_and_start_demo
   linear_answers "$(card_answer ABC-1 X feat)" "$(card_answer ABC-2 Y feat)"
-  "$E" task start demo ABC-1 >/dev/null 2>"$TMP/err" || fail "task start exited non-zero: $(cat "$TMP/err")"
-  [ -d "$T/abc-1-x/api" ] || fail "made no task with the app open"
-  local calls want
-  calls=$(env_calls hc | tr '\n' ',')
-  for want in 'server status' 'server start' 'label t9'; do
-    case ",$calls" in *",$want,"*) ;; *) fail "hc was not asked for $want with the app open: $calls" ;; esac
-  done
-  calls=$(env_calls herdr | tr '\n' ',')
-  for want in status 'do space.new' 'do tab.new'; do
-    case ",$calls" in *",$want,"*) ;; *) fail "herdr-app was not asked for $want with the app open: $calls" ;; esac
-  done
-  saw_no_session hc "app open"
-  saw_no_session herdr "app open"
-  : > "$TMP/core-stopped"; app_closed; env_logs_afresh
-  "$E" task start demo ABC-2 >/dev/null 2>"$TMP/err" || fail "task start exited non-zero with the app closed: $(cat "$TMP/err")"
-  [ -d "$T/abc-2-y/api" ] || fail "made no task with the app closed"
-  calls=$(env_calls hc | tr '\n' ',')
-  for want in 'server status' 'server start' 'run --bg'; do
-    case ",$calls" in *",$want,"*) ;; *) fail "hc was not asked for $want with the app closed: $calls" ;; esac
-  done
-  saw_no_session hc "app closed"
-  saw_no_session herdr "app closed"
+  local state cmd card dir row calls want
+  while read -r state cmd card dir; do
+    row="task $cmd, app $state"
+    [ "$state" = open ] || app_closed
+    : > "$TMP/core-stopped"; env_logs_afresh
+    task_row "$cmd" "$card" >/dev/null 2>"$TMP/err" || fail "$row: exited non-zero: $(cat "$TMP/err")"
+    [ "$dir" = - ] || [ -d "$T/$dir/api" ] || fail "$row: made no task"
+    calls=$(env_calls hc | tr '\n' ',')
+    if [ "$state" = open ]; then
+      for want in 'server status' 'server start' 'label t9'; do
+        case ",$calls" in *",$want,"*) ;; *) fail "$row: hc was not asked for $want: $calls" ;; esac
+      done
+      calls=$(env_calls herdr | tr '\n' ',')
+      for want in status 'do space.new' 'do tab.new'; do
+        case ",$calls" in *",$want,"*) ;; *) fail "$row: herdr-app was not asked for $want: $calls" ;; esac
+      done
+    else
+      for want in 'server status' 'server start' 'run --bg'; do
+        case ",$calls" in *",$want,"*) ;; *) fail "$row: hc was not asked for $want: $calls" ;; esac
+      done
+    fi
+    saw_no_session hc "$row"
+    saw_no_session herdr "$row"
+  done <<'ROWS'
+open new ABC-122 -
+open start ABC-1 abc-1-x
+closed new ABC-123 -
+closed start ABC-2 abc-2-y
+ROWS
 }
 
-# herdr-core does not start: stop before anything is made, and say what hc
-# said and how to start it. Never that Herdr is not running.
-case_task_start_says_when_herdr_core_will_not_start() {
-  task_demo api; : > "$TMP/core-stopped"; : > "$TMP/core-wont-start"
-  local closed
+# herdr-core does not start: task new stops before anything is started, and
+# task start before anything is made, saying what hc said and how to start
+# it. Never that Herdr is not running.
+case_task_new_and_start_say_when_herdr_core_will_not_start() {
+  new_and_start_demo; : > "$TMP/core-stopped"; : > "$TMP/core-wont-start"
+  local closed cmd card row
   for closed in no yes; do
     [ "$closed" = no ] || app_closed
-    : > "$TMP/herdr-calls.log"; : > "$TMP/hc-calls.log"
-    "$E" task start demo ABC-1 >"$TMP/out" 2>"$TMP/err"
-    [ "$?" = 1 ] || fail "did not exit 1 when herdr-core would not start (app closed: $closed)"
-    grep -q 'herdr-core' "$TMP/err" && grep -q 'hc server start' "$TMP/err" ||
-      fail "did not name herdr-core and hc server start: $(cat "$TMP/err")"
-    grep -q 'address already in use' "$TMP/err" || fail "did not say what hc said: $(cat "$TMP/err")"
-    ! grep -q 'Herdr is not running' "$TMP/out" "$TMP/err" || fail "said Herdr is not running: $(cat "$TMP/err")"
-    nothing_started "app closed: $closed"
+    for cmd in new start; do
+      card=$(row_card "$cmd") row="task $cmd, app closed: $closed"
+      : > "$TMP/herdr-calls.log"; : > "$TMP/hc-calls.log"
+      task_row "$cmd" "$card" >"$TMP/out" 2>"$TMP/err"
+      [ "$?" = 1 ] || fail "$row: did not exit 1 when herdr-core would not start"
+      grep -q 'herdr-core' "$TMP/err" && grep -q 'hc server start' "$TMP/err" ||
+        fail "$row: did not name herdr-core and hc server start: $(cat "$TMP/err")"
+      grep -q 'address already in use' "$TMP/err" || fail "$row: did not say what hc said: $(cat "$TMP/err")"
+      ! grep -q 'Herdr is not running' "$TMP/out" "$TMP/err" || fail "$row: said Herdr is not running: $(cat "$TMP/err")"
+      if [ "$cmd" = new ]; then
+        [ "$(hc_runs)" = 0 ] || fail "$row: started an agent in herdr-core: $(hc_calls)"
+        [ "$(tab_calls)" = 0 ] || fail "$row: opened a tab"
+        ! grep -q '^do ' "$TMP/herdr-calls.log" || fail "$row: asked the app to do something: $(cat "$TMP/herdr-calls.log")"
+        ! start_logged "$card" || fail "$row: recorded a start"
+      else
+        nothing_started "$row"
+      fi
+    done
   done
 }
 
 # herdr-app and hc both come with Herdr, so either one missing is Herdr not
-# installed: say how to install it, and make nothing.
-case_task_start_without_herdr() {
-  task_demo api
+# installed: task new and task start say how to install it, and start or
+# make nothing.
+case_task_new_and_start_without_herdr() {
+  new_and_start_demo
   mkdir "$TMP/away"
-  local gone c
+  local gone c cmd card row
   for gone in "herdr-app hc" hc herdr-app; do
     for c in $gone; do mv "$TMP/bin/$c" "$TMP/away/$c"; done
-    : > "$TMP/herdr-calls.log"; : > "$TMP/hc-calls.log"
-    "$E" task start demo ABC-1 >"$TMP/out" 2>"$TMP/err"
-    [ "$?" = 1 ] || fail "did not exit 1 with no $gone"
-    grep -qF 'curl -fsSL https://releases.herdr.dev/app/install.sh | sh' "$TMP/err" ||
-      fail "did not give the install line with no $gone: $(cat "$TMP/err")"
-    ! grep -q 'not running' "$TMP/out" "$TMP/err" || fail "said something is not running with no $gone: $(cat "$TMP/err")"
-    [ ! -s "$TMP/herdr-calls.log" ] && [ ! -s "$TMP/hc-calls.log" ] ||
-      fail "asked Herdr something with no $gone: $(cat "$TMP/herdr-calls.log" "$TMP/hc-calls.log")"
-    nothing_started "no $gone"
+    for cmd in new start; do
+      card=$(row_card "$cmd") row="task $cmd, no $gone"
+      : > "$TMP/herdr-calls.log"; : > "$TMP/hc-calls.log"
+      task_row "$cmd" "$card" >"$TMP/out" 2>"$TMP/err"
+      [ "$?" = 1 ] || fail "$row: did not exit 1"
+      grep -qF 'curl -fsSL https://releases.herdr.dev/app/install.sh | sh' "$TMP/err" ||
+        fail "$row: did not give the install line: $(cat "$TMP/err")"
+      ! grep -q 'not running' "$TMP/out" "$TMP/err" || fail "$row: said something is not running: $(cat "$TMP/err")"
+      [ ! -s "$TMP/herdr-calls.log" ] && [ ! -s "$TMP/hc-calls.log" ] ||
+        fail "$row: asked Herdr something: $(cat "$TMP/herdr-calls.log" "$TMP/hc-calls.log")"
+      if [ "$cmd" = new ]; then
+        ! start_logged "$card" || fail "$row: recorded a start"
+      else
+        nothing_started "$row"
+      fi
+    done
     for c in $gone; do mv "$TMP/away/$c" "$TMP/bin/$c"; done
   done
 }
@@ -524,7 +585,7 @@ case_task_start_without_herdr() {
 case_task_start_refuses_a_repo_with_no_commits() {
   task_demo api
   git init -q -b main "$HOME/Dev/web"
-  "$E" space add demo "$HOME/Dev/web" >/dev/null
+  space_repo_made demo "$HOME/Dev/web"
   "$E" task start demo ABC-1 >/dev/null 2>&1 && fail "accepted a repo with no commits"
   [ ! -e "$T" ] || fail "left a tasks folder behind"
   has_branch "$API" feat/abc-1-x && fail "left the branch behind in api"
