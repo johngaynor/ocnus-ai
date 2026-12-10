@@ -1468,6 +1468,56 @@ case_setup_links_the_read_only_trees_in_a_run_of_its_own() {
   [ "$out" = "3 passed" ] || fail "the cases did not find what setup gave them: $out"
 }
 
+# When a step of making the run's shared copy fails, the run says once,
+# above its last line, that it has no shared copy, which step failed and what
+# it printed, and its cases, which copy the trees themselves, still pass. A
+# row a step: the suite's prompts gone, so that copying them fails with cp's
+# error, and its cli/lib-index a program that prints a line and fails.
+case_runner_says_which_step_of_the_shared_copy_failed() {
+  local row step said
+  for row in prompts lib-index; do
+    copied_suite "$TMP/suite-$row"
+    case $row in
+      prompts)
+        rm -rf "$R/prompts"
+        step='copy prompts' said=$R/prompts ;;
+      lib-index)
+        printf '#!/usr/bin/env bash\necho "lib-index: no index today"\nexit 1\n' | stand_in "$R/cli/lib-index"
+        step='write the index of cli/lib with cli/lib-index' said='lib-index: no index today' ;;
+    esac
+    printf 'case_%s() { :; }\n' 1 2 3 > "$R/test/install.sh"
+    run_suite install
+    [ "$code" = 0 ] || fail "$row: exited $code: $out"
+    [ "$(tail -n 1 <<< "$out")" = "3 passed" ] || fail "$row: the last line is not 3 passed: $out"
+    [ "$(grep -c '^No shared copy' <<< "$out")" = 1 ] || fail "$row: did not say once that it had no shared copy: $out"
+    grep -qF "The step \"$step\" failed, with exit 1, and printed:" <<< "$out" || fail "$row: did not name the step: $out"
+    case $(sed -n '/^The step /{n;p;}' <<< "$out") in
+      "  "*"$said"*) ;;
+      *) fail "$row: did not show what the step printed: $out" ;;
+    esac
+  done
+}
+
+# When the case making the run's shared copy goes away without making it,
+# the run says once, above its last line, that it has no shared copy since
+# that case went away, naming the case it reports as did not finish. The
+# suite's cli/lib-index kills the case running it, the one making the copy.
+case_runner_says_the_case_making_the_shared_copy_went_away() {
+  local gone
+  copied_suite
+  printf '#!/usr/bin/env bash\nkill -KILL "$(cat "$OCNUS_TEST_RUN_DIR/shared.lock/pid")"\n' | stand_in "$R/cli/lib-index"
+  printf 'case_%s() { :; }\n' 1 2 3 > "$R/test/install.sh"
+  export OCNUS_TEST_JOBS=1
+  run_suite install
+  [ "$code" = 1 ] || fail "exited $code, not 1: $out"
+  [ "$(tail -n 1 <<< "$out")" = "2 passed, 1 failed" ] || fail "the last line is not 2 passed, 1 failed: $out"
+  gone=$(sed -n 's/^FAIL: \(.*\): did not finish$/\1/p' <<< "$out")
+  [ -n "$gone" ] || fail "no case did not finish: $out"
+  [ "$(grep -c '^No shared copy' <<< "$out")" = 1 ] || fail "did not say once that it had no shared copy: $out"
+  grep -qxF "The case making it, $gone, went away without making it." <<< "$out" ||
+    fail "did not say the case making it went away: $out"
+}
+
 # Each stand-in program that setup or a helper writes is written once a run,
 # with no case's folder in it, and each case that writes the same one runs
 # the same file: hc from stub_core, a tool from stub, and the herdr-app and
@@ -1557,15 +1607,17 @@ case_alone() {
 CASES
   out=$("$R/test/run.sh" --case install case_alone "$TMP/alone.count" 2>&1) || fail "run.sh --case exited non-zero: $out"
   [ "$(cat "$TMP/alone.count" 2>/dev/null)" = 0 ] || fail "the case failed alone: $out"
+  # It copies the trees by design, with no run's copy, and says nothing of one.
+  case $out in *'shared copy'*) fail "run.sh --case spoke of a shared copy: $out" ;; esac
 }
 
 # A copy of the runner, as fake_suite makes, whose trees are copies of the
 # repo's rather than links to them, so that a case in it that writes into a
 # tree setup gives it, through its link to the run's copy or not, never
-# reaches the repo.
+# reaches the repo. It goes where fake_suite puts it, or in the folder given.
 copied_suite() {
   local d
-  fake_suite
+  fake_suite "$@"
   for d in cli herdr skills prompts agents .claude; do rm "$R/$d"; done
   cp -R "$ROOT/cli" "$ROOT/skills" "$ROOT/prompts" "$ROOT/agents" "$R/"
   mkdir -p "$R/herdr/spaces/template" "$R/.claude"
