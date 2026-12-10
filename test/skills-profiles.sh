@@ -258,6 +258,7 @@ declared without a value|bash 5|set -u|Bash 3.2|d33cbbb
 cuts the pipe that feeds it|`grep -q`|pipefail|here-string|c66ac07|fce0697|66255e0|fc4bfb9|4613ae2|32fe825
 character range|locale|valid_group|85bc7c4
 signal whose trap calls `exit`|EXIT trap|hold_done|trap '' HUP INT TERM|afe5a2f
+two files of `cli/lib` each set|HANDOVER_GROUP|handover_label_off|git grep -nw|HANDOVER_LABEL_GROUP|97fbb5b
 exits 0 on an empty file|jq 1.6|-e|true|ce1734d
 runs the repo's pre-push hook|`--no-verify`|wip_push|failing_pre_push|wip_lfs|git lfs push|30e424c|297d28d
 joins the fields of one item of an `or` filter with `or` too|{or: [{team|{and: [{team|CARDS_NAMED_DEF|linear_reads_filters|64e940d
