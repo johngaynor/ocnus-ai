@@ -579,7 +579,7 @@ case_task_restart_stops_at_a_card_another_machine_took() {
   restart_demo
   local out tdir=$P/demo/tasks/abc-1-x
   make_git_repo "$HOME/Dev/api"
-  "$E" space add demo "$HOME/Dev/api" >/dev/null || fail "space add exited non-zero"
+  space_repo_made demo "$HOME/Dev/api"
   git -C "$HOME/Dev/api" worktree add -q --no-track -b feat/abc-1-x "$tdir/api" main || fail "could not make the task"
   commit_in "$tdir/api" orders.csv
   restart_row ABC-1 start done build

@@ -30,7 +30,7 @@ SHELLS_CMD="/bin/sleep 300 || echo 'done'"
 # TERM_PID and its foreground's AGENT_PID. Fails when the tree did not start.
 shells_demo() {
   local n=0
-  "$E" space new demo >/dev/null
+  space_made demo
   stub_core
   core_terminals ABC-122:t1
   hc_term t1 working '' agent 660
@@ -179,7 +179,7 @@ case_task_shells_ends_nothing_it_does_not_list() {
 # terminal or turn, and --end ends nothing.
 case_task_shells_with_no_agent_running() {
   local out
-  "$E" space new demo >/dev/null
+  space_made demo
   stub_core
   core_terminals ABC-122:t1
   hc_term t1 none '' shell
@@ -202,7 +202,7 @@ case_task_shells_with_no_agent_running() {
 # It takes a space and a card, with --json or with --end and a process ID,
 # and says how to run it otherwise.
 case_task_shells_says_how_to_run_it() {
-  "$E" space new demo >/dev/null
+  space_made demo
   local args out
   for args in 'demo' 'demo ABC-122 ABC-123' 'demo ABC-122 --json --end 1' 'demo ABC-122 --end' 'demo ABC-122 --all'; do
     # shellcheck disable=SC2086

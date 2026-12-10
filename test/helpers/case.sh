@@ -89,6 +89,10 @@ setup() {
   # starts would run only a part of its own, nor the run's folder
   # (OCNUS_TEST_RUN_DIR), which the case's folder is in.
   unset OCNUS_HOME OCNUS_TEST_TIMES OCNUS_TEST_SHARD OCNUS_TEST_RUN_DIR
+  # Nor may what ocnus update installs (OCNUS_NPM_SPEC), exported for a
+  # one-off install: it overrides the channel the install cases check, and
+  # the cases that need it set it themselves.
+  unset OCNUS_NPM_SPEC
   P=$HOME/.config/ocnus/spaces
   mkdir -p "$APP/mods" "$APP/layouts" "$TMP/bin"
   # Stub herdr-app: logs calls, and the environment each one sees in

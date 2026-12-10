@@ -13,8 +13,8 @@ REJECTED='{"errors":[{"message":"Authentication required, not authenticated","ex
 # The space "demo" on a machine with a key saved. Its Linear teams are the
 # ones named, or ABC.
 listed_demo() {
-  "$E" space new demo >/dev/null
-  "$E" space team demo "${@:-ABC}" >/dev/null
+  space_made demo
+  space_team_made demo "${@:-ABC}"
   saved_key
   stub_linear
 }
@@ -43,8 +43,8 @@ spaces_with_teams() {
   saved_key
   stub_linear_by_team
   for spec in "$@"; do
-    "$E" space new "${spec%%:*}" >/dev/null || fail "could not make the space ${spec%%:*}"
-    case $spec in *:*) "$E" space team "${spec%%:*}" "${spec#*:}" >/dev/null || fail "could not set ${spec%%:*}'s team" ;; esac
+    space_made "${spec%%:*}"
+    case $spec in *:*) space_team_made "${spec%%:*}" "${spec#*:}" ;; esac
   done
 }
 
@@ -53,13 +53,96 @@ spaces_with_teams() {
 # The space "demo" with one repo of one commit, the key saved, and Linear
 # answering with $1, for `task start` to ask it about a card.
 card_asked() {
-  "$E" space new demo >/dev/null
+  space_made demo
   git init -q -b main "$HOME/Dev/api"
   git -C "$HOME/Dev/api" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
-  "$E" space add demo "$HOME/Dev/api" >/dev/null
+  space_repo_made demo "$HOME/Dev/api"
   saved_key; stub_linear; linear_answers "$1"
   stub_core
 }
+
+# --- reading a card: linear read and linear place --------------------------
+
+# Linear's answer when card ABC-122 is read whole, for linear read: its type
+# and another label, a parent, a Linear project, a description with a
+# folded section and an open one, two comments, the newer first and the older
+# made by an app, two sub-issues, oldest first, each with when it was made,
+# and no relations to other cards. $1, a jq filter, changes the card before
+# it is sent.
+READ_DESCRIPTION='Managers keep asking for the order list.
+
++++ ## Specification
+**Why:** A manager can download the order list.
++++
+
+## Breakdown
+One piece.'
+read_answer() {
+  jq -cn --arg description "$READ_DESCRIPTION" '
+    {identifier: "ABC-122", title: "Export orders as CSV",
+     url: "https://linear.app/x/issue/ABC-122/export-orders-as-csv",
+     description: $description,
+     state: {name: "In Progress", type: "started"},
+     labels: {nodes: [{name: "feat", parent: {name: "Type"}}, {name: "urgent", parent: null}],
+              pageInfo: {hasNextPage: false}},
+     parent: {identifier: "ABC-100", title: "Orders"},
+     project: {name: "Shop"},
+     comments: {nodes: [
+       {body: "Approved.", createdAt: "2024-03-02T10:00:00.000Z", user: {name: "Ada Lovelace"}, botActor: null},
+       {body: "Opened a pull request.\n\nhttps://github.com/x/y/pull/1", createdAt: "2024-03-01T09:30:00.000Z",
+        user: null, botActor: {name: "GitHub"}}],
+       pageInfo: {hasNextPage: false}},
+     children: {nodes: [
+       {identifier: "ABC-123", title: "Slice one", createdAt: "2024-02-20T08:00:00.000Z", state: {name: "Todo", type: "unstarted"}},
+       {identifier: "ABC-124", title: "Slice two", createdAt: "2024-02-20T08:00:01.000Z", state: {name: "Backlog", type: "backlog"}}],
+       pageInfo: {hasNextPage: false}},
+     relations: {nodes: [], pageInfo: {hasNextPage: false}},
+     inverseRelations: {nodes: [], pageInfo: {hasNextPage: false}}}
+    | '"${1:-.}"'
+    | {data: {issues: {nodes: [.]}}}'
+}
+
+# Linear's answer when asked where card ABC-122 sits, for linear place: the
+# card, with no sub-issues of its own, and the card it was sliced from,
+# ABC-100 Orders, with its three sub-issues, each with its title, its status
+# and when it was made. Linear lists them in none of the orders their IDs,
+# their titles or when each was made give, and ABC-122 was made second. $1,
+# a jq filter, changes the card before it is sent.
+place_answer() {
+  jq -cn '
+    {identifier: "ABC-122",
+     parent: {identifier: "ABC-100", title: "Orders",
+       children: {nodes: [
+         {identifier: "ABC-124", title: "Order notes", createdAt: "2024-03-01T08:00:00.000Z",
+          state: {name: "Todo", type: "unstarted"}},
+         {identifier: "ABC-130", title: "Order list", createdAt: "2024-02-29T23:59:59.000Z",
+          state: {name: "Done", type: "completed"}},
+         {identifier: "ABC-122", title: "Export orders as CSV", createdAt: "2024-03-01T07:59:59.500Z",
+          state: {name: "In Progress", type: "started"}}],
+         pageInfo: {hasNextPage: false}}},
+     children: {nodes: [], pageInfo: {hasNextPage: false}}}
+    | '"${1:-.}"'
+    | {data: {issues: {nodes: [.]}}}'
+}
+
+# --- making a card: linear new ----------------------------------------------
+
+# A card the Brainstorm chat makes, its title and its description.
+NEW_TITLE='Export orders as CSV'
+NEW_BODY='Staff can download the orders they see as a CSV file.
+
+They work on them in a spreadsheet.'
+
+# --- changing a card: linear edit -------------------------------------------
+
+# The new title and description the Brainstorm chat gives card ABC-122, with
+# a fold written as >>>.
+EDIT_NEW_TITLE='Export orders as CSV or Excel'
+EDIT_BODY='Staff can download the orders they see as a CSV or Excel file.
+
+>>> Agent notes
+The export is in api/app/orders.
+>>>'
 
 # --- the card skills' writes: linear type and linear section ----------------
 

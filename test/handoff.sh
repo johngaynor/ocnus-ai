@@ -244,7 +244,6 @@ case_task_new_starts_without_sqlite() {
 }
 
 case_status_notes_missing_sqlite() {
-  "$E" install >/dev/null
   demo
   # Fill the doc in, so the space itself is not a problem.
   printf '# demo\n' > "$P/demo/SPACE.md"
@@ -264,7 +263,7 @@ question: Reuse the invoice export?
 options: yes | write a new one' >/dev/null
   printf 'step: define\nstatus: done\nnext: plan\nsummary: Another card entirely.\n' |
     "$E" task handoff demo ABC-9 >/dev/null
-  "$E" space new other >/dev/null
+  space_made other
   printf 'step: define\nstatus: done\nnext: plan\nsummary: Another space entirely.\n' |
     "$E" task handoff other ABC-122 >/dev/null
   out=$("$E" task log demo abc-122) || fail "task log exited non-zero"
@@ -1236,7 +1235,7 @@ holder_build_demo() {
   git -C "$HOME/Dev/api.seed" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
   git clone -q --bare "$HOME/Dev/api.seed" "$HOME/Dev/api.origin.git"
   git clone -q "$HOME/Dev/api.origin.git" "$HOME/Dev/api"
-  "$E" space add demo "$HOME/Dev/api" >/dev/null || fail "space add exited non-zero"
+  space_repo_made demo "$HOME/Dev/api"
   WT=$P/demo/tasks/abc-122-x/api
   git -C "$HOME/Dev/api" worktree add -q -b feat/abc-122-x "$WT" main || fail "could not make the task"
   put 2026-01-01T10:00:00Z new done define
