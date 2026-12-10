@@ -366,16 +366,32 @@ call_line() { grep -nxF -m 1 "$1" "$TMP/hc-calls.log" 2>/dev/null | cut -d: -f1;
 # `task handover` run it, and from `task close --detach`, as Close in the
 # card list runs it. When hc refuses the key, it says hc's reason, and
 # leaves the tab open. Before this change it pressed nothing, waited 30
-# seconds, and left the tab open.
+# seconds, and left the tab open. So it is too where hc says the agent is
+# working and that it started on /exit, as it does while background work
+# runs and while the dialog is up, once the turn file says stop since the
+# card's latest hand-off and no go since /exit; and where hc says idle and
+# started while the turn file still says go from the second /exit is sent
+# in, as from a turn that ended with no stop after its go, which stands for
+# that second here by a time ahead of it: that go was there before /exit.
+# Before LAB-570 each said the agent took /exit as a message, and left the
+# tab open.
 case_task_close_confirms_the_background_work_exit_dialog() {
   close_demo idle
+  close_row new done define
   local flag dialog out sent pressed closed
-  for dialog in three two; do
+  for dialog in three two 'started, after a stop' "started, at a go of /exit's second"; do
     for flag in '' --detach; do
+      rm -rf "$HOME/.config/ocnus/turns"; rm -f "$TMP/hc-send-starts"
       write_up_tabs idle
       rm -f "$TMP/hc-read-t1.txt"
       close_term t1 idle after-send
-      exit_dialog_screen "$TMP/hc-read-t1.after-send.txt" "$dialog"
+      case $dialog in
+        'started, after a stop')
+          write_up_tabs working && close_term t1 working after-send && turn_at ABC-122 write-up stop t1 ;;
+        started*) turn_at ABC-122 write-up go t1 -5 ;;
+      esac
+      [ "${dialog#started}" = "$dialog" ] || : > "$TMP/hc-send-starts"
+      exit_dialog_screen "$TMP/hc-read-t1.after-send.txt" "$([ "$dialog" = two ] && echo two)"
       close_term t1 shell after-keys
       : > "$TMP/hc-calls.log"
       out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-122 $flag 2>&1) ||
@@ -392,6 +408,7 @@ case_task_close_confirms_the_background_work_exit_dialog() {
     done
   done
   # hc refuses the key.
+  rm -rf "$HOME/.config/ocnus/turns"; rm -f "$TMP/hc-send-starts"
   write_up_tabs idle
   rm -f "$TMP/hc-read-t1.txt" "$TMP/hc-get-t1.after-keys.json"
   close_term t1 idle after-send
@@ -514,25 +531,42 @@ kill t1' ] || fail "task close $flag did not send /exit, wait for the shell, the
 }
 
 # When the agent begins a turn on /exit, as one does that takes it as a
-# message and not as the command, `task close` says so at once, with no
-# checks for 30 seconds, ends nothing and leaves the tab open. When hc
-# refuses /exit, it says hc's reason, and ends nothing either. With
-# --detach too.
+# message and not as the command, its turn hooks write go from its terminal,
+# and `task close` says so at once, with no checks for 30 seconds, no key
+# pressed, ends nothing and leaves the tab open: for an agent hc says is
+# idle, whose turn file said start before /exit, and for one hc says is
+# working whose turn file said stop, as one whose ended turn left a shell
+# running. A session with no turn file, as one started before the hooks,
+# is told by hc saying it started on /exit, at once too. When hc refuses
+# /exit, it says hc's reason, and ends nothing either. With --detach too.
 case_task_close_says_at_once_when_exit_is_not_read_as_the_command() {
   close_demo idle
-  local flag out
+  close_row new done define
+  local flag out hc
   for flag in '' --detach; do
-    rm -f "$TMP/hc-send-fails"; : > "$TMP/hc-send-starts"; : > "$TMP/hc-calls.log"
-    out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-122 $flag 2>&1) &&
-      fail "task close $flag exited zero when the agent took /exit as a message: $out"
-    [ "$(grep -c '^send t1 /exit$' "$TMP/hc-calls.log")" = 1 ] || fail "task close $flag did not send /exit once: $(hc_calls)"
-    [ -z "$(sleeps)" ] || fail "task close $flag waited for an agent that took /exit as a message: $(sleeps)"
-    ! grep -Eq '^(kill |app do )' "$TMP/hc-calls.log" || fail "task close $flag ended something while the agent ran: $(close_order)"
-    case $out in
-      *"t1 took /exit as a message, not as the command, and began a turn on it, so it is left running"*"left ABC-122's write-up tab open"*) ;;
-      *) fail "task close $flag did not say at once that the agent took /exit as a message: $out" ;;
-    esac
-    rm "$TMP/hc-send-starts"; : > "$TMP/hc-send-fails"; : > "$TMP/hc-calls.log"
+    for hc in idle working 'no turn file'; do
+      rm -rf "$HOME/.config/ocnus/turns"; mkdir -p "$HOME/.config/ocnus/turns/demo"
+      rm -f "$TMP/hc-send-turn-t1"
+      case $hc in
+        idle) close_term t1 idle && turn_at ABC-122 write-up start t1 60 ;;
+        working) close_term t1 working && turn_at ABC-122 write-up stop t1 ;;
+        *) close_term t1 idle ;;
+      esac
+      [ "$hc" = 'no turn file' ] || printf '%s' "$(turn_file demo ABC-122 write-up)" > "$TMP/hc-send-turn-t1"
+      rm -f "$TMP/hc-send-fails" "$TMP/sleep-calls.log"; : > "$TMP/hc-send-starts"; : > "$TMP/hc-calls.log"
+      out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-122 $flag 2>&1) &&
+        fail "task close $flag exited zero when the agent took /exit as a message (hc $hc): $out"
+      [ "$(grep -c '^send t1 /exit$' "$TMP/hc-calls.log")" = 1 ] || fail "task close $flag did not send /exit once (hc $hc): $(hc_calls)"
+      [ -z "$(sleeps)" ] || fail "task close $flag waited for an agent that took /exit as a message (hc $hc): $(sleeps)"
+      ! grep -Eq '^(kill |keys |app do )' "$TMP/hc-calls.log" ||
+        fail "task close $flag pressed a key or ended something while the agent ran (hc $hc): $(hc_calls)"
+      case $out in
+        *"t1 took /exit as a message, not as the command, and began a turn on it, so it is left running"*"left ABC-122's write-up tab open"*) ;;
+        *) fail "task close $flag did not say at once that the agent took /exit as a message (hc $hc): $out" ;;
+      esac
+    done
+    close_term t1 idle
+    rm -f "$TMP/hc-send-turn-t1" "$TMP/hc-send-starts" "$TMP/sleep-calls.log"; : > "$TMP/hc-send-fails"; : > "$TMP/hc-calls.log"
     out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-122 $flag 2>&1) && fail "task close $flag exited zero when hc refused /exit: $out"
     [ -z "$(sleeps)" ] || fail "task close $flag waited for an agent hc did not send /exit to: $(sleeps)"
     ! grep -Eq '^(kill |app do )' "$TMP/hc-calls.log" || fail "task close $flag ended something hc did not send /exit to: $(close_order)"
@@ -988,6 +1022,24 @@ kill t3' ] || fail "did not send /exit to the overdue agent at once, wait for it
     *"Putting away ABC-122's build session"*"/exit"*"closing abc-122-x"*"Put away ABC-122's build session") ;;
     *) fail "did not say what it did: $out" ;;
   esac
+  # With the hung subagent listed in Claude Code's exit dialog, the agent
+  # reads /exit as the command, while hc says it started on it and the
+  # subagent's tool calls go on writing go into the turn hooks' file. The
+  # subagent hooks' turn file marks the agent's own prompts alone, and still
+  # says stop, so the close takes no turn to have begun on /exit: it chooses
+  # "Exit and stop tasks" and puts the session away. Before this change's
+  # second round it said the agent took /exit as a message.
+  write_up_tabs idle
+  rm -f "$TMP/hc-get-t3.after-send.json"
+  close_term t3 shell after-keys
+  exit_dialog_screen "$TMP/hc-read-t3.txt"
+  : > "$TMP/hc-send-starts"
+  printf '%s' "$(turn_file demo ABC-122 build)" > "$TMP/hc-send-turn-t3"
+  : > "$TMP/hc-calls.log"; rm -f "$TMP/hc-runs.jsonl"
+  out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-122 --detach 2>&1) ||
+    fail "task close --detach exited non-zero for an overdue agent at the exit dialog: $out"
+  grep -qx 'keys t3 1' "$TMP/hc-calls.log" || fail "did not choose Exit and stop tasks for an overdue agent: $(hc_calls) $out"
+  case $out in *"Put away ABC-122's build session") ;; *) fail "did not put the overdue agent's session away at the exit dialog: $out" ;; esac
 }
 
 # --- tasks: parking a card once its agent asks the human --------------------
@@ -1619,7 +1671,11 @@ case_a_parking_close_puts_away_an_ended_turn_while_a_shell_runs() {
   turn_at ABC-122 write-up stop t1
   # What hc would say once a wait came back: a wait is never asked for.
   close_term t1 done after-wait
-  close_term t1 shell after-send
+  # /exit is read as the command, and Claude Code asks whether to stop the
+  # shell, while hc says it started on /exit.
+  : > "$TMP/hc-send-starts"
+  close_term t1 shell after-keys
+  exit_dialog_screen "$TMP/hc-read-t1.txt"
   : > "$TMP/hc-calls.log"
   out=$(park_close_runs "$PARK_RUN") || fail "the close exited non-zero: $out"
   [ "$(close_order)" = 'get t1 --json
@@ -1627,11 +1683,12 @@ send t1 /exit
 get t1 --json
 app do tab.close {"id":"tb-ABC-122"}
 kill t1' ] || fail "did not send /exit to the agent whose turn had ended, wait for the shell, then close the tab, without waiting on the turn: $(close_order)"
+  grep -qx 'keys t1 1' "$TMP/hc-calls.log" || fail "did not choose Exit and stop tasks: $(hc_calls)"
   close_left_the_rest
   case $out in *"Put away ABC-122's write-up session") ;; *) fail "did not say it put the session away: $out" ;; esac
   # With the app closed.
   write_up_tabs working
-  close_term t1 done after-wait; close_term t1 shell after-send
+  close_term t1 done after-wait; close_term t1 shell after-keys
   app_closed
   : > "$TMP/hc-calls.log"; : > "$TMP/herdr-calls.log"
   out=$(park_close_runs "$PARK_RUN") || fail "the close exited non-zero with the app closed: $out"
@@ -1639,6 +1696,7 @@ kill t1' ] || fail "did not send /exit to the agent whose turn had ended, wait f
 send t1 /exit
 get t1 --json
 kill t1' ] || fail "with the app closed, did not send /exit at once, then end the terminal once its shell was back: $(close_order)"
+  grep -qx 'keys t1 1' "$TMP/hc-calls.log" || fail "with the app closed, did not choose Exit and stop tasks: $(hc_calls)"
   close_left_the_rest
 }
 

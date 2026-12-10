@@ -21,6 +21,19 @@ A space whose questions could not be listed shows what ocnus said for it.
 The page reads the questions again every 5 seconds, and at once when it shows again, as when the phone is woken, so a question asked or answered anywhere, or its card's being parked or resumed, shows within 10 seconds, with no reload.
 It reads the cards' titles every minute.
 
+## The machine's CPU and memory
+
+Under the machine's name, above its test runs, the page shows how that machine's CPU and memory are doing, in the figures [the CPU section](../../herdr/guide/mods/cpu.md) and [the Memory section](../../herdr/guide/mods/memory.md) show in Herdr, such as `CPU 23%  MEM 9.4 / 16 GB  claude 3.3  swap 0`.
+`CPU` is the share of the CPU in use, and `MEM` the memory in use out of the Mac's total, in GB, coloured by macOS's memory pressure as Herdr colours it: green for normal, yellow for warning and red for critical.
+`claude` is what the `claude` processes hold, and `swap` the swap in use, both in GB.
+They are worked out as Herdr's CPU and Memory sections work them out, with the same code: the page's server runs the macOS tools the two mods run, works the readings out with the mods' own `reading.js`, and the page writes them with the same two files.
+They are figures alone, with no history, and the page does not show the warning the Memory section gives while `fseventsd` holds too much memory.
+On a phone held upright they wrap onto another line between figures, never inside one, so each shows whole without scrolling sideways.
+The page reads them again every 5 seconds, with the test runs, and at once when it shows again.
+When the CPU or the memory cannot be read, its place says so, and why, and the other figures, the test runs and the rest of the page show as before.
+A server that `ocnus web start` began before the `ocnus update` that brought these figures serves the new page but not the code that writes them, so the strip says the CPU and the memory could not be read, and to restart `ocnus web`, and the rest of the page works as before.
+They are the readings of the machine that serves the page alone, and they need macOS: on another machine, each says it could not be read.
+
 ## The test runs
 
 Under the machine's name, one line gives the test runs of ocnus's own tests going on that machine, as [`ocnus tests ls`](../setting-up/test-runs.md) lists them, and whether `ocnus tests` is set to share or queue, such as `Tests: 1 going, 2 waiting · queue`.
@@ -297,10 +310,12 @@ The tailnet is the only gate: the page has no login of its own, so any device yo
 
   | Path | What it answers |
   |---|---|
-  | `/` | The page, from `web/page/`, which with `/order.js` is all it serves of the files on the Mac |
+  | `/` | The page, from `web/page/`, which with `/order.js`, `/cpu.js` and `/memory.js` is all it serves of the files on the Mac |
   | `/order.js` | The card list's `herdr/mods/card-list/order.js`, which the page orders the running and parked cards with, as the card list does |
+  | `/cpu.js` | The CPU mod's `herdr/mods/cpu/reading.js`, which the page writes the CPU figure with, as the CPU section does |
+  | `/memory.js` | The Memory mod's `herdr/mods/memory/reading.js`, which the page writes the memory figures with, as the Memory section does |
   | `/api/machine` | `{"machine": "<name>"}`, the name `ocnus install` gave the machine, which the page shows at its top and in its title, with no ocnus run for it |
-  | `/api/host` | `{"machine", "tests"}`, the machine's name and what `ocnus tests ls --json` prints, for the strip under the machine's name |
+  | `/api/host` | `{"machine", "cpu", "memory", "tests"}`, the machine's name, its CPU and its memory, as Herdr's CPU and Memory sections read them, and what `ocnus tests ls --json` prints, for the strip under the machine's name |
   | `/api/asks` | What `ocnus task asks --all --json` prints, as it is |
   | `/api/cards` | What `ocnus task ls --all --json` prints, as it is, for the cards' titles and the open cards |
   | `/api/log` | What `ocnus task log --all --json` prints, as it is, for where each card stands |
@@ -320,7 +335,10 @@ The tailnet is the only gate: the page has no login of its own, so any device yo
   - `/api/card` and `/api/brief`: Each takes a space only when `ocnus space ls --json` lists it, and a card only when it is a card's ID, and refuses anything else with 400 and why, having run nothing more.
     `/api/card` runs its three commands side by side, and gives `{"error": "<what it said>"}` in place of what one printed when it failed, so that the page shows the rest.
     `/api/brief` waits up to 3 minutes for a brief, as Needs you does, since a new one is a model call.
-  - `/api/host`: When `tests ls` fails, it still answers 200, with `{"error": "<what it said>"}` as `tests`, so that the page says so in the strip and shows the rest.
+  - `/api/host`: It reads the CPU and the memory with `web/host.mjs`, side by side with `tests ls`.
+    `host.mjs` runs `top`, `sysctl`, `vm_stat`, `ps` and `perl` as the two mods run them, by their full paths and with the same arguments, with no shell, each for up to 10 seconds, and works the readings out with the mods' own `reading.js`.
+    It imports the two files through a `data:` URL, so that every Node from 16 on loads them as modules, from a clone as from npm.
+    A part that cannot be read, as on a machine that is not a Mac, is `{"error": "<why>"}`, and when `tests ls` fails, `tests` is `{"error": "<what it said>"}`: it still answers 200, so that the page says so in the strip and shows the rest.
   - `/api/answer`: The answer goes to `task answer` as one argument, with no shell, and the server waits for it up to 2 minutes, as Needs you does.
     It takes a space only when `ocnus space ls --json` lists it, a card only when it is a card's ID, such as `ABC-122`, and a question only when it is an id of letters and digits.
     It refuses, with 4xx and why, and runs no `task answer` for: an answer that is empty or has a control character in it, `merge` or `allow from now on` without `"confirmed": true`, which the page sends only once you confirm, a body that is not JSON or over 64 KB, and an `Origin` that is not the page's own.
