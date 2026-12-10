@@ -18,8 +18,10 @@
 # mergeable, and, only when the query asks for statusCheckRollup { state },
 # what its checks came to: the answer's own statusCheckRollup, which is null
 # for a pull request with no checks, or one still PENDING when the answer has
-# none. A pull request whose answer has a checksError gets null for them, and
-# the whole answer an error at its statusCheckRollup with those words, after
+# none, and, when it asks for its contexts too, as the watch does, the
+# answer's own checks as their nodes (pr_with_checks), or none. A pull
+# request whose answer has a checksError gets null for them, and the whole
+# answer an error at its statusCheckRollup with those words, after
 # which gh exits 1, as it does when its token may not read the checks. When
 # the query asks for baseRefName, each has its baseRefName, the answer's own
 # (pr_base), else the repo's default branch, and its headRefOid, the
@@ -53,6 +55,18 @@
 # baseRefName, headRefName, state, mergeable and commits, a list of {oid}, of
 # its own commits, else its headRefOid alone. `gh pr diff <URL>` prints what
 # $TMP/gh/<repo>/<number>.diff says, and fails without it.
+#
+# The question of `ocnus pr checks`, `gh api graphql` with a
+# pullRequest(number: $p) and its number as -F p=<number>, is logged as
+# graphql checks <owner>/<name>#<number>, and answers the pull request of
+# that number in the repo's latest answer: its url, its headRefOid, the
+# answer's own, else head-of-PR_<repo>_<number>, and its statusCheckRollup,
+# null for one whose answer's is null, else with the answer's own checks as
+# its contexts' nodes (pr_with_checks). It fails as GitHub does for a number the
+# answer does not have. `gh run view --job <job> --log-failed -R
+# <owner>/<name>` prints what $TMP/gh/<repo>/job-<job>.log says
+# (gh_job_log), and fails as gh does for a job GitHub does not have
+# without it.
 #
 # `gh pr edit <URL>` with --base, --title or --body-file gives the pull
 # request of that URL each one, as the stack pass moves one into another
@@ -285,6 +299,16 @@ if [ "${1:-} ${2:-}" = 'pr view' ] && [ "$#" = 5 ] && [ "$4" = --json ]; then
       headRefName: (.headRefName // ""), state, mergeable: (.mergeable // "MERGEABLE"),
       commits: (.commits // [.headRefOid // ("head-of-" + $id)] | map({oid: .}))}
     | with_entries(select(.key as $k | $want | split(",") | index($k)))' <<< "$pr"
+  exit 0
+fi
+
+# gh run view --job <job> --log-failed -R <owner>/<name>: the log of the
+# job's steps that failed.
+if [ "${1:-} ${2:-}" = 'run view' ] && [ "$#" = 7 ] && [ "$3 $5 $6" = '--job --log-failed -R' ]; then
+  printf '%s\n' "$*" >> "$TMP/gh-calls.log"
+  f=$TMP/gh/${7##*/}/job-$4.log
+  [ -f "$f" ] || { echo "failed to get run log: HTTP 404: Not Found" >&2; exit 1; }
+  cat "$f"
   exit 0
 fi
 
@@ -544,11 +568,11 @@ if [ "${1:-} ${2:-}" != 'api graphql' ]; then
   exit 2
 fi
 
-# gh api graphql -f query=<query> -f <variable>=<value>...
+# gh api graphql -f query=<query> -f <variable>=<value>... -F <variable>=<number>...
 shift 2
 query=''
 while [ $# -gt 0 ]; do
-  [ "$1" = -f ] && [ $# -ge 2 ] || { echo "gh stand-in: cannot read $*" >&2; exit 2; }
+  { [ "$1" = -f ] || [ "$1" = -F ]; } && [ $# -ge 2 ] || { echo "gh stand-in: cannot read $*" >&2; exit 2; }
   k=${2%%=*} v=${2#*=}
   shift 2
   if [ "$k" = query ]; then query=$v; continue; fi
@@ -592,6 +616,30 @@ if [[ $query =~ $re ]]; then
   exit 0
 fi
 
+# The checks on one pull request's head, as `ocnus pr checks` asks for them.
+re='pullRequest\(number: \$([A-Za-z0-9_]+)\)'
+if [[ $query =~ $re ]]; then
+  pv=var_${BASH_REMATCH[1]}
+  number=${!pv-}
+  re='repository\(owner: \$([A-Za-z0-9_]+), name: \$([A-Za-z0-9_]+)\)'
+  [[ $query =~ $re ]] || { echo "gh stand-in: cannot answer: $query" >&2; exit 2; }
+  ov=var_${BASH_REMATCH[1]} nv=var_${BASH_REMATCH[2]}
+  owner=${!ov-} repo=${!nv-}
+  printf 'graphql checks %s/%s#%s\n' "$owner" "$repo" "$number" >> "$TMP/gh-calls.log"
+  pr=$(latest "$repo" | jq -c --arg n "$number" 'first(.[] | select(.url | endswith("/pull/" + $n))) // empty')
+  if [ -z "$pr" ]; then
+    jq -cn --arg n "$number" '{data: {repository: {pullRequest: null}},
+      errors: [{type: "NOT_FOUND", path: ["repository", "pullRequest"],
+        message: "Could not resolve to a PullRequest with the number of \($n)."}]}'
+    echo "GraphQL: Could not resolve to a PullRequest with the number of $number. (repository.pullRequest)" >&2
+    exit 1
+  fi
+  jq -c --arg id "PR_${repo}_$number" '{data: {repository: {pullRequest: {url, headRefOid: (.headRefOid // ("head-of-" + $id)),
+      statusCheckRollup: (if has("statusCheckRollup") and .statusCheckRollup == null then null
+        else {contexts: {nodes: (.checks // [])}} end)}}}}' <<< "$pr"
+  exit 0
+fi
+
 # Whether the query asks what a merge needs, as `task answer` does, or each
 # pull request's mergeStateStatus, as the watch does too.
 mergeable=0 states=false
@@ -602,9 +650,10 @@ re='first: ([0-9]+)'
 [[ $query =~ $re ]] && first=${BASH_REMATCH[1]}
 re='orderBy: \{field: CREATED_AT, direction: (ASC|DESC)\}'
 [[ $query =~ $re ]] && order=${BASH_REMATCH[1]}
-rollup=false
-re='statusCheckRollup \{ state \}'
+rollup=false contexts=false
+re='statusCheckRollup \{ state'
 [[ $query =~ $re ]] && rollup=true
+case $query in *'statusCheckRollup { state contexts('*) contexts=true ;; esac
 # Whether it asks for each pull request's base and head, and for the repo's
 # default branch, as ocnus's watch does.
 bases=false defaults=false
@@ -643,11 +692,12 @@ for ((i = 0; i < ${#aliases[@]}; i++)); do
     jq -c --arg a "${aliases[i]}" --arg b "${branches[i]}" --arg order "$order" --argjson first "$first" \
       --argjson mergeable "$mergeable" --arg method "$method" --argjson rollup "$rollup" \
       --argjson bases "$bases" --argjson defaults "$defaults" --arg default "$default" --argjson states "$states" \
+      --argjson contexts "$contexts" \
       '(map(select((.headRefName // $b) == $b))
         | (if $order == "" then . else sort_by(.createdAt) | (if $order == "DESC" then reverse else . end) end)
         | (if $first == null then . else .[:$first] end)) as $prs
       | {alias: $a, data: ({pullRequests: {nodes: ($prs
-          | map(if $mergeable == 0 then
+          | map(. as $pr | if $mergeable == 0 then
                 {url, state, mergeable: (.mergeable // "MERGEABLE")}
                 + (if $states | not then {} else
                     {mergeStateStatus: (.mergeStateStatus // (if .mergeable == "CONFLICTING" then "DIRTY" else "CLEAN" end))} end)
@@ -658,7 +708,9 @@ for ((i = 0; i < ${#aliases[@]}; i++)); do
                 + (if $rollup | not then {}
                    elif has("checksError") then {statusCheckRollup: null}
                    elif has("statusCheckRollup") then {statusCheckRollup}
-                   else {statusCheckRollup: {state: "PENDING"}} end)
+                   else {statusCheckRollup: {state: "PENDING"}} end
+                  | if $contexts and .statusCheckRollup != null
+                    then .statusCheckRollup.contexts = {nodes: ($pr.checks // [])} else . end)
               else ("PR_" + (.url | capture("/(?<r>[^/]+)/pull/(?<n>[0-9]+)$") | "\(.r)_\(.n)")) as $id
                 | {id: $id, url, state,
                    mergeStateStatus: (.mergeStateStatus // (if .mergeable == "CONFLICTING" then "DIRTY" else "CLEAN" end)),
@@ -764,6 +816,51 @@ pr_all() { printf '%s\n' "$@" | jq -cs 'add'; }
 pr_base() {
   printf '%s' "$2" | jq -c --arg b "$1" --arg o "${3:-}" \
     'map(. + {baseRefName: $b} + (if $o == "" then {} else {headRefOid: $o} end))'
+}
+
+# One check on a pull request's head commit, as a node of GitHub's
+# statusCheckRollup's contexts: a check run named $1, with its status $2,
+# such as COMPLETED, IN_PROGRESS or QUEUED, its conclusion $3 once it has
+# completed, such as SUCCESS, FAILURE, CANCELLED or SKIPPED, or - for none,
+# started $4 seconds ago, or not yet when it is - or left out, and the job
+# $5 of a GitHub Actions run of the repo acme/<repo> $6, whose page is its
+# link, or the page of another app's check when $5 is left out, with what
+# that app says of it, a title and a summary.
+#   check_run <name> <status> [<conclusion|->] [<age|->] [<job>] [<repo>]
+check_run() {
+  jq -cn --arg name "$1" --arg status "$2" --arg c "${3:--}" --arg ago "${4:--}" --arg job "${5:-}" \
+    --arg repo "${6:-api}" \
+    '{__typename: "CheckRun", name: $name, status: $status, conclusion: (if $c == "-" then null else $c end),
+      startedAt: (if $ago == "-" then null else (now | floor) - ($ago | tonumber) | todate end)}
+     + (if $job == "" then {detailsUrl: "https://checks.example.com/\($name)", title: "\($name) said no",
+          summary: "Another app found a problem."}
+        else {detailsUrl: "https://github.com/acme/\($repo)/actions/runs/9\($job)/job/\($job)", title: null, summary: null} end)'
+}
+# One commit status, as a node of the same contexts: its context $1 and its
+# state $2, such as SUCCESS, PENDING, FAILURE or ERROR.
+#   check_status <context> <state>
+check_status() {
+  jq -cn --arg c "$1" --arg s "$2" '{__typename: "StatusContext", context: $c, state: $s,
+    targetUrl: "https://ci.example.com/\($c)", description: "\($c) is \($s | ascii_downcase)"}'
+}
+# The answer $1, as pr_answer makes it, with the checks given, as check_run
+# and check_status make them, on the head commit of each pull request in it,
+# and that commit $2, or the stand-in's own when it is - .
+#   pr_with_checks <answer> <head commit|-> <check>...
+pr_with_checks() {
+  local answer=$1 head=$2
+  shift 2
+  printf '%s' "$answer" | jq -c --argjson c "$(printf '%s\n' "$@" | jq -cs .)" --arg o "$head" \
+    'map(. + {checks: $c} + (if $o == "-" then {} else {headRefOid: $o} end))'
+}
+# What `gh run view --log-failed` gives for the job $2 of the repo $1: the
+# lines after them.
+#   gh_job_log <repo> <job> <line>...
+gh_job_log() {
+  local repo=$1 job=$2
+  shift 2
+  mkdir -p "$TMP/gh/$repo"
+  printf '%s\n' "$@" > "$TMP/gh/$repo/job-$job.log"
 }
 
 # The answer $1, as pr_answer makes it, with what GitHub says of merging it:
