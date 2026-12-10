@@ -97,6 +97,13 @@
 #         without merging or in conflict, and no agent runs to be woken for
 #         it: the tab is closed, or its own shell is in the foreground. So
 #         a parked card shows it too, until the watch has resumed it.
+#       - failing: ocnus's watch is running and saw a check of an open one
+#         failed, once none of them runs, and no agent runs to be woken for
+#         it, as for conflict.
+#       - checking: ocnus's watch is running and saw the checks of an open
+#         one still running, whatever the agent in the tab is doing, when
+#         nothing else is to be said of it. It is no stall: the card keeps
+#         its mark of a wait on the human (counts_sql in handoff.sh).
 #       - unwatched: nothing can watch them: hc is not installed, herdr-core
 #         is not running, ocnus's watch is not running, or gh could not
 #         ask GitHub. That holds whatever the agent in the tab is doing.
@@ -408,13 +415,13 @@ card_seen() {
 # Work out a card's agent from its latest hand-off, as AGENT_JSON: null when
 # there is nothing to say, or one line of JSON, {state, kind, tab, label,
 # for, seconds, pulls}. state is blocked, error, stopped, dismissed, not
-# running, unread, busy, closed, conflict, unwatched, behind, asked,
-# delegating or overdue; kind is permission, question, auth or null; tab is the tab's name,
+# running, unread, busy, closed, conflict, failing, checking, unwatched,
+# behind, asked, delegating or overdue; kind is permission, question, auth or null; tab is the tab's name,
 # or null when it is closed or there is no agent; pulls are the URLs of the
 # pull requests the label names, a list that is empty for any state but
-# closed, conflict and behind. for and seconds count from when hc says the status
+# closed, conflict, failing, checking and behind. for and seconds count from when hc says the status
 # last changed, or from the hand-off when it gives no time, and always from
-# the hand-off for closed, conflict, unwatched and behind, which are about the pull
+# the hand-off for closed, conflict, failing, checking, unwatched and behind, which are about the pull
 # requests, for busy, which is about the question, and for asked, the
 # watch's question. For delegating they count from when the first of the
 # subagents it waits on started, which its label names, as "running
@@ -532,21 +539,23 @@ card_agent() {
     [ "$working" -lt "$AGENT_ASKED_BUSY" ] || state=busy ms=''
   fi
 
-  # What can see the pull requests. One closed or in conflict counts only
-  # with no agent running to wake: the tab closed, or its own shell in the
-  # foreground, a parked card's among them, until the watch has resumed it.
-  # An agent idle there is ocnus's watch to wake.
+  # What can see the pull requests. One closed or in conflict, or whose
+  # check failed, counts only with no agent running to wake: the tab closed,
+  # or its own shell in the foreground, a parked card's among them, until
+  # the watch has resumed it. An agent idle there is ocnus's watch to wake.
+  # Checks still running count whatever the agent is doing, as nothing else
+  # is to be said of it by then.
   local pulls=() u names=''
   if [ -z "$state" ] && [ "$waits" = 1 ]; then
     merges_seen "$space" "$card"
     case $MERGES_SEEN in
-      unwatched | behind) state=$MERGES_SEEN ms='' ;;
-      closed | conflict)
+      unwatched | behind | checking) state=$MERGES_SEEN ms='' ;;
+      closed | conflict | failing)
         case $seen in none | closed) state=$MERGES_SEEN ms='' ;; esac
         ;;
     esac
     case $state in
-      closed | conflict | behind)
+      closed | conflict | failing | behind | checking)
         read -r -a pulls <<< "$MERGES_PULLS"
         for u in ${pulls[@]+"${pulls[@]}"}; do
           pull_name "$u"
@@ -584,6 +593,8 @@ card_agent() {
     busy) kind='' label='agent still working since it asked' ;;
     closed) kind='' label="$names closed without merging, no agent running" ;;
     conflict) kind='' label="$names in conflict, no agent running" ;;
+    failing) kind='' label="$names: a check failed, no agent running" ;;
+    checking) kind='' label="$names: checks running" ;;
     unwatched) kind='' label="nothing watching its pull requests: $MERGES_WHY" ;;
     behind) kind='' label="$names behind its default branch, not brought up to date: $MERGES_WHY" ;;
     delegating) kind='' label="running $SUBAGENTS_TYPES" ;;

@@ -1034,13 +1034,14 @@ stack_fields() {
     done <<< "$rows"
     # What ocnus's watch last saw of the card's pull requests, as it writes
     # it for each card that waits on its merge (merges_saw): a time, then
-    # ready, open or conflict while one is open and none closed, or else
-    # closed, failed, merged or none, as for a card with no pull request.
+    # ready, open, conflict, failing or checking while one is open and none
+    # closed, or else closed, failed, behind, merged or none, as for a card
+    # with no pull request.
     at='' seen=''
     { read -r at seen _ < "$ENT_HOME/merges/$name/$card"; } 2>/dev/null || true
     can=false
     if [ "$unmerged" = 0 ] && [ "$ondefault" = 1 ] &&
-      case $seen in ready | open | conflict) true ;; *) false ;; esac &&
+      case $seen in ready | open | conflict | failing | checking) true ;; *) false ;; esac &&
       printf '%s\n' "$latest" | awk -F "$sep" -v c="$card" '$1 == c && $2 == "pr" && $3 == "needs-human" { found = 1 } END { exit !found }'; then
       can=true
     fi

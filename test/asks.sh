@@ -634,11 +634,12 @@ answer: build again'
   [ "$(printf '%s' "$ASKS" | jq -c '[.questions[] | [.card, .kind, .step]] | sort')" = \
     '[["ABC-1","approval","breakdown"],["ABC-2","choice","plan"],["ABC-3","merge","pr"],["ABC-4","permission","review"],["ABC-5","permission","review"],["ABC-6","permission","start"],["ABC-7","permission",null]]' ] ||
     fail "wrong steps: $(printf '%s' "$ASKS" | jq -c '[.questions[] | [.card, .kind, .step]]')"
-  # Only the step is new, with a merge's used and dismiss
-  # (case_asks_gives_an_agents_choice_its_dismiss_row): what only task
-  # answer reads is still left out.
+  # Only the step is new, with a merge's used, checks and dismiss
+  # (case_asks_gives_an_agents_choice_its_dismiss_row,
+  # case_asks_gives_each_pull_request_its_checks): what only task answer
+  # reads is still left out.
   [ "$(printf '%s' "$ASKS" | jq -c '[.questions[] | select(.kind != "permission") | keys] | add | unique')" = \
-    '["at","card","dismiss","id","kind","options","parked","pulls","running","seconds","step","summary","text","used","words"]' ] ||
+    '["at","card","checks","dismiss","id","kind","options","parked","pulls","running","seconds","step","summary","text","used","words"]' ] ||
     fail "a hand-off's question has other fields than the list's: $ASKS"
   out=$("$E" task asks demo 2>&1) || fail "task asks exited non-zero: $out"
   grep -Eq '^ABC-4  permission  p[0-9a-f]{8}  asked [0-9T:Z-]+, [0-9]+s ago$' <<<"$out" ||
@@ -2476,6 +2477,39 @@ status: answered
 answer: stop here'
   out=$(HC_TERMINAL_ID=t9 "$E" task merges --once 2>&1) || fail "the watch's pass exited non-zero with no card waiting: $out"
   [ ! -e "$HOME/.config/ocnus/merges" ] || fail "the pull requests' file was not removed: $(find "$HOME/.config/ocnus/merges")"
+}
+
+# ocnus's watch keeps, beside the pull requests it saw, those whose checks
+# still run or have failed, and the list marks each of the merge's pull
+# requests so: in its text, after its link, and in the JSON's checks, from
+# each such link to running or failed, which is {} with none. pulls stays the
+# list of links. Before this change, the list said nothing of the checks.
+case_asks_gives_each_pull_request_its_checks() {
+  asks_demo
+  merge_task api web
+  merge_waits
+  local out
+  # Before the watch's first pass, and with no checks running or failed.
+  asks_json
+  [ "$(ask_of ABC-3 .checks)" = '{}' ] || fail "a merge with no checks seen has checks: $ASKS"
+  merges_pulls_file demo ABC-3 "open $API_PR" "open $WEB_PR"
+  asks_json
+  [ "$(ask_of ABC-3 .checks)" = '{}' ] || fail "a merge whose checks neither run nor failed has checks: $ASKS"
+  printf 'failed %s\nrunning %s\n' "$API_PR" "$WEB_PR" > "$HOME/.config/ocnus/merges/demo/ABC-3.checks"
+  asks_json
+  [ "$(ask_of ABC-3 .checks)" = "{\"$API_PR\":\"failed\",\"$WEB_PR\":\"running\"}" ] ||
+    fail "the JSON does not give each pull request's checks: $ASKS"
+  [ "$(ask_of ABC-3 .pulls)" = "[\"$API_PR\",\"$WEB_PR\"]" ] || fail "pulls is not the list of links: $ASKS"
+  out=$("$E" task asks demo 2>&1) || fail "task asks exited non-zero: $out"
+  grep -qxF "    pull requests: $API_PR (a check failed) $WEB_PR (checks running)" <<<"$out" ||
+    fail "the list's text does not mark each pull request's checks: $out"
+  # A pull request no longer open is not marked.
+  merges_pulls_file demo ABC-3 "open $API_PR" "merged $WEB_PR"
+  asks_json
+  [ "$(ask_of ABC-3 .checks)" = "{\"$API_PR\":\"failed\"}" ] || fail "a merged pull request has checks: $ASKS"
+  out=$("$E" task asks demo 2>&1) || fail "task asks exited non-zero: $out"
+  grep -qxF "    pull requests: $API_PR (a check failed)" <<<"$out" ||
+    fail "the list's text does not give the open pull request alone, marked: $out"
 }
 
 # The question ocnus's watch asks about a card it could not start, as the

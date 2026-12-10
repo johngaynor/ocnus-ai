@@ -1170,6 +1170,50 @@ case_log_names_a_pull_request_with_no_agent_to_wake() {
   pr_as_today 'an idle agent, in conflict'
 }
 
+# The pr step's mark of demo's cards, as `task log --json` counts them for
+# the Step counts section, with a comma between, and the card list's word for
+# ABC-122. $1 says what the case is, $2 the mark and $3 the word.
+pr_marked() {
+  local got
+  got=$("$E" task log demo --json | jq -r '(.counts[] | select(.step == "pr") | .marks | join(",")),
+    (.cards[] | select(.card == "ABC-122") | .word)' | paste -sd ' ' -)
+  [ "$got" = "$2 $3" ] || fail "$1: the pr step's mark and the card's word are '$got', not '$2 $3'"
+}
+
+# The checks of a pull request that waits on the human, as ocnus's watch
+# saw them within the last minutes: while they run, the log names the pull
+# request and says so, whatever the agent in the tab is doing, and the card
+# keeps its needs-human mark and the word it has with no agent state,
+# Asking for pr_waits's question. Once one has failed, with
+# no agent running to wake, the log says so, as for a pull request in
+# conflict, and the card is stuck; an agent idle in the tab is the watch's to
+# wake, so it shows as today. The JSON gives each pull request's URL. Before
+# this change, each showed only that the card waits on the human.
+case_log_shows_checks_running_and_failed() {
+  pr_waits
+  merges_alive 10
+  pr_marked 'nothing seen' needs-human Asking
+  local tab
+  for tab in closed shell idle; do
+    pr_tab "$tab"
+    merges_file demo ABC-122 10 "checking $API7 $WEB8"
+    says_of_pr checking 'acme/api#7, acme/web#8: checks running' "tab $tab, checks running"
+    pr_is "tab $tab, checks running" '.agent.pulls | join(" ")' "$API7 $WEB8"
+    pr_marked "tab $tab, checks running" needs-human Asking
+    merges_file demo ABC-122 10 "failing $API7"
+    if [ "$tab" = idle ]; then
+      pr_as_today 'an idle agent, a check failed'
+      continue
+    fi
+    says_of_pr failing 'acme/api#7: a check failed, no agent running' "tab $tab, a check failed"
+    pr_is "tab $tab, a check failed" '.agent.pulls | join(" ")' "$API7"
+    pr_marked "tab $tab, a check failed" stuck Stuck
+  done
+  # Seen long ago, it shows as today.
+  merges_file demo ABC-122 600 "failing $API7"
+  pr_as_today 'the watch saw a failed check long ago'
+}
+
 # While ABC-122's pull requests wait on the human, and ocnus's watch
 # cannot watch them, the log says that nothing is watching
 # them, and why: ocnus's watch is not running, gh could not ask GitHub,

@@ -61,7 +61,9 @@ What it woke the slice for is kept in `~/.config/ocnus/merges/<space>/<card>.ope
 What it woke each card's agent for is kept in `~/.config/ocnus/merges/<space>/<card>.woke` while the card waits, a line for each wake `hc` took or resume made, `conflict <url>`, `closed <url>` or `failing <url> <head commit>`, and a send `hc` refuses, or a resume that fails, is made again at the next pass.
 A line is dropped once its pull request shows another state, or for a check, once its checks have not failed, and the file goes once the card no longer waits, as once the agent has recorded what it was woken for.
 For `task log`, each pass also leaves when it began, in `~/.config/ocnus/merges/.alive`, and what it saw of each card's pull requests, in `~/.config/ocnus/merges/<space>/<card>`.
+For `task log`, that file says when the checks of an open pull request still run, as `checking <urls>`, or when one has failed, once none of them runs, as `failing <urls>`, after a pull request closed, in conflict, that the forge could not be asked about or behind its default branch.
 For `task asks`, it keeps each pull request it saw, with its state, in `~/.config/ocnus/merges/<space>/<card>.pulls`.
+It keeps those of the open ones whose checks still run or have failed in `~/.config/ocnus/merges/<space>/<card>.checks`, a line each, `running <url>` or `failed <url>`, and removes the file once none has.
 For `ocnus status`, a pass whose call to GitHub failed leaves when, whether `gh` needs signing in, and `gh`'s words, in `~/.config/ocnus/merges/.gh`, which the next pass whose call works, or that asks GitHub nothing, removes.
 All of them go once no card waits.
 When the watch last looked for ready cards stays, in `~/.config/ocnus/merges/.ready`.
