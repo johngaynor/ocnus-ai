@@ -64,7 +64,8 @@ READ_QUERY='query($team: String!, $number: Float!) {
 # either way, done or not, each once, as a sub-issue is: those its own
 # relations name first, then those whose relations name it, in the order
 # Linear lists them. An answer with a card in it that is not in this form
-# did not come from Linear. $group is TYPE_GROUP, and $handover HANDOVER_GROUP.
+# did not come from Linear. $group is TYPE_GROUP, and $handover
+# HANDOVER_LABEL_GROUP.
 READ_SHAPE='
   def text: if type == "string" then . else error("unreadable") end;
   def list: if (.nodes | type) == "array" then .nodes[] else error("unreadable") end;
@@ -177,7 +178,7 @@ linear_read() {
     die "'$card' is not a card ID like ABC-122."
   data=$(linear_ask "$key" "$READ_QUERY" "$vars") || exit 1
   # Judged by what jq prints: some versions exit zero on an empty answer.
-  shape=$(printf '%s' "$data" | jq -c --arg group "$TYPE_GROUP" --arg handover "$HANDOVER_GROUP" "$READ_SHAPE" 2>/dev/null) || shape=
+  shape=$(printf '%s' "$data" | jq -c --arg group "$TYPE_GROUP" --arg handover "$HANDOVER_LABEL_GROUP" "$READ_SHAPE" 2>/dev/null) || shape=
   case $shape in
     '{"card":'*) ;;
     '"none"') die "Linear has no card $card that the saved key can see. Check the ID, then run this again." ;;
