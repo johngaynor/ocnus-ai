@@ -243,6 +243,9 @@ case_publish_workflow_queues_runs_for_each_way_in() {
   queue: max'
   [ "$(workflow_block concurrency:)" = "$want" ] ||
     fail "the workflow's concurrency block is not exactly: $want"
+  # A job's own group would let a later push cancel or drop it.
+  ! grep -qE '^    concurrency:' <<<"$(workflow_block jobs:)" ||
+    fail "a job sets a concurrency group of its own"
 }
 
 # Without the whole history and the tags, there is no release tag to count from.
@@ -251,19 +254,46 @@ case_publish_workflow_fetches_history_and_tags() {
     fail "the publish job's checkout does not set fetch-depth: 0"
 }
 
-# The workflow tests nothing itself: what a pull request lands on main has
-# passed its tests check on a branch up to date with main, which the ruleset
-# in .github/rulesets/main.json requires (test/pr-checks.sh). A commit the
-# admin pushes straight to main goes past the ruleset untested, so the admin
-# runs the tests before a release's version commit, as guide/releasing.md
-# says. So the publish job is its only job, and it waits
-# for nothing.
-case_publish_workflow_runs_no_tests_of_its_own() {
-  [ "$(workflow_block jobs: | grep -E '^  [^[:space:]]')" = '  publish:' ] ||
-    fail "the workflow has other jobs than publish: $(workflow_block jobs: | grep -E '^  [^[:space:]]')"
-  ! grep -q 'npm test' <<<"$(workflow_code)" || fail "the workflow runs npm test"
-  ! grep -qE '^[[:space:]]+needs:' <<<"$(workflow_job publish)" ||
-    fail "the publish job waits for another job"
+# Each push to main and each release runs the whole suite, as a pull
+# request's check does, so the publish workflow's test jobs are those of the
+# pull request check (.github/workflows/tests.yml), line for line. A pull
+# request lands on main having passed its check on main as it was then, and
+# two of them can each pass while main breaks; a commit the admin pushes
+# straight to main goes past the check. Blank lines aside, as the job's own
+# comments are.
+case_publish_workflow_runs_the_pr_checks_suite() {
+  local job ours theirs
+  for job in shard tests; do
+    ours=$(workflow_job "$job" | grep -v '^[[:space:]]*$')
+    theirs=$(WORKFLOW=$ROOT/.github/workflows/tests.yml workflow_job "$job" | grep -v '^[[:space:]]*$')
+    [ -n "$theirs" ] || fail "tests.yml has no job $job"
+    [ "$ours" = "$theirs" ] ||
+      fail "the publish workflow's $job job is not the pull request check's: $(diff <(printf '%s\n' "$theirs") <(printf '%s\n' "$ours"))"
+  done
+}
+
+# Nothing is published from a commit whose suite failed. The publish job,
+# which both ways in go through, needs the tests job, and has no if of its
+# own, so GitHub skips it unless tests passed, and the run shows it skipped
+# under a failing tests. Only the publish job can sign in to npm: the test
+# jobs, which run the repo's code, get the workflow's read-only token.
+case_publish_workflow_publishes_only_after_the_suite_passed() {
+  local jobs want_jobs='  shard:
+  tests:
+  publish:'
+  jobs=$(workflow_block jobs: | grep -E '^  [^[:space:]]')
+  [ "$jobs" = "$want_jobs" ] || fail "the workflow's jobs are not exactly shard, tests and publish: $jobs"
+  [ "$(workflow_job publish | grep -E '^    needs:')" = '    needs: tests' ] ||
+    fail "the publish job does not need exactly tests: $(workflow_job publish | grep -E '^    needs:')"
+  ! grep -qE '^    if:' <<<"$(workflow_job publish)" ||
+    fail "the publish job has an if of its own: $(workflow_job publish | grep -E '^    if:')"
+  local want_permissions='permissions:
+  contents: read'
+  [ "$(workflow_block permissions:)" = "$want_permissions" ] ||
+    fail "the workflow's own permissions are not exactly: $want_permissions"
+  [ "$(workflow_code | grep -c 'id-token: write')" = 1 ] &&
+    grep -q 'id-token: write' <<<"$(workflow_job publish)" ||
+    fail "id-token: write is not given to the publish job alone"
 }
 
 case_publish_workflow_releases_only_a_stable_tagged_version() {

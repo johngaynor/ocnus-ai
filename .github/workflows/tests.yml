@@ -22,6 +22,11 @@
 # The check to wait for is the job named tests, which passes only when every
 # shard passed, so that its name stays the same however many shards there
 # are.
+#
+# The publish workflow (publish.yml) runs the same shard and tests jobs on
+# each push to main and on each release, and publishes nothing unless they
+# pass. Keep the two the same: test/release.sh fails, line for line, until
+# they are.
 name: Tests
 
 on:

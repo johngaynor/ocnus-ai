@@ -2,7 +2,7 @@
 
 Each push to a pull request, and each edit of it, runs the whole test suite on GitHub, so that a change is tested before it merges.
 The workflow is `.github/workflows/tests.yml`, named Tests, and the pull request shows its result as the check `tests`.
-`main` requires that check of a pull request before it merges, so the publish workflow tests nothing again after a merge (see [Releasing](releasing.md)).
+`main` requires that check of a pull request before it merges, and each push to `main` runs the same suite again in the publish workflow, which publishes nothing from that commit when it fails (see [Releasing](releasing.md)).
 
 ## What main requires
 
@@ -16,7 +16,7 @@ It targets the default branch alone, and requires the check `tests` from GitHub 
 The admin role may bypass it, always, and nobody else may.
 On a pull request, the admin gets past it only by choosing to merge without waiting for the requirements.
 A push straight to `main` by the admin is never refused and asks nothing: it goes through, and git only prints "Bypassed rule violations" after it, as for a release's version commit (see [Releasing](releasing.md)).
-Such a commit has passed no `tests` check, and since the publish workflow tests nothing, its merge build is published under `next` untested.
+Such a commit has passed no `tests` check, but the publish workflow runs the whole suite on it, and publishes nothing from it unless the suite passes.
 Every push made with the admin's sign-in can do this, an agent's on this machine too, so push straight to `main` only to cut a release, after `npm test` has passed on that tree.
 `test/pr-checks.sh` pins what the file requires and who may bypass it.
 
@@ -55,6 +55,7 @@ A shard that fails does not stop the others, so one run shows every case that fa
 
 The job `tests` waits for every shard, and passes only when each of them passed.
 It is the check to wait for, and its name stays `tests` however many shards there are, so that a ruleset can require it by that name.
+The publish workflow runs the same two jobs, line for line, on each push to `main` and on each release, and `test/release.sh` fails until the two stay the same.
 
 The check is meant to take 10 minutes at most, from its first job's start to the end of `tests`.
 A shard that has not ended after 20 minutes is stopped, and fails.
@@ -62,7 +63,7 @@ A shard that has not ended after 20 minutes is stopped, and fails.
 ## What it waits behind
 
 Each pull request's runs are in a concurrency group of their own, `tests-<the pull request's number>`.
-So a check never waits behind a merge build of the publish workflow, whose groups are `publish-*`, nor behind another pull request's check.
+So a check never waits behind a run of the publish workflow on `main`, whose groups are `publish-*` and which cancels nothing, nor behind another pull request's check.
 A newer push to the same pull request cancels the run of the older push, which then shows as cancelled, and only the newest push's run counts.
 An edit cancels the run before it too, and runs the whole check again on the same commit.
 The `tests` job runs in a cancelled run too, and fails there, so that the commit shows a failing `tests` until the newer run's ends, never a skipped one, which a ruleset that requires it would take for passed.
