@@ -1797,6 +1797,140 @@ case_task_merges_says_why_gitlab_could_not_rebase() {
   [ -z "$(sends)" ] || fail "woke an agent: $(sends)"
 }
 
+# --- tasks: the merge question waits for the checks after an update ----------
+
+# ABC-1's latest row asks the human to merge its pull request $1 on the forge
+# $2, as ocnus's watch asks it once every check has passed (merges_ask), with
+# the summary of the pr step's wait for the checks, ABC1_CHECKING.
+#   abc1_asks_merge <URL> <GitHub|GitLab>
+abc1_asks_merge() {
+  store_q "update handoffs set summary = '$ABC1_CHECKING',
+      question = 'Merge $1. ocnus''s watch sees the merge on $2 and records it; tell me here if you want a change instead.',
+      options = 'merged | a change you want made | stop here'
+    where card = 'ABC-1' and step = 'pr' and status = 'needs-human';" >/dev/null
+}
+# One pass of the watch with ABC-1's pull request on api, on the forge $1,
+# as the forge says of it $2: behind its default branch, its checks passed
+# on the head it had; bare, behind it on GitHub with no check on that head;
+# running, its checks running on the commit $3, as while
+# they run again on an update; or passed, every check passed on $3, ready to
+# merge.
+#   recheck_pass <github|gitlab> <behind|bare|running|passed> [<head commit>]
+recheck_pass() {
+  local forge=$1 how=$2 head=${3:-}
+  if [ "$forge" = gitlab ]; then
+    glab_reset
+    case $how in
+      behind) glab_answers acme_sub_api "$(gl_behind_answer feat/abc-1-x "$GL_API" NEED_REBASE)" ;;
+      running) glab_answers acme_sub_api "$(mr_jobs "$(mr_merge_status "$(mr_on feat/abc-1-x \
+        "$(mr_answer opened "$GL_API" 600 false RUNNING)")" CI_MUST_PASS)" "$head" '11:shard 1:RUNNING')" ;;
+      passed) glab_answers acme_sub_api "$(mr_jobs "$(mr_merge_status "$(mr_on feat/abc-1-x \
+        "$(mr_answer opened "$GL_API" 600 false SUCCESS)")" MERGEABLE)" "$head" 11:lint:SUCCESS)" ;;
+    esac
+  else
+    gh_reset
+    case $how in
+      behind) gh_answers api "$(pr_with_checks "$(behind_answer feat/abc-1-x "$API_PR" BEHIND)" - \
+        "$(check_run lint COMPLETED SUCCESS 300 11 api)")" ;;
+      bare) gh_answers api "$(pr_merge_state "$(pr_on feat/abc-1-x "$(pr_answer OPEN "$API_PR" 600 '' none)")" BEHIND)" ;;
+      running) gh_answers api "$(pr_with_checks "$(pr_merge_state "$(pr_on feat/abc-1-x \
+        "$(pr_answer OPEN "$API_PR" 600 '' PENDING)")" BLOCKED)" "$head" "$(check_run 'shard 1' IN_PROGRESS - 300 11 api)")" ;;
+      passed) gh_answers api "$(pr_with_checks "$(pr_merge_state "$(pr_on feat/abc-1-x \
+        "$(pr_answer OPEN "$API_PR" 600 '' SUCCESS)")" CLEAN)" "$head" "$(check_run lint COMPLETED SUCCESS 300 11 api)")" ;;
+    esac
+  fi
+  merges --once
+  [ "$MERGES_CODE" = 0 ] || fail "on $forge, $how: exited $MERGES_CODE: $MERGES_OUT"
+}
+
+# Once ocnus's watch has the forge bring a pull request up to date, the
+# forge runs its checks again on the new commit and will not merge it till
+# they pass, so the merge question the card waits on is withdrawn: the pass
+# records pr checking, with the question's summary and, in its flags, which
+# pull request was brought up to date and the commit its checks run on. A
+# pass while they run records nothing more, and once they have passed the
+# watch asks the human to merge again, with the same summary, on GitHub and
+# on GitLab. An answer the human records while the forge is being asked
+# keeps the card's question from being withdrawn. Before this change the
+# question stood while the forge would refuse the merge.
+case_task_merges_waits_for_the_check_after_an_update() {
+  behind_demo
+  local forge url name want asked new before row
+  asked=$(store_q "select max(id) from handoffs where card = 'ABC-1'")
+  # The human answers while GitHub is asked to update it: the answer stands.
+  abc1_asks_merge "$API_PR" GitHub
+  stand_in "$TMP/gh-real" < "$TMP/bin/gh"
+  stand_in "$TMP/bin/gh" <<EOF
+#!/bin/bash
+case " \$* " in
+  *'/update-branch '*)
+    sqlite3 -init /dev/null -batch "\$HOME/.config/ocnus/ocnus.db" "insert into handoffs (at, space, card, step, status, answer)
+      values (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'demo', 'ABC-1', 'pr', 'answered', 'a change you want made');" ;;
+esac
+exec "$TMP/gh-real" "\$@"
+EOF
+  recheck_pass github behind
+  holds_main api feat/abc-1-x || fail "answered: the branch was not brought up to date: $MERGES_OUT"
+  [ "$(abc1_rows | tail -n 2 | tr '\n' '|')" = 'pr needs-human |pr answered |' ] ||
+    fail "answered: recorded a wait after the human's answer: $(abc1_rows) $MERGES_OUT"
+  stand_in "$TMP/bin/gh" < "$TMP/gh-real"
+  for forge in github gitlab; do
+    url=$API_PR name=acme/api#7 want=GitHub
+    if [ "$forge" = gitlab ]; then
+      gitlab_repos api
+      url=$GL_API name=acme/sub/api!7 want=GitLab
+    fi
+    main_moves api "$forge"
+    store_q "delete from handoffs where card = 'ABC-1' and id > $asked;" >/dev/null
+    recheck_pass "$forge" behind
+    new=$(origin_at api feat/abc-1-x)
+    holds_main api feat/abc-1-x || fail "on $forge, the branch was not brought up to date: $MERGES_OUT"
+    [ "$(abc1_rows | tail -n 2 | tr '\n' '|')" = 'pr needs-human |pr checking |' ] ||
+      fail "on $forge, did not withdraw the merge question: $(abc1_rows) $MERGES_OUT"
+    row=$(store_q "select summary || '|' || coalesce(question, '-') || '|' || coalesce(options, '-') || '|' || flags
+      from handoffs where card = 'ABC-1' order by id desc limit 1")
+    [ "$row" = "$ABC1_CHECKING|-|-|ocnus's watch brought $name up to date with main; its checks run again on ${new:0:12}." ] ||
+      fail "on $forge, the wait for the checks is not as it should be: $row"
+    [ -z "$(sends)" ] || fail "on $forge, woke the agent: $(sends)"
+    before=$(abc1_rows)
+    recheck_pass "$forge" running "$new"
+    nothing_recorded "on $forge, the checks running on the update" "$before"
+    recheck_pass "$forge" passed "$new"
+    [ "$(abc1_rows | tail -n 2 | tr '\n' '|')" = 'pr checking |pr needs-human |' ] ||
+      fail "on $forge, did not ask for the merge again once the checks passed: $(abc1_rows) $MERGES_OUT"
+    row=$(store_q "select summary || '|' || question || '|' || options from handoffs where card = 'ABC-1' order by id desc limit 1")
+    [ "$row" = "$ABC1_CHECKING|Merge $url. ocnus's watch sees the merge on $want and records it; tell me here if you want a change instead.|merged | a change you want made | stop here" ] ||
+      fail "on $forge, the merge question asked again is not sdlc-pr's: $row"
+  done
+}
+
+# A pass that brings a pull request up to date records nothing for a card
+# whose question does not wait on checks: one already waiting on its checks,
+# pr checking, gets no second wait, and one whose pull request had no check
+# on its newest commit, as in a repo whose pull requests run no checks,
+# keeps the merge question its agent asked, which the forge would take at
+# once, with no check to wait for. Withdrawn, the watch would wake the agent
+# to ask it again once no check had run on the update for 3 minutes.
+case_task_merges_adds_no_wait_but_to_a_question_on_checks() {
+  behind_demo
+  local how asked
+  asked=$(store_q "select max(id) from handoffs where card = 'ABC-1'")
+  for how in bare checking; do
+    main_moves api "$how"
+    store_q "delete from handoffs where card = 'ABC-1' and id > $asked;" >/dev/null
+    if [ "$how" = checking ]; then
+      abc1_checking
+      recheck_pass github behind
+    else
+      abc1_asks_merge "$API_PR" GitHub
+      recheck_pass github bare
+    fi
+    holds_main api feat/abc-1-x || fail "$how: the branch was not brought up to date: $MERGES_OUT"
+    [ "$(abc1_rows | tail -n 1)" = "$([ "$how" = checking ] && echo 'pr checking ' || echo 'pr needs-human ')" ] ||
+      fail "$how: recorded a wait: $(abc1_rows) $MERGES_OUT"
+  done
+}
+
 # --- tasks: ocnus's watch on a GitLab of your own -----------------------------
 
 GL_OWN_API=https://gitlab.example.com/team/sub/api/-/merge_requests/7
