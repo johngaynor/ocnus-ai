@@ -48,16 +48,20 @@ No job is skipped for an edit, since a `tests` job left skipped is taken for pas
 
 ## What runs
 
-The suite is split into shards, 4 today, which run side by side on GitHub's runners, one job each, named `shard 1` to `shard 4`.
-Each runs `npm test` with `OCNUS_TEST_SHARD=<i>/<n>`, which has `test/run.sh` run only the i-th of n shards: of the cases a whole run would run, numbered in its order, those whose number is i, i+n, i+2n and so on.
-So the shards together run each case once, the large areas, such as the `task-*` areas and `web`, are spread across every shard, and a new area or case needs no change to the workflow.
+The suite is split into shards, 8 today, which run side by side on GitHub's runners, one job each, named `shard 1` to `shard 8`.
+Each runs `npm test` with `OCNUS_TEST_SHARD=<i>/<n>`, which has `test/run.sh` run only the i-th of n shards of the cases a whole run would run.
+The cases are split among the shards by how long each takes, from the times in `test/case-times`, a line for each case, `<wall seconds> <area> <case>`.
+The run takes the cases slowest first, and gives each to the shard with the least time so far, the lowest of those that tie, so that no two shards' totals differ by more than the longest case.
+Every shard works this split out for itself from the same commit, so the shards together run each case once.
+A case with no time in the list, such as a new case or a new area's, weighs the median of the times there until the list is brought up to date, so a new area or case needs no change to the workflow.
+Each shard writes its cases' times with `OCNUS_TEST_TIMES`, and a shard that passed uploads them as the artifact `case-times-<i>-of-<n>`, which [Bringing the case times up to date](#bringing-the-case-times-up-to-date) reads.
 A shard that fails does not stop the others, so one run shows every case that fails.
 
 The job `tests` waits for every shard, and passes only when each of them passed.
 It is the check to wait for, and its name stays `tests` however many shards there are, so that a ruleset can require it by that name.
 The publish workflow runs the same two jobs on each push to `main`, line for line but for an `if` that runs them on a push alone, and `test/release.sh` fails until the two stay the same.
 
-The check is meant to take 10 minutes at most, from its first job's start to the end of `tests`.
+The check is meant to take 3.5 minutes at most, from its first job's start to the end of `tests`, when no other check or run of the publish workflow is going at the same time.
 A shard that has not ended after 20 minutes is stopped, and fails.
 
 ## What it waits behind
@@ -70,13 +74,21 @@ The `tests` job runs in a cancelled run too, and fails there, so that the commit
 
 ## Changing the number of shards
 
-Change the list of shards in the `shard` job's matrix, as `shard: [1, 2, 3, 4, 5, 6]` for 6, and nothing else.
-Each shard is given the number of jobs the matrix makes as its n, so the shards always cover the whole suite.
+Change the list of shards in the `shard` job's matrix, as `shard: [1, 2, 3, 4, 5, 6]` for 6, and nothing else, in `tests.yml` and in `publish.yml` alike.
+Each shard is given the number of jobs the matrix makes as its n, so the shards always cover the whole suite, and the split by case time is worked out again for the new n.
 `test/pr-checks.sh` checks that the list runs from 1 to n with nothing else in the matrix.
 
-To see how the cases would fall into shards, and how long each shard would take, run the whole suite once with each case's times, as `OCNUS_TEST_TIMES=<file> npm test`.
-The file's lines are the cases in the order of their numbers, so shard i of n is lines i, i+n, i+2n and so on.
-On a machine, one shard runs on its own with `OCNUS_TEST_SHARD=<i>/<n> npm test`.
+On a machine, one shard runs on its own with `OCNUS_TEST_SHARD=<i>/<n> npm test`, split by the same times as on GitHub.
+Add `OCNUS_TEST_TIMES=<file>` to see each of its cases' times, and how long the shard's cases take together.
+
+## Bringing the case times up to date
+
+The split is only as even as the times in `test/case-times`, so bring them up to date when cases come to take more or less time than their line says, or when many new cases have the median time.
+Run `scripts/refresh-case-times --run` from a clone, signed in to `gh`, then commit `test/case-times` in a pull request of its own.
+It fetches the case times every shard of the newest Tests run that passed uploaded, keeps the wall time of each case that passed, and writes the whole list again, sorted by area and then case, so a case that has gone loses its line.
+`scripts/refresh-case-times --run <run id>` reads a run named by its id instead, and `scripts/refresh-case-times <file>...` reads times files that `OCNUS_TEST_TIMES` wrote on a machine.
+It refuses, writing nothing, a run that lacks any shard's case times, as when a shard failed, since every case in that shard would lose its time.
+Take the times from GitHub's runners where you can: the cases run there at another pace than on a Mac, and the split weighs each case against the others.
 
 ## Running a check again
 

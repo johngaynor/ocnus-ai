@@ -53,7 +53,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v6
@@ -62,6 +62,15 @@ jobs:
       - run: npm test
         env:
           OCNUS_TEST_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+          OCNUS_TEST_TIMES: ${{ runner.temp }}/case-times
+      # With no if of its own, it runs only once npm test has passed, so a
+      # run's times are those of a shard that passed, which
+      # scripts/refresh-case-times takes test/case-times from.
+      - name: Upload the case times
+        uses: actions/upload-artifact@v7
+        with:
+          name: case-times-${{ matrix.shard }}-of-${{ strategy.job-total }}
+          path: ${{ runner.temp }}/case-times
 
   # On every push it runs whatever the shards did, and fails unless every
   # one passed, so that the commit on main shows a failing tests check and

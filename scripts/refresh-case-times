@@ -1,0 +1,100 @@
+#!/usr/bin/env bash
+# refresh-case-times: bring test/case-times up to date from a test run.
+#
+#   scripts/refresh-case-times <times file>...
+#   scripts/refresh-case-times --run [<run id>]
+#
+# test/case-times is how long each case takes, a line for each case,
+# <wall seconds> <area> <case>, sorted by area and then case. test/run.sh
+# splits the cases among the shards of the pull request check by those times
+# (guide/pull-request-checks.md), so the list is brought up to date once the
+# cases get faster or slower, and the change is committed.
+#
+# It reads the times files that OCNUS_TEST_TIMES has a run write, a line for
+# each case, <wall> <user> <sys> <passed|failed> <area> <case>, and keeps
+# the wall time of each case that passed. A case that failed, or whose time
+# the run did not take, has no line, so the split weighs it the median until
+# a later refresh. It rewrites the whole list, so a case that has gone loses
+# its line. It refuses, writing nothing, a file it cannot read, and times
+# that hold no case that passed.
+#
+# With --run, it first fetches the times files from a run of the Tests
+# workflow on GitHub, with gh: each of its shards uploads its own, as the
+# artifact case-times-<i>-of-<n>. With no id, it takes the newest run of
+# tests.yml that passed. It refuses, writing nothing, a run that does not
+# have the artifact of every one of its n shards, naming those it lacks.
+#
+# It is only for working on ocnus from a clone, and is not shipped: scripts/
+# is not in package.json's files.
+set -euo pipefail
+
+usage() { echo "Usage: scripts/refresh-case-times <times file>... | --run [<run id>]"; }
+die() { printf 'refresh-case-times: %s\n' "$*" >&2; exit 1; }
+
+root=$(cd -P "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+list=$root/test/case-times
+
+case ${1:-} in
+  -h | --help) usage; exit 0 ;;
+  '') usage >&2; exit 2 ;;
+esac
+
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT
+
+from=
+if [ "$1" = --run ]; then
+  [ "$#" -le 2 ] || { usage >&2; exit 2; }
+  run=${2:-}
+  cd "$root"
+  if [ -z "$run" ]; then
+    run=$(gh run list --workflow tests.yml --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty') ||
+      die "could not ask GitHub for the newest Tests run that passed. Nothing was written."
+    [ -n "$run" ] || die "GitHub has no Tests run that passed. Nothing was written."
+  fi
+  case $run in *[!0-9]*) die "a run's id is a number, not '$run'. Nothing was written." ;; esac
+  gh run download "$run" --pattern 'case-times-*' --dir "$scratch/run" >/dev/null ||
+    die "could not fetch the case times of run $run. Nothing was written."
+  # Every shard's artifact, case-times-<i>-of-<n>, each holding its times
+  # file, and all of one n.
+  n=
+  for d in "$scratch/run"/case-times-*-of-*; do
+    [ -d "$d" ] || continue
+    k=${d##*-of-}
+    case $k in '' | *[!0-9]* | 0*) die "run $run has an artifact not named case-times-<i>-of-<n>: ${d##*/}. Nothing was written." ;; esac
+    [ -z "$n" ] || [ "$n" = "$k" ] || die "run $run has the artifacts of $n shards and of $k shards. Nothing was written."
+    n=$k
+  done
+  [ -n "$n" ] || die "run $run has no case times: none of its shards uploaded case-times-<i>-of-<n>. Nothing was written."
+  missing=
+  files=()
+  for ((i = 1; i <= n; i++)); do
+    if [ -f "$scratch/run/case-times-$i-of-$n/case-times" ]; then
+      files+=("$scratch/run/case-times-$i-of-$n/case-times")
+    else
+      missing="$missing${missing:+, }$i"
+    fi
+  done
+  case $missing in
+    '') ;;
+    *,*) die "run $run lacks the case times of shards $missing of $n, which did not pass or did not upload them. Nothing was written." ;;
+    *) die "run $run lacks the case times of shard $missing of $n, which did not pass or did not upload them. Nothing was written." ;;
+  esac
+  set -- ${files[@]+"${files[@]}"}
+  from=" from run $run"
+fi
+
+for f in "$@"; do
+  [ -f "$f" ] && [ -r "$f" ] || die "cannot read the times file $f. Nothing was written."
+done
+
+# A case's last line wins, should two files have it.
+awk '
+  NF == 6 && $4 == "passed" && $1 ~ /^[0-9]+(\.[0-9]+)?$/ { wall[$5 " " $6] = $1 }
+  END { for (c in wall) print wall[c], c }' "$@" |
+  LC_ALL=C sort -k2,2 -k3,3 > "$scratch/case-times"
+[ -s "$scratch/case-times" ] || die "the times hold no case that passed. Nothing was written."
+mkdir -p "$root/test"
+cp "$scratch/case-times" "$list.new"
+mv -f "$list.new" "$list"
+echo "Wrote the times of $(wc -l < "$list" | tr -d ' ') cases to test/case-times$from."

@@ -1216,11 +1216,12 @@ shard_ran() {
   echo "$ran"
 }
 
-# OCNUS_TEST_SHARD=<i>/<n> runs the i-th of n shards: of the cases a whole
-# run would run, numbered in its order, those whose number is i, i+n, i+2n
-# and so on. So each case is in exactly one shard, the n shards together run
-# every case once, and each shard counts only its own cases, and shows only
-# its own that fail.
+# OCNUS_TEST_SHARD=<i>/<n> runs the i-th of n shards. With no stored list
+# of case times, as here, every case weighs the same, so the cases of a whole
+# run, numbered in its order, are dealt out to the shards in turn. So each
+# case is in exactly one shard, the n shards together run every case once,
+# and each shard counts only its own cases, and shows only its own that
+# fail.
 case_runner_runs_only_its_own_shard() {
   fake_suite
   shard_cases
@@ -1255,6 +1256,95 @@ case_runner_runs_only_its_own_shard() {
   run_suite install task
   [ "$code" = 0 ] && [ "$out" = '0 passed' ] || fail "shard 9/9 of 7 cases did not run none (exit $code): $out"
   [ -z "$(shard_ran)" ] || fail "shard 9/9 of 7 cases ran a case"
+}
+
+# The total of the times in $R/test/case-times of the cases named, in
+# milliseconds.
+shard_total() {
+  local c total=0 ms
+  for c in "$@"; do
+    ms=$(awk -v c="$c" '$3 == c { printf "%d", $1 * 1000 + 0.5 }' "$R/test/case-times")
+    total=$((total + ${ms:-0}))
+  done
+  echo "$total"
+}
+
+# How many cases a run counted, from its last line: those that passed and
+# those that failed.
+shard_count() {
+  local last
+  last=$(tail -n 1 <<<"$out")
+  case $last in
+    *' passed, '*' failed') echo $((${last%% passed*} + $(sed 's/.*passed, \([0-9]*\) failed/\1/' <<<"$last"))) ;;
+    *' passed') echo "${last%% passed}" ;;
+    *) echo "?" ;;
+  esac
+}
+
+# With a stored list of case times, test/case-times, the cases are split
+# among the shards by their times: slowest first, each to the shard with the
+# least time so far, the lowest of those that tie. Here case_a alone takes
+# as long as any two shards' others, so it has a shard to itself, which the
+# split with no list, every third case, would not give it. Each shard shows
+# its cases in the run's order, and no two shards' totals differ by more than
+# the longest case.
+case_runner_splits_its_shards_by_case_time() {
+  fake_suite
+  shard_cases
+  printf '%s\n' '9.0 install case_a' '1.0 install case_b' '1.0 install case_c' '4.0 install case_d' \
+    '5.0 install case_e' '3.0 task case_f' '2.0 task case_g' > "$R/test/case-times"
+  export OCNUS_TEST_JOBS=4 OCNUS_TEST_TIMES=$TMP/times
+  local i want ran order totals= lo= hi=
+  for i in 1 2 3; do
+    export OCNUS_TEST_SHARD=$i/3
+    run_suite install task
+    case $i in
+      1) want='case_a' ;;
+      2) want='case_b case_e case_g' ;;
+      3) want='case_c case_d case_f' ;;
+    esac
+    ran=$(shard_ran)
+    [ "$ran" = "$want" ] || fail "shard $i/3 ran '$ran', not '$want'"
+    order=$(awk '{ print $6 }' "$TMP/times" | tr '\n' ' ')
+    [ "$order" = "$want " ] || fail "shard $i/3 did not count its cases in the run's order: $order"
+    totals="$totals $(shard_total $ran)"
+  done
+  for i in $totals; do
+    [ -n "$lo" ] && [ "$lo" -le "$i" ] || lo=$i
+    [ -n "$hi" ] && [ "$hi" -ge "$i" ] || hi=$i
+  done
+  [ $((hi - lo)) -le 9000 ] || fail "the shards' totals,$totals, differ by more than the longest case"
+}
+
+# A case with no time in the list, such as a new one, weighs the median of
+# the times the list has for the run's cases, and a line that is not a time,
+# or for a case the run does not have, counts for nothing. Still each case
+# runs in exactly one shard, and the shards' counts add up to the whole
+# run's.
+case_runner_gives_a_case_with_no_time_a_shard() {
+  fake_suite
+  shard_cases
+  printf '%s\n' '9.0 install case_a' '1.0 install case_b' '1.0 install case_c' '4.0 install case_d' \
+    '50.0 install case_gone' '3.0 task case_f' '- task case_g' > "$R/test/case-times"
+  export OCNUS_TEST_JOBS=4
+  local i want ran all= count=0
+  for i in 1 2 3; do
+    export OCNUS_TEST_SHARD=$i/3
+    run_suite install task
+    # The median of 1, 1, 3, 4 and 9 is 3, which case_e and case_g weigh.
+    case $i in
+      1) want='case_a' ;;
+      2) want='case_c case_d case_g' ;;
+      3) want='case_b case_e case_f' ;;
+    esac
+    ran=$(shard_ran)
+    [ "$ran" = "$want" ] || fail "shard $i/3 ran '$ran', not '$want'"
+    all="$all $ran"
+    count=$((count + $(shard_count)))
+  done
+  [ "$(tr ' ' '\n' <<<"$all" | sed '/^$/d' | sort | tr '\n' ' ')" = 'case_a case_b case_c case_d case_e case_f case_g ' ] ||
+    fail "the three shards together did not run each case once:$all"
+  [ "$count" = 7 ] || fail "the three shards counted $count cases, not the whole run's 7"
 }
 
 # A stand-in for xargs that does what GNU xargs, which CI's Linux runners
