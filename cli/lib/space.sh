@@ -5,6 +5,8 @@
 #   SPACE.md     what the space is and what belongs in each repo
 #   repos        one repo path per line (~/ for the home folder, # for comments)
 #   teams        the keys of the space's Linear teams, like ABC, one per line
+#   automerge    on, while ocnus's watch merges the space's cards' pull
+#                requests once their checks pass (automerge.sh)
 #   links/       generated: a link to each repo, named after its folder
 #   CLAUDE.md, AGENTS.md   generated: links to the doc, so agents read it
 
@@ -500,6 +502,7 @@ cmd_space() {
     open) shift; space_open "$@" ;;
     ls | list) shift; space_ls "$@" ;;
     team) shift; space_team "$@" ;;
-    *) die "usage: ocnus space new|add|open|ls|team (see: ocnus help)" ;;
+    automerge) shift; space_automerge "$@" ;;
+    *) die "usage: ocnus space new|add|open|ls|team|automerge (see: ocnus help)" ;;
   esac
 }

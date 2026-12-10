@@ -137,22 +137,30 @@ SHARED_TREES='cli/lib skills prompts agents .claude/profiles'
 # setup links, <folder>/shared, copied from $ROOT, and beside it the checksum
 # of all in it, <folder>/shared.sum, which the run checks the copy against
 # as it ends (test/run.sh). The first case of the run to get here makes them,
-# under the lock folder shared.lock, which mkdir makes for one case alone,
-# and the others wait until the copy is there. The copy is built as
-# shared.tmp and moved into place whole, so that no case sees part of it.
-# Fails, and the case copies what it needs itself, when the copy cannot be
-# made, or the case making it has gone without making it.
+# under the lock folder shared.lock, which mkdir makes for one case alone and
+# in which it writes its name, case, and its pid, and the others wait until
+# the copy is there. The copy is built as shared.tmp and moved into place
+# whole, so that no case sees part of it. Fails, and the case copies what it
+# needs itself, when the copy cannot be made, or the case making it has gone
+# without making it. Each step of making it runs through shared_step, and
+# when one fails, which it was and what it printed go in shared.failed,
+# which the run shows as it ends (shared_missing), since a passing case's
+# output is never shown.
 shared_copy() {
   local d=$1/shared pid=''
   [ -d "$d" ] && return 0
   if mkdir "$d.lock" 2>/dev/null; then
+    echo "${case_name:-}" > "$d.lock/case"
     echo "$$" > "$d.lock/pid"
     rm -rf "$d.tmp"
-    if shared_build "$d.tmp" && shared_sum "$d.tmp" > "$1/shared.sum" && mv "$d.tmp" "$d"; then
+    SHARED_WHY=
+    if shared_build "$d.tmp" &&
+      shared_step "take the copy's checksum" shared_sum "$d.tmp" "$1/shared.sum" &&
+      shared_step "move the copy into place" mv "$d.tmp" "$d"; then
       return 0
     fi
     rm -rf "$d.tmp" "$1/shared.sum"
-    : > "$1/shared.failed"
+    printf '%s\n' "${SHARED_WHY:-No step said why.}" > "$1/shared.failed"
     return 1
   fi
   until [ -d "$d" ]; do
@@ -163,6 +171,25 @@ shared_copy() {
   done
 }
 
+# shared_step <step> <command>...: run one step of making the run's shared
+# copy, keeping all it prints. When it fails, SHARED_WHY says which step it
+# was, its exit code and what it printed, for shared_copy to write into
+# shared.failed.
+SHARED_WHY=
+shared_step() {
+  local step=$1 said='' code=0
+  shift
+  said=$("$@" 2>&1) && return 0
+  code=$?
+  if [ -n "$said" ]; then
+    SHARED_WHY="The step \"$step\" failed, with exit $code, and printed:
+$(sed 's/^/  /' <<< "$said")"
+  else
+    SHARED_WHY="The step \"$step\" failed, with exit $code, and printed nothing."
+  fi
+  return 1
+}
+
 # shared_build <folder>: copy what setup links from $ROOT into <folder>,
 # then write the index of its cli/lib with its cli/lib-index, or copy the one
 # of the run this run was started from, $OCNUS_TEST_LIB_INDEX, when what that
@@ -171,28 +198,31 @@ shared_copy() {
 # is newer, by the second on bash 3.2, so the copy is dated a minute before
 # the index, and both long ago: a file a case writes into a cli/lib of its
 # own, or a cli/ocnus or cli/lib-index of its own, in any second, is newer.
+# Each step runs through shared_step, which notes the one that fails.
 shared_build() {
   local p from=${OCNUS_TEST_LIB_INDEX:-}
-  mkdir -p "$1/cli" "$1/herdr/spaces/template" "$1/.claude" 2>/dev/null || return 1
+  shared_step "make the copy's folders" mkdir -p "$1/cli" "$1/herdr/spaces/template" "$1/.claude" || return 1
   for p in $SHARED_FILES $SHARED_TREES; do
-    cp -R "$ROOT/$p" "$1/$p" 2>/dev/null || return 1
+    shared_step "copy $p" cp -R "$ROOT/$p" "$1/$p" || return 1
   done
-  touch -t 200101010000 "$1/cli/lib" "$1"/cli/lib/* "$1/cli/ocnus" "$1/cli/lib-index" || return 1
+  shared_step "date the copy" touch -t 200101010000 "$1/cli/lib" "$1"/cli/lib/* "$1/cli/ocnus" "$1/cli/lib-index" || return 1
   if [ -f "$from" ] && diff -r "${from%.index}" "$1/cli/lib" > /dev/null 2>&1 &&
     cmp -s "${from%/*}/ocnus" "$1/cli/ocnus" && cmp -s "${from%/*}/lib-index" "$1/cli/lib-index"; then
-    cp "$from" "$1/cli/lib.index" || return 1
+    shared_step "copy the index of cli/lib of the run this one was started from" cp "$from" "$1/cli/lib.index" || return 1
   else
-    "$1/cli/lib-index" || return 1
+    shared_step "write the index of cli/lib with cli/lib-index" "$1/cli/lib-index" || return 1
   fi
-  touch -t 200101010001 "$1/cli/lib.index"
+  shared_step "date the index" touch -t 200101010001 "$1/cli/lib.index"
 }
 
-# shared_sum <folder>: a line for each path in <folder>, sorted by path: the
-# checksum of a file's contents, x for an executable file, o for anything
-# else, then the path, as ./skills/sdlc-plan/SKILL.md, one space between
-# them. shasum puts two, which the sed makes one, so that the run can take
-# the path from each line that changed with one pattern (test/run.sh).
+# shared_sum <folder> [<file>]: a line for each path in <folder>, sorted by
+# path: the checksum of a file's contents, x for an executable file, o for
+# anything else, then the path, as ./skills/sdlc-plan/SKILL.md, one space
+# between them, written into <file> when one is given. shasum puts two, which
+# the sed makes one, so that the run can take the path from each line that
+# changed with one pattern (test/run.sh).
 shared_sum() {
+  [ -z "${2:-}" ] || { shared_sum "$1" > "$2"; return; }
   (
     cd "$1" || exit 1
     {
@@ -201,6 +231,23 @@ shared_sum() {
       find . ! -type f -exec printf 'o %s\n' {} +
     } | LC_ALL=C sort -k2 -k1,1
   )
+}
+
+# shared_missing <run's folder>: what the run says once, as it ends, when it
+# has no shared copy: that its cases copied the trees themselves, then why,
+# from shared.failed, or that the case making it went away, named from
+# shared.lock. Nothing when it has its copy, or when no case began one.
+shared_missing() {
+  local who=''
+  [ ! -d "$1/shared" ] || return 0
+  [ -f "$1/shared.failed" ] || [ -d "$1/shared.lock" ] || return 0
+  echo "No shared copy: this run could not make its one copy of what setup links, so each case copied the trees into its own folder."
+  if [ -f "$1/shared.failed" ]; then
+    cat "$1/shared.failed"
+  else
+    [ ! -f "$1/shared.lock/case" ] || IFS= read -r who < "$1/shared.lock/case" || true
+    echo "The case making it${who:+, $who,} went away without making it."
+  fi
 }
 
 # own_copy <path>: give the case a copy of its own, from $ROOT, of a file or
