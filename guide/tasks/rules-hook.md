@@ -1,6 +1,6 @@
 # Tasks: the rules hook
 
-Four rules hold for every agent that `task new` and `task build` start, write-up and build agents alike, a researched card's among them, whatever step it is in and whatever its skills say:
+Five rules hold for every agent that `task new` and `task build` start, write-up and build agents alike, a researched card's among them, whatever step it is in and whatever its skills say:
 
 - An agent never merges a pull request.
   You merge each one.
@@ -8,12 +8,14 @@ Four rules hold for every agent that `task new` and `task build` start, write-up
 - An agent never runs a pull request's check again, or a merge request's pipeline, to get past a failure, nor starts a workflow or a pipeline by hand.
   A failure its change caused is fixed in the pull request, and a flaky test is fixed on a card of its own.
 - An agent never reads ocnus's env file, `~/.config/ocnus/.env`, or the `.env` in the folder `OCNUS_HOME` names, which holds your keys.
+- An agent never runs the whole test suite in a card's task in ocnus's repo, unless `scripts/test-areas` says its change needs every area.
+  It runs the areas its change needs, and leaves the whole suite to the pull request's checks.
 
 The skills say so too, but a rule that has to hold every time is a hook's to hold.
 So each of those agents is given a Claude Code `PreToolUse` hook on every tool, in the same `--settings=` as the hook behind its [permission prompts](permission-prompts.md), whether the host is recorded or not.
 It is not a hook in a skill's frontmatter, since a skill's hooks stay on for the rest of its session, and would hold the steps after it to that skill's rules too.
 Claude Code runs the hook, `cli/agent-rules`, before each tool call, with the call on stdin.
-When the call breaks a rule, the hook denies it, so the call never runs, and the agent is told which rule it broke: that you merge, that it never runs a check again, or that ocnus's `.env` is not for agents to read.
+When the call breaks a rule, the hook denies it, so the call never runs, and the agent is told which rule it broke: that you merge, that it never runs a check again, that ocnus's `.env` is not for agents to read, or that it runs only the test areas its change needs.
 Any other call gets nothing from it, and runs as it would have.
 
 ## What it denies
@@ -34,6 +36,12 @@ Any other call gets nothing from it, and runs as it would have.
   It also denies `glab api` on a path that starts a pipeline or a job, with any method but `GET`: a job's `…/jobs/<id>/retry` or `…/jobs/<id>/play`, a pipeline's `…/pipelines/<id>/retry`, a merge request's `…/merge_requests/<iid>/pipelines`, a schedule's `…/pipeline_schedules/<id>/play`, and `…/pipeline` and `…/trigger/pipeline`, its endpoint read as the merge path's is.
   It denies `glab api` on GitLab's GraphQL endpoint with a `pipelineRetry`, `jobRetry`, `jobPlay` or `pipelineSchedulePlay` mutation too.
 - **Reading the env file:** a Read, Grep, Glob, Edit or Write on it, and a command that names it by its full path, with `~`, with `$HOME` or `${HOME}`, with `$OCNUS_HOME` or `${OCNUS_HOME}`, with `.` and `..` in it, or through a link to it.
+- **Running the whole suite:** `npm test`, `npm t`, `npm run test` or `npm run-script test` with nothing after `test` but flags and a bare `--`, a path that ends in `test/run.sh`, alone or after `bash` or `sh`, with no argument, and `just test` with no argument, each of them after `ocnus tests run` too.
+  It denies such a run only in a card's task, a folder under `spaces/<space>/tasks/<task>/` in ocnus's folder, and only where the repo there has a `scripts/test-areas` it can run, as ocnus's repo has and another space's repo has not.
+  The run's folder is the folder the agent's call is made in, or the folder of the last `cd` before the run in the same command.
+  The hook then runs `scripts/test-areas` there, which reads the task's whole change, and denies the run unless it prints `all`.
+  It tells the agent what the script printed, to run `ocnus tests run npm test -- <the areas it prints>` instead, and that the whole suite runs only when the script prints `all`.
+  A fault, such as no `git`, or a script that fails or runs for more than 30 seconds, lets the run go.
 
 The hook reads a command the way the shell would.
 It finds `gh`, `glab` and `git` behind `cd api &&`, a pipe, a `NAME=value`, a full path such as `/opt/homebrew/bin/gh`, `$(…)`, backticks, `bash -c`, `sh -c` and `eval`, and the wrappers `command`, `env`, `exec`, `nohup`, `time` and `xargs`.
@@ -51,6 +59,8 @@ Calls that only come near the rules run as they did:
 - A plain `git push`, and a `git push` with any other push option, such as `merge_request.create`, `merge_request.target=main` or `ci.skip`.
 - A search of the repo's files for the words `gh pr merge`, `glab mr merge`, `gh run rerun` or `glab ci retry`, and a commit or a hand-off whose here-document names them or the env file.
 - ocnus's own commands that read the env file themselves, such as `ocnus linear read`.
+- A test run that names its areas, such as `npm test -- task-close handoff` or `ocnus tests run npm test -- rules`, and any test run outside a card's task, or in a task's repo that has no `scripts/test-areas`.
+- Your own test runs, since the hook is given only to the agents `task new` and `task build` start.
 
 A `~` in single quotes is not expanded, as the shell would not expand it, so `grep -rn '~/.config/ocnus/.env' cli` runs.
 A search for the file's full path, or for it with `$HOME` in double quotes, names the file, and is denied.
@@ -64,8 +74,11 @@ A search for the file's full path, or for it with `$HOME` in double quotes, name
 - What runs a check again without asking for it: an edit of the pull request, such as of its title or its body, an empty commit pushed to it, and closing and reopening it.
   The `sdlc-pr` skill forbids, in words, each of them made to run a check again.
 - A read of the env file by a command that does not name it, such as `cat .env` run in ocnus's folder, or a script that reads it.
+- A run of the whole suite started some other way, such as a `just` recipe of another name, a script that runs it, or `npm` given a flag that takes a value before `test`, as `npm --prefix . test`.
+  It cannot see a run after a `cd` that names its folder with a variable, or after `cd -`, either, since it cannot tell which folder that is.
 - The agents that were started before the hook was there, until they are started again, your own Claude Code sessions, the Brainstorm chats, and agents in a harness other than `claude`.
 
 The hook needs `perl` with `JSON::PP`, which macOS ships.
 On a machine without them, an agent starts without the hook, with the rest of its settings as they are.
 It starts in about 10 ms, and a fault of its own, such as input that is not JSON, lets the call run.
+It runs no other program, but for a run of the whole suite in a card's task, where it runs `git` and `scripts/test-areas`, which take longer.

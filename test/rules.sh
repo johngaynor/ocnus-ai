@@ -7,15 +7,17 @@
 
 # What cli/agent-rules prints for a call of the tool $1 with the input $2, a
 # JSON object, in OUT, and its exit code in CODE. It is told the env file
-# is $3, or the one in the case's ocnus folder.
+# is $3, or the one in the case's ocnus folder, and the call is made in the
+# folder $4, or /tmp.
 rules_on() {
   CODE=0
-  OUT=$(jq -cn --arg tool "$1" --argjson in "$2" \
-    '{session_id: "s1", hook_event_name: "PreToolUse", tool_name: $tool, tool_input: $in, cwd: "/tmp"}' |
+  OUT=$(jq -cn --arg tool "$1" --argjson in "$2" --arg cwd "${4:-/tmp}" \
+    '{session_id: "s1", hook_event_name: "PreToolUse", tool_name: $tool, tool_input: $in, cwd: $cwd}' |
     "$REPO/cli/agent-rules" "${3:-$HOME/.config/ocnus/.env}" 2>&1) || CODE=$?
 }
-# The same for the Bash command $1, and the env file $2, if given.
-rules_on_bash() { rules_on Bash "$(jq -cn --arg c "$1" '{command: $c}')" "${2:-}"; }
+# The same for the Bash command $1, the env file $2, if given, and the
+# folder $3, if given.
+rules_on_bash() { rules_on Bash "$(jq -cn --arg c "$1" '{command: $c}')" "${2:-}" "${3:-}"; }
 # Fail unless the last call was denied, as Claude Code reads a deny, with a
 # reason that says $1. $2 names the call.
 denied_saying() {
@@ -368,4 +370,104 @@ EOF
   CODE=0
   OUT=$(printf 'not json' | "$REPO/cli/agent-rules" "$HOME/.config/ocnus/.env" 2>&1) || CODE=$?
   let_run "input that is not JSON"
+}
+
+# --- the whole suite --------------------------------------------------------
+
+# The repo of a card's task, in the case's ocnus folder.
+TASK_REPO_PATH=.config/ocnus/spaces/demo/tasks/abc-1-x/ocnus
+# areas_repo <folder> <areas> [<exit>]: make <folder> a git repo whose
+# scripts/test-areas prints <areas> and exits <exit>, or 0, or one with no
+# scripts/test-areas when <areas> is -.
+areas_repo() {
+  mkdir -p "$1/scripts" "$1/test"
+  git -C "$1" init -q
+  [ "$2" = - ] || printf "#!/bin/sh\necho '%s'\nexit %s\n" "$2" "${3:-0}" | stand_in "$1/scripts/test-areas"
+}
+# What the reason says: to run the areas scripts/test-areas prints.
+RUN_THE_AREAS='scripts/test-areas'
+
+# In a card's task in ocnus's repo, an agent's run of the whole suite is
+# denied while scripts/test-areas does not say the change needs every area,
+# however the run is started, and the reason names the command to run and
+# what it printed: in the task's folder, after a cd into it, and when it
+# prints no area at all.
+case_rules_deny_a_whole_suite_run_the_change_does_not_need() {
+  local repo=$HOME/$TASK_REPO_PATH c
+  areas_repo "$repo" 'task-close handoff'
+  while IFS= read -r c; do
+    rules_on_bash "$c" '' "$repo"
+    denied_saying "$RUN_THE_AREAS" "$c"
+    denied_saying 'task-close handoff' "$c"
+  done <<'EOF'
+npm test
+npm t
+npm run test
+npm run-script test
+npm test --
+npm test --silent
+test/run.sh
+./test/run.sh
+bash test/run.sh
+just test
+ocnus tests run npm test
+ocnus tests run test/run.sh
+./cli/ocnus tests run npm test
+OCNUS_TEST_JOBS=1 npm test
+time npm test
+npm test > /tmp/out 2>&1
+npm test 2>&1 | tail -5
+EOF
+  while IFS= read -r c; do
+    rules_on_bash "$c" '' "$TMP"
+    denied_saying "$RUN_THE_AREAS" "$c"
+  done <<EOF
+cd $repo && npm test
+cd ~/${TASK_REPO_PATH%/*} && cd ocnus && npm test
+EOF
+  areas_repo "$repo" ''
+  rules_on_bash 'npm test' '' "$repo"
+  denied_saying 'no area' "npm test when scripts/test-areas prints no area"
+}
+
+# What the suite rule lets run: a run that names its areas, in each form the
+# whole suite is denied in; the whole suite when scripts/test-areas prints
+# all, or fails; a cd out of the task first; and the whole suite outside a
+# card's task, or in a task whose repo has no scripts/test-areas, as another
+# space's has none.
+case_rules_let_test_runs_through() {
+  local repo=$HOME/$TASK_REPO_PATH c
+  areas_repo "$repo" 'rules'
+  while IFS= read -r c; do
+    rules_on_bash "$c" '' "$repo"
+    let_run "$c"
+  done <<'EOF'
+npm test -- rules handoff
+npm test rules
+npm t -- rules
+npm run test -- rules
+test/run.sh rules
+./test/run.sh rules
+bash test/run.sh rules
+just test rules
+ocnus tests run npm test -- rules
+OCNUS_TEST_JOBS=1 npm test -- rules
+npm install
+npm run lint
+scripts/test-areas
+cd /tmp && npm test
+EOF
+  areas_repo "$repo" all
+  rules_on_bash 'npm test' '' "$repo"
+  let_run "npm test when scripts/test-areas prints all"
+  areas_repo "$repo" '' 2
+  rules_on_bash 'npm test' '' "$repo"
+  let_run "npm test when scripts/test-areas fails"
+  areas_repo "$TMP/elsewhere/ocnus" 'rules'
+  rules_on_bash 'npm test' '' "$TMP/elsewhere/ocnus"
+  let_run "npm test outside a card's task"
+  repo=$HOME/.config/ocnus/spaces/shop/tasks/abc-2-y/api
+  areas_repo "$repo" -
+  rules_on_bash 'npm test' '' "$repo"
+  let_run "npm test in a task whose repo has no scripts/test-areas"
 }

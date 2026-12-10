@@ -3,11 +3,13 @@
 # call of every agent `task new` and `task build` start, from the PreToolUse
 # hook ocnus gives them with --settings= (rule_hooks):
 #   agent-rules <ocnus's env file>
-# It reads the call on stdin, as Claude Code gives it, and denies four
+# It reads the call on stdin, as Claude Code gives it, and denies five
 # things: merging a pull request, or a merge request on GitLab, turning on
 # auto-merge, running a pull request's check again, or a merge request's
-# pipeline, or starting a workflow or a pipeline by hand, and reading
-# ocnus's env file, the one it is given, which holds the human's keys. A
+# pipeline, or starting a workflow or a pipeline by hand, reading ocnus's
+# env file, the one it is given, which holds the human's keys, and running
+# the whole test suite in a card's task in ocnus's repo when the change does
+# not need every area. A
 # call it denies gets a deny on stdout, with the rule it broke as the reason, which
 # Claude Code shows the agent; any other call gets nothing, and runs.
 #
@@ -63,6 +65,19 @@
 #     word that is the same file, through a link. A tool's file_path, path or
 #     notebook_path is held to the same. A ~ in single quotes is not
 #     expanded, so a search for the words '~/.config/ocnus/.env' runs.
+#   - the whole suite: npm test, npm t, npm run test or npm run-script test
+#     with no word after test but flags and a bare --; a path that ends in
+#     test/run.sh, alone or after bash or sh, with no argument; and just test
+#     with no argument; each of them after ocnus tests run too. It is denied
+#     only in a card's task, a folder under <ocnus home>/spaces/<space>/
+#     tasks/<task>/, the ocnus home being the env file's folder, and only
+#     where the repo's top, as git rev-parse --show-toplevel finds it there,
+#     has a scripts/test-areas it can run, as ocnus's repo has and another
+#     space's has not. Then it runs scripts/test-areas there, with no commit
+#     and a limit of 30 seconds, and denies the run unless it prints all,
+#     naming what it printed. The run's folder is the call's cwd, or the
+#     folder of the last cd before it in the call, read as the shell would
+#     read it. It runs no process for any other call.
 # What it cannot see: a query or field read from a file or a here-document
 # (-F query=@file, --input), gh's, glab's and git's aliases, push options git
 # takes from its config rather than from the push's command line
@@ -72,7 +87,11 @@
 # and is not named above, such as one a newer release adds, and what runs a
 # check again without asking for it: an edit of the pull request, an empty
 # commit pushed to it, and closing and reopening it, which the skills forbid
-# in words when made to run a check again.
+# in words when made to run a check again. Of the whole suite, it cannot see
+# a run started some other way, such as a just recipe of another name, a
+# script that runs the suite, or npm given a flag that takes a value before
+# test, as npm --prefix . test; nor a run in a folder that a cd names with a
+# variable, or with cd -, which it reads as in no folder it knows.
 #
 # It always exits 0, since a PreToolUse hook that exits 2 stops the tool
 # with what it printed to stderr: a fault of its own, such as input that is
@@ -88,7 +107,10 @@ my %REASON = (
   auto => "ocnus denied this: an agent never turns on auto-merge, since the human merges each pull request. Leave it open for the human, and go on without it.",
   rerun => "ocnus denied this: an agent never runs a pull request's check again to get past a failure, nor starts a workflow or a pipeline by hand, which may be a check. A failure its change caused is fixed in the pull request, and a flaky test is fixed on a card of its own, so tell the human which check failed and why.",
   env => "ocnus denied this: ocnus's .env holds the human's keys and is not for agents to read. ocnus's own commands, such as ocnus linear, read it themselves.",
+  suite => "ocnus denied this: in a card's task, an agent runs only the test areas its change needs, and leaves the whole suite to the pull request's checks, which run it anyway. Run scripts/test-areas in the repo, then ocnus tests run npm test -- <the areas it prints>. The whole suite runs only when it prints all.",
 );
+# What the suite rule adds to its reason: what scripts/test-areas printed.
+my $SUITE_SAID = '';
 
 # What the shell expands ~, $HOME and $OCNUS_HOME to, and the env file,
 # folded, with its device and inode while it is there.
@@ -120,7 +142,7 @@ eval {
   my $rule = judge($call);
   if ($rule) {
     $out = JSON::PP->new->utf8->canonical->encode({hookSpecificOutput => {
-      hookEventName => 'PreToolUse', permissionDecision => 'deny', permissionDecisionReason => $REASON{$rule}}}) . "\n";
+      hookEventName => 'PreToolUse', permissionDecision => 'deny', permissionDecisionReason => $REASON{$rule} . ($rule eq 'suite' ? $SUITE_SAID : '')}}) . "\n";
   }
   1;
 };
@@ -139,9 +161,13 @@ sub judge {
   }
   my $cmd = $in->{command};
   return unless defined $cmd && !ref $cmd;
+  my $dir = $call->{cwd};
+  $dir = undef unless defined $dir && !ref $dir && $dir =~ m{\A/};
   for my $c (commands_of($cmd)) {
     my $rule = judge_command($c);
     return $rule if $rule;
+    return 'suite' if whole_suite(@{$c->{words}}) && suite_refused($dir);
+    $dir = moved($dir, @{$c->{words}});
   }
   return;
 }
@@ -358,6 +384,134 @@ sub gh_api {
   return 'rerun' if $endpoint =~ m{(?:\A|/)repos/[^/]+/[^/]+/(?:actions/runs/[^/?#]+/(?:rerun|rerun-failed-jobs|approve)|
     actions/jobs/[^/?#]+/rerun|actions/workflows/[^/?#]+/dispatches|dispatches|check-(?:suites|runs)/[^/?#]+/rerequest)$end}x;
   return;
+}
+
+# Whether a simple command, from its words, runs the whole test suite: npm
+# test and its aliases, test/run.sh or just test, with nothing that names an
+# area, and any of them after ocnus tests run.
+sub whole_suite {
+  my @w = @_;
+  my $i = program_index(@w);
+  return 0 unless defined $i;
+  my $b = base($w[$i]);
+  my @args = @w[$i + 1 .. $#w];
+  if ($b eq 'ocnus') {
+    return 0 unless @args >= 2 && $args[0] eq 'tests' && $args[1] eq 'run';
+    return whole_suite(@args[2 .. $#args]);
+  }
+  if ($b eq 'npm') {
+    my (@pos, @after);
+    for (my $j = 0; $j < @args; $j++) {
+      if ($args[$j] eq '--') { @after = @args[$j + 1 .. $#args]; last }
+      push @pos, $args[$j] unless $args[$j] =~ /\A-/;
+    }
+    return 0 if @after;
+    return @pos == 1 if @pos && $pos[0] =~ /\A(?:test|tst|t)\z/;
+    return @pos == 2 && $pos[0] =~ /\A(?:run|run-script|rum|urn)\z/ && $pos[1] eq 'test';
+  }
+  if ($b eq 'just') {
+    my @pos = grep { !/\A-/ } @args;
+    return @pos == 1 && $pos[0] eq 'test';
+  }
+  if ($b =~ /\A(?:ba|z|)sh\z/) {
+    my $j = 0;
+    $j++ while $j < @args && $args[$j] =~ /\A[-+]./ && $args[$j] !~ /\A-[A-Za-z]*c/;
+    return 0 unless $j == $#args;
+    return $args[$j] =~ m{(?:\A|/)test/run\.sh\z};
+  }
+  return !@args && $w[$i] =~ m{(?:\A|/)test/run\.sh\z};
+}
+
+# The folder a simple command leaves the shell in, from the folder $dir it
+# was run in: where cd or pushd goes, or $dir for any other. Nothing when
+# that cannot be told, as for cd - or a folder named with a variable.
+sub moved {
+  my ($dir, @w) = @_;
+  my $i = program_index(@w);
+  return $dir unless defined $i && $w[$i] =~ /\A(?:cd|pushd)\z/;
+  my ($to) = grep { !/\A-[LPe@]+\z/ } @w[$i + 1 .. $#w];
+  $to = $HOME_DIR unless defined $to;
+  return if !defined $to || $to eq '-' || $to =~ /[\$`]/;
+  return fold($to) if $to =~ m{\A/};
+  return defined $dir ? fold("$dir/$to") : undef;
+}
+
+# Whether a run of the whole suite in the folder $dir is denied: the folder
+# is in a card's task, and the repo there has a scripts/test-areas, which
+# does not print all. Sets $SUITE_SAID to what it printed. A fault, such as
+# no git, or a script that fails or runs past its limit, lets the run go.
+sub suite_refused {
+  my ($dir) = @_;
+  return 0 unless defined $dir && defined $OCNUS_DIR;
+  my $tasks = qr{\A\Q${\ real($OCNUS_DIR)}\E/spaces/[^/]+/tasks/[^/]+/};
+  $dir = real($dir);
+  return 0 unless "$dir/" =~ $tasks;
+  my $top = capture(10, $dir, 'git', 'rev-parse', '--show-toplevel');
+  return 0 unless defined $top;
+  chomp $top;
+  utf8::decode($top);
+  return 0 unless "$top/" =~ $tasks;
+  my $script = "$top/scripts/test-areas";
+  my $bytes = $script;
+  utf8::encode($bytes);
+  return 0 unless -f $bytes && -x _;
+  my $said = capture(30, $top, $script);
+  return 0 unless defined $said;
+  utf8::decode($said);
+  $said =~ s/\A\s+|\s+\z//g;
+  return 0 if $said eq 'all';
+  $SUITE_SAID = $said eq ''
+    ? ' Here it prints no area: the change needs no test run.'
+    : " Here it prints: $said.";
+  return 1;
+}
+
+# A folder with its links resolved, as far as it is there, and . and ..
+# folded.
+sub real {
+  my $p = fold($_[0]);
+  my $bytes = $p;
+  utf8::encode($bytes);
+  require Cwd;
+  my $r = Cwd::abs_path($bytes);
+  return $p unless defined $r;
+  utf8::decode($r);
+  return $r;
+}
+
+# What a command prints, run in the folder $dir with nothing on its stdin,
+# or nothing when it fails or runs past $limit seconds, when it is stopped,
+# with all it started.
+sub capture {
+  my ($limit, $dir, @cmd) = @_;
+  utf8::encode($_) for $dir, @cmd;
+  my $pid = open(my $fh, '-|');
+  return unless defined $pid;
+  if (!$pid) {
+    setpgrp(0, 0);
+    open STDIN, '<', '/dev/null';
+    chdir $dir or exit 127;
+    exec { $cmd[0] } @cmd;
+    exit 127;
+  }
+  my $out;
+  my $done = eval {
+    local $SIG{ALRM} = sub { die "limit\n" };
+    alarm $limit;
+    local $/;
+    $out = <$fh>;
+    alarm 0;
+    1;
+  };
+  alarm 0;
+  if (!$done) {
+    kill 'KILL', -$pid;
+    close $fh;
+    return;
+  }
+  close $fh;
+  return if $? != 0;
+  return $out // '';
 }
 
 # Whether a flag's value is false, as gh reads a bool.
