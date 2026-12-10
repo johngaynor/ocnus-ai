@@ -758,9 +758,11 @@ case_orchestrate_prompts_run_sessions_and_answer() {
 # Each Orchestrate prompt, a space's and the Dashboard's, says that `task
 # log` says `running <subagent>` for a card whose agent has ended its turn to
 # wait on subagents it runs in the background, and that such a card is
-# working: the chat never names it as stuck, and offers nothing to unblock
+# working, and that it says `<pull request>: checks running` while a pull
+# request's checks still run, and that such a card waits on its checks: for
+# either, the chat never names it as stuck, and offers nothing to unblock
 # it. It says so where it says what `task log` tells, before the list of
-# what is stuck. Before this change the prompts said nothing of it.
+# what is stuck. Before this change the prompts said nothing of either.
 case_orchestrate_prompts_say_a_delegating_card_is_working() {
   local prompt f text said want
   for prompt in orchestrate orchestrate-dashboard; do
@@ -772,7 +774,10 @@ case_orchestrate_prompts_say_a_delegating_card_is_working() {
     for want in "In place of that it says when a card's agent is stuck" \
         "It says \`running <subagent>\` in place of it too, as \`running ocnus-defects\`" \
         'for a card whose agent has ended its turn to wait on subagents it runs in the background' \
-        'that card is working, so never name it as stuck, and offer nothing to unblock it'; do
+        'that card is working, so never name it as stuck, and offer nothing to unblock it' \
+        "or \`acme/api#7: a check failed, no agent running\`" \
+        "It says \`<pull request>: checks running\` in place of where the card stands too, as \`acme/api#7: checks running\`" \
+        'that card waits on its checks, not on anything you can unblock, so never name it as stuck, and offer nothing to unblock it'; do
       case $said in *"$want"*) ;; *) fail "prompts/$prompt.md does not say, before the list of what is stuck, '$want'" ;; esac
     done
   done
@@ -804,7 +809,7 @@ case_orchestrate_prompts_offer_how_to_unblock_a_card() {
     space='{space}' resume=''
     [ "$prompt" = orchestrate ] || { space='<space>'; resume=' --no-focus'; }
     case $text in *"$lead"*) ;; *) fail "prompts/$prompt.md does not say '$lead'"; continue ;; esac
-    case ${text%%"$lead"*} in *'- a card with a pull request in conflict, with the pull request'*) ;;
+    case ${text%%"$lead"*} in *'- a card with a pull request in conflict, or with a check that failed, with the pull request'*) ;;
       *) fail "prompts/$prompt.md does not offer how to unblock a card after it lists what is stuck" ;; esac
     case ${text%%'To find whether a card exists already'*} in *"$lead"*) ;;
       *) fail "prompts/$prompt.md does not offer how to unblock a card before the rest of what the chat may do" ;; esac

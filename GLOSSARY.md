@@ -218,7 +218,7 @@ An answer given with `ocnus task answer`, or with an option in Needs you, resume
 `task asks` marks a parked card's question `parked: an answer resumes it`, where it marks the question of any other card whose agent is not running `agent not running`.
 In Herdr, `Brief me & open →` in Needs you, and a click on the card's row in the card list, resume a parked card with no message and then open its agent, so that the human answers it in their own words.
 `task log` shows a parked card as waiting on the human, gives it `parked: true` in its JSON, and the card list keeps its row in Agents with the word of its question, Asking, Approve? or Merge?, not as stuck for having no agent running.
-Its pull requests show as stuck all the same, as any card's with no agent running do, while one is closed or in conflict, until ocnus's watch has resumed it, and while nothing can watch them.
+Its pull requests show as stuck all the same, as any card's with no agent running do, while one is closed, in conflict or has a check that failed, until ocnus's watch has resumed it, and while nothing can watch them.
 
 ## Handover, pickup and holder
 
