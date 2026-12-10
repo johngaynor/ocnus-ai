@@ -33,6 +33,9 @@ The merge that ocnus's watch records does not count as the card's latest hand-of
 - The card list's Close puts the session away at once, without leaving a wait to herdr-core.
 - `task restart` ends the session with `/exit`, then starts the fresh one, as it does once hc says the agent is idle.
 
+Once it has sent `/exit`, a close, a restart, a handover or ocnus's watch counts a turn begun on it only from a `go` written from that terminal since it was sent, in place of the line the file held just before, as by an agent that took `/exit` as a message, since hc says the agent started on `/exit` while such a shell runs, and while Claude Code asks whether to stop it.
+It reads that `go` from the [subagent hooks](subagents.md)' turn file where the session has one, since a background subagent's tool calls write `go` into this file too.
+
 While the card waits on its agent's question, or on the pull request below, as `pr waiting`, every other part of ocnus that looks in the card's tab reads that terminal as idle too:
 
 - ocnus's watch on the merges records the merge of a card whose pull requests have all merged, ends the agent with `/exit` and finishes its task (see [Tasks: ocnus's watch on the merges](merge-watch.md)).
