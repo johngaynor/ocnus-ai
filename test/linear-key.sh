@@ -319,7 +319,7 @@ EOF
 case_env_file_cannot_move_ocnus_folder() {
   mkdir -p "$HOME/.config/ocnus"
   echo "OCNUS_HOME=$TMP/elsewhere" > "$(env_file)"
-  "$E" space new demo >/dev/null || fail "space new exited non-zero"
+  space_made demo
   [ -d "$P/demo" ] || fail "the space was not made in the usual folder"
   [ ! -e "$TMP/elsewhere" ] || fail "the env file moved ocnus's folder"
 }

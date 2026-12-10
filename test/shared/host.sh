@@ -13,7 +13,7 @@ summary: Built the export.'
 # A machine the recorder can run on: the space demo, herdr-core, and the
 # Mac's tools as stand-ins. Every call to hc so far is forgotten.
 host_demo() {
-  "$E" space new demo >/dev/null
+  space_made demo
   stub_core
   stub_host
   : > "$TMP/hc-calls.log"
@@ -129,7 +129,7 @@ run_repo() {
   API=$HOME/Dev/api
   git init -q -b main "$API"
   git -C "$API" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
-  "$E" space add demo "$API" >/dev/null || fail "could not add api to demo"
+  space_repo_made demo "$API"
   WT=$P/demo/tasks/abc-2-x/api
   mkdir -p "${WT%/*}"
   git -C "$API" worktree add -q -b feat/abc-2-x "$WT" main

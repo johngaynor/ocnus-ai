@@ -338,9 +338,9 @@ case_task_start_runs_with_the_app_closed() {
 }
 
 case_task_start_repo_path_with_a_space() {
-  "$E" space new demo >/dev/null
+  space_made demo
   make_git_repo "$HOME/Dev/my api"
-  "$E" space add demo "$HOME/Dev/my api" >/dev/null
+  space_repo_made demo "$HOME/Dev/my api"
   linear_has_card ABC-1 X feat
   stub_core
   "$E" task start demo ABC-1 >/dev/null || fail "task start exited non-zero"
@@ -524,7 +524,7 @@ case_task_start_without_herdr() {
 case_task_start_refuses_a_repo_with_no_commits() {
   task_demo api
   git init -q -b main "$HOME/Dev/web"
-  "$E" space add demo "$HOME/Dev/web" >/dev/null
+  space_repo_made demo "$HOME/Dev/web"
   "$E" task start demo ABC-1 >/dev/null 2>&1 && fail "accepted a repo with no commits"
   [ ! -e "$T" ] || fail "left a tasks folder behind"
   has_branch "$API" feat/abc-1-x && fail "left the branch behind in api"

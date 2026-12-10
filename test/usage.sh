@@ -521,7 +521,7 @@ case_usage_gives_the_spend_on_the_api_key() {
   spend_on g ABC-1 other 0.25 api "$today"
   # ABC-2 and ABC-4 have merged. ABC-1 waits on its pull request, and ABC-5
   # merged and was then written up again.
-  "$E" space new demo >/dev/null
+  space_made demo
   printf 'step: define\nstatus: done\nnext: plan\nsummary: Made the store.\n' | "$E" task handoff demo ABC-9 >/dev/null ||
     fail "could not make the hand-off store"
   handoffs_q "insert into handoffs (at, space, card, step, status, next) values
@@ -571,7 +571,7 @@ case_usage_counts_no_research_card_as_merged() {
   }
   spend_research a ABC-1 1.00
   spend_research b ABC-2 0.50
-  "$E" space new demo >/dev/null
+  space_made demo
   printf 'step: define\nstatus: done\nnext: plan\nsummary: Made the store.\n' | "$E" task handoff demo ABC-9 >/dev/null ||
     fail "could not make the hand-off store"
   handoffs_q "insert into handoffs (at, space, card, step, status, next) values
@@ -603,7 +603,7 @@ case_usage_counts_no_closed_card_as_merged() {
   spend_write_up b ABC-2 0.50
   spend_write_up c ABC-3 0.25
   spend_write_up d ABC-4 0.25
-  "$E" space new demo >/dev/null
+  space_made demo
   printf 'step: define\nstatus: done\nnext: plan\nsummary: Made the store.\n' | "$E" task handoff demo ABC-9 >/dev/null ||
     fail "could not make the hand-off store"
   handoffs_q "insert into handoffs (at, space, card, step, status, next) values

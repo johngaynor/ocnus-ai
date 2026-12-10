@@ -275,7 +275,7 @@ case_task_merges_finishes_the_task() {
 # terminal started.
 case_task_merges_finishes_a_parked_card_without_resuming_it() {
   merges_demo api web
-  "$E" install >/dev/null || fail "install exited non-zero"
+  claude_links_made
   stub claude
   session_at ABC-1 build 77777777-7777-4777-8777-777777777777 10:00:00
   write_transcript 77777777-7777-4777-8777-777777777777 "$T/abc-1-x/api" >/dev/null
@@ -759,7 +759,7 @@ case_task_new_start_and_build_wake_the_merges_watch() {
   [ "$(merges_runs)" = "$(merges_run_want)" ] || fail "task start did not wake the watch once: $(merges_runs)"
   hc_forget
   stub claude
-  "$E" install >/dev/null
+  claude_links_made
   "$E" task new demo ABC-2 >/dev/null 2>"$TMP/err" || fail "task new exited non-zero: $(cat "$TMP/err")"
   [ "$(merges_runs)" = "$(merges_run_want)" ] || fail "task new did not wake the watch once: $(merges_runs)"
   hc_forget
@@ -778,7 +778,7 @@ case_task_new_starts_a_new_run_after_the_merge() {
   merges --once
   merge_recorded_once 'before task new'
   stub claude
-  "$E" install >/dev/null
+  claude_links_made
   "$E" task new demo ABC-1 >/dev/null 2>"$TMP/err" || fail "task new exited non-zero: $(cat "$TMP/err")"
   start_logged ABC-1 || fail "the new run was not recorded: $("$E" task log demo ABC-1 2>&1)"
   printf 'step: define\nstatus: done\nnext: plan\nsummary: Set the type.\n' | "$E" task handoff demo ABC-1 >/dev/null ||
@@ -830,8 +830,8 @@ card_saw() {
 case_task_merges_asks_github_once_a_pass() {
   merges_demo api web
   herdr_as stopped
-  "$E" space new other >/dev/null || fail "could not make the space other"
-  "$E" space add other "$HOME/Dev/web" >/dev/null || fail "could not add web to other"
+  space_made other
+  space_repo_made other "$HOME/Dev/web"
   card_waits_in demo ABC-2 abc-2-y api
   card_waits_in other ABC-3 abc-3-z web
   gh_answers api "$(pr_all "$(pr_on feat/abc-1-x "$(pr_answer OPEN "$API_PR" 600)")" \
@@ -896,7 +896,7 @@ case_task_merges_marks_only_the_card_github_could_not_answer() {
   merges_demo api web
   herdr_as stopped
   make_git_repo "$HOME/Dev/ops"
-  "$E" space add demo "$HOME/Dev/ops" >/dev/null || fail "could not add ops to demo"
+  space_repo_made demo "$HOME/Dev/ops"
   card_waits_in demo ABC-2 abc-2-y api
   card_waits_in demo ABC-3 abc-3-z ops
   local before not_github how
