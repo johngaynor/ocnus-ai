@@ -144,7 +144,7 @@ split_lib() {
     # The word that ends a here-document the line starts outside quotes, as
     # EOF in cat <<"EOF", or "" when it starts none, with hdtab set
     # for <<-, whose lines may start with tabs. Only the first counts.
-    function heredoc(line,   i, c, k, qq, rest, t) {
+    function heredoc(line,   i, c, k, qq, rest, t, arith) {
       qq = ""; k = length(line)
       for (i = 1; i <= k; i++) {
         c = substr(line, i, 1)
@@ -154,7 +154,12 @@ split_lib() {
         if (c == "#" && (i == 1 || substr(line, i - 1, 1) ~ /[ \t;]/)) return ""
         if (c == "\047") { qq = "s"; continue }
         if (c == "\"") { qq = "d"; continue }
-        if (c != "<" || substr(line, i, 2) != "<<" || substr(line, i + 2, 1) == "<") continue
+        if (c == "(" && substr(line, i + 1, 1) == "(") { arith++; i++; continue }
+        if (c == ")" && arith && substr(line, i + 1, 1) == ")") { arith--; i++; continue }
+        if (c != "<" || substr(line, i, 2) != "<<") continue
+        # A here-string, <<<, starts none, nor does a shift inside (( )).
+        if (substr(line, i + 2, 1) == "<") { i += 2; continue }
+        if (arith) { i++; continue }
         rest = substr(line, i + 2)
         hdtab = substr(rest, 1, 1) == "-"
         if (hdtab) rest = substr(rest, 2)

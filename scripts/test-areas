@@ -306,7 +306,7 @@ REACH='
   function sadd(from, to) { if (!((from, to) in sedge)) { sedge[from, to] = 1; adj[from] = adj[from] " " to } }
   function add(from, to) { if (!((from, to) in dedge)) { dedge[from, to] = 1; dadj[from] = dadj[from] " " to } }
   # The word that ends a here-document the line starts, as split_lib finds it.
-  function heredoc(line,   i, c, k, qq, r, t) {
+  function heredoc(line,   i, c, k, qq, r, t, arith) {
     qq = ""; k = length(line)
     for (i = 1; i <= k; i++) {
       c = substr(line, i, 1)
@@ -316,7 +316,12 @@ REACH='
       if (c == "#" && (i == 1 || substr(line, i - 1, 1) ~ /[ \t;]/)) return ""
       if (c == "\047") { qq = "s"; continue }
       if (c == "\"") { qq = "d"; continue }
-      if (c != "<" || substr(line, i, 2) != "<<" || substr(line, i + 2, 1) == "<") continue
+      if (c == "(" && substr(line, i + 1, 1) == "(") { arith++; i++; continue }
+      if (c == ")" && arith && substr(line, i + 1, 1) == ")") { arith--; i++; continue }
+      if (c != "<" || substr(line, i, 2) != "<<") continue
+      # A here-string, <<<, starts none, nor does a shift inside (( )).
+      if (substr(line, i + 2, 1) == "<") { i += 2; continue }
+      if (arith) { i++; continue }
       r = substr(line, i + 2)
       hdtab = substr(r, 1, 1) == "-"
       if (hdtab) r = substr(r, 2)

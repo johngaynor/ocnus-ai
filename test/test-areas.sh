@@ -8,11 +8,14 @@
 # two commands, alpha, whose arms up and down call alpha_up and alpha_down,
 # and beta, which calls "${KIND}_go", as red_go; two files of cli/lib; the
 # helpers setup, which reaches stand_up, lone, which one area calls, and
-# chain_a, which calls chain_b; docs_files; a test/shared family, fam; and
+# chain_a, which calls chain_b; a here-string and a shift in a function of a
+# helper and of cli/lib, before a statement each file runs as it loads;
+# docs_files; a test/shared family, fam; and
 # three areas:
 #   up    sources fam, runs alpha up, and calls lone and fam_used, and names
 #         skills/demo/SKILL.md
-#   down  sources fam, runs alpha down and beta, and calls chain_a
+#   down  sources fam, runs alpha down, through as_me, a wrapper with a
+#         here-string before its run of the CLI, and beta, and calls chain_a
 #   any   runs alpha "$sub", calls chain_a and docs_files, and names
 #         fam_used, which it has not sourced
 areas_repo() {
@@ -66,6 +69,10 @@ shared_step() {
 red_go() {
   echo red
 }
+two_words() {
+  grep -q two <<< 'two words'
+}
+TWO_LATE=1
 EOF
   cat > "$d/test/helpers/case.sh" <<'EOF'
 # What every case starts from.
@@ -89,6 +96,11 @@ chain_a() {
 chain_b() {
   : b
 }
+shifted() {
+  grep -q x <<< "abc"
+  : $((1 << 2))
+}
+CASE_LATE=1
 EOF
   cat > "$d/test/helpers/docs.sh" <<'EOF'
 docs_files() {
@@ -112,8 +124,12 @@ case_up() {
 EOF
   cat > "$d/test/down.sh" <<'EOF'
 . "${BASH_SOURCE[0]%/*}/shared/fam.sh"
+as_me() {
+  grep -q x <<< "abc"
+  "$E" "$@"
+}
 case_down() {
-  "$E" alpha down
+  as_me alpha down
   "$E" beta
   chain_a
 }
@@ -202,6 +218,8 @@ a function every start of the CLI calls|HEAD|perl -0pi -e 's/: started/: begun/'
 what the CLI runs as it starts|HEAD|perl -0pi -e 's/\nstart_up\n/\n: begin\nstart_up\n/' cli/ocnus|all|cli/ocnus
 what a file of cli/lib runs as it loads|HEAD|perl -0pi -e 's/ONE_NAME=one/ONE_NAME=first/' cli/lib/one.sh|all|cli/lib/one.sh
 what a helper runs as it loads|HEAD|perl -0pi -e 's/CASE_READY=1/CASE_READY=2/' test/helpers/case.sh|all|test/helpers/case.sh
+what a helper runs as it loads, after a here-string and a shift|HEAD|perl -0pi -e 's/CASE_LATE=1/CASE_LATE=2/' test/helpers/case.sh|all|test/helpers/case.sh
+what a file of cli/lib runs as it loads, after a here-string|HEAD|perl -0pi -e 's/TWO_LATE=1/TWO_LATE=2/' cli/lib/two.sh|all|cli/lib/two.sh
 what a file of test/shared runs as it loads|HEAD|perl -0pi -e 's/FAM_READY=1/FAM_READY=2/' test/shared/fam.sh|down up|
 an area's own file|HEAD|echo '# More.' >> test/any.sh|any|
 the runner|HEAD|echo more >> test/run.sh|all|test/run.sh
