@@ -119,7 +119,9 @@ Each says what goes wrong, what to do instead, and the commit that paid for it, 
   ocnus's watch on the merges left a merged card alone the same way, while it read the agent as working.
   Tell that the turn has ended from the turn hooks instead, as `close_doing` in `cli/lib/close.sh` does with `turn_over` from `cli/lib/turns.sh`, which reads the stop that Claude Code's Stop hook wrote after the card's latest hand-off.
   Read a card's tab with `card_seen` in `cli/lib/agents.sh`, which does so while the card waits on its agent's question or on the pull request below.
-  (eabaad5, 0635178)
+  `hc send`'s `started` is true then too, and while Claude Code's "Background work is running" exit dialog is up, so `task restart` read an agent that took `/exit` as the command as one that took it as a message, and started no fresh session.
+  Tell a turn begun on a send from a `go` its hooks wrote since it was sent, in place of the line the file held before, from the subagent hooks' turn file where there is one, as `close_went` and `close_prompts` in `cli/lib/close.sh` do, and answer that dialog only by its text on the screen, as `close_confirm_exit` there does.
+  (eabaad5, 0635178, d7027a0, c2c0fc2)
 
 - **hc takes a terminal's name of 32 characters at most.**
   `hc run --name` refuses a longer name, or one with other characters than a-z, 0-9, `-`, `_` and `.`, so a name built from a card's ID or a space's name works for a short one and fails for a long one, and what it was to start never starts.

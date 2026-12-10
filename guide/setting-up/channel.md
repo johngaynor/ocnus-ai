@@ -12,7 +12,7 @@ ocnus update --next      # install the latest merge build once, without changing
 
 On `release`, `ocnus update` installs `@johngaynor/ocnus@latest`, which only a release moves (see [Releasing](../releasing.md)).
 It names the tag, so it goes back to the latest release from a newer merge build too.
-On `next`, it installs `@johngaynor/ocnus@next`, the merge build every push to `main` publishes.
+On `next`, it installs `@johngaynor/ocnus@next`, the merge build each push to `main` publishes once the whole test suite has passed on it.
 `update` says which it installs, and why, as in `Updating ocnus with npm (@johngaynor/ocnus@next, since the channel is next)`.
 `update --next` installs the latest merge build for that one run: the file is left as it is, and the next plain `update` follows the channel again.
 `--json` prints it as one line, such as `{"file":"…/settings.json","channel":"release"}`.
