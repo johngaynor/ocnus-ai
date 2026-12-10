@@ -824,36 +824,40 @@ $items"
 
 # CLAUDE.md says which test areas a change to ocnus needs, for the build
 # step, the review step and the pr step to run, leaving the whole suite to
-# the pull request's checks: the rule for a file the tests read by its
-# path or its name, a skill or a prompt as well as a doc, the rule for a file
-# under cli/, and the files that need the whole suite. Each path it names is
-# in the repo, so that a rule does not outlive the file it names.
+# the pull request's checks: they run scripts/test-areas <commit> and what it
+# prints, not prose rules to map each file by hand, and it says in brief what
+# the command does and which files need every area. Each path it names is in
+# the repo, so that a rule does not outlive the file it names.
 case_claude_md_says_which_areas_a_change_needs() {
   local section want whole span
   section=$(awk '/^## / { on = ($0 == "## Which test areas a change needs") } on' "$ROOT/CLAUDE.md")
   [ -n "$section" ] || { fail "CLAUDE.md has no part 'Which test areas a change needs'"; return; }
   for want in "The build step, the review step and the pr step run only the test areas a change needs, and leave the whole suite to the pull request's checks" \
+      '(see [Tasks: test areas](guide/tasks/test-areas.md))' \
+      'They find those areas with `scripts/test-areas <commit>`' \
+      'and run what it prints: its areas all in one command' \
+      'the whole suite where it prints `all`, and nothing where it prints nothing' \
+      'through the call graph that `cli/lib-index --calls` prints' \
+      'A changed `test/<area>.sh` maps to that area.' \
       'such as a skill, a prompt, an agent profile, a doc, a mod or a layout' \
-      'maps to the areas whose files in `test/` name it' '`git grep -l`' \
-      'A hit in `test/shared/<family>.sh` counts for each area that sources that file.' \
-      'also needs the areas that call `docs_files`' \
-      'A changed `test/<area>.sh` maps to that area, and a changed `test/shared/<family>.sh` to each area that sources it.' \
-      'A file under `cli/` maps to the area named for each command whose code the change touches, as `task-close` for `task close`' \
-      '`git grep -lw`' 'a function the change adds, removes or renames' \
-      'These need the whole suite:' "any file whose areas the rules above can't tell" \
-      '(see [Tasks: test areas](guide/tasks/test-areas.md))'; do
+      'the areas that reach `docs_files`' \
+      "for any file whose areas can't be told"; do
     case $section in *"$want"*) ;; *) fail "CLAUDE.md's part on test areas does not say: $want" ;; esac
   done
-  whole=$(printf '%s\n' "$section" | grep '^These need the whole suite:')
-  for want in '`test/run.sh`' '`test/helpers/`' '`cli/ocnus`' '`cli/lib/common.sh`' '`package.json`' '`justfile`'; do
-    case $whole in *"$want"*) ;; *) fail "CLAUDE.md's part on test areas does not give $want the whole suite: $whole" ;; esac
+  # The prose rules the steps once mapped each file by are gone.
+  for want in '`git grep -lw`' 'the area named for each command' 'These need the whole suite:'; do
+    case $section in *"$want"*) fail "CLAUDE.md's part on test areas still has the prose rule: $want" ;; esac
   done
-  # Each code span that names a path, a word with a slash or one of the
-  # whole suite's files, is in the repo; a span with a <placeholder> or a
-  # space is a pattern or a command, not a path.
+  whole=$(printf '%s\n' "$section" | grep '^It prints `all`')
+  for want in test/run.sh package.json justfile cli/lib-index; do
+    case $whole in *"\`$want\`"*) ;; *) fail "CLAUDE.md's part on test areas does not give $want every area: $whole" ;; esac
+    [ -e "$ROOT/$want" ] || fail "CLAUDE.md's part on test areas names $want, which is not in the repo"
+  done
+  # Each code span that names a path, a word with a slash, is in the repo; a
+  # span with a <placeholder> or a space is a pattern or a command, not a
+  # path.
   while IFS= read -r span; do
-    case $span in *'<'* | *' '*) continue ;; esac
-    case $whole in *"\`$span\`"*) ;; *) case $span in */*) ;; *) continue ;; esac ;; esac
+    case $span in *'<'* | *' '*) continue ;; */*) ;; *) continue ;; esac
     [ -e "$ROOT/$span" ] || fail "CLAUDE.md's part on test areas names $span, which is not in the repo"
   done < <(printf '%s\n' "$section" | grep -o '`[^`]*`' | tr -d '`' | sort -u)
 }

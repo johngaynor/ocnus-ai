@@ -43,16 +43,14 @@ They are the patterns of `herdr/.gitignore`, seen from the repo's root, and a ca
 ## Which test areas a change needs
 
 The build step, the review step and the pr step run only the test areas a change needs, and leave the whole suite to the pull request's checks (see [Tasks: test areas](guide/tasks/test-areas.md)).
-They take every file the task changed, find its areas by the rules below, and run them all in one command, as in `npm test -- task-close handoff`.
-
-- A file the tests read by its path or its name, such as a skill, a prompt, an agent profile, a doc, a mod or a layout, maps to the areas whose files in `test/` name it, as `git grep -l` finds for its path and for its name.
-  A hit in `test/shared/<family>.sh` counts for each area that sources that file.
-  A hit in a file in `test/helpers/` counts for each area that calls the function it is in.
-  A README or a file under `guide/` or `herdr/guide/` also needs the areas that call `docs_files`, as the Docs section says.
-- A changed `test/<area>.sh` maps to that area, and a changed `test/shared/<family>.sh` to each area that sources it.
-- A file under `cli/` maps to the area named for each command whose code the change touches, as `task-close` for `task close`, and to each area in whose file in `test/` `git grep -lw` finds a function the change adds, removes or renames.
-
-These need the whole suite: `test/run.sh`, a file in `test/helpers/`, `cli/ocnus`, `cli/lib-index`, `cli/lib/common.sh`, `package.json` and `justfile`, and any file whose areas the rules above can't tell.
+They find those areas with `scripts/test-areas <commit>`, where `<commit>` is the commit the change is counted from, such as the one the task started from, and run what it prints: its areas all in one command, as in `npm test -- task-close handoff`, the whole suite where it prints `all`, and nothing where it prints nothing.
+The change it counts is every commit since `<commit>`, with the worktree's changes, staged or not, and its untracked files.
+It traces each function a change adds, removes or changes, in `cli/ocnus`, `cli/lib/`, `test/helpers/` and `test/shared/`, to the areas whose cases reach it, through the call graph that `cli/lib-index --calls` prints.
+That graph follows a name built at run time, as `"${FORGE}_cli"`, as `cli/lib-index` reads it, and a run of the CLI in a test to the arm of the command it runs.
+A changed `test/<area>.sh` maps to that area.
+Any other file, such as a skill, a prompt, an agent profile, a doc, a mod or a layout, maps to the areas whose files in `test/` name its path or its name, and a README or a file under `guide/` or `herdr/guide/` also to the areas that reach `docs_files`, as the Docs section says.
+It prints `all`, with a line on stderr naming each file or function that made it so, for `test/run.sh`, `package.json`, `justfile` and `cli/lib-index`, for a change to what a file of `cli/lib/` or `test/helpers/` runs as it loads or to what `cli/ocnus` runs as it starts, for a function every area reaches, such as one `setup` reaches, and for any file whose areas can't be told.
+Its notes at the top of `scripts/test-areas` say each rule in full.
 
 The CLI is `cli/ocnus`, which sets the paths and finds the files in `cli/lib/` with no list, so a new file there needs no change to it.
 While its index, `lib.index` in `cli/`, is fresh, which no file it is written from is newer than, `cli/ocnus` itself, `cli/lib-index` or a file of `cli/lib/`, `cli/ocnus` sources it in place of the files of `cli/lib/`, and it loads, on each function's first call, only the files that function can reach.
