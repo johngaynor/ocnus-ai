@@ -433,11 +433,13 @@ case_task_merges_wakes_an_agent_from_before_this_change() {
 # ABC-1's merge request in api on GitLab, as gitlab_repos puts the repo there.
 WAKE_GL_PR=https://gitlab.com/acme/sub/api/-/merge_requests/7
 # What ocnus's watch tells ABC-1's agent when a check on the newest commit
-# of its pull request in api failed, on GitHub and on GitLab: the URL, the
-# check that failed, and to read the failed job, then fix it or tell the
-# human, as sdlc-pr says.
-WAKE_FAILED="ocnus-merges: $API_PR has a check that failed: shard 2. Read the failed job, then fix it or tell the human, as sdlc-pr says."
-WAKE_GL_FAILED="ocnus-merges: $WAKE_GL_PR has a check that failed: shard 2. Read the failed job, then fix it or tell the human, as sdlc-pr says."
+# of its pull request in api failed, on GitHub and on GitLab: the URL $1,
+# the commit $2, the check that failed, and to read the failed job, then
+# fix it or tell the human, as sdlc-pr says.
+#   wake_failed <url> <commit>
+wake_failed() {
+  printf '%s' "ocnus-merges: $1 has a check that failed on its commit $2: shard 2. Read the failed job, then fix it or tell the human, as sdlc-pr says."
+}
 # One pass of the watch after merges_reset, on the forge $1, github or
 # gitlab, with ABC-1's pull request in api open and its head the commit $3,
 # with the checks on it $2:
@@ -498,10 +500,10 @@ case_task_merges_wakes_the_agent_for_a_failed_check() {
   before=$(abc1_rows)
   origin=$(git -C "$API" ls-remote origin)
   for forge in github gitlab; do
-    want=$WAKE_FAILED
+    want=$(wake_failed "$API_PR" aaa111)
     if [ "$forge" = gitlab ]; then
       gitlab_repos api web
-      want=$WAKE_GL_FAILED
+      want=$(wake_failed "$WAKE_GL_PR" aaa111)
     fi
     forget_wakes
     agent_in_tab idle
@@ -526,7 +528,7 @@ case_task_merges_wakes_the_agent_for_a_failed_check() {
   hc_forget
   checks_pass gitlab failed aaa111
   [ "$(resume_runs | grep -c .)" = 1 ] || fail "did not resume the parked card once: $(resume_runs) $MERGES_OUT"
-  [ "$(resume_runs | jq -r '.[-1]')" = "$WAKE_GL_FAILED" ] || fail "did not resume the parked card with the message: $(resume_runs)"
+  [ "$(resume_runs | jq -r '.[-1]')" = "$(wake_failed "$WAKE_GL_PR" aaa111)" ] || fail "did not resume the parked card with the message: $(resume_runs)"
   [ -z "$(sends)" ] || fail "typed into a terminal for a parked card: $(sends)"
   nothing_recorded 'parked' "$before"
   [ "$(git -C "$API" ls-remote origin)" = "$origin" ] || fail "changed what origin has: $(git -C "$API" ls-remote origin)"
@@ -536,33 +538,52 @@ case_task_merges_wakes_the_agent_for_a_failed_check() {
 # The agent is woken once for each failure: later passes that see the same
 # check failed on the same commit send nothing, and it is woken again once a
 # check fails on a later commit, or fails again after it ran again. It is
-# never woken for a failure once it has recorded that it saw it, as sdlc-pr
-# does, while it asks the human about it.
+# never woken for a failure on a commit once it has recorded that it saw it
+# there, as sdlc-pr does, while it asks the human about it, and is woken
+# again for a check that fails on a later commit once the human said to wait,
+# as on a merge of the default branch that ocnus's watch had the forge make.
+# The answer names the commit whole, or by 7 of its characters at least.
 case_task_merges_wakes_once_for_each_failed_check() {
   merges_demo api web
   herdr_as stopped
   agent_in_tab idle
   checks_pass github failed aaa111
-  [ "$(sends)" = "send t1 $WAKE_FAILED" ] || fail "the first pass did not wake the agent: $(sends) $MERGES_OUT"
+  [ "$(sends)" = "send t1 $(wake_failed "$API_PR" aaa111)" ] || fail "the first pass did not wake the agent: $(sends) $MERGES_OUT"
   [ "$(cat "$(abc1_woke)")" = "failing $API_PR aaa111" ] || fail "did not note the wake with its commit: $(cat "$(abc1_woke)")"
   checks_pass github failed aaa111
   [ -z "$(sends)" ] || fail "a second pass with the same failure woke the agent again: $(sends)"
   checks_pass github failed bbb222
-  [ "$(sends)" = "send t1 $WAKE_FAILED" ] || fail "a check that failed on a later commit did not wake the agent: $(sends) $MERGES_OUT"
+  [ "$(sends)" = "send t1 $(wake_failed "$API_PR" bbb222)" ] || fail "a check that failed on a later commit did not wake the agent: $(sends) $MERGES_OUT"
   checks_pass github failed bbb222
   [ -z "$(sends)" ] || fail "a second pass with the later failure woke the agent again: $(sends)"
   checks_pass github passed bbb222
   [ -z "$(sends)" ] || fail "woke the agent for checks that passed: $(sends)"
   [ ! -e "$(abc1_woke)" ] || fail "kept the wake once the checks passed: $(cat "$(abc1_woke)")"
   checks_pass github failed bbb222
-  [ "$(sends)" = "send t1 $WAKE_FAILED" ] || fail "a check that failed again did not wake the agent: $(sends) $MERGES_OUT"
+  [ "$(sends)" = "send t1 $(wake_failed "$API_PR" bbb222)" ] || fail "a check that failed again did not wake the agent: $(sends) $MERGES_OUT"
   # The agent records what it was woken for, and asks the human.
   forget_wakes
-  abc1_block 'step: pr' 'status: answered' "answer: check failed on GitHub, seen by ocnus's watch, $API_PR"
+  abc1_block 'step: pr' 'status: answered' "answer: check failed on GitHub, seen by ocnus's watch, $API_PR at bbb222"
   abc1_block 'step: pr' 'status: needs-human' 'question: shard 2 failed on a case the change does not touch. Wait?' \
     'options: wait for the check to pass | stop here'
   checks_pass github failed bbb222
   [ -z "$(sends)" ] || fail "woke the agent for a failure it is asking the human about: $(sends)"
+  # The human says to wait, and the agent asks for the merge again. A check
+  # that fails on a later commit wakes it, though its answer names the pull
+  # request, and once it has recorded that commit by 7 of its characters,
+  # nothing more.
+  abc1_block 'step: pr' 'status: answered' 'answer: wait for the check to pass'
+  abc1_block 'step: pr' 'status: needs-human' 'question: Merge the pull request?' 'options: merged | something else'
+  local later=c3c3c3c3c3c3c3c3c3c3
+  checks_pass github failed "$later"
+  [ "$(sends)" = "send t1 $(wake_failed "$API_PR" "$later")" ] ||
+    fail "a check that failed on a later commit after the human said to wait did not wake the agent: $(sends) $MERGES_OUT"
+  forget_wakes
+  abc1_block 'step: pr' 'status: answered' "answer: check failed on GitHub, seen by ocnus's watch, $API_PR at c3c3c3c"
+  abc1_block 'step: pr' 'status: needs-human' 'question: shard 2 failed again on a case the change does not touch. Wait?' \
+    'options: wait for the check to pass | stop here'
+  checks_pass github failed "$later"
+  [ -z "$(sends)" ] || fail "woke the agent for a commit it recorded by 7 of its characters: $(sends)"
 }
 
 # A check that failed wakes nothing while another check of the pull request
@@ -584,5 +605,5 @@ case_task_merges_waits_for_every_check_to_end() {
   checks_pass gitlab running aaa111
   [ -z "$(sends)" ] || fail "woke the agent while GitLab's pipeline runs: $(sends)"
   checks_pass gitlab failed aaa111
-  [ "$(sends)" = "send t1 $WAKE_GL_FAILED" ] || fail "did not wake the agent once the pipeline failed: $(sends) $MERGES_OUT"
+  [ "$(sends)" = "send t1 $(wake_failed "$WAKE_GL_PR" aaa111)" ] || fail "did not wake the agent once the pipeline failed: $(sends) $MERGES_OUT"
 }

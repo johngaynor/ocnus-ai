@@ -894,10 +894,15 @@ merges_status() {
 # naming that state and that pull request, as sdlc-pr does when this watch
 # has woken it, and as it did before when its own watch ended with 3 or 4.
 # It is bringing it up to date then, fixing what failed, or asking the human
-# about it.
-#   agent_saw <space> <card ID, in upper case> <closed|conflict|failing> <the pull request's URL>
+# about it. For a check that failed, the answer counts only for the commit
+# it names after the URL, `<url> at <commit>`, the whole commit or 7 of its
+# characters at least, so that a check that fails on a later commit wakes
+# the agent again; with no commit given, as where the forge gave none, any
+# answer naming the URL counts.
+#   agent_saw <space> <card ID, in upper case> <closed|conflict|failing> <the pull request's URL> [<its commit>]
 agent_saw() {
-  local s c said answers answer
+  local s c said answers answer head=${5:-} h
+  [ "$head" != - ] || head=''
   s=$(sql_str "$1") c=$(sql_str "$2")
   # The answers naming the forge, as sdlc-pr names them, as merges_answer does.
   case $3 in
@@ -910,6 +915,13 @@ agent_saw() {
       and id > coalesce((select max(id) from handoffs where space = $s and card = $c and step <> 'pr'), 0);") ||
     return 1
   while IFS= read -r answer; do
+    if [ "$3" = failing ] && [ -n "$head" ]; then
+      case $answer in "$said, "*"$4 at "?*) ;; *) continue ;; esac
+      h=${answer##* at }
+      [ "$h" = "$head" ] && return 0
+      [ "${#h}" -ge 7 ] && [ "${head#"$h"}" != "$head" ] && return 0
+      continue
+    fi
     case $answer in "$said, "*"$4") return 0 ;; esac
   done <<< "$answers"
   return 1
@@ -967,7 +979,7 @@ merge_wake_agent() {
     [ "$state" = "$want" ] && [ -n "$url" ] || continue
     [ "$want" = failing ] || head=''
     ! grep -qxF "$state $url${head:+ $head}" "$woke" 2>/dev/null || continue
-    ! agent_saw "$space" "$card" "$state" "$url" || continue
+    ! agent_saw "$space" "$card" "$state" "$url" "$head" || continue
     target=$url at=$head failed=$names
     break
   done < "$lines"
@@ -978,11 +990,12 @@ merge_wake_agent() {
     closed) msg="ocnus-merges: $target was closed without merging. Ask the human whether to stop, as sdlc-pr says." ;;
     conflict) msg="ocnus-merges: $target is in conflict with its default branch. Bring it up to date, as sdlc-pr says." ;;
     *)
-      msg="ocnus-merges: $target has a check that failed${failed:+: ${failed//,/, }}. Read the failed job, then fix it or tell the human, as sdlc-pr says."
+      [ "$at" != - ] || at=''
+      msg="ocnus-merges: $target has a check that failed${at:+ on its commit $at}${failed:+: ${failed//,/, }}. Read the failed job, then fix it or tell the human, as sdlc-pr says."
       ;;
   esac
   agent_wake "$space" "$card" "$low" "$msg" || return 1
-  mkdir -p "${woke%/*}" && printf '%s %s%s\n' "$want" "$target" "${at:+ $at}" >> "$woke" ||
+  mkdir -p "${woke%/*}" && printf '%s %s%s\n' "$want" "$target" "${head:+ $head}" >> "$woke" ||
     say "could not note in $woke that $card's agent was woken for $target"
   case $want in
     closed) say "$card in '$space': $target was closed without merging, so its agent is $WAKE_HOW" ;;

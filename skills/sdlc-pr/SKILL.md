@@ -163,7 +163,7 @@ answer: in conflict on <forge>, seen by ocnus's watch, <its link>
 EOF
 ```
 
-For one that was closed, the answer is `closed on <forge>, seen by ocnus's watch, <its link>`, for a check that failed, `check failed on <forge>, seen by ocnus's watch, <its link>`, for one that could not be moved, `could not be moved into its default branch, seen by ocnus's watch, <its link>`, for a change below that conflicts, `a change below conflicts, seen by ocnus's watch, <the slice below>`, and for the bottom of a stack on GitHub that could not be brought up to date, `behind its default branch in a stack on GitHub, seen by ocnus's watch, <its link>`. Then take it up, starting no watch:
+For one that was closed, the answer is `closed on <forge>, seen by ocnus's watch, <its link>`, for a check that failed, `check failed on <forge>, seen by ocnus's watch, <its link> at <its commit>`, for one that could not be moved, `could not be moved into its default branch, seen by ocnus's watch, <its link>`, for a change below that conflicts, `a change below conflicts, seen by ocnus's watch, <the slice below>`, and for the bottom of a stack on GitHub that could not be brought up to date, `behind its default branch in a stack on GitHub, seen by ocnus's watch, <its link>`. Then take it up, starting no watch:
 
 - **A pull request in conflict.** Bring it up to date as section 8, "Bring a pull request up to date", says, without asking the human first.
 - **A stacked pull request that could not be moved into its default branch.** Bring it up to date with `ocnus task restack`, as section 9 says, without asking the human first.
@@ -295,7 +295,7 @@ When `task restack` stops for anything but a conflict, such as a worktree with c
 
 ## 10. A check that failed
 
-ocnus's watch wakes you when a check fails on the newest commit of one of the card's pull requests, on GitHub, or on GitLab, where each job of the merge request's pipeline is a check, once none of its checks still runs. Its message names the pull request and the checks that failed. A pull request in conflict or closed without merging comes first: the watch wakes you for a check only while none is.
+ocnus's watch wakes you when a check fails on the newest commit of one of the card's pull requests, on GitHub, or on GitLab, where each job of the merge request's pipeline is a check, once none of its checks still runs. Its message names the pull request, the commit the checks ran on and the checks that failed. A pull request in conflict or closed without merging comes first: the watch wakes you for a check only while none is.
 
 1. Record what it saw first, as the answer, as section 5 says:
 
@@ -303,7 +303,7 @@ ocnus's watch wakes you when a check fails on the newest commit of one of the ca
    ocnus task handoff <space> <card ID> <<'EOF'
    step: pr
    status: answered
-   answer: check failed on <forge>, seen by ocnus's watch, <its link>
+   answer: check failed on <forge>, seen by ocnus's watch, <its link> at <its commit>
    EOF
    ```
 
@@ -339,7 +339,7 @@ Then judge which of these the failure is:
   A flaky case is fixed on a card of its own, never in this card's pull request. When they answer, record the answer first, as the handoff block section says. On `wait for the check to pass`, ask for the merge again, as section 5 does, and wait. On `stop here`, hand off as `failed`, with the pull request and the check in `reason`, and leave the pull requests open, as they are.
 - **It cannot tell.** Ask the human the same way, changing and pushing nothing, saying in the question why you cannot tell, as when the job's log names no case, or the case passes on both branches though one of the card's areas holds it.
 
-ocnus wakes you once for each failure: not again while the check stays failed on that commit, nor while you ask the human about one you recorded, and again once a check fails on a later commit, as on the one your fix pushes.
+ocnus wakes you once for each failure: not again while the check stays failed on that commit, nor for a commit you recorded the answer for, as while you ask the human about it, and again once a check fails on a later commit, as on the one your fix pushes or a merge of the default branch makes, even after the human said to wait. So the answer names the commit the message names, the whole of it.
 
 ## The handoff block
 
@@ -402,7 +402,7 @@ EOF
 | A message from `ocnus-merges` says the pull request of the slice below is open or has merged, or that the slice below has merged, while this step waits for it | Record it first, as the answer: `open below, seen by ocnus's watch, <its link, or the slice below>`. Then run this step again from the top, from **Before you push anything**, as section 9 says. Start no watch |
 | A message from `ocnus-merges` says the slice below has failed or has no task on this machine, so its pull request may never open, while this step waits for it | Record it first, as the answer: `failed below, seen by ocnus's watch, <the slice below>`, or `no task below, seen by ocnus's watch, <the slice below>`. Then ask the human what to do, as for a wait `ocnus task handoff` refuses. Start no watch |
 | A message from `ocnus-merges` says a change below conflicts with the card's work | Record it first, as the answer: `a change below conflicts, seen by ocnus's watch, <the slice below>`. Then bring it up to date with `ocnus task restack`, as section 9 says for a rebase that conflicts. Start no watch |
-| A message from `ocnus-merges` in the tab says a pull request has a check that failed | Record it first, as the answer: `check failed on <forge>, seen by ocnus's watch, <its link>`. Then read the failed job with `ocnus pr checks <its link>`, and fix a failure the card's change caused, or ask the human about one it did not cause, as section 10 says. Never fix a flaky case in the card's pull request. Start no watch |
+| A message from `ocnus-merges` in the tab says a pull request has a check that failed | Record it first, as the answer: `check failed on <forge>, seen by ocnus's watch, <its link> at <its commit>`. Then read the failed job with `ocnus pr checks <its link>`, and fix a failure the card's change caused, or ask the human about one it did not cause, as section 10 says. Never fix a flaky case in the card's pull request. Start no watch |
 | A message from `ocnus-merges` in the tab says a pull request is in conflict or was closed | Record it first, as the answer: `in conflict on <forge>, seen by ocnus's watch, <its link>`, or `closed on <forge>, seen by ocnus's watch, <its link>`. Then bring it up to date as section 8 says, or ask the human whether to stop. Start no watch |
 | `ocnus task handoff` refuses the wait, saying that the slice below has failed or has no task on this machine, so its pull request may never open | Push nothing, in any repo, and record no wait. When a pull request below is `closed`, ask the human instead whether to rebuild the slice or to cancel it, as the build phase's first message says. Otherwise ask the human what to do, as `needs-human`, naming the slice below and which of the two it is: `question: <the slice below>, the slice below, <has failed, or has no task on this machine>, so its pull request may never open. What should I do?`, with the options `run this step again once <the slice below> can open its pull request` and `stop here`. Record their answer, then run this step again from the top, from **Before you push anything**, or hand off as `failed`, as they said |
 | `ocnus task handoff` refuses a block, saying that the card's merge is recorded already | ocnus's watch recorded the merge. Record nothing more for the card, and run no `task finish`: tell the human so, and that `ocnus task log` shows under the merge anything that kept it from finishing the task |

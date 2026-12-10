@@ -47,10 +47,11 @@ After those, when a check fails on the newest commit of an open pull request of 
 It reads the checks in the same call as the pull requests: on GitHub each check run and commit status on the pull request's head, and on GitLab the head pipeline of the merge request and the names of its jobs that failed.
 Only the newest run of each check counts, by when it started, so a run cancelled by a later run on the same commit, as an edit of the pull request starts in ocnus's own repo, does not.
 It waits until none of the checks still runs, so a shard that failed while another still runs wakes nothing yet.
-The message names the pull request and the checks that failed, and tells the agent to read the failed job, then fix it or tell you, as `sdlc-pr` says (see [Tasks: the pr step](pr-step.md#a-check-that-failed)).
+The message names the pull request, the commit its checks ran on and the checks that failed, and tells the agent to read the failed job, then fix it or tell you, as `sdlc-pr` says (see [Tasks: the pr step](pr-step.md#a-check-that-failed)).
 A pull request in conflict or closed comes first, and a pass that wakes the agent for a check does no more for the card.
 It wakes it once for each failure: not again while the check stays failed on that commit, and again once a check fails on a later commit, or fails again after it was run again.
-It never wakes it for one the agent recorded the pr step's answer for, `check failed on GitHub, seen by ocnus's watch, <url>`, since the card's latest hand-off of another step, as while it asks you about it.
+It never wakes it for a commit the agent recorded the pr step's answer for, `check failed on GitHub, seen by ocnus's watch, <url> at <commit>`, since the card's latest hand-off of another step, as while it asks you about it.
+A check that fails on a later commit wakes it again, even after you said to wait.
 A busy agent, a program that reports no status, or a closed tab whose card cannot be resumed, is woken at a later pass, once it is idle or has exited.
 The card's own Claude Code at rest in its tab, though it reports no status, is woken as an idle one is.
 A stacked slice whose pr step waits for the pull request of the slice below to open, as `pr` `waiting`, waits on no merge, but the watch runs while its stack is open, and once that pull request shows open, it wakes or resumes the slice the same way, once for that wait, to run its pr step from the top (see [Tasks: stacking slices](stacking-slices.md)).

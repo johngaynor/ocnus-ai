@@ -58,7 +58,7 @@ It takes changes only from what you say in the tab, not from GitHub review comme
 ## A check that failed
 
 When a check fails on the newest commit of one of the card's pull requests, once none of its checks still runs, ocnus's watch wakes the agent, on GitHub and on GitLab (see [Tasks: ocnus's watch on the merges](merge-watch.md)).
-The agent records what the watch saw as your answer, `check failed on GitHub, seen by ocnus's watch, <url>`, takes any merge the watch had GitHub make with [`task take`](task-take.md), and reads the failed job with [`ocnus pr checks`](pr-commands.md#pr-checks).
+The agent records what the watch saw as your answer, `check failed on GitHub, seen by ocnus's watch, <url> at <commit>`, takes any merge the watch had GitHub make with [`task take`](task-take.md), and reads the failed job with [`ocnus pr checks`](pr-commands.md#pr-checks).
 It runs the failed cases' test areas on the task's branch, and on the default branch in a throwaway worktree, never in the task's worktree.
 When the card's change caused the failure, as when the case fails on the task's branch and not on the default branch, or the job's log points at what the card changed, it fixes it in the same pull request and commits the fix, then hands off `done` with `review` next, so that the review step checks the fix before anything is pushed.
 Back from the review step, it pushes, never forced, adds a line under **Fixed after a failed check:** to the pull request's description, and asks you to merge again.

@@ -861,7 +861,7 @@ case_pr_fixes_a_check_its_change_broke() {
   local skill=$REPO/skills/sdlc-pr/SKILL.md section wait fixed want row
   section=$(pr_check_failed_section)
   [ -n "$section" ] || { fail "sdlc-pr has no section on a check that failed"; return; }
-  for want in "answer: check failed on <forge>, seen by ocnus's watch, <its link>" 'status: answered' \
+  for want in "answer: check failed on <forge>, seen by ocnus's watch, <its link> at <its commit>" 'status: answered' \
     'ocnus task take <space> <card ID>' 'ocnus pr checks <its link>' 'ocnus tests run' \
     'once in the task'"'"'s worktree, on the task'"'"'s branch, and once on the default branch' \
     'git worktree add --detach' 'never in the task'"'"'s worktree'; do
@@ -881,16 +881,16 @@ case_pr_fixes_a_check_its_change_broke() {
   wait=$(pr_wait_section)
   case $wait in *'- **A check that failed.** Read the failed job, then fix it or tell the human, as section 10'*) ;;
     *) fail "sdlc-pr's wait does not send a check that failed to section 10" ;; esac
-  case $wait in *"\`check failed on <forge>, seen by ocnus's watch, <its link>\`"*) ;;
+  case $wait in *"\`check failed on <forge>, seen by ocnus's watch, <its link> at <its commit>\`"*) ;;
     *) fail "sdlc-pr's wait does not name the answer for a check that failed" ;; esac
   row=$(grep -E '^\| A message from `ocnus-merges` in the tab says a pull request has a check that failed' "$skill")
-  case $row in *"\`check failed on <forge>, seen by ocnus's watch, <its link>\`"*'ocnus pr checks'*'section 10'*'Start no watch'*) ;;
+  case $row in *"\`check failed on <forge>, seen by ocnus's watch, <its link> at <its commit>\`"*'ocnus pr checks'*'section 10'*'Start no watch'*) ;;
     *) fail "sdlc-pr's 'If something goes wrong' has no row for a check that failed: $row" ;; esac
   case $(sed -n '/^description: /p' "$skill") in *'a check that failed'*) ;;
     *) fail "sdlc-pr's description does not say it sees to a check that failed" ;; esac
   # The message the skill takes is the one ocnus's watch sends, and the
   # answer it records is the one the watch knows.
-  grep -qF 'msg="ocnus-merges: $target has a check that failed${failed:+: ${failed//,/, }}. Read the failed job, then fix it or tell the human, as sdlc-pr says."' \
+  grep -qF 'msg="ocnus-merges: $target has a check that failed${at:+ on its commit $at}${failed:+: ${failed//,/, }}. Read the failed job, then fix it or tell the human, as sdlc-pr says."' \
     "$REPO/cli/lib/merges.sh" || fail "ocnus's watch does not send the message for a check that failed that sdlc-pr takes"
   grep -qF 'said="check failed on $FORGE_NAME"' "$REPO/cli/lib/merges.sh" ||
     fail "ocnus's watch does not know the answer sdlc-pr records for a check that failed"
