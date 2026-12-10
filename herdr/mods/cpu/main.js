@@ -1,8 +1,11 @@
 // Live CPU usage, drawn as a scrolling history like Activity Monitor's.
-// macOS only: it reads the "CPU usage" line that /usr/bin/top prints.
+// macOS only: it reads the "CPU usage" line that /usr/bin/top prints. What a
+// reading is worked out from, and how, is in reading.js, which the web page
+// uses too.
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { exec, theme, window, checking, settings } from "herdr";
+import { cpuUsage, inUse } from "./reading.js";
 
 const SAMPLE_MS = 2000; // one reading every two seconds
 const BAR = 3; // px per reading
@@ -28,10 +31,9 @@ export default class Cpu extends View {
       try {
         // top's first sample averages since boot; the second covers the last second.
         const r = await exec("/usr/bin/top", ["-l", "2", "-n", "0", "-s", "1"], { timeout: 10000 });
-        const line = r.stdout.split("\n").filter((l) => l.startsWith("CPU usage:")).at(-1);
-        const m = line?.match(/([\d.]+)% user, ([\d.]+)% sys/);
-        if (m) {
-          this.samples.push({ user: Number(m[1]), sys: Number(m[2]) });
+        const reading = cpuUsage(r.stdout);
+        if (reading) {
+          this.samples.push(reading);
           if (this.samples.length > KEEP) this.samples.shift();
           this.error = null;
         } else {
@@ -50,7 +52,7 @@ export default class Cpu extends View {
     const userColor = t.ansi4;
     const sysColor = t.ansi1;
     const last = this.samples.at(-1);
-    const total = last ? Math.round(last.user + last.sys) : null;
+    const total = last ? inUse(last) : null;
 
     const fit = Math.max(1, Math.floor(this.graph.width / (BAR + GAP)));
     const shown = this.samples.slice(-fit);

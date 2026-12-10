@@ -2,7 +2,7 @@
 
 Published to npm as `@johngaynor/ocnus`.
 A machine installed through npm gets what `ocnus update` installs, which its update channel decides: on `release`, the default, npm's `latest`, which only a release moves.
-Every push to `main` is published too, as a merge build under the npm tag `next`, which such a machine gets once its channel is `next`, set with `ocnus channel next`, or for one run with `ocnus update --next`.
+Every push to `main` whose test suite passes on GitHub is published too, as a merge build under the npm tag `next`, which such a machine gets once its channel is `next`, set with `ocnus channel next`, or for one run with `ocnus update --next`.
 A machine running from a clone gets whatever `git pull` brings.
 
 Run the tests with `npm test`, or one area with `npm test -- task-start` (the areas are the files in `test/` but `run.sh`, named without `.sh`).
@@ -112,6 +112,7 @@ Which copy to run for what:
   - `linear moves <team>`
   - `linear search <space> <word>...` or `linear search --all <word>...`
   - `pr check <space> <card>`
+  - `pr checks <url>` alone or with `--json`
   - `pr diff <url>`
   - `pr view <url>` alone or with `--json`
   - `profile ls`

@@ -235,6 +235,72 @@ case_pr_diff_prints_the_diff() {
   case $out in *'Could not resolve to a PullRequest with the number of 99'*) ;; *) fail "pr diff of a missing pull request said: $out" ;; esac
 }
 
+# pr checks gives the checks on the pull request's newest commit, the newest
+# of each name, sorted by name, each with its state and its link: a check run
+# that passed, one still running, one skipped, one of a GitHub Actions job
+# that failed, with the last 200 lines of the log of its steps that failed,
+# as gh run view --log-failed gives it, one whose log gh cannot give, saying
+# so, and a check of another app's and a commit status that failed, with
+# what GitHub says of them. --json gives the same as one line. A link that is
+# not a pull request's is refused before GitHub is asked, and one GitHub
+# cannot find fails with what gh said.
+case_pr_checks_lists_each_check_and_the_failed_log() {
+  watch_demo api
+  local out n
+  gh_answers api "$(pr_with_checks "$(pr_answer OPEN "$API_PR" 60)" abc123 \
+    "$(check_run lint COMPLETED SUCCESS 300 10)" "$(check_run 'shard 1' IN_PROGRESS - 300 11)" \
+    "$(check_run 'shard 2' COMPLETED CANCELLED 900 22)" "$(check_run 'shard 2' COMPLETED FAILURE 300 12)" \
+    "$(check_run 'shard 3' COMPLETED TIMED_OUT 300 13)" "$(check_run docs COMPLETED SKIPPED 300 14)" \
+    "$(check_run review-bot COMPLETED ACTION_REQUIRED 300)" "$(check_status deploy ERROR)")"
+  gh_job_log api 12 $(for ((n = 1; n <= 250; n++)); do printf 'line-%s ' "$n"; done)
+  out=$("$E" pr checks "$API_PR" --json 2>&1) || fail "pr checks --json exited non-zero: $out"
+  [ "$(jq -r '"\(.url) \(.head)"' <<< "$out")" = "$API_PR abc123" ] || fail "pr checks --json gave another pull request: $out"
+  [ "$(jq -r '.checks[] | "\(.name)|\(.state)|\(.link)"' <<< "$out")" = "deploy|failed|https://ci.example.com/deploy
+docs|skipped|https://github.com/acme/api/actions/runs/914/job/14
+lint|passed|https://github.com/acme/api/actions/runs/910/job/10
+review-bot|failed|https://checks.example.com/review-bot
+shard 1|running|https://github.com/acme/api/actions/runs/911/job/11
+shard 2|failed|https://github.com/acme/api/actions/runs/912/job/12
+shard 3|failed|https://github.com/acme/api/actions/runs/913/job/13" ] || fail "pr checks --json gave these checks: $out"
+  [ "$(jq -r '.checks[] | select(.state != "failed") | .log' <<< "$out" | sort -u)" = '' ] ||
+    fail "pr checks gave a log for a check that did not fail: $out"
+  [ "$(jq -r '.checks[] | select(.name == "shard 2") | .log' <<< "$out")" = \
+    "$(for ((n = 51; n <= 250; n++)); do echo "line-$n"; done)" ] || fail "pr checks did not give the last 200 lines of shard 2's log: $out"
+  [ "$(jq -r '.checks[] | select(.name == "shard 3") | .log' <<< "$out")" = \
+    'gh could not give its log: failed to get run log: HTTP 404: Not Found' ] || fail "pr checks did not say why shard 3's log is missing: $out"
+  [ "$(jq -r '.checks[] | select(.name == "review-bot") | .log' <<< "$out")" = 'review-bot said no
+Another app found a problem.' ] || fail "pr checks did not give what the other app says: $out"
+  [ "$(jq -r '.checks[] | select(.name == "deploy") | .log' <<< "$out")" = 'deploy is error' ] ||
+    fail "pr checks did not give the status's description: $out"
+  [ "$(gh_calls)" = "graphql checks acme/api#7
+run view --job 12 --log-failed -R acme/api
+run view --job 13 --log-failed -R acme/api" ] || fail "pr checks asked gh: $(gh_calls)"
+  out=$("$E" pr checks "$API_PR" 2>&1) || fail "pr checks exited non-zero: $out"
+  [ "$(sed -n '1,12p' <<< "$out")" = "$API_PR
+head      abc123
+
+failed   deploy  https://ci.example.com/deploy
+skipped  docs  https://github.com/acme/api/actions/runs/914/job/14
+passed   lint  https://github.com/acme/api/actions/runs/910/job/10
+failed   review-bot  https://checks.example.com/review-bot
+running  shard 1  https://github.com/acme/api/actions/runs/911/job/11
+failed   shard 2  https://github.com/acme/api/actions/runs/912/job/12
+failed   shard 3  https://github.com/acme/api/actions/runs/913/job/13
+
+deploy failed:" ] || fail "pr checks printed: $out"
+  case $out in *"shard 2 failed:"$'\n'"line-51"$'\n'*"line-250"*) ;; *) fail "pr checks did not print shard 2's log: $out" ;; esac
+
+  gh_answers api "$(pr_answer OPEN "$API_PR" 60 '' none)"
+  out=$("$E" pr checks "$API_PR" 2>&1) || fail "pr checks of a pull request with no checks exited non-zero: $out"
+  case $out in *'no checks on its newest commit'*) ;; *) fail "pr checks of a pull request with no checks printed: $out" ;; esac
+  rm -f "$TMP/gh-calls.log"
+  out=$("$E" pr checks https://github.com/acme/api/issues/9 2>&1) && fail "pr checks of an issue exited zero: $out"
+  case $out in *"'https://github.com/acme/api/issues/9' is not a link to a pull request on GitHub"*) ;; *) fail "pr checks of an issue said: $out" ;; esac
+  [ "$(gh_count)" = 0 ] || fail "pr checks of an issue asked GitHub: $(gh_calls)"
+  out=$("$E" pr checks https://github.com/acme/api/pull/99 --json 2>&1) && fail "pr checks of a missing pull request exited zero: $out"
+  case $out in *'Could not resolve to a PullRequest with the number of 99'*) ;; *) fail "pr checks of a missing pull request said: $out" ;; esac
+}
+
 # pr close closes the pull request with gh pr close and nothing after it, so
 # that its branch is kept, and it reads as closed after.
 case_pr_close_closes_without_deleting_the_branch() {
@@ -416,6 +482,36 @@ Builds ABC-3." ] || fail "pr view printed: $out"
   [ "$(glab_calls)" = 'mr diff 7 --repo https://gitlab.com/acme/sub/api --raw' ] || fail "pr diff did not ask glab mr diff alone: $(glab_calls)"
   out=$("$E" pr diff "$u/99" 2>&1) && fail "pr diff of a missing merge request exited zero: $out"
   case $out in *'404 Not found'*) ;; *) fail "pr diff of a missing merge request said: $out" ;; esac
+  [ "$(gh_count)" = 0 ] || fail "asked GitHub with the forge on GitLab: $(gh_calls)"
+}
+
+# With the forge on GitLab, pr checks gives the jobs of the merge request's
+# head pipeline, the newest of each name, as a job retried keeps its name,
+# sorted by name, each with its state and its page: one that passed, one
+# running, one manual, which has not run and is skipped, one that failed and
+# then passed when retried, and one that failed, with the last lines of its
+# trace, which glab gives by REST. A merge request with no pipeline has no
+# checks.
+case_pr_checks_on_gitlab() {
+  watch_demo api
+  gitlab_repos api
+  local out u=https://gitlab.com/acme/sub/api/-/merge_requests
+  glab_answers acme_sub_api "$(mr_jobs "$(mr_on feat/abc-1-x "$(mr_answer opened "$u/7" 60 false FAILED)")" abc123 \
+    11:lint:SUCCESS '12:shard 1:FAILED' '13:shard 2:FAILED' 14:docs:MANUAL '15:shard 1:SUCCESS' 16:build:RUNNING)"
+  glab_job_log acme_sub_api 13 'Running case_x' 'case_x failed: wanted 1, got 2'
+  out=$("$E" pr checks "$u/7" --json 2>&1) || fail "pr checks --json exited non-zero: $out"
+  [ "$(jq -r '"\(.url) \(.head)"' <<< "$out")" = "$u/7 abc123" ] || fail "pr checks --json gave another merge request: $out"
+  [ "$(jq -r '.checks[] | "\(.name)|\(.state)|\(.link)|\(.log)"' <<< "$out")" = "build|running|https://gitlab.com/acme/sub/api/-/jobs/16|
+docs|skipped|https://gitlab.com/acme/sub/api/-/jobs/14|
+lint|passed|https://gitlab.com/acme/sub/api/-/jobs/11|
+shard 1|passed|https://gitlab.com/acme/sub/api/-/jobs/15|
+shard 2|failed|https://gitlab.com/acme/sub/api/-/jobs/13|Running case_x
+case_x failed: wanted 1, got 2" ] || fail "pr checks --json gave these jobs: $out"
+  [ "$(glab_calls)" = 'graphql checks acme/sub/api!7
+api projects/acme%2Fsub%2Fapi/jobs/13/trace' ] || fail "pr checks asked glab: $(glab_calls)"
+  glab_answers acme_sub_api "$(mr_answer opened "$u/7" 60 false none)"
+  out=$("$E" pr checks "$u/7" --json 2>&1) || fail "pr checks of one with no pipeline exited non-zero: $out"
+  [ "$(jq -c .checks <<< "$out")" = '[]' ] || fail "pr checks of a merge request with no pipeline gave: $out"
   [ "$(gh_count)" = 0 ] || fail "asked GitHub with the forge on GitLab: $(gh_calls)"
 }
 

@@ -1,11 +1,11 @@
 # Tasks: `ocnus pr`
 
 The skills and the prompts open, read and close a card's pull requests with `ocnus pr`, never with the code host's own command line tool.
-`sdlc-pr` checks and opens them, `sdlc-refresh` reads a merged one's diff, the build prompt's cancel closes them, and the Orchestrate chat asks whether each is in conflict.
+`sdlc-pr` checks and opens them and reads a failed check's log, `sdlc-refresh` reads a merged one's diff, the build prompt's cancel closes them, and the Orchestrate chat asks whether each is in conflict.
 Each command asks the code host through ocnus's forge layer, `cli/lib/forge.sh`, whose back end for GitHub, `cli/lib/github.sh`, runs `gh`, so another code host needs a back end of its own and no change to any skill or prompt.
 There is no `ocnus pr merge`: the human merges.
 
-`pr check`, `pr view` and `pr diff` only read, so a worktree's copy of the CLI runs them, as it runs the other reads, and it refuses `pr open` and `pr close`, which change a pull request (see [Tasks: working on ocnus itself](working-on-ocnus.md)).
+`pr check`, `pr view`, `pr checks` and `pr diff` only read, so a worktree's copy of the CLI runs them, as it runs the other reads, and it refuses `pr open` and `pr close`, which change a pull request (see [Tasks: working on ocnus itself](working-on-ocnus.md)).
 A usage error, a repo the task has no worktree of, or a description that cannot be read is refused before the code host is asked anything.
 
 ## `pr check`
@@ -51,6 +51,31 @@ ocnus pr view https://github.com/acme/api/pull/57 --json
 
 With `--json`, it prints the pull request as one line in the same shape on every code host: its link, title, description, base and head branches, its state, `open`, `merged` or `closed`, whether it is in conflict with its base, and the commit of each of its commits.
 Without it, it prints the link and the title, then a line each for its state, its branches as `base <- head`, whether it is in conflict and how many commits it has, then its description.
+
+## `pr checks`
+
+```sh
+ocnus pr checks https://github.com/acme/api/pull/57
+```
+
+```
+https://github.com/acme/api/pull/57
+head      3f2a91c…
+
+passed   lint  https://github.com/acme/api/actions/runs/901/job/11
+failed   shard 2  https://github.com/acme/api/actions/runs/901/job/12
+
+shard 2 failed:
+…
+```
+
+It lists the checks on the pull request's newest commit, the newest of each name, sorted by name, each with its state, `passed`, `running`, `failed` or `skipped`, and its link.
+Then, for each one that failed, it prints the last 200 lines of its log.
+On GitHub, a check of a GitHub Actions job gives the log of its steps that failed, from `gh run view --log-failed`, and any other gives what GitHub says of it, a check run's title and summary or a status's description.
+On GitLab, each job of the merge request's head pipeline is a check, and one that failed gives the end of its trace.
+A log the code host cannot give is a line saying why.
+With `--json`, it prints `{"url","head","checks":[{"name","state","link","log"}]}` as one line, in the same shape on every code host.
+`sdlc-pr` runs it once ocnus's watch has woken its agent for a check that failed (see [Tasks: the pr step](pr-step.md#a-check-that-failed)).
 
 ## `pr diff`
 
