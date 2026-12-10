@@ -11,11 +11,11 @@
 // whether recording is on or off. What fseventsd holds it reads with top,
 // every 30 seconds, since perl may not read a root process's footprint.
 // What a reading is worked out from, and how, is in reading.js, which the
-// tests run with node.
+// tests run with node, and which the web page uses too.
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { exec, theme, window, checking, settings } from "herdr";
-import { GB, claudePids, reading, share, gb, outOf, fseventsdPid, topBytes, warning } from "./reading.js";
+import { GB, FOOTPRINT, claudePids, reading, share, gb, outOf, fseventsdPid, topBytes, warning } from "./reading.js";
 
 const SAMPLE_MS = 2000; // one reading every two seconds
 const TIMEOUT_MS = 10000;
@@ -43,18 +43,6 @@ const FSEVENTSD_SAMPLE = 20.1 * GB;
 // reading.js then says which tool gave no reading, in a line short enough to
 // show whole, which Herdr's own words for a tool that is not there are not.
 const printed = (run) => run.then((r) => r.stdout, () => "");
-
-// What perl runs, given the claude pids, to read each one's physical
-// footprint, the figure Activity Monitor's Memory column shows, which holds
-// what macOS has compressed or swapped out of it. It asks the kernel with
-// the proc_info syscall (336) for the pid's resource usage
-// (PROC_INFO_CALL_PIDRUSAGE, 9) in its first form (RUSAGE_INFO_V0, 0): 96
-// bytes, a 16-byte uuid, then ten unsigned 64-bit counts, of which
-// ri_phys_footprint is the eighth. It prints `<pid> <bytes>` for each pid it
-// could read, and nothing for one that has ended or that it may not read,
-// such as another user's. One perl for all of them costs a few milliseconds
-// of CPU, where top or footprint would cost a third of a second or more.
-const FOOTPRINT = String.raw`for (@ARGV) { my $b = "\0" x 96; print "$_ ", unpack("Q", substr($b, 72, 8)), "\n" if syscall(336, 9, $_ + 0, 0, 0, $b, 0) == 0 }`;
 
 export default class Memory extends View {
   init(_props, cx) {

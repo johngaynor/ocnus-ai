@@ -18,22 +18,86 @@ on:
     branches: [main]
 
 # One run at a time for each way in. `queue: max` keeps every waiting run (up
-# to 100) instead of dropping all but the newest, so each push gets a build of
-# its own and no release is lost. GitHub does not promise the order waiting
-# runs start in, which is one reason a merge build is checked against `next`
-# before it is published (next-moves-forward.sh).
+# to 100) instead of dropping all but the newest, so each push gets a run of
+# its own, tests and all, which no later push cancels, and no release is lost.
+# No job has a group of its own, which would let a later push cancel it.
+# GitHub does not promise the order waiting runs start in, which is one
+# reason a merge build is checked against `next` before it is published
+# (next-moves-forward.sh). The two ways in wait apart, so a release's run
+# can wait for its commit's push run without holding it up.
 concurrency:
   group: publish-${{ github.event_name }}
   queue: max
 
+# The test jobs run the repo's code, so they get a read-only token. Only the
+# publish and release jobs may sign in to npm (id-token: write).
+permissions:
+  contents: read
+
 jobs:
-  # No tests run here. What a pull request lands on main has passed its tests
-  # check on a branch up to date with main, which the ruleset in
-  # .github/rulesets/main.json requires. A commit the admin pushes straight
-  # to main goes past the ruleset and is published untested, so the admin
-  # runs the tests before pushing a release's version commit
-  # (guide/releasing.md).
+  # A commit is published only once the whole test suite has passed on it.
+  # A commit the admin pushes straight to main, such as a release's version
+  # commit, goes past the ruleset in .github/rulesets/main.json and has passed
+  # no pull request's check, and a pull request merged past its check has
+  # not either. So each push's run runs the suite on its commit first. A
+  # release's tag names the version commit, which its push has tested
+  # already, so a release's run runs no tests: its release job waits for
+  # that push's run instead. The shard and tests jobs are those of the pull
+  # request check (tests.yml), line for line but for their if, which runs
+  # them on a push alone, as test/release.sh checks.
+  shard:
+    name: shard ${{ matrix.shard }}
+    if: ${{ github.event_name == 'push' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: npm test
+        env:
+          OCNUS_TEST_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+          OCNUS_TEST_TIMES: ${{ runner.temp }}/case-times
+      # With no if of its own, it runs only once npm test has passed, so a
+      # run's times are those of a shard that passed, which
+      # scripts/refresh-case-times takes test/case-times from.
+      - name: Upload the case times
+        uses: actions/upload-artifact@v7
+        with:
+          name: case-times-${{ matrix.shard }}-of-${{ strategy.job-total }}
+          path: ${{ runner.temp }}/case-times
+
+  # On every push it runs whatever the shards did, and fails unless every
+  # one passed, so that the commit on main shows a failing tests check and
+  # publish is skipped.
+  tests:
+    needs: shard
+    if: ${{ always() && github.event_name == 'push' }}
+    runs-on: ubuntu-latest
+    steps:
+      # A step's own if is success() unless it says otherwise, which is false
+      # in a cancelled run, and a job whose steps were all skipped passes.
+      - name: Check every shard passed
+        if: ${{ always() }}
+        env:
+          SHARDS: ${{ needs.shard.result }}
+        run: |
+          if [ "$SHARDS" != success ]; then
+            echo "The shards did not all pass: $SHARDS" >&2
+            exit 1
+          fi
+
+  # The merge build of a push. It needs tests and has no if of its own, so
+  # GitHub skips it unless the suite passed, and the run shows it skipped
+  # under a failing tests. In a release's run, tests is skipped, so it is
+  # too.
   publish:
+    needs: tests
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -45,6 +109,45 @@ jobs:
       # setup-node stays on v6. From v7 it no longer sets a placeholder
       # NODE_AUTH_TOKEN, which changes how npm signs in, and this job can only
       # be tested by publishing for real.
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - name: Number the merge build
+        if: github.event_name == 'push'
+        run: |
+          version=$(.github/scripts/merge-build-version.sh)
+          npm version "$version" --no-git-tag-version
+      - name: Publish the merge build
+        if: github.event_name == 'push'
+        run: |
+          version=$(node -p "require('./package.json').version")
+          [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+-next\.[0-9]+$ ]] || {
+            echo "Refusing to publish $version as a merge build" >&2
+            exit 1
+          }
+          .github/scripts/next-moves-forward.sh
+          npm publish --access public --tag next
+
+  # The release, which runs no tests of its own. It first waits for the
+  # suite to pass in the push run of the commit the tag names, and fails
+  # there, saying the release is held, when it did not pass, so nothing is
+  # published under latest from a commit whose suite failed.
+  release:
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 150   # the wait gives up after two hours
+    permissions:
+      contents: read
+      actions: read     # lets the job read the push run's tests job
+      id-token: write   # lets the job prove to npm which repo and workflow it is
+    steps:
+      - uses: actions/checkout@v7
+      - name: Wait for the suite to pass in the push run of the release's commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/push-run-tested.sh "$GITHUB_SHA"
+      # setup-node stays on v6, as in the publish job.
       - uses: actions/setup-node@v6
         with:
           node-version: 24
@@ -64,19 +167,3 @@ jobs:
       - name: Publish the release
         if: github.event_name == 'release'
         run: npm publish --access public
-
-      - name: Number the merge build
-        if: github.event_name == 'push'
-        run: |
-          version=$(.github/scripts/merge-build-version.sh)
-          npm version "$version" --no-git-tag-version
-      - name: Publish the merge build
-        if: github.event_name == 'push'
-        run: |
-          version=$(node -p "require('./package.json').version")
-          [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+-next\.[0-9]+$ ]] || {
-            echo "Refusing to publish $version as a merge build" >&2
-            exit 1
-          }
-          .github/scripts/next-moves-forward.sh
-          npm publish --access public --tag next

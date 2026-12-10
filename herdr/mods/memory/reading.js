@@ -1,8 +1,9 @@
 // The Memory mod's arithmetic: from what macOS's tools print to a reading,
 // and from a reading to what main.js draws of it. It is apart from main.js,
 // and imports nothing, so that the tests can run it with node
-// (test/memory.sh). So it uses only what any JavaScript has: nothing of
-// Herdr's, and nothing of node's.
+// (test/memory.sh), and so that the web page's server and the page itself
+// work their figures out with this same code (web/host.mjs). So it uses only
+// what any JavaScript has: nothing of Herdr's, and nothing of node's.
 
 export const GB = 1024 ** 3;
 // What `sysctl kern.memorystatus_vm_pressure_level` prints. macOS has these
@@ -33,6 +34,19 @@ const byPid = (text) =>
 // agents are found here and their footprints matched to them by pid.
 export const claudePids = (ps = "") =>
   byPid(ps).filter(([, command]) => command === "claude").map(([pid]) => pid);
+
+// What perl runs, given the claude pids, to read each one's physical
+// footprint, the figure Activity Monitor's Memory column shows, which holds
+// what macOS has compressed or swapped out of it. main.js runs it, and so
+// does the web page's server (web/host.mjs). It asks the kernel with the
+// proc_info syscall (336) for the pid's resource usage
+// (PROC_INFO_CALL_PIDRUSAGE, 9) in its first form (RUSAGE_INFO_V0, 0): 96
+// bytes, a 16-byte uuid, then ten unsigned 64-bit counts, of which
+// ri_phys_footprint is the eighth. It prints `<pid> <bytes>` for each pid it
+// could read, and nothing for one that has ended or that it may not read,
+// such as another user's. One perl for all of them costs a few milliseconds
+// of CPU, where top or footprint would cost a third of a second or more.
+export const FOOTPRINT = String.raw`for (@ARGV) { my $b = "\0" x 96; print "$_ ", unpack("Q", substr($b, 72, 8)), "\n" if syscall(336, 9, $_ + 0, 0, 0, $b, 0) == 0 }`;
 
 // The reading that the four tools' output gives:
 //   sysctl       what sysctl prints for hw.memsize, vm.swapusage and

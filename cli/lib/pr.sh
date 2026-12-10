@@ -5,18 +5,20 @@
 #   ocnus pr check <space> <card>
 #   ocnus pr open <space> <card> <repo> --base <branch> --title <title> --body-file <file>
 #   ocnus pr view <URL> [--json]
+#   ocnus pr checks <URL> [--json]
 #   ocnus pr diff <URL>
 #   ocnus pr close <URL>
 #
 # Merging stays the human's: there is no `ocnus pr merge`. A usage error, a
 # repo the task has no worktree of, or a file that cannot be read is refused
-# before the forge is asked anything. check, view and diff only read, so a
+# before the forge is asked anything. check, view, checks and diff only read, so a
 # worktree's copy runs them, as it runs the other reads, and the guard
 # refuses open and close there, which change a pull request (guard.sh).
 
 PR_USAGE='usage: ocnus pr check <space> <card>
        ocnus pr open <space> <card> <repo> --base <branch> --title <title> --body-file <file>
        ocnus pr view <url> [--json]
+       ocnus pr checks <url> [--json]
        ocnus pr diff <url>
        ocnus pr close <url>'
 
@@ -27,6 +29,7 @@ cmd_pr() {
     check) pr_check "$@" ;;
     open) pr_open "$@" ;;
     view) pr_view "$@" ;;
+    checks) pr_checks "$@" ;;
     diff) pr_diff "$@" ;;
     close) pr_close "$@" ;;
     *) die "$PR_USAGE" ;;
@@ -181,6 +184,38 @@ pr_view() {
     + "conflict  \(if .conflict then "yes" else "no" end)\n"
     + "commits   \(.commits | length)\n"
     + (if (.body // "") == "" then "" else "\n\(.body)" end)' "$out"
+  rm -f "$out"
+}
+
+# ocnus pr checks <URL> [--json]: the checks on a pull request's newest
+# commit (forge_checks), for an agent woken for one that failed. --json
+# prints forge_checks's line. Plain, it prints the pull request's URL, the
+# commit at its head, a line for each check, its state, its name and its
+# link, then the log of each that failed, under its name.
+pr_checks() {
+  local usage='Usage: ocnus pr checks <url> [--json]' json=0 out
+  [ "$#" -ge 1 ] && [ "$#" -le 2 ] || die "$usage"
+  case ${2:-} in
+    '') ;;
+    --json) json=1 ;;
+    *) die "unknown option for pr checks: $2. $usage" ;;
+  esac
+  pr_url "$1" "$usage"
+  command -v jq >/dev/null 2>&1 || die "jq is not installed, so ${FORGE_NAME}'s answer cannot be read."
+  pr_cli
+  out=$(mktemp) || die "could not make a file for ${FORGE_NAME}'s answer."
+  if ! forge_checks "$1" > "$out"; then
+    rm -f "$out"
+    die "$FORGE_WHY"
+  fi
+  if [ "$json" = 1 ]; then
+    cat "$out"
+  else
+    jq -r '"\(.url)\nhead      \(if .head == "" then "-" else .head end)\n"
+      + (if (.checks | length) == 0 then "\nno checks on its newest commit\n"
+         else "\n" + (.checks | map("\(.state | . + (" " * (9 - length)))\(.name)\(if .link == "" then "" else "  \(.link)" end)\n") | add) end)
+      + ([.checks[] | select(.state == "failed" and .log != "") | "\n\(.name) failed:\n\(.log)\n"] | add // "")' "$out"
+  fi
   rm -f "$out"
 }
 

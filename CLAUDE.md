@@ -2,7 +2,7 @@
 
 Published to npm as `@johngaynor/ocnus`.
 A machine installed through npm gets what `ocnus update` installs, which its update channel decides: on `release`, the default, npm's `latest`, which only a release moves.
-Every push to `main` is published too, as a merge build under the npm tag `next`, which such a machine gets once its channel is `next`, set with `ocnus channel next`, or for one run with `ocnus update --next`.
+Every push to `main` whose test suite passes on GitHub is published too, as a merge build under the npm tag `next`, which such a machine gets once its channel is `next`, set with `ocnus channel next`, or for one run with `ocnus update --next`.
 A machine running from a clone gets whatever `git pull` brings.
 
 Run the tests with `npm test`, or one area with `npm test -- task-start` (the areas are the files in `test/` but `run.sh`, named without `.sh`).
@@ -20,7 +20,9 @@ A case that changes such a program for itself writes it again with `stand_in`, s
 Test runs going at the same time on one machine share its processors, through `test-runs` in ocnus's folder: together they run one case per processor, and a run alone runs one per processor.
 `OCNUS_TEST_JOBS` still sets how many cases a run runs at a time, however many others are going.
 To run one case at a time, set `OCNUS_TEST_JOBS=1`.
-`OCNUS_TEST_SHARD=<i>/<n>` has a run run only the i-th of n shards of the cases, those whose number in the whole run's order is i, i+n, i+2n and so on, as each job of the [pull request check](guide/pull-request-checks.md) does.
+`OCNUS_TEST_SHARD=<i>/<n>` has a run run only the i-th of n shards of the cases, as each job of the [pull request check](guide/pull-request-checks.md) does.
+The cases are split among the shards by how long each takes, from the times in `test/case-times`, so that the shards take about as long as each other, and a case with no time there, such as a new one, weighs the median.
+`scripts/refresh-case-times --run` brings `test/case-times` up to date from the newest Tests run on GitHub that passed, as that guide says, and the change is committed.
 `ocnus tests queue` has the runs go one at a time instead, which `ocnus tests share` undoes: a run that starts while another is going waits its turn, saying so, then has every processor, and a run with `OCNUS_TEST_JOBS` set waits too.
 The setting is `"tests"` in `settings.json`, which `test/run.sh` reads with `jq` as it starts.
 `ocnus tests fast <card> on` puts a card on the fast track, `"fast"` in the same file, which only the human does: with the runs set to queue, a run started in that card's task that names areas starts at once, saying so, while a run of the whole suite still waits its turn.
@@ -114,6 +116,7 @@ Which copy to run for what:
   - `linear moves <team>`
   - `linear search <space> <word>...` or `linear search --all <word>...`
   - `pr check <space> <card>`
+  - `pr checks <url>` alone or with `--json`
   - `pr diff <url>`
   - `pr view <url>` alone or with `--json`
   - `profile ls`

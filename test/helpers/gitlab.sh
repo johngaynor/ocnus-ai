@@ -33,7 +33,9 @@
 #     CONFLICT for one that conflicts and MERGEABLE for any other, null, the
 #     project's default branch and a RUNNING pipeline, so that a merge
 #     request is behind its target branch only where the case says
-#     NEED_REBASE (mr_merge_status). rootRef is what
+#     NEED_REBASE (mr_merge_status). When the query asks for the head
+#     pipeline's jobs(statuses: [FAILED]), the pipeline has the names of
+#     those of the answer's own jobs that failed (mr_jobs). rootRef is what
 #     $TMP/glab/<key>/default says, or main. A call counts once for each
 #     project it names. With $TMP/glab/<key>/N.missing, the project's part of
 #     its Nth call is null, with no error, as GitLab answers for a project it
@@ -93,6 +95,13 @@
 #     (glab_merge_train).
 #   - A look at one merge request's state and mergeError, as after its
 #     merge: project { mergeRequest(iid:) { state mergeError } }.
+#   - The checks of one merge request, as `ocnus pr checks` asks for them:
+#     project { mergeRequest(iid:) { webUrl diffHeadSha headPipeline { jobs
+#     } } }, with its diffHeadSha, the answer's own, else
+#     head-of-<key>-<iid>, and its head pipeline's jobs, the answer's own
+#     (mr_jobs), each with its id as gid://gitlab/Ci::Build/<id>, its name,
+#     its status and its webPath, /<path>/-/jobs/<id>; or null for one with
+#     no pipeline. It is logged as graphql checks <path>!<iid>.
 # A call to a host that refuses glab's token fails with "Invalid token", and
 # one to a host too old fails with GitLab's error for a field it does not
 # have, each once it is logged. Each call goes on a line of glab-calls.log,
@@ -121,6 +130,9 @@
 # request the answer does not have, 404 Not found, and for a host that
 # refuses glab's token, 401 Unauthorized, and is refused for a path that is
 # not URL-encoded. It is logged as it is, with the path as it was sent.
+# `glab api --hostname <host> projects/<path, URL-encoded>/jobs/<id>/trace`
+# answers the log of the job of that id, what $TMP/glab/<key>/job-<id>.log
+# says (glab_job_log), or fails 404 without it.
 # With ?include_rebase_in_progress=true after it, as gitlab_update looks at a
 # merge request after its rebase, it answers its rebase_in_progress, false,
 # its merge_error, what came of the last rebase, else null, its
@@ -330,6 +342,24 @@ if [ "$#" = 2 ] && [ "$1" = api ] && [[ $2 =~ $re ]]; then
   exit 0
 fi
 
+# glab api projects/<path, URL-encoded>/jobs/<id>/trace: the job's log.
+re='^projects/([^/]+)/jobs/([0123456789]+)/trace$'
+if [ "$#" = 2 ] && [ "$1" = api ] && [[ $2 =~ $re ]]; then
+  enc=${BASH_REMATCH[1]} id=${BASH_REMATCH[2]} slash=%2F
+  logged "$*"
+  path=${enc//$slash//}
+  [ "$(jq -rn --arg p "$path" '$p | @uri')" = "$enc" ] ||
+    { echo "glab stand-in: the project's path is not URL-encoded: $2" >&2; exit 2; }
+  f=$TMP/glab/$(key_of "$host" "$path")/job-$id.log
+  if [ ! -f "$f" ]; then
+    echo '{"message":"404 Not found"}'
+    echo 'glab: 404 Not found (HTTP 404)' >&2
+    exit 1
+  fi
+  cat "$f"
+  exit 0
+fi
+
 # glab api projects/<path, URL-encoded>/repository/branches/<branch,
 # URL-encoded>: the branch on the case's bare origin of the repo the
 # project's last part names, with the commit at its head, read from the
@@ -523,11 +553,12 @@ if [ "${#aliases[@]}" -gt 0 ]; then
   # The fields the query asks for of each merge request.
   asked='[]'
   for f in iid webUrl state conflicts mergeStatusEnum detailedMergeStatus diffHeadSha targetBranch squashOnMerge \
-    'headPipeline { status }'; do
+    'headPipeline { status'; do
     case $query in *"$f"*) asked=$(jq -c --arg f "${f%% *}" '. + [$f]' <<< "$asked") ;; esac
   done
-  roots=false
+  roots=false failed=false
   case $query in *'repository { rootRef }'*) roots=true ;; esac
+  case $query in *'jobs(statuses: [FAILED]'*) failed=true ;; esac
   # Each project named counts this call once; then any of them may fail it.
   keys=() calls=()
   for path in "${paths[@]}"; do
@@ -561,6 +592,7 @@ if [ "${#aliases[@]}" -gt 0 ]; then
     entries+=("$(answer_at "$key" "$n" |
       jq -c --arg a "${aliases[i]}" --arg b "${branches[i]}" --arg default "$(default_of "$key")" \
         --argjson asked "$asked" --argjson roots "$roots" --argjson merging "$merging" --arg key "$key" \
+        --argjson failed "$failed" \
         '[.[] | select((.sourceBranch // $b) == $b)] | sort_by(.createdAt // "") | reverse | .[:1]
         | map(([.webUrl // "" | capture("/merge_requests/(?<n>[0-9]+)$") | .n] | .[0]) as $iid
               | {iid: $iid, webUrl, state, conflicts: (.conflicts // false),
@@ -568,7 +600,9 @@ if [ "${#aliases[@]}" -gt 0 ]; then
                detailedMergeStatus: (.detailedMergeStatus // (if (.conflicts // false) then "CONFLICT" else "MERGEABLE" end)),
                diffHeadSha: (.diffHeadSha // (if $merging then "head-of-\($key)-\($iid)" else null end)),
                targetBranch: (.targetBranch // $default), squashOnMerge: (.squashOnMerge // false),
-               headPipeline: (if has("headPipeline") then .headPipeline else {status: "RUNNING"} end)}
+               headPipeline: (if has("headPipeline") then .headPipeline else {status: "RUNNING"} end
+                 | if . == null then null else {status}
+                     + (if $failed then {jobs: {nodes: [.jobs[]? | select(.status == "FAILED") | {name}]}} else {} end) end)}
               | with_entries(select(.key as $k | $asked | index($k))))
         | {alias: $a, data: ({mergeRequests: {nodes: .}}
             + (if $roots then {repository: {rootRef: $default}} else {} end))}')")
@@ -588,6 +622,20 @@ key=$(key_of "$host" "$path")
 unknown=false
 [ ! -f "$TMP/glab/$key/unknown" ] || unknown=true
 case $query in
+  *'mergeRequest(iid:'*'headPipeline { jobs'*)
+    iid=$(var_named 'mergeRequest\(iid')
+    logged "graphql checks $path!$iid"
+    host_refuses
+    latest "$key" | jq -c --arg u "$web://$host/$path/-/merge_requests/$iid" --arg id "head-of-$key-$iid" \
+      --arg path "$path" --argjson unknown "$unknown" \
+      'if $unknown then {data: {project: null}} else
+        {data: {project: {mergeRequest: (first(.[] | select(.webUrl == $u)) // null
+          | if . == null then null else
+              {webUrl, diffHeadSha: (.diffHeadSha // $id),
+               headPipeline: (if has("headPipeline") and .headPipeline == null then null
+                 else {jobs: {nodes: [.headPipeline.jobs[]? | {id: "gid://gitlab/Ci::Build/\(.id)", name, status,
+                   webPath: "/\($path)/-/jobs/\(.id)"}]}} end)} end)}}} end'
+    ;;
   *'mergeRequest(iid:'*'mergeError'*)
     iid=$(var_named 'mergeRequest\(iid')
     logged "graphql state $path!$iid"
@@ -759,6 +807,28 @@ mr_answer() {
     '[{webUrl: $url, state: $state, conflicts: $conflicts, mergeStatusEnum: $status,
        createdAt: ((now | floor) - $ago | todate),
        headPipeline: (if $pipeline == "none" then null else {status: $pipeline} end)}]'
+}
+
+# The answer $1, as mr_answer makes it, with the jobs given in its head
+# pipeline, each <id>:<name>:<status>, as 11:test:FAILED, and the commit $2
+# at its head, or the stand-in's own when it is - .
+#   mr_jobs <answer> <head commit|-> <job>...
+mr_jobs() {
+  local answer=$1 head=$2
+  shift 2
+  printf '%s' "$answer" | jq -c --arg o "$head" --argjson j "$(printf '%s\n' "$@" |
+    jq -Rcs 'split("\n") | map(select(length > 0) | split(":") | {id: (.[0] | tonumber), name: .[1], status: .[2]})')" \
+    'map((.headPipeline = ((.headPipeline // {status: "RUNNING"}) + {jobs: $j}))
+      + (if $o == "-" then {} else {diffHeadSha: $o} end))'
+}
+# What GitLab gives as the log of the job $2 of the project of the key $1,
+# its trace: the lines after them.
+#   glab_job_log <key> <job> <line>...
+glab_job_log() {
+  local key=$1 job=$2
+  shift 2
+  mkdir -p "$TMP/glab/$key"
+  printf '%s\n' "$@" > "$TMP/glab/$key/job-$job.log"
 }
 
 # The answer $1, as mr_answer makes it, with what GitLab says of merging it:
