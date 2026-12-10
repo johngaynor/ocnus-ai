@@ -18,8 +18,8 @@ DIGEST_NOW=1795953600
 # by recording a hand-off of ABC-100, which never merges.
 digest_spaces() {
   export TZ=UTC
-  "$E" space new demo >/dev/null || fail "could not make the space demo"
-  "$E" space new web >/dev/null || fail "could not make the space web"
+  space_made demo
+  space_made web
   printf '#!/usr/bin/env bash\n[ "$*" != +%%s ] || { echo %s; exit 0; }\nexec /bin/date "$@"\n' "$DIGEST_NOW" > "$TMP/bin/date"
   chmod +x "$TMP/bin/date"
   "$E" task handoff demo ABC-100 >/dev/null <<< 'step: define
@@ -257,7 +257,7 @@ case_digest_with_nothing_merged_says_so() {
   digest_holds '.cards == [] and .titles == null and .spaces == ["demo"] and .day == "2026-11-26"' 'the JSON with no merge is not empty'
   digest_run --all 2026-11-26
   [ "$out" = "Nothing shipped in any space on 2026-11-26." ] || fail "every space with no merge did not say so: $out"
-  "$E" space new empty >/dev/null || fail "could not make the space empty"
+  space_made empty
   digest_run empty 2026-11-28
   [ "$out" = "Nothing shipped in 'empty' on 2026-11-28." ] || fail "a space with no hand-offs did not say so: $out"
   [ "$(curl_count)" = 0 ] || fail "asked Linear with nothing merged: $(curl_calls)"

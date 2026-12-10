@@ -56,7 +56,7 @@ case_log_counts_the_cards_at_each_step() {
   out=$("$E" task log demo --json) || fail "task log --json exited non-zero with no store"
   [ "$(counts)" = "$NO_COUNTS" ] || fail "with no store, the counts are: $(counts)"
   j_is '.counts | length' 9; j_is '.cards | length' 0
-  "$E" space new other >/dev/null
+  space_made other
   printf '%s\n' "$DONE_BLOCK" | "$E" task handoff other ABC-1 >/dev/null
   out=$("$E" task log demo --json) || fail "task log --json exited non-zero"
   [ "$(counts)" = "$NO_COUNTS" ] || fail "with only another space's cards, the counts are: $(counts)"
@@ -107,7 +107,7 @@ case_log_counts_the_cards_at_each_step() {
 case_log_counts_every_card_on_a_step() {
   demo; make_store
   q 'delete from handoffs'
-  "$E" space new other >/dev/null
+  space_made other
   local i twelve=''
   for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
     put_for "ABC-$i" 2026-01-01T10:00:00Z start done build
@@ -897,7 +897,7 @@ case_log_gives_a_parked_card_its_question_word() {
 # watch from resuming it.
 case_log_words_a_parked_cards_pull_requests_that_wait_on_the_human() {
   pr_waits
-  "$E" install >/dev/null || fail "install exited non-zero"
+  claude_links_made
   stub claude
   q "update handoffs set options = '$MERGE' where card = 'ABC-122' and step = 'pr' and status = 'needs-human';"
   mkdir -p "$P/demo/tasks/abc-122-fix-it"
@@ -947,7 +947,7 @@ case_log_words_a_parked_cards_pull_requests_that_wait_on_the_human() {
 # need, and its row in Agents said nothing.
 case_log_gives_a_wait_for_the_pull_request_below_its_own_word() {
   pr_waits
-  "$E" install >/dev/null || fail "install exited non-zero"
+  claude_links_made
   stub claude
   q "delete from handoffs where card = 'ABC-122' and step = 'pr';
     insert into handoffs (at, space, card, step, status, summary)
@@ -1160,7 +1160,7 @@ case_log_says_which_cards_are_closing() {
 # a card's session afresh: its skills linked, an agent on PATH, and hc
 # saying what each terminal is doing.
 outdated_demo() {
-  "$E" install >/dev/null
+  claude_links_made
   planning
   stub claude
   stub_hc_status
@@ -1330,7 +1330,7 @@ case_log_marks_no_card_that_task_restart_would_refuse() {
 # which `task restart` refuses too: the close may yet end the fresh session
 # with its tab. Once the close has ended, the card is marked again.
 case_log_marks_no_card_whose_close_waits() {
-  "$E" install >/dev/null
+  claude_links_made
   planning
   stub claude
   stub_core

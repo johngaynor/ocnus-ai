@@ -262,7 +262,7 @@ case_other_commands_show_no_banner() {
   stub_sleep
   stub_core
   "$E" install >/dev/null || fail "install exited non-zero"
-  "$E" space new demo >/dev/null || fail "space new exited non-zero"
+  space_made demo
   for args in 'update --no-pull' 'space ls' nonsense; do
     case $args in
       update*) first=$(install_first) ;;

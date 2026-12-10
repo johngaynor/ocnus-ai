@@ -408,7 +408,7 @@ options: merged | stop here'; do
 # card again its blocks are recorded.
 case_handoff_refuses_only_the_merged_card() {
   demo
-  "$E" space new other >/dev/null
+  space_made other
   stub_linear
   printf '%s\n' "$MERGE_BLOCK" | "$E" task handoff demo ABC-1 >/dev/null 2>&1 || fail "could not record ABC-1's merge"
   printf '%s\n' "$MERGE_BLOCK" | "$E" task handoff other ABC-122 >/dev/null 2>&1 || fail "could not record other's merge"
@@ -512,7 +512,7 @@ archiving() {
 # on, and the move to Done answered: the card goes from In Review to Done.
 archive_demo() {
   demo
-  "$E" space team demo "${@:-ABC}" >/dev/null || fail "could not set the space's teams"
+  space_team_made demo "${@:-ABC}"
   archiving true
 }
 # The Linear answers for the merge: the move to Done, then those given.
