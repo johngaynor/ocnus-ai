@@ -160,13 +160,6 @@ case_task_ls_says_what_linear_said_was_wrong() {
   case $out in *"Query too complex"*) ;; *) fail "did not pass on what Linear said: $out" ;; esac
 }
 
-# A program reading --json must get JSON or nothing.
-case_task_ls_json_prints_nothing_when_it_fails() {
-  listed_demo; rm "$(env_file)"
-  out=$("$E" task ls demo --json 2>/dev/null) && fail "exited zero with no key saved"
-  [ -z "$out" ] || fail "printed on stdout: $out"
-}
-
 case_task_ls_unknown_space() {
   stub_linear; saved_key
   "$E" task ls nope >/dev/null 2>&1 && fail "listed a space that does not exist"

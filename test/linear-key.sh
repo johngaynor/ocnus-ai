@@ -392,14 +392,15 @@ case_env_file_that_cannot_be_read_says_so() {
 
 # With no key saved, each command that asks Linear says how to save one, and
 # asks Linear nothing, though Linear has an answer ready for linear read and
-# linear place. Those two and linear edit exit non-zero with nothing on
-# stdout and why on stderr, never printing a key: the skills fall back to the
-# Linear tools on those words, and the opened agent shows them in the list's
-# place, so that a slice never looks like a card with no parent.
+# linear place. Those two, linear edit and task ls --json exit non-zero with
+# nothing on stdout and why on stderr, never printing a key: a program
+# reading --json gets JSON or nothing, the skills fall back to the Linear
+# tools on those words, and the opened agent shows them in the list's place,
+# so that a slice never looks like a card with no parent.
 case_commands_without_a_key_say_how_to_save_one() {
   local cmd
   listed_demo; rm "$(env_file)"
-  for cmd in 'task ls' 'linear new' 'linear read' 'linear place' 'linear edit'; do
+  for cmd in 'task ls' 'task ls --json' 'linear new' 'linear read' 'linear place' 'linear edit'; do
     case $cmd in
       'linear read') fresh_answers "$(read_answer)" ;;
       'linear place') fresh_answers "$(place_answer)" ;;
@@ -407,6 +408,7 @@ case_commands_without_a_key_say_how_to_save_one() {
     esac
     case $cmd in
       'task ls') "$E" task ls demo </dev/null ;;
+      'task ls --json') "$E" task ls demo --json </dev/null ;;
       'linear new') printf '%s\n' "$NEW_BODY" | "$E" linear new demo "$NEW_TITLE" ;;
       'linear edit') printf '%s\n' "$EDIT_BODY" | "$E" linear edit ABC-122 --title "$EDIT_NEW_TITLE" ;;
       *) "$E" linear "${cmd#linear }" ABC-122 --json </dev/null ;;
