@@ -60,6 +60,18 @@ commit_on_origin() {
   git -C "$TMP/elsewhere" push -q origin "$2"
 }
 
+# Squash the branch $2 into main on the origin of the repo $1, as GitHub or
+# GitLab merges a pull request by squash: one commit of its own on main,
+# which holds none of the branch's. The branch's head goes to the ref $3 on
+# origin first, where the forge keeps the pull request's head.
+squash_on_origin() {
+  git -C "$1" push -q origin "$(on_origin "$1" "$2"):$3"
+  elsewhere "$1" main
+  git -C "$TMP/elsewhere" merge -q --squash "origin/$2" >/dev/null
+  git -C "$TMP/elsewhere" commit -q -m "Squash $2"
+  git -C "$TMP/elsewhere" push -q origin main
+}
+
 # How many merges the card $1 has.
 merged_rows() { store_q "select count(*) from handoffs where card = '$1' and step = 'pr' and status = 'done' and next = 'merged'"; }
 # Record the card $1's hand-off, a line of the block for each argument after.
@@ -489,16 +501,19 @@ gitlab_stacked_demo() {
 
 # ABC-102, stacked on ABC-101 on GitLab, with a commit of its own, past its
 # review step, its branch pushed and its merge request open into ABC-101's
-# branch; then ABC-101's merge request merged on GitLab, into main, and
-# ABC-102's still into ABC-101's branch, or into $1, as when GitLab has
-# moved it.
+# branch; then ABC-101's merge request merged on GitLab, into main, by $2, a
+# merge commit when left out or squash, and ABC-102's still into ABC-101's
+# branch, or into $1, as when GitLab has moved it.
+#   gitlab_below_merges_demo [<the branch ABC-102's goes into>] [merge|squash]
 gitlab_below_merges_demo() {
   gitlab_stacked_demo
   commit_in "$W2" two.txt
   git -C "$W2" push -q -u origin "$B2"
   reviewed ABC-102
   pr_waits ABC-102 "$MR2"
-  merge_on_origin "$API" "$B1"
+  if [ "${2:-merge}" = squash ]; then squash_on_origin "$API" "$B1" refs/merge-requests/7/head
+  else merge_on_origin "$API" "$B1"
+  fi
   gl_now "$(gl_mr "$B1" "$MR1" merged)" "$(gl_mr "$B2" "$MR2" opened "${1:-$B1}")"
 }
 
@@ -576,7 +591,9 @@ case_stack_on_gitlab_starts_the_slice_above_on_the_slice_below() {
 # merge, and in the same pass moves the one above into the default branch:
 # it rebases the slice's own commits onto the default branch, pushes its
 # branch with lease, and moves its merge request into the default branch
-# with mergeRequestUpdate. The next pass leaves it as it is.
+# with mergeRequestUpdate. The next pass leaves it as it is. Once its own
+# merge request merges by squash, its merge is recorded and its task
+# finished.
 case_stack_moves_the_merge_request_on_gitlab_once_the_one_below_merges() {
   gitlab_below_merges_demo
   local before
@@ -606,16 +623,25 @@ case_stack_moves_the_merge_request_on_gitlab_once_the_one_below_merges() {
   glab_reset_calls
   merges_pass
   [ -z "$(gl_retargets)" ] || fail "moved the merge request again: $(gl_retargets)"
+  squash_on_origin "$API" "$B2" refs/merge-requests/8/head
+  gl_now "$(gl_mr "$B2" "$MR2" merged)"
+  ANSWERS=()
+  merge_answers ABC-102
+  linear_next "${ANSWERS[@]}"
+  merges_pass
+  [ "$(merged_rows ABC-102)" = 1 ] || fail "did not record the squash of the slice above: $MERGES_OUT"
+  [ ! -e "$T/abc-102-second-slice" ] || fail "did not finish the task of the slice above: $MERGES_OUT"
 }
 
 # GitLab moves the merge requests into the branch of one that merged with
 # its source branch deleted itself, into the branch that one went into. Once
-# the merge below is recorded, the watch rebases the slice's branch onto the
-# default branch and pushes it with lease, as ever, but leaves its merge
-# request as it is, into the default branch, with no mergeRequestUpdate, and
-# records the branch on the default branch.
+# the merge below is recorded, here a squash, the watch rebases the slice's
+# branch onto the default branch, with none of the slice below's commits,
+# and pushes it with lease, as ever, but leaves its merge request as it is,
+# into the default branch, with no mergeRequestUpdate, and records the
+# branch on the default branch.
 case_stack_leaves_a_merge_request_gitlab_moved() {
-  gitlab_below_merges_demo main
+  gitlab_below_merges_demo main squash
   ANSWERS=()
   above_answer ABC-102
   merge_answers ABC-101
@@ -1352,7 +1378,10 @@ case_stack_moves_the_pull_request_once_the_one_below_merges() {
 
 # Three slices stacked one on another merge one at a time from the bottom:
 # each pull request goes into the default branch once the one below it has
-# merged, and not before.
+# merged, and not before. The first merges with a merge commit, and the
+# second and third by squash, so the third goes into the default branch with
+# its own commits alone, and each task is finished once its merge is
+# recorded.
 case_stack_merges_three_slices_from_the_bottom() {
   stacked_demo
   commit_in "$W2" two.txt
@@ -1381,8 +1410,9 @@ case_stack_merges_three_slices_from_the_bottom() {
   merges_pass
   [ "$(retargets)" = "pr edit $PR2 --base main" ] || fail "at the first merge, moved $(retargets), not the second alone: $MERGES_OUT"
   [ "$("$E" task stack demo ABC-103 --json | jq -r '.repos[0].base')" = "$B2" ] || fail "moved the third slice off the second"
-  # The second merges: the third goes into main.
-  merge_on_origin "$API" "$B2"
+  # The second merges by squash: the third goes into main, holding none of
+  # the second's commits a second time.
+  squash_on_origin "$API" "$B2" refs/pull/8/head
   gh_now "$(pr_of "$B2" "$PR2" MERGED)" "$(pr_of "$B3" "$PR3" OPEN "$B2")"
   rm -f "$TMP/gh-calls.log"
   ANSWERS=()
@@ -1394,8 +1424,8 @@ case_stack_merges_three_slices_from_the_bottom() {
   git -C "$W3" fetch -q origin
   [ "$(own_commits "$W3" origin/main)" = 'change three.txt' ] ||
     fail "the third slice holds other commits than its own on main: $(own_commits "$W3" origin/main)"
-  # The third merges.
-  merge_on_origin "$API" "$B3"
+  # The third merges by squash too.
+  squash_on_origin "$API" "$B3" refs/pull/9/head
   gh_now "$(pr_of "$B3" "$PR3" MERGED)"
   ANSWERS=()
   merge_answers ABC-103
@@ -1404,6 +1434,9 @@ case_stack_merges_three_slices_from_the_bottom() {
   [ "$(merged_rows ABC-103)" = 1 ] || fail "did not record the third merge: $MERGES_OUT"
   for card in ABC-101 ABC-102 ABC-103; do
     [ "$(merged_rows "$card")" = 1 ] || fail "$card's merge is recorded $(merged_rows "$card") times, not once"
+  done
+  for card in abc-101-first-slice abc-102-second-slice abc-103-third-slice; do
+    [ ! -e "$T/$card" ] || fail "did not finish $card's task: $MERGES_OUT"
   done
 }
 
@@ -2305,13 +2338,16 @@ case_stack_records_each_slice_one_merge_brings_in() {
 # below it in the stack too. By squash, as here, no slice's head reaches the
 # default branch, so the watch asks GitHub of each pull request above the
 # bottom one, and goes by its word that it merged in a stack on the default
-# branch: its next pass records each of the three and moves each to Done, and
-# leaves each task, as for any merge by squash.
+# branch: its next pass records each of the three and moves each to Done,
+# and finishes each task, since each slice's commits are in the head GitHub
+# keeps for its pull request, as for any merge by squash.
 case_stack_records_each_slice_a_merge_in_ocnus_brings_in() {
   three_in_a_github_stack
   local card out q head
   gh_method api SQUASH
   head=$(head_of "$W3")
+  git -C "$API" push -q origin "$(head_of "$W1"):refs/pull/7/head" "$(head_of "$W2"):refs/pull/8/head" \
+    "$head:refs/pull/9/head" || fail "could not give origin the pull requests' refs"
   q=$(store_q "select id from handoffs where space = 'demo' and card = 'ABC-103' order by id desc limit 1")
   rm -f "$TMP/gh-calls.log"
   out=$("$E" task answer demo ABC-103 "$q" merge 2>&1) || fail "answering the top slice's merge exited non-zero: $out"
@@ -2337,11 +2373,10 @@ case_stack_records_each_slice_a_merge_in_ocnus_brings_in() {
   grep -qx 'GET repos/acme/api/pulls/8' <<<"$(gh_rest)" && grep -qx 'GET repos/acme/api/pulls/9' <<<"$(gh_rest)" ||
     fail "did not ask GitHub whether the pull requests above the bottom one merged in a stack: $(gh_rest)"
   for card in abc-101-first-slice abc-102-second-slice abc-103-third-slice; do
-    [ -e "$T/$card" ] || fail "finished $card's task, though no commit of it is in main: $MERGES_OUT"
+    [ ! -e "$T/$card" ] || fail "did not finish $card's task, merged by squash: $MERGES_OUT"
   done
-  case $(store_q "select coalesce(flags, '') from handoffs where card = 'ABC-102' and next = 'merged'") in
-    *'task not finished'*) ;;
-    *) fail "the merge's flags do not say why the task was left: $(store_q "select flags from handoffs where card = 'ABC-102' and next = 'merged'")" ;;
+  case $(store_q "select coalesce(flags, '') from handoffs where next = 'merged'") in
+    *'task not finished'*) fail "the merges' flags say a task was left: $(store_q "select flags from handoffs where next = 'merged'")" ;;
   esac
 }
 

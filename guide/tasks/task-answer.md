@@ -24,7 +24,7 @@ ocnus task answer my-space ABC-77 38 merge
   When GitHub would not merge one of them as it stands, such as one in conflict, with a required check not passed, behind its base branch or a draft, none is merged: the command names that pull request and why, and exits non-zero.
   Nothing is forced past what protects a branch, and no auto-merge is turned on.
   It needs `gh`, signed in.
-  In a repo whose method is a squash or a rebase, the watch records the merge and leaves the task for you to finish, as when you merge that way on GitHub (see [Tasks: `task finish`](task-finish.md)).
+  In a repo whose method is a squash or a rebase, the watch records the merge and finishes the task too, as when you merge that way on GitHub, since `task finish` asks the forge for the head each pull request merged (see [Tasks: `task finish`](task-finish.md)).
   With the forge on GitLab, it merges each of the card's open merge requests on the GitLab of its repo, by the merge method the repo has there (a merge commit, semi-linear or fast-forward), squashing only one that GitLab squashes when it merges, and only at the commit GitLab was asked about (see [Setting up a machine: the forge](../setting-up/forge.md)).
   When GitLab would not merge one of them as it stands, such as one in conflict, with a pipeline that must pass or an approval missing, needing a rebase or a draft, none is merged, as on GitHub.
   GitLab from 16.5, as on gitlab.com, makes a merge in the background, so the command waits for GitLab to say each one merged, for up to a minute, before it merges the next.

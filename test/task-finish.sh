@@ -221,6 +221,134 @@ case_task_finish_refuses_unmerged_commits() {
   [ -d "$a" ] && [ -d "$w" ] || fail "removed a worktree"
 }
 
+# The repos named, under $HOME/Dev, on the forge $1, github or gitlab: their
+# origins there, the forge set to it and its stand-in, asked nothing yet.
+# Each repo's pull request is api's 7 or web's 8 (pull_num), at pull_url and
+# with its head kept at pull_ref on origin.
+#   on_forge <github|gitlab> <repo>...
+FORGE_ON=''
+on_forge() {
+  local r
+  FORGE_ON=$1
+  shift
+  if [ "$FORGE_ON" = github ]; then
+    for r in "$@"; do on_github "$HOME/Dev/$r"; done
+    stub_gh
+    gh_reset
+    "$E" forge github >/dev/null || fail "could not set the forge to GitHub"
+  else
+    gitlab_repos "$@"
+    glab_reset
+  fi
+}
+pull_num() { case $1 in api) echo 7 ;; *) echo 8 ;; esac; }
+pull_url() {
+  if [ "$FORGE_ON" = github ]; then echo "https://github.com/acme/$1/pull/$(pull_num "$1")"
+  else echo "https://gitlab.com/acme/sub/$1/-/merge_requests/$(pull_num "$1")"
+  fi
+}
+pull_ref() {
+  if [ "$FORGE_ON" = github ]; then echo "refs/pull/$(pull_num "$1")/head"
+  else echo "refs/merge-requests/$(pull_num "$1")/head"
+  fi
+}
+
+# Start ABC-1's task afresh on the repos named, from main, for another row
+# of a case: the task it has is thrown away by hand first, as
+# guide/tasks/task-finish.md says to throw away one that task finish
+# refuses, its branch is deleted on origin too, since task start refuses a
+# branch origin has, and Linear answers task start again.
+#   task_afresh <repo>...
+task_afresh() {
+  local r
+  for r in "$@"; do
+    [ ! -d "$T/abc-1-x/$r" ] || git -C "$HOME/Dev/$r" worktree remove --force "$T/abc-1-x/$r"
+    ! has_branch "$HOME/Dev/$r" feat/abc-1-x || git -C "$HOME/Dev/$r" branch -q -D feat/abc-1-x
+    git -C "$HOME/Dev/$r" push -q origin :refs/heads/feat/abc-1-x 2>/dev/null || true
+    git -C "$HOME/Dev/$r" update-ref -d refs/remotes/origin/feat/abc-1-x
+  done
+  rm -rf "$T/abc-1-x" "$TMP/linear"
+  linear_has_card ABC-1 X feat
+  "$E" task start demo ABC-1 >/dev/null || fail "task start exited non-zero"
+}
+
+# Push the branch of the repo $1's worktree in ABC-1's task to origin, and to
+# the ref where the forge keeps its pull request's head, then squash it into
+# main there, as the forge merges a pull request by squash: one commit of its
+# own on main, which holds none of the branch's. The forge then answers that
+# the pull request has merged.
+squash_on_origin() {
+  local wt=$T/abc-1-x/$1 branch clone=$TMP/merging
+  branch=$(branch_of "$wt")
+  git -C "$wt" push -q origin "+HEAD:refs/heads/$branch" "+HEAD:$(pull_ref "$1")"
+  rm -rf "$clone"
+  git clone -q "$(git -C "$wt" remote get-url origin)" "$clone"
+  git -C "$clone" merge -q --squash "origin/$branch" >/dev/null
+  git -C "$clone" -c user.name=t -c user.email=t@t commit -q -m "X (#$(pull_num "$1"))"
+  git -C "$clone" push -q origin main
+  rm -rf "$clone"
+  if [ "$FORGE_ON" = github ]; then gh_answers "$1" "$(pr_answer MERGED "$(pull_url "$1")" 600)"
+  else glab_answers "acme_sub_$1" "$(mr_answer merged "$(pull_url "$1")" 600)"
+  fi
+}
+
+# A pull request merged by squash, on GitHub or GitLab, leaves none of the
+# branch's commits in main. The forge says it has merged, and every commit
+# is in its head as it merged, so the task is finished as one merged with a
+# merge commit is.
+case_task_finish_removes_a_task_merged_by_squash() {
+  task_demo api
+  local forge wt=$T/abc-1-x/api out
+  for forge in github gitlab; do
+    on_forge "$forge" api
+    task_afresh api
+    commit_in "$wt" "$forge.txt"
+    squash_on_origin api
+    herdr_shows_the_task
+    out=$("$E" task finish demo ABC-1 2>&1) || fail "task finish exited non-zero on $forge: $out"
+    [ ! -e "$T/abc-1-x" ] || fail "the task folder is still there on $forge: $(ls -A "$T/abc-1-x" 2>&1)"
+    [ "$(worktrees_of "$API")" = 1 ] || fail "git still lists the worktree on $forge: $(git -C "$API" worktree list)"
+    has_branch "$API" feat/abc-1-x && fail "the branch is still there on $forge"
+    [ "$(last_call)" = 'do tab.close {"id":"tbtask"}' ] || fail "did not close the task's tab last on $forge: $(last_call)"
+    case $out in *"Finished task 'abc-1-x'"*) ;; *) fail "did not say it finished on $forge: $out" ;; esac
+  done
+}
+
+# Work the squash does not hold is kept: api has a fix pushed to its branch
+# after its pull request merged by squash, and web a commit never pushed. Both
+# are named, and the commits the squash holds are not, on GitHub and on
+# GitLab. With GitHub out of reach, the forge cannot be asked, so every
+# commit not in main is named, with why.
+case_task_finish_refuses_commits_after_a_squash() {
+  task_demo api web
+  local row a=$T/abc-1-x/api w=$T/abc-1-x/web out late local_
+  for row in github unreachable gitlab; do
+    on_forge "${row/unreachable/github}" api web
+    task_afresh api web
+    commit_in "$a" "$row-one.txt" "feat: squashed in api"; squash_on_origin api
+    commit_in "$w" "$row-two.txt" "feat: squashed in web"; squash_on_origin web
+    commit_in "$a" "$row-late.txt" "fix: pushed after the merge"
+    git -C "$a" push -q origin HEAD:refs/heads/feat/abc-1-x
+    commit_in "$w" "$row-local.txt" "feat: never pushed"
+    late=$(git -C "$a" rev-parse --short HEAD) local_=$(git -C "$w" rev-parse --short HEAD)
+    [ "$row" != unreachable ] || gh_fails_at api 1
+    out=$("$E" task finish demo ABC-1 2>&1) && fail "finished a task with work the squash does not hold, $row"
+    case $out in *api*"$late fix: pushed after the merge"*web*"$local_ feat: never pushed"*) ;;
+      *) fail "did not name each repo and the work after the squash, $row: $out" ;; esac
+    if [ "$row" = unreachable ]; then
+      case $out in *api*"feat: squashed in api"*web*"feat: squashed in web"*) ;;
+        *) fail "did not name the squashed commits with GitHub out of reach: $out" ;; esac
+      case $out in *"GitHub could not be asked"*"error connecting to api.github.com"*) ;;
+        *) fail "did not say why the squashed commits were named: $out" ;; esac
+    else
+      case $out in *"feat: squashed in"*) fail "named a commit the squash holds on $row: $out" ;; esac
+      case $out in *"$(pull_url api)"*"$(pull_url web)"*) ;; *) fail "did not name the merged pull requests on $row: $out" ;; esac
+    fi
+    has_branch "$API" feat/abc-1-x && has_branch "$HOME/Dev/web" feat/abc-1-x || fail "deleted a branch, $row"
+    [ -d "$a" ] && [ -d "$w" ] || fail "removed a worktree, $row"
+  done
+}
+
 case_task_finish_refuses_ignored_files() {
   stub_just; task_demo api
   give_ignores api 'made-by-setup:\n\t@echo node_modules/\n'
