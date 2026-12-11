@@ -24,6 +24,12 @@
 //     that holds its first open blocker, this machine's first. A faint card
 //     with no open blocker goes in Incoming. Every other card goes in No
 //     machine.
+//   - With the Scope control on This machine, the option `scope` set to
+//     `mine`, only this machine's lane shows, and Incoming: the cards of
+//     the other machines' lanes and of No machine do not show, so that a
+//     blocker among them of a card that shows is a stub, as below. With
+//     no name for this machine, every lane shows, as with `all`, the
+//     default.
 //   - The lanes come top to bottom: this machine's, always, even with no
 //     card, then the other machines' by name, then No machine, when it has
 //     a card, then Incoming, when it has a card. With no name for this
@@ -132,8 +138,9 @@ function cardOrder(a, b) {
 }
 
 // The graph of `listing`, as `task ls <space> --json` prints it, with `me`,
-// this machine's name, or null, and `backlog`, whether the Backlog control
-// is on, off by default:
+// this machine's name, or null, `backlog`, whether the Backlog control is
+// on, off by default, and `scope`, the Scope control's choice, `mine` for
+// this machine's lane and Incoming alone, or `all`, the default:
 //   { lanes: [{ machine, title, word, count, y, h }], nodes: [{ id, title,
 //     step, started, flight, faint, stub, machine, lane, layer, row, col,
 //     x, w, y, h }], edges: [{ from, to, drop, track, segs: [{ x1, y1, x2,
@@ -151,7 +158,7 @@ function cardOrder(a, b) {
 // each [p, d] as above, and its head's tip is at (x, y), pointing "down" or
 // "left". gutter is how wide the gutter is, in px: 0 with no edge in it, so
 // that the cards take the graph's width. The listing is left as it is.
-export function graphOf(listing, { me = null, backlog = false } = {}) {
+export function graphOf(listing, { me = null, backlog = false, scope = "all" } = {}) {
   const cards = new Map();
   for (const s of Array.isArray(listing?.statuses) ? listing.statuses : []) {
     for (const k of Array.isArray(s?.cards) ? s.cards : []) {
@@ -169,7 +176,7 @@ export function graphOf(listing, { me = null, backlog = false } = {}) {
   const faint = new Set(backlog === true
     ? [...cards.values()].filter((c) => !flying.has(c.id) && INCOMING_TYPES.has(c.type)).map((c) => c.id)
     : []);
-  const shown = [...cards.values()].filter((c) => flying.has(c.id) || faint.has(c.id)
+  let shown = [...cards.values()].filter((c) => flying.has(c.id) || faint.has(c.id)
     || (c.type === "unstarted" && blockers(c).some((b) => flying.has(b))));
 
   // Each card's lane, by its machine's name, or null for No machine, or IN
@@ -183,6 +190,12 @@ export function graphOf(listing, { me = null, backlog = false } = {}) {
       if (m === null && faint.has(c.id) && blockers(c).length === 0) m = IN;
     }
     laneOf.set(c.id, m);
+  }
+  // With the Scope control on This machine, the cards of every other lane
+  // but Incoming are not shown.
+  if (scope === "mine" && typeof me === "string" && me !== "") {
+    shown = shown.filter((c) => laneOf.get(c.id) === me || laneOf.get(c.id) === IN);
+    for (const id of [...laneOf.keys()]) if (laneOf.get(id) !== me && laneOf.get(id) !== IN) laneOf.delete(id);
   }
   const machines = [...new Set([...laneOf.values()].filter((m) => typeof m === "string" && m !== me))].sort();
   const names = [...(typeof me === "string" && me !== "" ? [me] : []), ...machines];

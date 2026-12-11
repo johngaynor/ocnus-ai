@@ -6,14 +6,17 @@
 // One open floor: each lifter holds the machine lifters.js gives it, whatever
 // its space or card, and the lobby has eight seats. A new lifter arrives by car
 // and walks in through the front door to its spot. It lifts while its agent is
-// working, and stands at its machine otherwise. Nothing on it can be clicked.
+// working, and stands at its machine otherwise, with agent-gym's "needs a spot"
+// bubble above it while it waits on you, and the check once it is done. A
+// lifter on a card has the card's ID on a tag under it, and the billboard
+// counts the lifters working and waiting. Nothing on it can be clicked.
 //
 // Positions are art pixels (480 x 320), each S x S screen pixels.
 
 import { div, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { C, t, ASSETS } from "./kit.js";
-import { seat, shirtOf, lookOf, liftFrame, nextChange, newState, artNames } from "./lifters.js";
+import { seat, shirtOf, lookOf, liftFrame, nextChange, newState, artNames, counts, BUBBLES } from "./lifters.js";
 import { META, SPR } from "./gym3d-data.js";
 
 export const W3 = META.frame.W;
@@ -73,8 +76,44 @@ const sprite = (S, name, x, y) => {
   return image(`${ASSETS}/sprites3d/${name}.svg`).absolute().left(l * S).top(t * S).w(w * S).h(h * S).flex_none();
 };
 
+/** A bubble above a lifter, 7 x 8 art pixels as agent-gym draws it, its corner at art (x, y). The gym's
+ *  data has no offsets for the bubbles, so they are drawn apart from sprite(). */
+const bubble = (S, name, x, y) =>
+  image(`${ASSETS}/sprites3d/${name}.svg`).absolute().left(x * S).top(y * S).w(7 * S).h(8 * S).flex_none();
+
+// The colour of the square on a lifter's tag, by its state, as agent-gym colours them.
+const DOT = { working: "#6aa9ff", waiting: "#ffb02e", done: "#3ecf8e", standing: "#aab0c6" };
+
+/** A lifter's card ID on a name tag centred on art x, as agent-gym's tag(), with no click or menu:
+ *  the gym is look only. Null for a lifter on no card. */
+function tag(S, l, x, y) {
+  if (!l.card) return null;
+  const w = 44;
+  return h_flex()
+    .id(`g3-tag-${l.address}`)
+    .absolute()
+    .left((x - w / 2) * S)
+    .top(y * S)
+    .w(w * S)
+    .justify_center()
+    .child(
+      h_flex()
+        .max_w(w * S)
+        .h(5 * S)
+        .px(1 * S)
+        .gap(1 * S)
+        .items_center()
+        .bg(C.tagBg)
+        .border(Math.max(1, Math.round(S / 3)))
+        .border_color(C.mid)
+        .child(div().flex_none().w(1.6 * S).h(1.6 * S).bg(DOT[l.state] ?? DOT.standing))
+        .child(t(l.card, 3.1 * S, C.text).min_w(0).truncate()),
+    );
+}
+
 /** The floor filling fw x fh screen pixels: the frame at scale S, centred on the gym, cropped to fit.
- *  lifters: what liftersOf gives. o: { now, g3, sample }; sample lifters are always already in place. */
+ *  lifters: what liftersOf gives. o: { now, g3, sample, error }; sample lifters are always already in
+ *  place, and error is what ocnus said when the last read of its questions failed, or null. */
 export function floor3d(S, lifters, o, fw, fh) {
   const now = o.now;
   const st = o.g3;
@@ -86,6 +125,7 @@ export function floor3d(S, lifters, o, fw, fh) {
   const outside = seat(st, lifters, META.stations.length, META.seats.length);
 
   const items = []; // [depth, element]
+  const over = []; // bubbles and tags, above everything
   const drawn = []; // what nextChange reads: each lifter with a spot, working and arriving or not
   let car = null;
   let doorOpen = false;
@@ -115,6 +155,7 @@ export function floor3d(S, lifters, o, fw, fh) {
           const [ax, ay] = R(P(w.x, w.y));
           const name = `walk-${w.face}-${lookN}${sk}-${Math.floor(now / 230) % 2}`;
           items.push([w.x + w.y, sprite(S, name, ax, ay)]);
+          over.push(tag(S, l, ax, ay + 4));
           if (Math.abs(w.x - META.door.x) < 2.6 && Math.abs(w.y - META.door.y) < 1.5) doorOpen = true;
         }
       }
@@ -130,6 +171,11 @@ export function floor3d(S, lifters, o, fw, fh) {
     const name = s.lobby ? `seat-${lookN}${sk}-${pose}` : `st-${spot.t}${spot.face}-${lookN}${sk}-${pose}`;
     const [ax, ay] = spot.a;
     items.push([spot.x + spot.y + (s.lobby ? 0.5 : 0), sprite(S, name, ax, ay)]);
+    // The marks of the spot, in the gym's data: where the bubble and the tag go.
+    const marks = s.lobby ? META.seat : META.kinds[`${spot.t}${spot.face}`];
+    if (!marks) continue;
+    if (BUBBLES[l.state]) over.push(bubble(S, BUBBLES[l.state], ax + marks.bubble[0], ay + marks.bubble[1]));
+    over.push(tag(S, l, ax + marks.tag[0], ay + marks.tag[1] + 4));
   }
 
   // Empty stations.
@@ -160,10 +206,40 @@ export function floor3d(S, lifters, o, fw, fh) {
     .h(fh)
     .overflow_hidden()
     .bg("#070a14")
-    .child(frame(S, left, top, items, outside));
+    .child(frame(S, left, top, items, over, outside, counts(lifters)))
+    .when(!!o.error, (e) => e.child(foot(o.error)));
 }
 
-function frame(S, left, top, items, outside) {
+/** The line at the foot of the floor when the last read of ocnus's questions failed: what ocnus said. */
+function foot(error) {
+  return h_flex()
+    .id("gym-error")
+    .absolute()
+    .left(0)
+    .bottom(0)
+    .w_full()
+    .px(12)
+    .py(6)
+    .bg("#0c0c0dcc")
+    .child(t(error, 13, DOT.waiting).min_w(0).truncate());
+}
+
+/** The billboard's two numbers, under the name baked into its art, inside META.billboard's box. */
+function billboard(S, n) {
+  const bb = META.billboard;
+  return h_flex()
+    .id("gym-billboard")
+    .absolute()
+    .left(bb.x * S)
+    .top((bb.y + bb.h / 2) * S)
+    .w(bb.w * S)
+    .h((bb.h / 2) * S)
+    .justify_center()
+    .items_center()
+    .child(t(`${n.working} working · ${n.waiting} waiting on you`, 4.4 * S, C.text, true));
+}
+
+function frame(S, left, top, items, over, outside, n) {
   const [ox, oy] = R(P(META.street.x + 1, META.door.y + 3));
   return div()
     .id("floor3d")
@@ -174,6 +250,8 @@ function frame(S, left, top, items, outside) {
     .h(H3 * S)
     .children([sprite(S, "base", 0, 0)].filter(Boolean))
     .children(items.map((x) => x[1]).filter(Boolean))
+    .child(billboard(S, n))
+    .children(over.filter(Boolean))
     .when(outside.length > 0, (e) =>
       e.child(
         h_flex()
