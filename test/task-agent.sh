@@ -16,13 +16,13 @@ case_task_new_starts_with_the_write_up_settings() {
   local mcp="--mcp-config=$REPO/agents/linear-mcp.json"
   rm -f "$HOME/.config/ocnus/settings.json"
   "$E" task new demo ABC-122 >/dev/null || fail "task new exited non-zero with no settings file"
-  [ "$(tab_argv)" = "[\"env\",\"-u\",\"ANTHROPIC_API_KEY\",\"-u\",\"ANTHROPIC_AUTH_TOKEN\",\"claude\",\"--agent=ocnus-write-up\",\"--strict-mcp-config\",\"$mcp\",\"--model=opus\",\"--effort=xhigh\",$(usage_settings_json demo ABC-122 write-up subscription)]" ] ||
+  [ "$(tab_argv)" = "[\"env\",\"-u\",\"ANTHROPIC_API_KEY\",\"-u\",\"ANTHROPIC_AUTH_TOKEN\",\"OCNUS_CALLER=agent:ABC-122\",\"claude\",\"--agent=ocnus-write-up\",\"--strict-mcp-config\",\"$mcp\",\"--model=opus\",\"--effort=xhigh\",$(usage_settings_json demo ABC-122 write-up subscription)]" ] ||
     fail "with no settings file the write-up did not start on opus at xhigh: $(tab_argv)"
   "$E" profile set write-up model sonnet >/dev/null && "$E" profile set write-up effort high >/dev/null &&
     "$E" profile set build model haiku >/dev/null && "$E" profile set build effort low >/dev/null ||
     fail "could not set the profiles"
   "$E" task new demo ABC-123 >/dev/null || fail "task new exited non-zero"
-  [ "$(tab_argv)" = "[\"env\",\"-u\",\"ANTHROPIC_API_KEY\",\"-u\",\"ANTHROPIC_AUTH_TOKEN\",\"claude\",\"--agent=ocnus-write-up\",\"--strict-mcp-config\",\"$mcp\",\"--model=sonnet\",\"--effort=high\",$(usage_settings_json demo ABC-123 write-up subscription)]" ] ||
+  [ "$(tab_argv)" = "[\"env\",\"-u\",\"ANTHROPIC_API_KEY\",\"-u\",\"ANTHROPIC_AUTH_TOKEN\",\"OCNUS_CALLER=agent:ABC-123\",\"claude\",\"--agent=ocnus-write-up\",\"--strict-mcp-config\",\"$mcp\",\"--model=sonnet\",\"--effort=high\",$(usage_settings_json demo ABC-123 write-up subscription)]" ] ||
     fail "the write-up did not start on sonnet at high: $(tab_argv)"
 }
 

@@ -106,3 +106,53 @@ Could not list the cards in 'other': $want" ] || fail "the list does not name th
   [ "$(printf '%s' "$out" | jq '[.spaces[].statuses[].cards[]] | length')" = 6 ] || fail "did not list the cards again after the reset: $out"
   [ "$(curl_count)" -gt 0 ] || fail "did not ask Linear again after the reset"
 }
+
+# Each request ocnus sends Linear is noted in the request log, under its
+# caller, OCNUS_CALLER, as an agent, a chat and ocnus's watch name
+# themselves, or other when it is not set, and its command, the first two
+# words of the command line. `linear usage` adds up the last hour of it, by
+# caller and by command, with the requests Linear's headers said were left
+# and when they reset, and leaves out a request from 61 minutes ago. While
+# Linear's rate limit holds ocnus, it says until when. Before this change
+# nothing noted who sent a request, so nothing showed what used the key's
+# requests up.
+case_linear_usage_counts_each_request_by_caller_and_command() {
+  export TZ=$LIMIT_ZONE
+  listed_demo
+  local log=$HOME/.config/ocnus/linear/requests row want out reset clock said
+  reset=$(( $(date +%s) + 1200 ))
+  said=$(limit_said "$reset")
+  clock=${said##* }
+  clock=${clock%.}
+  for row in agent:ABC-1 chat:brainstorm watch ''; do
+    want=${row:-other}
+    rm -rf "$TMP/linear" "$TMP/curl-calls.log" "${log%/*}"
+    mkdir -p "$TMP/linear" "${log%/*}"
+    linear_answers "$(read_answer)"
+    linear_headers_at 1 'X-RateLimit-Requests-Remaining: 2417' "X-RateLimit-Requests-Reset: ${reset}000"
+    printf '%s\tolder\tlinear read\t200\t9\t\n' $(( $(date +%s) - 3660 )) > "$log"
+    if [ -n "$row" ]; then export OCNUS_CALLER=$row; else unset OCNUS_CALLER; fi
+    out=$("$E" linear read ABC-122 2>&1) || fail "$want: linear read exited non-zero: $out"
+    [ "$(curl_count)" = 1 ] || fail "$want: asked Linear $(curl_count) times: $(curl_calls)"
+    out=$("$E" linear usage --json 2>&1) || fail "$want: linear usage --json exited non-zero: $out"
+    jq -e --arg c "$want" --argjson reset "$reset" '.total == 1
+      and .callers == [{caller: $c, requests: 1}] and .commands == [{command: "linear read", requests: 1}]
+      and .remaining == 2417 and .resets == $reset and .limited_until == null' <<< "$out" >/dev/null ||
+      fail "$want: linear usage --json does not count the one request under its caller and command: $out"
+    out=$("$E" linear usage 2>&1) || fail "$want: linear usage exited non-zero: $out"
+    [ "$out" = "1 Linear request in the last hour, with the saved key.
+
+By caller:
+       1  $want
+
+By command:
+       1  linear read
+
+Linear said 2417 were left at the last request, until $clock." ] || fail "$want: linear usage does not say the count: $out"
+  done
+  linear_limited "$reset"
+  out=$("$E" linear usage --json 2>&1) || fail "linear usage --json exited non-zero while limited: $out"
+  [ "$(jq -r '.limited_until' <<< "$out")" = "$reset" ] || fail "linear usage --json does not say until when the limit holds: $out"
+  out=$("$E" linear usage 2>&1) || fail "linear usage exited non-zero while limited: $out"
+  case $out in *$'\n\n'"$said") ;; *) fail "linear usage does not end with the limit, '$said': $out" ;; esac
+}

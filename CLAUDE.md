@@ -115,6 +115,7 @@ Which copy to run for what:
   - `linear archive` alone or with `--json`
   - `linear moves <team>`
   - `linear search <space> <word>...` or `linear search --all <word>...`
+  - `linear usage` alone or with `--json`
   - `pr check <space> <card>`
   - `pr checks <url>` alone or with `--json`
   - `pr diff <url>`

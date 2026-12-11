@@ -70,7 +70,7 @@ case_task_new_starts_a_researched_card_at_research() {
       fail "$card's session is not recorded as a write-up session: $(sessions_of "$card")"
   done
   call=$(grep '^do tab\.new .*"name":"ABC-2"' "$TMP/herdr-calls.log" | tail -1 | sed 's/^do tab\.new //')
-  [ "$(jq -c '.argv | map(select(startswith("--session-id=") | not))' <<< "$call" 2>&1)" = "[\"env\",\"-u\",\"ANTHROPIC_API_KEY\",\"-u\",\"ANTHROPIC_AUTH_TOKEN\",\"claude\",\"--agent=ocnus-write-up\",\"--strict-mcp-config\",\"$mcp\",\"--model=fable\",\"--effort=medium\",$(usage_settings_json demo ABC-2 write-up subscription)]" ] ||
+  [ "$(jq -c '.argv | map(select(startswith("--session-id=") | not))' <<< "$call" 2>&1)" = "[\"env\",\"-u\",\"ANTHROPIC_API_KEY\",\"-u\",\"ANTHROPIC_AUTH_TOKEN\",\"OCNUS_CALLER=agent:ABC-2\",\"claude\",\"--agent=ocnus-write-up\",\"--strict-mcp-config\",\"$mcp\",\"--model=fable\",\"--effort=medium\",$(usage_settings_json demo ABC-2 write-up subscription)]" ] ||
     fail "the agent did not start on the write-up profile's fable at medium: $call"
   [ "$(new_summary ABC-1)" = 'Took the research step first, since the card is typed research.' ] ||
     fail "ABC-1's new row does not say its type took the research step: $(new_summary ABC-1)"
