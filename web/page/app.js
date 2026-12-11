@@ -62,11 +62,19 @@
 // of /api/machines changes the machines read, each is read again at once.
 //
 // A card that another machine holds in Linear, or has released there, as
-// /api/cards says, is that machine's: a card's view of one says only which
-// machine holds it (view.js's awayOf), and reads nothing of it from this
-// machine's server, as an open card no machine holds that only other
-// machines list does, saying which list it, and one held by a machine the
-// page does not read has no row, and its questions are left out. Where ocnus
+// /api/cards says, is that machine's. A tap on its row, which names that
+// machine, opens its view as that machine has it, at the address
+// #card/<machine>/<space>/<card>: its text, its log and its events and its
+// brief, Refresh among them, are read from that machine, with ?machine=, which
+// the page's server relays to that machine's own server, as soon as the page
+// reads that machine, and its terminal is never read, since it shows on that
+// machine's own page alone, as the view says. Opened without its machine, as
+// at an address from before, a card's view of one says only which machine
+// holds it (view.js's awayOf), and reads nothing of it, as an open card no
+// machine holds that only other machines list does, saying which list it,
+// and so does the view at an address naming a machine the page does not
+// read, saying so. One held by a machine the page does not read has no row,
+// and its questions are left out. Where ocnus
 // refused an answer, a start, a resume or a close because another machine
 // has taken the card since the page last read it, what it said stays on the
 // page in the card's place.
@@ -102,7 +110,8 @@
 // from the log every LOG_MS, as the questions are, so that a card's move to
 // another step shows within 10 seconds, and the open cards with the titles.
 // A tap on a card opens its view in place of the questions and the cards,
-// at the card's address in the page, #card/<space>/<card>, so that the
+// at the card's address in the page, #card/<space>/<card>, or for another
+// machine's card #card/<machine>/<space>/<card>, so that the
 // browser's back goes back to the list, and its forward, or the address
 // opened, shows the card again. The view reads /api/card, the card's text
 // from Linear, its log and its events, and /api/brief, its brief, as the
@@ -275,13 +284,17 @@ let reading = { read: [], off: [] };
 // way.
 const others = new Map();
 
-// The card whose view is open, {space, card}, or null, and what was read for
-// it, its text, log and events and its brief, each {state, data, error}, as
-// view.js's cardParts takes them, and the view's HTML as it was last put in
-// the page, with its parts, as cardParts gave them.
+// The card whose view is open, {space, card}, with machine for one opened
+// with another machine, {machine, space, card}, or null, and what was read
+// for it, its text, log and events and its brief, each {state, data, error},
+// as view.js's cardParts takes them, and the view's HTML as it was last put
+// in the page, with its parts, as cardParts gave them.
 let open = null;
 let detail = null;
 let brief = null;
+// The other machine the view of `at` is read from: the machine it was opened
+// with, unless that is the page's own, or null.
+const fromOf = (at) => (at && typeof at.machine === "string" && at.machine !== "" && at.machine !== machine ? at.machine : null);
 let viewShown = null;
 let partsShown = null;
 // What /api/screen gave for the open card, as view.js's screenOf takes it,
@@ -291,14 +304,18 @@ let screen = null;
 let screenTimer = null;
 let screenBusy = false;
 let screenAgain = false; // read it again once the read under way ends
-// Whether the open card is another machine's, as the cards were last drawn:
-// one another machine holds, or has released (awayOf, or merged's held),
-// or an open card no machine holds that only other machines list. Its view
-// says so, and nothing of it is read from this machine's server, as its
-// text, its brief and its terminal are this machine's alone (readView).
+// Whether the open card's view says only whose it is, as the cards were last
+// drawn: opened without its machine, one another machine holds, or has
+// released (awayOf, or merged's held), or an open card no machine holds that
+// only other machines list; or opened with a machine the page does not read
+// (fromOf). Its view says so, and nothing of it is read, as its text, its
+// brief and its terminal on this machine's server are this machine's alone
+// (readView).
 let openAway = false;
 // Whether the open card's view waits to be read: from when it opens until
-// the page knows it is this machine's (holderKnown), as on a page that
+// the page knows it is this machine's (holderKnown), or, for one opened
+// with another machine (fromOf), until the page reads that machine, as on a
+// page that
 // loads at a card's address, which knows no holder yet, and again while it
 // is another machine's, so that it is read once it comes to be this
 // machine's while it is open (drawCards). Nothing of a view that waits is
@@ -336,8 +353,9 @@ const messageKey = (at) => `${at.space}/${at.card.toUpperCase()}`;
 const wide = window.matchMedia?.(WIDE) ?? null;
 wide?.addEventListener?.("change", () => drawCards());
 const isWide = () => Boolean(wide?.matches);
-// Whether `at` {space, card} is the card whose view is open.
-const isOpen = (at) => Boolean(open && at && open.space === at.space && open.card === at.card);
+// Whether `at` {space, card}, or {machine, space, card}, is the card whose
+// view is open, from the same machine.
+const isOpen = (at) => Boolean(open && at && open.space === at.space && open.card === at.card && fromOf(open) === fromOf(at));
 
 // What the server answers at path, as JSON, or an Error with what it said,
 // the status it answered with as its status, and its "reach" as its reach,
@@ -765,12 +783,21 @@ function drawCards() {
     cardsShown = html;
   }
   const beside = isWide();
+  const from = fromOf(open);
+  const fromRead = from !== null && others.has(from);
   if (open) {
     const id = open.card.toUpperCase();
+    const key = `${open.space}/${id}`;
     const row = spaces.find((p) => p.space === open.space)?.rows.find((r) => r.id.toUpperCase() === id) ?? null;
     const notHere = new Map([...far, ...all.held]);
-    const parts = cardParts(open, row, detail, brief, Date.now(), notHere);
-    openAway = notHere.has(`${open.space}/${id}`);
+    if (from !== null) {
+      // Opened with another machine: read from there once the page reads it,
+      // and said to be that machine's alone once the page knows it does not.
+      openAway = !fromRead && machineTried && machinesTried;
+      if (openAway && !notHere.has(key)) notHere.set(key, { machine: from, unread: true });
+    } else openAway = notHere.has(key);
+    const at = from !== null && !openAway ? { machine: from, space: open.space, card: open.card } : { space: open.space, card: open.card };
+    const parts = cardParts(at, row, detail, brief, Date.now(), notHere);
     if (openAway) viewWaits = true;
     const view = partsView(parts);
     if (view !== viewShown) {
@@ -804,7 +831,7 @@ function drawCards() {
   if (!open) {
     openAway = false;
     viewWaits = false;
-  } else if (viewWaits && !openAway && holderKnown()) {
+  } else if (viewWaits && !openAway && (from !== null ? fromRead : holderKnown())) {
     viewWaits = false;
     readView();
   }
@@ -883,7 +910,7 @@ function drawTell() {
 // its message, which is no longer kept once it was sent.
 async function tell() {
   const box = byId("tell-text");
-  if (!open || !box || told?.state === "sending") return;
+  if (!open || fromOf(open) || !box || told?.state === "sending") return;
   const at = open;
   const text = String(box.value ?? "").trim();
   if (!text) return;
@@ -971,16 +998,20 @@ async function act(kind, space, card) {
 }
 
 const query = (at) => `space=${encodeURIComponent(at.space)}&card=${encodeURIComponent(at.card)}`;
+// The query of a read of the view of `at`, naming the other machine it is
+// read from (fromOf), which the page's server relays it to.
+const viewQuery = (at) => `${query(at)}${fromOf(at) ? `&machine=${encodeURIComponent(fromOf(at))}` : ""}`;
 
 // What the open card's view shows from /api/card: its text, its log and its
-// events. What comes for a card no longer open is dropped.
+// events, from the machine it was opened with (fromOf). What comes for a
+// card no longer open is dropped.
 async function readCard() {
   const at = open;
   detail = { state: "reading", data: detail?.data ?? null, error: null };
   drawCards();
   let next;
   try {
-    next = { state: "read", data: await read(`/api/card?${query(at)}`), error: null };
+    next = { state: "read", data: await read(`/api/card?${viewQuery(at)}`, {}, fromOf(at)), error: null };
   } catch (e) {
     next = { state: "failed", data: null, error: e?.message ?? String(e) };
   }
@@ -990,7 +1021,8 @@ async function readCard() {
 }
 
 // The open card's brief, from /api/brief, with refresh=1 for a new one, one
-// at a time. A brief that could not be given keeps the last one under what
+// at a time, from the machine it was opened with (fromOf), which makes a new
+// one there. A brief that could not be given keeps the last one under what
 // was said.
 async function readBrief(refresh) {
   const at = open;
@@ -999,7 +1031,7 @@ async function readBrief(refresh) {
   drawCards();
   let next;
   try {
-    next = { state: "read", data: await read(`/api/brief?${query(at)}${refresh ? "&refresh=1" : ""}`), error: null };
+    next = { state: "read", data: await read(`/api/brief?${viewQuery(at)}${refresh ? "&refresh=1" : ""}`, {}, fromOf(at)), error: null };
   } catch (e) {
     next = { state: "failed", data: brief?.data ?? null, error: e?.message ?? String(e) };
   }
@@ -1012,11 +1044,13 @@ async function readBrief(refresh) {
 // SCREEN_MS from when the last read started, or at once when it took longer,
 // or when it was asked for while it ran, for as long as a card's view is
 // open, but never while its view waits or is another machine's (viewWaits,
-// openAway). What comes for a card no longer open is dropped, and the open
+// openAway), nor for a card opened with another machine (fromOf), whose
+// terminal shows on that machine's own page alone. What comes for a card no
+// longer open is dropped, and the open
 // one is read at once. A read that failed keeps the screen read last, and
 // the 403 of a request the server refused takes its why, with no screen.
 async function readScreen() {
-  if (!open || openAway || viewWaits) return;
+  if (!open || openAway || viewWaits || fromOf(open)) return;
   if (screenBusy) {
     screenAgain = true;
     return;
@@ -1040,15 +1074,17 @@ async function readScreen() {
     screen = next;
     drawScreen();
   }
-  if (!open || openAway || viewWaits) return;
+  if (!open || openAway || viewWaits || fromOf(open)) return;
   clearTimeout(screenTimer);
   screenTimer = setTimeout(readScreen, again ? 0 : Math.max(0, SCREEN_MS - (Date.now() - start)));
 }
 
 // The open card's view, read: its text, its brief and its agent's terminal,
-// again and again while it is open, unless it is another machine's
-// (openAway), whose view reads nothing from this machine's server. drawCards
-// reads it once the page knows the card is this machine's (viewWaits).
+// again and again while it is open, unless it says only whose it is
+// (openAway), whose view reads nothing. One opened with another machine
+// (fromOf) reads its text and its brief from there, and no terminal
+// (readScreen). drawCards reads it once the page knows the card is this
+// machine's, or reads the machine it was opened with (viewWaits).
 function readView() {
   if (!open || openAway) return;
   readCard();
@@ -1056,10 +1092,12 @@ function readView() {
   readScreen();
 }
 
-// Show the card's view, `at` {space, card}, or the questions and the cards
-// for null. A card opened anew starts at the top, in the window and, where
-// it scrolls on its own beside the list, in its side, and its view is read
-// once the page knows the card is this machine's (viewWaits).
+// Show the card's view, `at` {space, card}, or {machine, space, card} for a
+// card another machine has, or the questions and the cards for null. A card
+// opened anew starts at the top, in the window and, where it scrolls on its
+// own beside the list, in its side, and its view is read once the page knows
+// the card is this machine's, or reads the machine it was opened with
+// (viewWaits).
 function show(at) {
   const same = isOpen(at);
   if (!same) {
@@ -1169,8 +1207,9 @@ listEl.addEventListener("input", (e) => {
   if (e.target instanceof HTMLTextAreaElement && article) drafts.set(keyOfArticle(article), e.target.value);
 });
 
-// A tap on a card opens its view, at its address, and one on Start, Resume
-// or Close beside its row does that to the card. A tap on the card whose
+// A tap on a card opens its view, at its address, with the machine its row
+// names when that is another machine, and one on Start, Resume or Close
+// beside its row does that to the card. A tap on the card whose
 // view is open beside the list does nothing, so that back is not asked to
 // go back to it again. In the view, Cards goes back, and Refresh reads the
 // card again and asks for a new brief, while no brief is being read or
@@ -1182,7 +1221,9 @@ byId("card-list").addEventListener("click", (e) => {
     act(button.dataset.act, button.dataset.space, button.dataset.card);
     return;
   }
+  const on = button.dataset.machine;
   const at = { space: button.dataset.space, card: button.dataset.card };
+  if (typeof on === "string" && on !== "" && on !== machine) at.machine = on;
   if (isOpen(at)) return;
   history.pushState(cardState(), "", hashOf(at));
   show(at);
