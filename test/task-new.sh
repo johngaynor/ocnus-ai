@@ -94,10 +94,13 @@ case_task_new_stops_at_a_card_another_machine_holds() {
 # build phase, from its start on, is refused, naming task resume. A card
 # that was sliced, whose own latest row stays its approval while its slices
 # are built, is refused naming its open slices, never task start for
-# itself, which would build it whole beside them. With no key, Linear cannot
-# say whether a card was sliced, and the refusal says so. Each row is a
-# card, its latest row here, or - for none, the sub-issues Linear gives it,
-# with their statuses, or - for no key, and what the refusal names.
+# itself, which would build it whole beside them, and one none of whose
+# slices is open, each done or canceled, as after its slices merged in a
+# team with no map, is refused saying it has nothing left to start. With no
+# key, Linear cannot say whether a card was sliced, and the refusal says so.
+# Each row is a card, its latest row here, or - for none, the sub-issues
+# Linear gives it, with their statuses, or - for no key, and what the
+# refusal names.
 case_task_new_refuses_a_card_already_approved() {
   card_demo
   # The store is made before the key is, so that its making writes nothing in
@@ -111,7 +114,7 @@ case_task_new_refuses_a_card_already_approved() {
   for row in 'ABC-1 breakdown done start {} start' 'ABC-2 quick done start {} start' \
       'ABC-3 start needs-human - {} start' 'ABC-4 start done refresh {} resume' 'ABC-5 - - - {} start' \
       'ABC-6 breakdown done start {"ABC-11":"Todo","ABC-12":"Backlog","ABC-13":"Done","ABC-14":"Canceled"} slices' \
-      'ABC-7 breakdown done start - unsaid'; do
+      'ABC-7 breakdown done start - unsaid' 'ABC-8 breakdown done start {"ABC-21":"Done","ABC-22":"Canceled"} closed'; do
     read -r card step status next subs kind <<< "$row"
     [ "$next" != - ] || next=''
     [ "$step" = - ] || records_row "$card" demo "$step" "$status" "$next"
@@ -119,6 +122,7 @@ case_task_new_refuses_a_card_already_approved() {
       start) want="Its build phase has not started: start it with: ocnus task start demo $card." ;;
       resume) want="Go on in its task's tab, or bring its session back with: ocnus task resume demo $card." ;;
       slices) want="It was sliced, so it is built in its slices, each in a task of its own, not as itself: ABC-11 and ABC-12. Go on with a slice in its tab, or start one that has not started with: ocnus task start demo <slice>." ;;
+      closed) want="It was sliced, and none of its slices is open, as each is done or canceled in Linear: ABC-21 and ABC-22. So it has nothing left to start." ;;
       unsaid) want="Linear could not be asked for $card's sub-issues: no Linear key is saved, so ocnus cannot read Linear. So it is not known whether it was sliced. Unless it was, start it with: ocnus task start demo $card, and if it was, start each of its slices that has not started in its place, with: ocnus task start demo <slice>." ;;
     esac
     if [ "$subs" = - ]; then
@@ -130,7 +134,7 @@ case_task_new_refuses_a_card_already_approved() {
     case $out in *"no agent was started. $want Nothing was changed.") ;; *) fail "the refusal of $card does not end: $want: $out" ;; esac
     [ "$(tab_calls)" = 0 ] && [ "$(hc_runs)" = 0 ] || fail "opened a tab or started an agent for $card: $(cat "$TMP/herdr-calls.log")"
   done
-  [ "$(store_q "select count(*) from handoffs where card like 'ABC-%'")" = 6 ] ||
+  [ "$(store_q "select count(*) from handoffs where card like 'ABC-%'")" = 7 ] ||
     fail "recorded a row: $(store_q "select card || ' ' || step from handoffs")"
   [ -z "$(attachments_sent)" ] || fail "wrote in Linear: $(attachments_sent)"
 }

@@ -465,23 +465,32 @@ research_ran() {
 # been approved and its build phase has not started, as $3 says it is known,
 # after "approved" and before ", so", or nothing for its latest row here: it
 # never returns. It names how to go on, by what one question to Linear says
-# of the card's open sub-issues (holder_open_subs, in linear-holder.sh). A
-# card with none goes on with task start for itself. A card with some was
-# sliced, and is built in its slices, each started in a task of its own, as
-# the approval and the chain start them, never as itself: task start for it
-# would make a second task for the whole card beside its slices. So the
-# refusal names its open slices, and task start for a slice. A slice has no
-# sub-issues of its own, so it is named task start for itself. When Linear
-# cannot be asked, as with no key saved, the refusal says so, and names
-# task start for the card unless it was sliced, and for each slice if it was.
+# of the card's sub-issues (holder_open_subs, in linear-holder.sh). A card
+# with none goes on with task start for itself. A card with any, open or
+# not, as the chain counts them, was sliced, and is built in its slices,
+# each started in a task of its own, as the approval and the chain start
+# them, never as itself: task start for it would make a second task for the
+# whole card beside its slices. So the refusal names its open slices, and
+# task start for a slice, or, when none is open, says that each is done or
+# canceled, so that the card has nothing left to start: its own latest row
+# stays its approval once its slices have merged, in a team with no map,
+# which never records the merge of the whole card (merge_whole, in
+# handoff.sh). A slice has no sub-issues of its own, so it is named task
+# start for itself. When Linear cannot be asked, as with no key saved, the
+# refusal says so, and names task start for the card unless it was sliced,
+# and for each slice if it was.
 #   refuse_approved <space> <card ID, in upper case> <how it is known, or nothing>
 refuse_approved() {
   local name=$1 card=$2 said='' sub='' subs=()
   said="$card's write-up has been approved$3, so it is not written up again, and no agent was started."
   holder_open_subs "$card" ||
     die "$said $HOLDER_WHY. So it is not known whether it was sliced. Unless it was, start it with: ocnus task start $name $card, and if it was, start each of its slices that has not started in its place, with: ocnus task start $name <slice>. Nothing was changed."
-  [ "$HOLDER_SUBS" != '[]' ] ||
+  [ "$HOLDER_ALL_SUBS" != '[]' ] ||
     die "$said Its build phase has not started: start it with: ocnus task start $name $card. Nothing was changed."
+  if [ "$HOLDER_SUBS" = '[]' ]; then
+    while IFS= read -r sub; do subs+=("$sub"); done < <(jq -r '.[]' <<< "$HOLDER_ALL_SUBS")
+    die "$said It was sliced, and none of its slices is open, as each is done or canceled in Linear: $(and_list ${subs[@]+"${subs[@]}"}). So it has nothing left to start. Nothing was changed."
+  fi
   while IFS= read -r sub; do subs+=("$sub"); done < <(jq -r '.[]' <<< "$HOLDER_SUBS")
   die "$said It was sliced, so it is built in its slices, each in a task of its own, not as itself: $(and_list ${subs[@]+"${subs[@]}"}). Go on with a slice in its tab, or start one that has not started with: ocnus task start $name <slice>. Nothing was changed."
 }
