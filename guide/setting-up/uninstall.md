@@ -18,6 +18,8 @@ ocnus uninstall --purge --transcripts  # the same, then Claude Code's transcript
   On a clone, the `~/.local/bin/ocnus` link goes too, while it points at the clone.
 - The dev profiles a clone writes into `~/.claude/agents`, `ocnus-reviewer.md` and `ocnus-verifier.md`: each file whose `# Written by ocnus from` mark names a source in this ocnus.
 - The launchd agent, `~/Library/LaunchAgents/com.johngaynor.ocnus.merges.plist`, which it boots out of launchd before it removes the file.
+- The launchd agent that starts the web page at login, `~/Library/LaunchAgents/com.johngaynor.ocnus.web.plist`, when `ocnus web login on` wrote it, which it boots out the same way, as `ocnus web login off` does (see [Tasks: the web page at login](../tasks/the-web-page-at-login.md)).
+  A page that serves is left as it is, until `ocnus web stop`.
 - ocnus's watch on the merges and the host recorder, the terminals `ocnus-merges` and `ocnus-host` in herdr-core, which it stops while herdr-core runs.
 
 With `HERDR_APP_HOME` or `CLAUDE_CONFIG_DIR` set, in your shell or in ocnus's env file, it removes them from the folders those name, as `install` linked them there, and the default places are left as they are.

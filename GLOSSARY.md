@@ -335,10 +335,8 @@ It is no phase profile, since no phase starts with it, and `ocnus profile set` d
 
 The worker in a tab: a harness that ocnus starts there with a first
 message, and, when the harness is `claude`, a phase profile. The agent runs
-one phase of a card. Not the program it runs in, which is the harness. A
-launchd agent, macOS's name for a program launchd runs for the user, is not
-one either: the one `ocnus install` writes only wakes ocnus's watch
-on the merges, and the docs always call it a launchd agent.
+one phase of a card. Not the program it runs in, which is the harness.
+A launchd agent, macOS's name for a program launchd runs for the user, is not one either: the one `ocnus install` writes only wakes ocnus's watch on the merges, the one `ocnus web login on` writes only starts the web page at login, and the docs always call each a launchd agent.
 Nor is the Brainstorm chat, which has no card and no first message.
 
 ## Brainstorm chat

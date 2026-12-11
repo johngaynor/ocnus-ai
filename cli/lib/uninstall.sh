@@ -8,6 +8,9 @@
 # into this ocnus (unlink_all, in links.sh); the dev profiles it wrote
 # (remove_review_profiles, in settings.sh); and Herdr's panels, which go
 # once Herdr reads its layout again (refresh_herdr leave, in links.sh).
+# It also boots out the launchd agent that `ocnus web login on` writes to
+# start the web page at login (web_login_unload, in web-login.sh), and
+# leaves a page that serves as it is.
 # $ENT_HOME, with the spaces, their tasks, the settings, the keys and what
 # ocnus recorded, is left as it is.
 #
@@ -269,6 +272,10 @@ uninstall_summary() {
     say "  launchd  $MERGES_PLIST, the launchd agent that wakes ocnus's watch on the merges, booted out first"
     any=1
   fi
+  if web_login_is_on; then
+    say "  launchd  $WEB_LOGIN_PLIST, the launchd agent that starts the web page at login, booted out first"
+    any=1
+  fi
   [ "$any" = 1 ] || say "  nothing: no link, dev profile or launchd agent of this ocnus is left"
   [ "$UNINSTALL_CORE" != up ] ||
     say "  stops    $MERGES_TERMINAL and $HOST_TERMINAL in herdr-core, ocnus's watch on the merges and the host recorder, while they run"
@@ -440,6 +447,8 @@ Commit them or move them out first, then run this again. To remove them anyway, 
   # launchd first, so that it cannot wake the watch again once it stops.
   say "Booting out the launchd agent that wakes ocnus's watch on the merges"
   merges_unload
+  say "Booting out the launchd agent that starts the web page at login"
+  web_login_unload || true
   if [ "$UNINSTALL_CORE" = up ]; then
     say "Stopping ocnus's watch on the merges and the host recorder"
     # Each is told to stop whether or not it is live, in case it has just

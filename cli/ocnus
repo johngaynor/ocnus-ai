@@ -56,8 +56,10 @@ Usage:
   ocnus web start [--port <port>]      serve the page as ocnus web does, in the background with no
                                        terminal held, until ocnus web stop or a restart, and return
                                        once it serves, printing its address
+  ocnus web login on|off               have the page start by itself at each login, as ocnus web
+                                       start starts it, with a launchd agent, or stop that
   ocnus web status [--json]            say whether ocnus web is serving the page, at what address
-                                       and port (--json for programs)
+                                       and port, and whether it starts at login (--json for programs)
   ocnus web machines [--json]          list the other machines whose ocnus page is on the tailnet,
                                        found now or before, and whether each one's page serves
                                        (--json for programs)

@@ -20,6 +20,10 @@
 # The launchd agent's plist, and the service launchctl knows it as.
 merges_plist_file() { printf '%s' "$HOME/Library/LaunchAgents/com.johngaynor.ocnus.merges.plist"; }
 merges_service() { printf 'gui/%s/com.johngaynor.ocnus.merges' "$(id -u)"; }
+# The same for the launchd agent that starts the web page at login, which
+# `ocnus web login on` writes.
+web_login_plist_file() { printf '%s' "$HOME/Library/LaunchAgents/com.johngaynor.ocnus.web.plist"; }
+web_login_service() { printf 'gui/%s/com.johngaynor.ocnus.web' "$(id -u)"; }
 
 # Every link in the folders given, to any depth, that points into the repo,
 # a line each.
@@ -112,23 +116,34 @@ case_uninstall_follows_herdr_app_home_and_claude_config_dir() {
 
 # --- what runs and what shows -----------------------------------------------
 
-# The launchd agent is booted out, then its plist removed; the watch on the
-# merges and the recorder are stopped in herdr-core; and the Herdr app,
-# showing test, a layout ocnus linked, is switched to its own main layout
-# and left there.
+# Each launchd agent, the one that wakes the watch on the merges and the one
+# that starts the web page at login, is booted out, then its plist removed;
+# the watch on the merges and the recorder are stopped in herdr-core; and
+# the Herdr app, showing test, a layout ocnus linked, is switched to its own
+# main layout and left there.
 case_uninstall_stops_what_runs_and_shows() {
   local out
   stub_core
   "$E" install >/dev/null || fail "install exited non-zero"
   [ -f "$(merges_plist_file)" ] || fail "install wrote no launchd agent"
   [ -f "$TMP/launchctl-print" ] || fail "install loaded no launchd agent"
+  # The page's agent, as web login on leaves it: written and loaded.
+  printf '<plist/>\n' > "$(web_login_plist_file)"
+  : > "$TMP/launchctl-print.com.johngaynor.ocnus.web"
   rm -f "$TMP/launchctl-calls.log" "$TMP/hc-calls.log" "$TMP/herdr-calls.log"
 
   out=$("$E" uninstall --yes 2>&1) || fail "uninstall exited non-zero: $out"
-  [ "$(launchctl_calls | tail -n 1)" = "bootout $(merges_service)" ] ||
-    fail "the launchd agent was not booted out: $(launchctl_calls)"
+  [ "$(launchctl_calls)" = "bootout $(merges_service)
+bootout $(web_login_service)" ] ||
+    fail "the launchd agents were not booted out, and only that: $(launchctl_calls)"
   [ ! -f "$TMP/launchctl-print" ] || fail "the launchd agent is still loaded"
   [ ! -e "$(merges_plist_file)" ] || fail "the launchd agent's plist is left"
+  [ ! -f "$TMP/launchctl-print.com.johngaynor.ocnus.web" ] || fail "the page's launchd agent is still loaded"
+  [ ! -e "$(web_login_plist_file)" ] || fail "the page's launchd agent's plist is left, so the page starts at the next login"
+  case $out in *"  launchd  $(web_login_plist_file), the launchd agent that starts the web page at login, booted out first"*) ;;
+    *) fail "did not say first that it removes the page's launchd agent: $out" ;; esac
+  case $out in *"booted out $(web_login_service)"*"removed  $(web_login_plist_file)"*) ;;
+    *) fail "did not say it booted out the page's agent and removed its plist: $out" ;; esac
   grep -qx 'kill ocnus-merges' <<<"$(hc_calls)" || fail "the watch on the merges was not stopped: $(hc_calls)"
   grep -qx 'kill ocnus-host' <<<"$(hc_calls)" || fail "the recorder was not stopped: $(hc_calls)"
   ! grep -q '^run ' <<<"$(hc_calls)" || fail "started a terminal: $(hc_calls)"

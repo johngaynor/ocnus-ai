@@ -93,6 +93,7 @@ The words these docs use, such as step, phase and harness, are in [GLOSSARY.md](
 - [Tasks: the subagent hooks](guide/tasks/subagents.md)
 - [Tasks: the turn hooks](guide/tasks/turn-ends.md)
 - [Tasks: the web page](guide/tasks/the-web-page.md)
+- [Tasks: the web page at login](guide/tasks/the-web-page-at-login.md)
 - [Tasks: working on ocnus itself](guide/tasks/working-on-ocnus.md)
 - [The `card-list` mod](herdr/guide/mods/card-list.md)
 - [The `needs-you` mod](herdr/guide/mods/needs-you.md)

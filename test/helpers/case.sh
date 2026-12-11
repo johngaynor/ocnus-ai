@@ -270,35 +270,51 @@ own_copy() {
 
 # A stand-in for macOS's launchctl, which every case has, so that no case
 # loads anything into this machine's launchd. It logs each call's arguments
-# on a line of launchctl-calls.log, and answers, as launchctl does:
-#   print <service>        with $TMP/launchctl-print, while the agent is
-#                          loaded, or fails with 113 when it is not, as for a
-#                          service launchd does not know. A case writes the
-#                          file to have it loaded already.
+# on a line of launchctl-calls.log, and answers, as launchctl does, for each
+# agent apart, by its label: the one that wakes ocnus's watch on the merges
+# is loaded while $TMP/launchctl-print exists, as cases have long written
+# it, and any other while $TMP/launchctl-print.<label> does.
+#   print <service>        with that file, while the agent is loaded, or
+#                          fails with 113 when it is not, as for a service
+#                          launchd does not know. A case writes the file to
+#                          have it loaded already.
 #   bootstrap <domain> <plist>
-#                          by writing $TMP/launchctl-print, or fails with 5,
-#                          as launchctl does, while the agent is loaded
-#                          already or while $TMP/launchctl-fails exists
+#                          by writing the file for the plist's Label, or
+#                          fails with 5, as launchctl does, while that agent
+#                          is loaded already or while $TMP/launchctl-fails
+#                          exists. It runs nothing: a case runs the agent's
+#                          command as launchd would, with launchd_run.
 #   bootout <service>      by removing it, or fails with 3 while it is not
 #                          loaded
 # and fails for anything else.
 stub_launchctl() {
   { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'EOF'; } | stand_in "$TMP/bin/launchctl"
 printf '%s\n' "$*" >> "$T/launchctl-calls.log"
+# The file that says the agent of the label is loaded.
+loaded() {
+  if [ "$1" = com.johngaynor.ocnus.merges ]; then printf '%s\n' "$T/launchctl-print"
+  else printf '%s\n' "$T/launchctl-print.$1"
+  fi
+}
 case ${1:-} in
   print)
-    if [ -f "$T/launchctl-print" ]; then cat "$T/launchctl-print"; exit 0; fi
+    f=$(loaded "${2##*/}")
+    if [ -f "$f" ]; then cat "$f"; exit 0; fi
     printf 'Bad request.\nCould not find service "%s" in domain for user gui: %s\n' "${2##*/}" "$(id -u)" >&2
     exit 113 ;;
   bootstrap)
-    if [ -e "$T/launchctl-fails" ] || [ -f "$T/launchctl-print" ]; then
+    label=$(sed -n '/<key>Label<\/key>/{n;s/^[[:space:]]*<string>\(.*\)<\/string>$/\1/p;q;}' "$3" 2>/dev/null) || label=''
+    [ -n "$label" ] || label=$(basename "$3" .plist)
+    f=$(loaded "$label")
+    if [ -e "$T/launchctl-fails" ] || [ -f "$f" ]; then
       echo 'Bootstrap failed: 5: Input/output error' >&2
       exit 5
     fi
-    printf '%s = {\n\tpath = %s\n\tstate = not running\n}\n' "$2" "$3" > "$T/launchctl-print"
+    printf '%s = {\n\tpath = %s\n\tstate = not running\n}\n' "$2/$label" "$3" > "$f"
     exit 0 ;;
   bootout)
-    if [ -f "$T/launchctl-print" ]; then rm -f "$T/launchctl-print"; exit 0; fi
+    f=$(loaded "${2##*/}")
+    if [ -f "$f" ]; then rm -f "$f"; exit 0; fi
     echo 'Boot-out failed: 3: No such process' >&2
     exit 3 ;;
 esac
