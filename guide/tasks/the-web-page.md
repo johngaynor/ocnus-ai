@@ -233,6 +233,7 @@ The board keeps up as the list does, so a card whose step changes moves to its n
 In a window 1440 pixels wide with no card open, the board takes the full width under the questions, with its six columns side by side.
 A tap on a card opens its view on the right, as beside the list (see [A card's view](#a-cards-view)), and the board then sits on the left and scrolls sideways.
 On a phone, the board scrolls sideways within itself, and the page does not, so its cards read without zooming.
+The board stays where you scrolled it as its cards keep up.
 
 ## A card's view
 

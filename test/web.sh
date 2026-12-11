@@ -6164,7 +6164,10 @@ case_web_page_filters_the_board_by_space() {
 # board. A tap on Board puts the board in the cards' place, with Board
 # pressed and the questions still showing above it, reading neither the log
 # nor the cards; and a tap on List puts the list back, reading neither. On
-# the board, the log's next read moves ABC-5 from Build to Review, Start on
+# the board, the log's next read moves ABC-5 from Build to Review, and the
+# board it puts in, as a browser makes a new one, starts where the one it
+# replaces was scrolled sideways, so that the board stays where it was
+# scrolled as the cards keep up. Start on
 # WEB-7 posts it to /api/start, a tap on shop's pill shows shop's cards
 # alone, and a second tap shows every space's again, and a tap on a card
 # reads its view and pushes its address, as from the list.
@@ -6176,15 +6179,22 @@ case_web_page_switches_the_cards_between_the_list_and_the_board() {
     const column = (id) => html().split("<section class=\"board-column\">").slice(1).filter((c) => c.includes(`data-card="${id}"`))
       .map((c) => c.match(/board-heading">([^<]*) </)[1]).join("+") || "none";
     const cardReads = () => reads.filter((p) => p === "/api/log" || p === "/api/cards").length;
+    let put = els["card-list"].innerHTML;
+    let boardEl = null;
+    Object.defineProperty(els["card-list"], "innerHTML", { get: () => put,
+      set: (v) => { put = v; boardEl = v.includes("<div class=\"board\">") ? { scrollLeft: 0 } : null; } });
+    els["card-list"].querySelector = (sel) => (sel === ".board" ? boardEl : null);
     console.log(queries.length, board(), html().includes("class=\"card-row"), html().includes("data-view=\"list\" aria-pressed=\"true\""));
     reads.length = 0;
     await click("card-list", { view: "board" });
     console.log(board(), html().includes("class=\"card-row"), html().includes("data-view=\"board\" aria-pressed=\"true\""), cardReads(),
       els.list.hidden, els.cards.hidden, els.card.hidden, column("ABC-5"));
     shown = { spaces: [{ ...log.spaces[0], cards: log.spaces[0].cards.map((c) => (c.card === "ABC-5" ? { ...c, stand: "review", for: "1s" } : c)) }] };
+    const before = boardEl;
+    before.scrollLeft = 300;
     await timers.filter(([f]) => f.name === "readLog").at(-1)[0]();
     await settle();
-    console.log(board(), column("ABC-5"));
+    console.log(board(), column("ABC-5"), boardEl !== before, boardEl.scrollLeft);
     await click("card-list", { act: "start", space: "site", card: "WEB-7" });
     console.log(posts.join(" | "));
     await click("card-list", { pill: "shop" });
@@ -6202,7 +6212,8 @@ case_web_page_switches_the_cards_between_the_list_and_the_board() {
   [ "$(sed -n 1p <<< "$out")" = '0 false true true' ] || fail "a narrow window does not open on the list, with List pressed: $out"
   [ "$(sed -n 2p <<< "$out")" = 'true false true 0 false false true Build' ] ||
     fail "a tap on Board does not show the board under the questions, with Board pressed, without a read: $out"
-  [ "$(sed -n 3p <<< "$out")" = 'true Review' ] || fail "a card's move to another step does not move it to its column at the next read of the log: $out"
+  [ "$(sed -n 3p <<< "$out")" = 'true Review true 300' ] ||
+    fail "a card's move to another step does not move it to its column at the next read of the log, or the board put in does not stay where the last one was scrolled sideways: $out"
   [ "$(sed -n 4p <<< "$out")" = '/api/start {"space":"site","card":"WEB-7"}' ] || fail "Start on the board does not post the card to /api/start: $out"
   [ "$(sed -n 5p <<< "$out")" = 'none Review true' ] || fail "a tap on shop's pill does not show shop's cards alone, with the pill pressed: $out"
   [ "$(sed -n 6p <<< "$out")" = 'Not started true' ] || fail "a second tap on shop's pill does not show every space's cards again: $out"

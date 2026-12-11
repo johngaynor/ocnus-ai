@@ -770,7 +770,10 @@ const byId = (id) => document.getElementById(id);
 // window, and beside them in a wide one, where the view's place says to pick
 // a card while none is open beside the list, and is hidden while none is
 // open beside the board, which then takes the window's full width
-// (style.css). Each is put in the page only when it has changed, so
+// (style.css). The board scrolls sideways within itself where its columns
+// do not fit, and a board put in anew starts at its left, so it takes where
+// the board it replaces was scrolled, and stays where it was scrolled as the
+// cards keep up. Each is put in the page only when it has changed, so
 // that a tap is not lost to a redraw: of the view, only the parts that
 // changed, each in its own element (view.js's partsView), while the same
 // card's view has the same parts, as its head does at each read of the log
@@ -795,8 +798,11 @@ function drawCards() {
     : board ? [cardsToggle(true), spacePills(spaces, picked), cardBoard(spaces, acting, far, picked, open, off)].join("\n")
       : [cardsToggle(false), cardList(spaces, acting, far, open, off)].join("\n");
   if (html !== cardsShown) {
+    const across = byId("card-list").querySelector?.(".board")?.scrollLeft ?? 0;
     byId("card-list").innerHTML = html;
     cardsShown = html;
+    const boardEl = byId("card-list").querySelector?.(".board");
+    if (boardEl) boardEl.scrollLeft = across;
   }
   const beside = isWide();
   if (open) {
