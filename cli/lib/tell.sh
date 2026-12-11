@@ -11,10 +11,11 @@
 # a message that starts with a dash for its options, and never with
 # --force. It goes to an agent that is idle, done with its turn or working,
 # which Claude Code queues, as it does what is typed in its tab while it
-# works. Nothing is typed while the agent waits on a prompt or a dialog in
-# its tab, has hit an error, or is not running, while Herdr cannot list the
-# space's tabs, while a `task close` waits to put its session away
-# (session_closing), for a card another machine holds (holder_check), nor
+# works, and to one that hit an error, since Claude Code leaves the session
+# at its prompt after an API error, so that the message starts a new turn.
+# Nothing is typed while the agent waits on a prompt or a dialog in its tab,
+# or is not running, while Herdr cannot list the space's tabs, while a
+# `task close` waits to put its session away (session_closing), for a card another machine holds (holder_check), nor
 # from inside an agent's session (answer_from_agent), since a message is the
 # human's own: it exits non-zero and says why. It exits zero once hc says
 # the agent's terminal took the message, and records the message then, which
@@ -91,9 +92,8 @@ task_tell() {
   card_seen "$card" "$low" "$step"
   t=$AGENT_TERMINAL
   case $AGENT_SEEN in
-    idle | done | working) [ -n "$t" ] || die "which terminal $card's agent runs in is not known. Nothing was typed." ;;
+    idle | done | working | error) [ -n "$t" ] || die "which terminal $card's agent runs in is not known. Nothing was typed." ;;
     blocked) die "$card's agent waits on a prompt or a dialog in its tab: answer that first. Nothing was typed." ;;
-    error) die "$card's agent hit an error in its tab, so nothing was typed. Look in its tab." ;;
     closed) die "$card's agent is not running: no tab of $card's is open in the space for '$name'. Nothing was typed." ;;
     none) die "$card's agent is not running: its tab $AGENT_TAB holds its own shell alone. Nothing was typed." ;;
     *) die "what $card's agent is doing is not known: its tab $AGENT_TAB runs a program that reports no status, or hc cannot answer for it. Nothing was typed." ;;
