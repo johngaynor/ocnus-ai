@@ -5878,7 +5878,10 @@ case_web_page_merges_every_machines_cards() {
 # and mac-b's, with machine=mac-b, as soon as mac-b is read, and every 5
 # seconds, and draws both machines' cards under shop, each row naming the
 # machine that holds its card. A card that mac-b's next log moves to another
-# step shows so once the 5-second timer runs, with no reload. A tap on a row
+# step shows so once the 5-second timer runs, with no reload. Once
+# /api/machines finds mac-b not serving, then serving again, a tap on ABC-7,
+# which mac-a lists and no machine holds, reads its view at once, while
+# mac-b's first reads are under way again. A tap on a row
 # of mac-b opens the view that says mac-b holds the card, and a tap on
 # ABC-8, which no machine holds and mac-b alone lists, the view that says
 # so, and neither reads the card's view, its brief or its terminal from
@@ -5895,8 +5898,11 @@ case_web_page_reads_every_machines_cards_every_5_seconds() {
     let bLog = B.log;
     let aCards = A.cards;
     let bDown = false;
+    let bServing = true;
     let release;
-    const gate = new Promise((r) => { release = r; });
+    let gate;
+    const hold = () => { gate = new Promise((r) => { release = r; }); };
+    hold();
     globalThis.fetch = async (path) => {
       reads.push(path);
       const mark = { "x-ocnus-relay": "mac-b", "x-ocnus-shares": "2" };
@@ -5906,7 +5912,7 @@ case_web_page_reads_every_machines_cards_every_5_seconds() {
         return { ok: false, status: 504, headers, json: async () => ({ error: "mac-b is out of reach: its page refused the connection.", reach: false }) };
       }
       const body = path === "/api/machine" ? { machine: "mac-a", shares: 2 }
-        : path === "/api/machines" ? { machines: [{ machine: "mac-b", url: at("mac-b"), serving: true, shares: 2 }] }
+        : path === "/api/machines" ? { machines: [{ machine: "mac-b", url: at("mac-b"), serving: bServing, shares: bServing ? 2 : 0 }] }
           : path === "/api/asks" ? A.asks : path === "/api/cards" ? aCards : path === "/api/log" ? A.log
             : path === "/api/asks?machine=mac-b" ? B.asks : path === "/api/cards?machine=mac-b" ? B.cards
               : path === "/api/log?machine=mac-b" ? bLog : path.startsWith("/api/screen?") ? { text: null } : {};
@@ -5956,6 +5962,21 @@ case_web_page_reads_every_machines_cards_every_5_seconds() {
     await timer("readLog")[0]();
     await settle();
     console.log(reads.filter((p) => p === "/api/log?machine=mac-b").length - before, line("ABC-5"));
+    bServing = false;
+    await timer("readMachines")[0]();
+    await settle();
+    bServing = true;
+    hold();
+    await timer("readMachines")[0]();
+    await settle();
+    const seven = { dataset: { space: "shop", card: "ABC-7" } };
+    seven.closest = () => seven;
+    [from, timed] = [reads.length, timers.length];
+    on["card-list click"]({ target: seven });
+    await settle();
+    console.log(viewed());
+    release();
+    await settle();
     for (const card of ["ABC-5", "ABC-8"]) {
       const b = { dataset: { space: "shop", card } };
       b.closest = () => b;
@@ -5973,8 +5994,6 @@ case_web_page_reads_every_machines_cards_every_5_seconds() {
     bDown = true;
     await timer("readLog")[0]();
     await settle();
-    const seven = { dataset: { space: "shop", card: "ABC-7" } };
-    seven.closest = () => seven;
     [from, timed] = [reads.length, timers.length];
     on["card-list click"]({ target: seven });
     await settle();
@@ -5987,13 +6006,15 @@ case_web_page_reads_every_machines_cards_every_5_seconds() {
     fail "the page does not draw both machines' cards under shop, each naming the machine that holds it: $out"
   [ "$(sed -n 4p <<< "$out")" = '1 <span class="stand">review</span> <span class="word working">Working</span> <span class="for">1s</span>' ] ||
     fail "a step mac-b's next log moves ABC-5 to does not show once the 5-second timer runs: $out"
-  [ "$(sed -n 5p <<< "$out")" = 'false mac-b holds ABC-5 in Linear, so this machine leaves it alone. | none false' ] ||
+  [ "$(sed -n 5p <<< "$out")" = '/api/card?space=shop&card=ABC-7 /api/brief?space=shop&card=ABC-7 /api/screen?space=shop&card=ABC-7 true' ] ||
+    fail "while mac-b's first reads are under way again, a tap on ABC-7, which mac-a lists, does not read its view at once: $out"
+  [ "$(sed -n 6p <<< "$out")" = 'false mac-b holds ABC-5 in Linear, so this machine leaves it alone. | none false' ] ||
     fail "a tap on mac-b's row does not open the view that says mac-b holds the card, or reads its view from mac-a's server: $out"
-  [ "$(sed -n 6p <<< "$out")" = 'false No machine holds ABC-8, and only mac-b lists it, so this machine leaves it alone. | none false' ] ||
+  [ "$(sed -n 7p <<< "$out")" = 'false No machine holds ABC-8, and only mac-b lists it, so this machine leaves it alone. | none false' ] ||
     fail "a tap on a card no machine holds that mac-b alone lists does not say so, or reads its view from mac-a's server: $out"
-  [ "$(sed -n 7p <<< "$out")" = 'none | /api/card?space=shop&card=ABC-8 /api/brief?space=shop&card=ABC-8 /api/screen?space=shop&card=ABC-8 true' ] ||
+  [ "$(sed -n 8p <<< "$out")" = 'none | /api/card?space=shop&card=ABC-8 /api/brief?space=shop&card=ABC-8 /api/screen?space=shop&card=ABC-8 true' ] ||
     fail "once mac-a lists ABC-8 too, its open view is not read from mac-a's server: $out"
-  [ "$(sed -n 8p <<< "$out")" = '/api/card?space=shop&card=ABC-7 /api/brief?space=shop&card=ABC-7 /api/screen?space=shop&card=ABC-7 true' ] ||
+  [ "$(sed -n 9p <<< "$out")" = '/api/card?space=shop&card=ABC-7 /api/brief?space=shop&card=ABC-7 /api/screen?space=shop&card=ABC-7 true' ] ||
     fail "once a read finds mac-b out of reach, a tap on ABC-7, which mac-a lists, does not read its view at once: $out"
 }
 

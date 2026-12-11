@@ -304,7 +304,11 @@ let openAway = false;
 // machine's while it is open (drawCards). Nothing of a view that waits is
 // read, its terminal neither (readScreen).
 let viewWaits = false;
-// Whether the page has known who holds the cards once (holderKnown).
+// Whether the page has known who holds the cards once: its first reads of
+// who holds them have ended, the machine's name, which says which other
+// machines are read (follow), the other machines, the page's own cards, and
+// each other machine read's first read of its cards and of its log, each
+// well or not, whether a view was open or not (drawCards, holderKnown).
 let holdersKnown = false;
 // What the terminal's box shows, as screenOf gave it: the HTML above the
 // screen, and the screen's text or null, each undefined until it is put in
@@ -745,6 +749,9 @@ const byId = (id) => document.getElementById(id);
 // The whole view is put in for another card, or for other parts, as when
 // another machine comes to hold the card.
 function drawCards() {
+  if (!holdersKnown) {
+    holdersKnown = machineTried && machinesTried && cardsTried && [...others.values()].every((o) => o.tried.cards && o.tried.log);
+  }
   const far = away();
   const all = merged(parts(), machine);
   const spaces = cardsBySpace(all.log, all.cards, order, all.away, all.asks);
@@ -805,19 +812,16 @@ function drawCards() {
 
 // Whether the page knows which machine holds the open card well enough to
 // read its view from this machine's server: its own cards say this machine
-// holds it in Linear, so that no other does, or the page's first reads of
-// who holds the cards have ended: the machine's name, which says which other
-// machines are read (follow), the other machines, the page's own cards, and
-// each other machine read's first read of its cards and of its log, each
-// well or not. From then on, the page knows each card's holder as its rows
-// do, and a view waits for no read: not for one of a machine that has come
-// to be out of reach, whose cards are left out, nor for the first reads of a
-// machine read anew, whose cards come in as they do for the list. A card it
-// knows another machine holds is not read (openAway).
+// holds it in Linear, so that no other does, or the page has known who holds
+// the cards once (holdersKnown), which drawCards marks as soon as its first
+// reads of them have ended, whether a view was open then or not. From then
+// on, the page knows each card's holder as its rows do, and a view waits for
+// no read: not for one of a machine that has come to be out of reach, whose
+// cards are left out, nor for the first reads of a machine read anew, whose
+// cards come in as they do for the list. A card it knows another machine
+// holds is not read (openAway).
 function holderKnown() {
-  if (holdersKnown || holdsHere(cards, machine, open)) return true;
-  holdersKnown = machineTried && machinesTried && cardsTried && [...others.values()].every((o) => o.tried.cards && o.tried.log);
-  return holdersKnown;
+  return holdersKnown || holdsHere(cards, machine, open);
 }
 
 // What the open card's agent's terminal shows, in the box of it that the
