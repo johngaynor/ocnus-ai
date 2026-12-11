@@ -1,6 +1,6 @@
 # The `agent-settings` mod
 
-The settings button, a cog at the right end of the tab bar, or of the banner strip on `vibe`, and the popup it opens: the model and effort of each phase profile and dev profile, then the breakdown approval, the chain, archiving, the tests setting, billing, stacking, host recording and the update channel, then auto merge in each space, each of which a click changes.
+The settings button, a cog at the right end of the tab bar, or of the banner strip on `vibe`, and the popup it opens: the model and effort of each phase profile and dev profile, then the breakdown approval, the rebuild approval, the chain, archiving, the tests setting, billing, stacking, host recording and the update channel, then auto merge in each space, each of which a click changes.
 On `vibe`, where it has room, the banner strip shows the profiles too, and where it has more, a chip for each setting and one for auto merge, each a click from a change.
 See [The settings button](#the-settings-button) and [The strip on `vibe`](#the-strip-on-vibe).
 
@@ -8,7 +8,7 @@ See [The settings button](#the-settings-button) and [The strip on `vibe`](#the-s
 
 On the `default` layout, the tab bar is a row: Herdr's tabs, which take the room and drag the window as before, then the settings button at the right end.
 On `vibe`, which has no tab bar, the same button is at the right end of the banner strip, at the top of the right column, right of the Ocnus banner (see [The `ocnus-banner` mod](ocnus-banner.md)).
-Where the strip has room for the profiles, it opens the popup with the eight settings and the Auto merge rows alone, and otherwise the same popup (see [The strip on `vibe`](#the-strip-on-vibe)).
+Where the strip has room for the profiles, it opens the popup with the nine settings and the Auto merge rows alone, and otherwise the same popup (see [The strip on `vibe`](#the-strip-on-vibe)).
 Where it has room for the chips too, the strip has no cog, since every setting is in it.
 
 - **The button is a cog.**
@@ -19,17 +19,18 @@ Where it has room for the chips too, the strip has no cog, since every setting i
 - **A click on a model or an effort lists the choices**: claude's aliases, and the profile's own model when it is a full name, or the five efforts.
   Picking one runs `ocnus profile set`, then reads the profiles again, so the popup shows what the file now holds and `ocnus profile ls` agrees.
   The next `task new` or `task build` starts with it.
-- **Below the profiles, a row for each of eight settings**, each with its two values and the one it is set to marked: the breakdown approval, on or off ([Setting up a machine: the breakdown approval](../../../guide/setting-up/breakdown-approval.md)), Start blocked cards, which is the chain, on or off ([Setting up a machine: the chain](../../../guide/setting-up/chain.md)), archiving, on or off ([Setting up a machine: archiving](../../../guide/setting-up/archiving.md)), test runs, share or queue ([Setting up a machine: test runs](../../../guide/setting-up/test-runs.md)), billing, subscription or API key ([Setting up a machine: billing](../../../guide/setting-up/billing.md)), Stack slices, which is stacking, on or off ([Stacking slices](../../../guide/tasks/stacking-slices.md)), Host recording, on or off ([Recording the host: on and off](../../../guide/recording-the-host/on-and-off.md)), and Update channel, which is what `ocnus update` installs on a machine installed through npm, release or next ([Setting up a machine: the update channel](../../../guide/setting-up/channel.md)).
-  With nothing in the settings file, they show the defaults: the approval on, the chain on, archiving off, the test runs sharing, billing on the subscription, stacking off and the channel on release.
+- **Below the profiles, a row for each of nine settings**, each with its two values and the one it is set to marked: the breakdown approval, on or off ([Setting up a machine: the breakdown approval](../../../guide/setting-up/breakdown-approval.md)), the rebuild approval, on or off ([Setting up a machine: the rebuild approval](../../../guide/setting-up/rebuild-approval.md)), Start blocked cards, which is the chain, on or off ([Setting up a machine: the chain](../../../guide/setting-up/chain.md)), archiving, on or off ([Setting up a machine: archiving](../../../guide/setting-up/archiving.md)), test runs, share or queue ([Setting up a machine: test runs](../../../guide/setting-up/test-runs.md)), billing, subscription or API key ([Setting up a machine: billing](../../../guide/setting-up/billing.md)), Stack slices, which is stacking, on or off ([Stacking slices](../../../guide/tasks/stacking-slices.md)), Host recording, on or off ([Recording the host: on and off](../../../guide/recording-the-host/on-and-off.md)), and Update channel, which is what `ocnus update` installs on a machine installed through npm, release or next ([Setting up a machine: the update channel](../../../guide/setting-up/channel.md)).
+  With nothing in the settings file, they show the defaults: both approvals on, the chain on, archiving off, the test runs sharing, billing on the subscription, stacking off and the channel on release.
   Host recording is not in the settings file: it is off until it is turned on, and on while `~/.config/ocnus/host` is there.
   Hover a name to see what it does.
+  The Rebuild approval's hint says that the review step asks you before it sends the work back to the build step a second and a third time, and that with it off, the step sends the work back without asking, but still asks you before a fourth time.
   Host recording's hint says that turning it off deletes every reading, since `ocnus host off` does: one click on off turns it off, with nothing to confirm.
-- **A click on the value a setting is not set to sets it**, with `ocnus approval --breakdown on|off`, `ocnus chain on|off`, `ocnus linear archive on|off`, `ocnus tests share|queue`, `ocnus billing subscription|api`, `ocnus stack on|off`, `ocnus host on|off` or `ocnus channel release|next`.
+- **A click on the value a setting is not set to sets it**, with `ocnus approval --breakdown on|off`, `ocnus approval --rebuild on|off`, `ocnus chain on|off`, `ocnus linear archive on|off`, `ocnus tests share|queue`, `ocnus billing subscription|api`, `ocnus stack on|off`, `ocnus host on|off` or `ocnus channel release|next`.
   Then the popup reads the profiles and the settings again, all at once, so it shows what the file now holds, and the command says the same.
   The rest of the file stays as it was.
   The popup waits up to 30 seconds for `ocnus host on|off`, and 10 for every other command, since `host off` may wait up to 10 seconds for a running recorder to stop.
 - **After them, an Auto merge row for each space that `ocnus space ls` lists**, named by its space, as `Auto merge · my-space`, with on and off and the one it is set to marked ([Tasks: auto merge](../../../guide/tasks/auto-merge.md)).
-  Auto merge is set for each space, where the eight settings are for the whole machine.
+  Auto merge is set for each space, where the nine settings are for the whole machine.
   Hover a row's name to see what auto merge does in that space.
   A click on the value it is not set to runs `ocnus space automerge <space> on|off`, then the popup reads everything again, so the row and `ocnus space automerge <space>` agree, and the other spaces are left as they were.
   With no space, there is no Auto merge row, and the popup is as it was before the spaces.
@@ -42,7 +43,7 @@ Where it has room for the chips too, the strip has no cog, since every setting i
   When ocnus cannot list the spaces, what it said shows there too, and there is no Auto merge row.
 - **It works nothing out itself.**
   The profiles, their values and the choices come from `ocnus profile ls --json`, and a change is made with `ocnus profile set`.
-  The eight settings come from `ocnus approval --json`, `ocnus chain --json`, `ocnus linear archive --json`, `ocnus tests --json`, `ocnus billing --json`, `ocnus stack --json`, `ocnus host --json` and `ocnus channel --json`, and are set with those commands.
+  The nine settings come from `ocnus approval --json`, which gives both approvals, `ocnus chain --json`, `ocnus linear archive --json`, `ocnus tests --json`, `ocnus billing --json`, `ocnus stack --json`, `ocnus host --json` and `ocnus channel --json`, and are set with those commands.
   The spaces come from `ocnus space ls --json`, and each one's auto merge from `ocnus space automerge <space> --json`, which is set with `ocnus space automerge <space> on|off`.
   The mod reads no file, so the button and the command always agree.
   When `ocnus` is not on Herdr's `PATH`, it runs the copy the mod is linked from.
@@ -59,10 +60,11 @@ On `vibe`, the mod is the banner strip right of the Ocnus banner: the layout giv
 - **A click on a model or an effort lists its choices**, in a popup at the pointer: the same choices as in the popup, with the one it is set to marked.
   Picking one runs `ocnus profile set` and closes the popup, and the strip reads the profiles again, so the row and `ocnus profile ls` agree.
   What ocnus refuses shows in that popup, in its words, with the choices still there to pick another.
-- **There, the cog opens the popup with the eight settings and the Auto merge rows alone**, since the profiles are in the strip.
-- **Where the right column is 754px wide or more, the strip shows a chip for each of the eight settings after the rows, then the Auto merge chip, named Merge, and no cog**, since every value the popup holds is in the strip.
+- **There, the cog opens the popup with the nine settings and the Auto merge rows alone**, since the profiles are in the strip.
+- **Where the right column is 754px wide or more, the strip shows a chip for each of the nine settings after the rows, then the Auto merge chip, named Merge, and no cog**, since every value the popup holds is in the strip.
   That is the banner's 190px and the strip's 564px: the rows as above, a second line, the chips, and 10px at the right end.
-  The chips are 88px wide and 30px tall, with 4px between two of them, in 3 columns and 3 rows: Approval, Chain and Archiving, then Tests, Billing and Stacking, then Host, which is host recording, Channel, which is the update channel, and Merge, which is auto merge.
+  The chips are 88px wide and 24px tall, with 4px between two of them, in 3 columns and 4 rows: Breakdown, which is the breakdown approval, Rebuild, which is the rebuild approval, and Chain, then Archiving, Tests and Billing, then Stacking, Host, which is host recording, and Channel, which is the update channel, then Merge, which is auto merge.
+  The grid is 108px tall, so it fits the strip's 121px, and each chip's name shows whole beside its value.
   Each shows its setting's short name and the value it is set to, with `sub` and `API` for billing's and `rel` for the channel's release, and hover shows what the setting does, as in the popup.
 - **A click on a chip sets its setting to its other value**, with the same command as the popup, then reads every setting again, so the chip and the command agree.
   Host's hover says that turning it off deletes every reading, and, as in the popup, one click on it while it is on turns it off, with nothing to confirm.
