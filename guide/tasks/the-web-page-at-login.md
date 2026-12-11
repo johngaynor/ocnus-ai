@@ -36,9 +36,25 @@ ocnus changes neither of these macOS settings:
   Turn on automatic login for your user, under Users & Groups in System Settings.
   FileVault prevents it: with FileVault on, the Mac waits at the login window after a restart until someone types the password, and the page does not start until then.
 
-The page does not wait for Tailscale at login yet.
-When Tailscale has not connected by the time launchd starts the page, as after a restart it may not have, the page does not serve, and the start says why in `web-login.log`.
-Run `ocnus web start` once Tailscale is connected, or the page starts again at the next login.
+## When Tailscale has not connected yet
+
+After a power cut, the router often comes back after the Mac, so Tailscale may not have connected by the time the Mac logs you in.
+The start at login then waits for Tailscale, rather than giving up, and starts the page once Tailscale has connected, with no one at the Mac.
+It reads Tailscale's state every 5 seconds, and waits whatever the state, for as long as it takes: with Tailscale's daemon not answering yet, `Starting`, `Stopped`, or signed out, until you sign in.
+A page started meanwhile, as with `ocnus web start`, ends the wait, and the start at login starts no second page.
+`ocnus web login off` ends the wait too, as it boots the launchd agent out.
+`web-login.log` says when the wait began, each state Tailscale was in while it waited, and when it connected:
+
+```
+2026-12-11 07:02:14 -0500  ocnus web start --at-login: starting the page at login
+2026-12-11 07:02:14 -0500  ocnus web start --at-login: waiting for Tailscale to connect, as /Applications/Tailscale.app/Contents/MacOS/Tailscale status --json gave no state
+2026-12-11 07:02:44 -0500  ocnus web start --at-login: waiting for Tailscale to connect, as its state is Starting
+2026-12-11 07:02:49 -0500  ocnus web start --at-login: Tailscale is connected, so starting the page
+Serving the questions that wait on you at https://mac.example.ts.net/, for the devices on your tailnet, from 127.0.0.1:4317, in the background, with its output in /Users/you/.config/ocnus/web.log. ocnus web stop stops it.
+2026-12-11 07:02:52 -0500  ocnus web start --at-login: ended, exit 0
+```
+
+What no wait fixes, such as no `node` on the `PATH` the launchd agent gives it, ends the start at once, saying why in `web-login.log`.
 
 ## Seeing it, and stopping the page
 
@@ -73,7 +89,8 @@ A page started at login is an ordinary page in the background, the one `ocnus we
     When launchctl refuses it, it removes the plist, since launchd would load it at the next login all the same, says what launchctl said and exits 1.
   - launchd runs the agent at once, as it does at each login, and `web login on` waits for that run to end, up to 27 seconds, as `ocnus web start` waits for the page.
     It prints what the run said, and that the page starts at each login, and exits 0.
-  - When the run did not serve the page now, as with Tailscale not connected, the agent stays, so the page still starts at the next login: it prints what the run said, and exits 1.
+  - When the run waits for Tailscale to connect, `web login on` waits no longer: it says that the page waits for Tailscale, in which state Tailscale is, and that the page starts at each login, and exits 0, with the run left waiting.
+  - When the run did not serve the page now, as with Tailscale's serve failing, the agent stays, so the page still starts at the next login: it prints what the run said, and exits 1.
   - Run again, it writes the agent anew and starts the page, or says that the page is serving already.
   - A worktree's copy of ocnus refuses it, as it does every command that changes the machine (see [Tasks: working on ocnus itself](working-on-ocnus.md)).
 - **The launchd agent** runs `ocnus web start --at-login` once at each login.
@@ -86,6 +103,7 @@ A page started at login is an ordinary page in the background, the one `ocnus we
   - It runs through `/bin/sh`, which checks that the `ocnus` it names is still there: once it is gone, as after `npm uninstall` alone, the agent removes its plist and boots itself out of launchd.
 - **`ocnus web start --at-login`** is what launchd runs.
   It writes a dated line in `web-login.log`, such as `2026-12-11 07:02:14 -0500  ocnus web start --at-login: starting the page at login`, then does what `ocnus web start` does, then writes a dated line with its exit code, such as `ocnus web start --at-login: ended, exit 0`, which `web login on` waits for.
+  Before it starts the page, it waits for Tailscale to connect, as [When Tailscale has not connected yet](#when-tailscale-has-not-connected-yet) says, with a dated line as it begins to wait, which `web login on` reads too.
 - **`ocnus web login off`** boots the agent out with `launchctl bootout` and removes its plist.
 
   ```sh
@@ -93,6 +111,7 @@ A page started at login is an ordinary page in the background, the one `ocnus we
   ```
 
   - It leaves a page that serves as it is, however it was started: the page leads a session of its own, apart from the run that started it.
+  - It ends a run that waits for Tailscale, since booting the agent out ends the agent's run.
   - With nothing to turn off, it says so and exits 0.
   - When launchctl cannot boot the agent out, it says so: the agent has run already, and runs no more, and with its plist gone launchd does not load it at the next login.
   - A worktree's copy refuses it, as it does `ocnus web login on`.

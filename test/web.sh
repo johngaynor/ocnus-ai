@@ -62,13 +62,7 @@ web_repo() {
 stub_tailscale() {
   local at=${3:-$TMP/bin/tailscale} dir=${4:-$TMP}
   mkdir -p "$dir"
-  if [ "$1" = - ]; then
-    rm -f "$dir/tailscale-status.json"
-  else
-    jq -n --arg s "$1" --arg n "${2:-}" \
-      '{BackendState: $s, Self: ((if $n == "" then {} else {DNSName: $n} end) + {UserID: 7001}),
-        User: {"7001": {ID: 7001, LoginName: "owner@example.com", DisplayName: "Owner"}}}' > "$dir/tailscale-status.json"
-  fi
+  tailscale_state "$1" "${2:-}" "$dir"
   mkdir -p "$(dirname "$at")"
   { printf '#!/usr/bin/env bash\nT=%q\n' "$dir"; cat <<'EOF'; } | stand_in "$at"
 printf '%s\n' "$*" >> "$T/tailscale-calls.log"
@@ -86,6 +80,23 @@ exit 1
 EOF
 }
 tailscale_calls() { cat "$TMP/tailscale-calls.log" 2>/dev/null; }
+
+# tailscale_state <state> [<name>] [<folder>]: give the stand-in tailscale
+# whose files are in the folder, or $TMP, the state and the name, as
+# stub_tailscale says, without writing the stand-in again: in one rename, so
+# that a run that reads its status meanwhile, as the run at login does while
+# it waits, reads the state before or the state after, never half of one.
+tailscale_state() {
+  local dir=${3:-$TMP}
+  if [ "$1" = - ]; then
+    rm -f "$dir/tailscale-status.json"
+    return 0
+  fi
+  jq -n --arg s "$1" --arg n "${2:-}" \
+    '{BackendState: $s, Self: ((if $n == "" then {} else {DNSName: $n} end) + {UserID: 7001}),
+      User: {"7001": {ID: 7001, LoginName: "owner@example.com", DisplayName: "Owner"}}}' > "$dir/tailscale-status.json.new"
+  mv -f "$dir/tailscale-status.json.new" "$dir/tailscale-status.json"
+}
 
 # tailscale_peers <folder> <peer>...: give the stand-in tailscale whose files
 # are in the folder the peers, in status --json's Peer, as Tailscale gives
@@ -1102,9 +1113,11 @@ web_login_loaded() {
 
 # web_login_on: run `web login on` in the background, as from a terminal,
 # and play launchd's part: once it has loaded the agent, run the agent's
-# command as launchd runs one with RunAtLoad, at once, with launchd_run. Then
-# wait for web login on to end, with what it printed in $TMP/login.out and
-# its exit code in $code. Fails the case when it has not ended 40s later.
+# command as launchd runs one with RunAtLoad, at once, with
+# web_at_login_runs, in the background, since a run that waits for Tailscale
+# does not end. Then wait for web login on to end, with what it printed in
+# $TMP/login.out and its exit code in $code. Fails the case when it has not
+# ended 40s later.
 web_login_on() {
   local pid before
   before=$(web_bootstraps)
@@ -1112,12 +1125,91 @@ web_login_on() {
   pid=$!
   web_waits 100 web_login_loaded "$before" "$pid" || true
   if [ "$(web_bootstraps)" -gt "$before" ] && [ -f "$TMP/launchctl-print.$LAUNCHD_LABEL" ]; then
-    launchd_run
+    web_at_login_runs
   fi
   web_waits 400 web_gone "$pid" || { fail "web login on had not ended 40s later: $(cat "$TMP/login.out")"; kill "$pid" 2>/dev/null; }
   code=0
   wait "$pid" 2>/dev/null || code=$?
 }
+
+# The run web_at_login_runs started last.
+WEB_AT_LOGIN_RUN=''
+
+# web_at_login_runs: run the agent's command as launchd runs it at a login,
+# with launchd_run, in the background, and in a process group of its own, as
+# launchd runs each agent, so that web_at_login_ends, and web_cleanup, end a
+# run that waits for Tailscale, and the sleep it waits in, as booting the
+# agent out would. Its process is $WEB_AT_LOGIN_RUN, and is in $WEB_PIDS.
+web_at_login_runs() {
+  perl -e 'setpgrp(0, 0); exec @ARGV or die "$!\n"' "$BASH" -c \
+    "$(declare -f launchd_run launchd_plist launchd_value launchd_env launchd_argv)
+LAUNCHD_LABEL=$LAUNCHD_LABEL
+launchd_run" &
+  WEB_AT_LOGIN_RUN=$!
+  WEB_PIDS="$WEB_PIDS $WEB_AT_LOGIN_RUN"
+}
+
+# web_at_login_ends: end the run web_at_login_runs started last, and all of
+# its group, as booting the agent out would, and wait for it.
+web_at_login_ends() {
+  kill -9 -- "-$WEB_AT_LOGIN_RUN" 2>/dev/null || true
+  web_waits 50 web_gone "$WEB_AT_LOGIN_RUN" || fail "the run at login was still going once it was killed"
+  wait "$WEB_AT_LOGIN_RUN" 2>/dev/null || true
+}
+
+# web_login_since <bytes>: what web-login.log holds past its first <bytes>,
+# what the runs since then wrote.
+web_login_since() { tail -c +"$(($1 + 1))" "$(web_login_log)" 2>/dev/null || true; }
+
+# web_login_size: how many bytes web-login.log holds, 0 with none.
+web_login_size() {
+  local n=0
+  [ ! -f "$(web_login_log)" ] || n=$(wc -c < "$(web_login_log)" | tr -d ' ')
+  printf '%s\n' "$n"
+}
+
+# web_login_has <bytes> <text>: what the runs wrote in web-login.log past its
+# first <bytes> has the text.
+web_login_has() {
+  local said
+  said=$(web_login_since "$1")
+  grep -qF -- "$2" <<< "$said"
+}
+
+# web_login_exit <bytes>: the exit code the line that ends a run gives, of
+# the lines written in web-login.log past its first <bytes>, or nothing
+# while no run has ended there.
+web_login_exit() {
+  local said
+  said=$(web_login_since "$1")
+  sed -n 's/^.*  ocnus web start --at-login: ended, exit \([0-9][0-9]*\)$/\1/p' <<< "$said" | tail -n 1
+}
+web_login_ended() { [ -n "$(web_login_exit "$1")" ]; }
+
+# stub_sleep_short: a stand-in for sleep in $TMP/bin, on the PATH that the
+# agent's plist gives the run at login, which logs each sleep of 5 seconds,
+# the run's wait between two reads of Tailscale's state, in
+# $TMP/sleep-calls.log, a line each, and sleeps a fifth of a second for it,
+# so that a case sees each check without waiting 5 seconds for it. Any other
+# sleep is the real one's.
+stub_sleep_short() {
+  { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'EOF'; } | stand_in "$TMP/bin/sleep"
+if [ "$*" = 5 ]; then
+  echo 5 >> "$T/sleep-calls.log"
+  exec /bin/sleep 0.2
+fi
+exec /bin/sleep "$@"
+EOF
+}
+
+# web_checks: how many times the run at login has waited between two reads
+# of Tailscale's state, as stub_sleep_short logs them.
+web_checks() {
+  local n=''
+  n=$(grep -c '' "$TMP/sleep-calls.log" 2>/dev/null) || true
+  printf '%s\n' "${n:-0}"
+}
+web_checked() { [ "$(web_checks)" -ge "$1" ]; }
 
 # web login on writes the launchd agent that starts the page at each login,
 # and loads it into the user's own domain. launchd runs it once it is
@@ -1246,9 +1338,11 @@ case_web_login_off_leaves_nothing_to_start() {
 # web login on refuses, writing no agent and asking launchctl and Tailscale
 # nothing, when a wait cannot fix what is missing: a name for the machine,
 # or launchctl, with no launchd to start the page. When launchctl refuses to
-# load the agent, it removes the plist it wrote and says why. When the page
-# cannot serve now, as with Tailscale stopped, which may be connected at the
-# next login, the agent stays, and web login on exits 1 with what the run of
+# load the agent, it removes the plist it wrote and says why. With Tailscale
+# stopped, which a wait can fix, the run of web start waits for it, and web
+# login on says so and exits 0, with the agent kept and the run left
+# waiting. When the page cannot serve now, as with Tailscale's serve
+# failing, the agent stays, and web login on exits 1 with what the run of
 # web start said, and that the page starts at login all the same.
 case_web_login_on_refuses_what_a_wait_cannot_fix() {
   local plist out code
@@ -1281,15 +1375,30 @@ case_web_login_on_refuses_what_a_wait_cannot_fix() {
   stub_tailscale Stopped
   web_login_on
   out=$(cat "$TMP/login.out")
-  [ "$code" = 1 ] || fail "web login on exited $code with Tailscale stopped: $out"
-  case $out in *'Tailscale is not running'*"the page starts at each login all the same, but it did not serve now"*) ;;
-    *) fail "web login on did not say what web start said, and that the page starts at login all the same: $out" ;;
+  [ "$code" = 0 ] || fail "web login on exited $code with Tailscale stopped: $out"
+  case $out in *'The page does not serve yet: it waits for Tailscale to connect, as its state is Stopped, and starts once Tailscale has.'*'The page starts at each login'*) ;;
+    *) fail "web login on did not say the page waits for Tailscale, and starts at each login: $out" ;;
   esac
+  case $out in *'Tailscale is not running'*) fail "web login on said what a start that gives up says: $out" ;; esac
+  ! web_gone "$WEB_AT_LOGIN_RUN" || fail "the run at login ended rather than wait for Tailscale: $(cat "$(web_login_log)")"
   [ -f "$plist" ] || fail "web login on removed the agent though only Tailscale was not running"
   WEB_LOGIN_IS=on
   web_status_is off
+  web_at_login_ends
   "$E" web login off >/dev/null 2>&1 || fail "web login off exited non-zero"
   WEB_LOGIN_IS=off
+
+  tailscale_state Running mac.example.ts.net.
+  printf 'listener already exists for port 443\n' > "$TMP/serve-fails"
+  web_login_on
+  out=$(cat "$TMP/login.out")
+  [ "$code" = 1 ] || fail "web login on exited $code with Tailscale's serve failing: $out"
+  case $out in *'listener already exists for port 443'*"the page starts at each login all the same, but it did not serve now"*) ;;
+    *) fail "web login on did not say what web start said, and that the page starts at login all the same: $out" ;;
+  esac
+  [ -f "$plist" ] || fail "web login on removed the agent though only Tailscale's serve failed"
+  rm -f "$TMP/serve-fails"
+  "$E" web login off >/dev/null 2>&1 || fail "web login off exited non-zero"
 
   : > "$TMP/launchctl-calls.log"
   hide_cmd launchctl
@@ -1301,6 +1410,121 @@ case_web_login_on_refuses_what_a_wait_cannot_fix() {
   esac
   [ ! -e "$plist" ] || fail "web login on wrote the agent with no launchctl"
   [ -z "$(launchctl_calls)" ] || fail "called a launchctl that is not there: $(launchctl_calls)"
+  web_cleanup
+}
+
+# The run launchd starts at login, `web start --at-login`, waits for
+# Tailscale to connect rather than giving up, as after a power cut that took
+# the router down with the Mac. At a login with Tailscale's daemon not
+# answering yet, then Starting, it serves nothing and asks for no serve: it
+# reads Tailscale's state every 5 seconds, and writes a dated line in
+# web-login.log as it begins to wait, and again as the state changes. Once
+# Tailscale is Running, the page serves within one more check, as an
+# ordinary page in the background, with no one at the Mac. A page started
+# with web start while the run waits ends the wait, with nothing more
+# started. With no name for the machine, or no node, which no wait fixes,
+# the run ends at once, saying why, and asks Tailscale nothing.
+case_web_start_at_login_waits_for_tailscale() {
+  local from=0 n=0 pid='' row='' what='' want='' said=''
+  web_repo || return
+  # node only in $TMP/bin, so that taking it away there takes it away from
+  # the PATH the agent's plist gives the run.
+  hide_cmd node
+  stub_node
+  stub_sleep_short
+  stub_tailscale Running mac.example.ts.net.
+  web_login_on
+  [ "$code" = 0 ] || { fail "web login on exited $code: $(cat "$TMP/login.out")"; web_cleanup; return; }
+  pid=$(jq -r '.pid // empty' "$(web_record_file)" 2>/dev/null) || pid=''
+  WEB_PIDS="$WEB_PIDS $pid"
+  "$E" web stop >/dev/null 2>&1 || fail "web stop exited non-zero"
+  [ -z "$pid" ] || web_waits 100 web_gone "$pid" || fail "the page's run was still going after web stop"
+  WEB_LOGIN_IS=on
+
+  # The next login, with Tailscale's daemon not answering yet, then Starting.
+  tailscale_state -
+  rm -f "$TMP/tailscale-calls.log" "$TMP/node-calls.log" "$TMP/sleep-calls.log"
+  from=$(web_login_size)
+  web_at_login_runs
+  web_waits 100 web_login_has "$from" 'waiting for Tailscale to connect, as '"$TMP/bin/tailscale"' status --json gave no state' ||
+    { fail "the run did not say it waits for Tailscale's daemon: $(web_login_since "$from")"; web_cleanup; return; }
+  web_waits 100 web_checked 2 || fail "the run did not read Tailscale's state again: $(tailscale_calls)"
+  tailscale_state Starting
+  web_waits 100 web_login_has "$from" 'waiting for Tailscale to connect, as its state is Starting' ||
+    fail "the run did not say Tailscale is Starting: $(web_login_since "$from")"
+  web_waits 100 web_checked "$(($(web_checks) + 2))" || fail "the run did not read Tailscale's state again once it was Starting"
+  ! web_gone "$WEB_AT_LOGIN_RUN" || fail "the run ended before Tailscale connected: $(web_login_since "$from")"
+  [ -z "$(grep -vx 'status --json' "$TMP/tailscale-calls.log")" ] ||
+    fail "the run asked tailscale more than its status before it connected: $(tailscale_calls)"
+  [ -z "$(node_calls)" ] || fail "the run started the server before Tailscale connected: $(node_calls)"
+  ! web_login_ended "$from" || fail "the run ended before Tailscale connected: $(web_login_since "$from")"
+  web_status_is off
+
+  # Tailscale connects: the page serves within one more check.
+  n=$(web_checks)
+  tailscale_state Running mac.example.ts.net.
+  web_waits 150 web_login_ended "$from" ||
+    { fail "the run had not ended 15s after Tailscale connected: $(web_login_since "$from")"; web_cleanup; return; }
+  [ "$(web_login_exit "$from")" = 0 ] || fail "the run exited $(web_login_exit "$from") once Tailscale connected: $(web_login_since "$from")"
+  [ "$(web_checks)" -le $((n + 1)) ] || fail "the run waited $(($(web_checks) - n)) checks once Tailscale was Running, not one at most"
+  said=$(web_login_since "$from")
+  case $said in *'Tailscale is connected, so starting the page'*'Serving the questions'*'at https://mac.example.ts.net/,'*) ;;
+    *) fail "the run did not say Tailscale connected, then serve the page at the tailnet address: $said" ;;
+  esac
+  pid=$(jq -r '.pid // empty' "$(web_record_file)" 2>/dev/null) || pid=''
+  WEB_PIDS="$WEB_PIDS $pid"
+  [ "$(grep -c '^serve' "$TMP/tailscale-calls.log")" = 1 ] || fail "tailscale serve ran other than once: $(tailscale_calls)"
+  web_status_is serving 4317
+  "$E" web stop >/dev/null 2>&1 || fail "web stop exited non-zero"
+  [ -z "$pid" ] || web_waits 100 web_gone "$pid" || fail "the page's run was still going after web stop"
+
+  # A page started with web start while the run waits ends the wait: here
+  # with its own tailscale, connected, while the run's is stopped.
+  tailscale_state Stopped
+  stub_tailscale Running mac.example.ts.net. "$TMP/b/bin/tailscale" "$TMP/b"
+  rm -f "$TMP/tailscale-calls.log" "$TMP/node-calls.log"
+  from=$(web_login_size)
+  web_at_login_runs
+  web_waits 100 web_login_has "$from" 'waiting for Tailscale to connect, as its state is Stopped' ||
+    { fail "the run did not say it waits for Tailscale: $(web_login_since "$from")"; web_cleanup; return; }
+  PATH="$TMP/b/bin:$PATH" "$E" web start > "$TMP/out" 2>&1 || fail "web start exited non-zero: $(cat "$TMP/out")"
+  pid=$(jq -r '.pid // empty' "$(web_record_file)" 2>/dev/null) || pid=''
+  WEB_PIDS="$WEB_PIDS $pid"
+  web_waits 100 web_login_ended "$from" ||
+    { fail "the run had not ended 10s after web start served the page: $(web_login_since "$from")"; web_cleanup; return; }
+  [ "$(web_login_exit "$from")" = 0 ] || fail "the run exited $(web_login_exit "$from") once a page served: $(web_login_since "$from")"
+  case $(web_login_since "$from") in *'serving the page already'*'so it started no second page'*) ;;
+    *) fail "the run did not say a page serves already: $(web_login_since "$from")" ;;
+  esac
+  [ "$(grep -c '' "$TMP/node-calls.log")" = 1 ] || fail "the server was started other than once, by web start: $(node_calls)"
+  [ -z "$(grep -vx 'status --json' "$TMP/tailscale-calls.log")" ] || fail "the run asked its tailscale more than its status: $(tailscale_calls)"
+  [ "$(grep -c '^serve' "$TMP/b/tailscale-calls.log")" = 1 ] || fail "tailscale serve ran other than once: $(cat "$TMP/b/tailscale-calls.log")"
+  "$E" web stop >/dev/null 2>&1 || fail "web stop exited non-zero"
+  [ -z "$pid" ] || web_waits 100 web_gone "$pid" || fail "the page's run was still going after web stop"
+
+  # What no wait fixes ends the run at once, saying why.
+  for row in 'machine|this machine has no name yet' 'node|node is not installed'; do
+    IFS='|' read -r what want <<< "$row"
+    case $what in
+      machine) rm -f "$HOME/.config/ocnus/machine" ;;
+      node) rm -f "$TMP/bin/node" ;;
+    esac
+    rm -f "$TMP/tailscale-calls.log" "$TMP/sleep-calls.log"
+    from=$(web_login_size)
+    web_at_login_runs
+    web_waits 50 web_login_ended "$from" || fail "with no $what, the run had not ended 5s later: $(web_login_since "$from")"
+    [ "$(web_login_exit "$from")" = 1 ] || fail "with no $what, the run exited $(web_login_exit "$from")"
+    case $(web_login_since "$from") in *"$want"*'so the page did not start at this login'*'then run ocnus web login on again'*) ;;
+      *) fail "with no $what, the run did not say why: $(web_login_since "$from")" ;;
+    esac
+    [ -z "$(tailscale_calls)" ] || fail "with no $what, the run asked tailscale: $(tailscale_calls)"
+    [ "$(web_checks)" = 0 ] || fail "with no $what, the run waited"
+    web_at_login_ends
+    case $what in
+      machine) machine_named mac-a ;;
+      node) stub_node ;;
+    esac
+  done
   web_cleanup
 }
 
