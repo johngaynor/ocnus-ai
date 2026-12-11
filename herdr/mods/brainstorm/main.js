@@ -67,10 +67,11 @@
 // the commands' answer.
 //
 // On a layout with no brainstorm-chat block, it draws its header alone, with
-// a line saying the chat shows on the vibe layout, where vibe is one of
-// Herdr's layouts, or that this layout has no place for the chat, where it is
-// not, as on a machine whose install left vibe out. It takes the names of the
-// layouts from layouts(), and runs neither command nor any Herdr command.
+// a line saying the chat shows on each of the vibe and hive layouts that is
+// one of Herdr's layouts, or that this layout has no place for the chat,
+// where neither is, as on a machine whose install left both out. It takes the
+// names of the layouts from layouts(), and runs neither command nor any Herdr
+// command.
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { exec, run, spaces, panes, terminals, focused, theme, layout, layouts, window, checking, appHome } from "herdr";
@@ -126,13 +127,14 @@ const NOT_SHOWN = (t) => `Herdr's agent block does not show the chat, ${t}. To s
 // to draw: a space's chats of each kind, two Brainstorm chats, one with a
 // topic and one with none yet, and an Orchestrate chat with a topic, the
 // first of each kind showing, and the names of Herdr's layouts on a machine
-// with vibe and on one without it. checked() draws the header with each pill
+// with vibe and hive, on one with vibe alone, on one with hive alone and on
+// one with neither. checked() draws the header with each pill
 // picked in turn, then the Dashboard's, with its Orchestrate pill picked,
 // then the header alone, as on a layout with no block for the chat, on each
 // of those machines.
 const SAMPLE = {
   space: "demo",
-  layouts: [["main", "default", "vibe"], ["main", "default", "showcase"]],
+  layouts: [["main", "default", "hive", "vibe"], ["main", "default", "vibe"], ["main", "default", "hive"], ["main", "default", "showcase"]],
   chats: {
     brainstorm: [
       { id: "ch1", terminal: "t1", name: "brainstorm: card naming" },
@@ -705,8 +707,9 @@ export default class Brainstorm extends View {
   // over that kind's row of chats, from SAMPLE, then the Dashboard's, with
   // its Orchestrate pill picked and its own line, then the header alone, as
   // on a layout with no block for the chat, with its pills and no counts, on
-  // a machine with vibe and on one without it, so that each face is in the
-  // spec and a mistake in any fails the check.
+  // each machine of SAMPLE's layouts, with vibe and hive, with each alone and
+  // with neither, so that each face is in the spec and a mistake in any fails
+  // the check.
   checked(t) {
     const face = (line, kind) => this.header(t, line, false, pills(SAMPLE.chats, kind))
       .child(this.tabs(t, SAMPLE.chats[kind], SAMPLE.chats[kind][0].id, true));

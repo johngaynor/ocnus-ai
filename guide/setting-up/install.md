@@ -64,7 +64,7 @@
    Herdr's own Agents section is not on it.
    `install` ends by telling you to switch.
    Herdr starts on its own layout, which has no Layout dropdown, so the first switch is `ctrl-shift-l`, pressed until `default` shows; on `default` the dropdown is at the top of the sidebar.
-   It lists ocnus's other two layouts too, `vibe` and `showcase`, unless you left them out.
+   It lists ocnus's other layouts too, `vibe`, `hive` and `showcase`, unless you left them out.
    `vibe` is three columns for steering every agent without reading code, with no files, diffs or split terminals, and has the dropdown in the same place: pick `default` there to come back.
    Its middle column starts with the card list, the cards that are running and every open card of the space that is showing, and its right column opens with the Ocnus banner and the settings button, above Needs you, every question that waits on you in the space, each answered with a click, which turns into the opened agent when you open one: its brief, its live conversation, a Trace of its steps and a Terminal tab with the agent's terminal alone.
    The `vibe` layout's file, [herdr/guide/layouts/vibe.md](../../herdr/guide/layouts/vibe.md), says what each column holds.

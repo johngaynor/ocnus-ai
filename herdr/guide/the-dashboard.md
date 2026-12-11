@@ -5,7 +5,7 @@ With agents at work in several spaces, you watch where each space's cards stand 
 
 ## Showing it
 
-On every layout, `default`, `vibe` and `showcase`, a button that says Dashboard sits above the Ocnus spaces panel's heading, as wide as the sidebar.
+On every layout, `default`, `vibe`, `hive` and `showcase`, a button that says Dashboard sits above the Ocnus spaces panel's heading, as wide as the sidebar.
 A click on it shows the Dashboard.
 While the Dashboard shows, the button is marked and no space's row is, and a click on a space in the panel shows that space again, with its own cards, questions and chats.
 On the sidebar's narrow rail, the button is a `D` above the panel's `+`.

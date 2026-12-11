@@ -7,6 +7,7 @@ Shared setup for the [Herdr](https://herdr.dev) desktop app: mods (panels) and l
 | Path | What it is |
 |---|---|
 | [`layouts/default.json`](guide/layouts/default.md) | Herdr's own layout with ocnus's panels. |
+| [`layouts/hive.json`](guide/layouts/hive.md) | A copy of `vibe` that later cards will change while `vibe` stays as it is. |
 | [`layouts/showcase.json`](guide/layouts/showcase.md) | For seeing each mod working before you choose what to put in a layout of your own: it places every mod ocnus ships. |
 | [`layouts/vibe.json`](guide/layouts/vibe.md) | Three columns side by side, each the window's full height, for steering every agent without reading code. |
 | [`mods/agent-settings/`](guide/mods/agent-settings.md) | The settings button, a cog at the right end of the tab bar, or of the banner strip on `vibe`, where the strip shows each profile's model and effort too when it has room, and the popup it opens. |
