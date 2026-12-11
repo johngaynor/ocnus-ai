@@ -2723,9 +2723,9 @@ case_web_page_fits_a_phone() {
   esac
   out=$(view_js '
     const line = "x".repeat(110);
-    const html = screenOf({ state: "read", data: { seen: "idle", text: `${line}\n${line}` }, at: null });
-    console.log(html.includes(`<pre class="screen">${line}\n${line}</pre>`));') || { fail "$out"; return; }
-  [ "$out" = true ] || fail "a terminal 110 columns wide is not drawn as it is, in the <pre> that scrolls sideways: $out"
+    const { text } = screenOf({ state: "read", data: { seen: "idle", text: `${line}\n${line}` }, at: null });
+    console.log(text === `${line}\n${line}`, cardView({ space: "shop", card: "ABC-5" }, null, null, null).includes("<pre class=\"screen\" id=\"screen-text\" hidden></pre>"));') || { fail "$out"; return; }
+  [ "$out" = 'true true' ] || fail "a terminal 110 columns wide is not drawn as it is, in the <pre> that scrolls sideways: $out"
   rule=$(awk '/^\.test-run \{/,/^\}/' "$WEB/page/style.css")
   case $rule in
     *'flex-wrap: wrap;'*'overflow-wrap: anywhere;'*) ;;
@@ -3133,48 +3133,58 @@ case_web_page_opens_a_card_and_goes_back() {
     fail "going forward to a card's address does not open it: $out"
 }
 
-# What a card's view shows of its agent's terminal (view.js's screenOf), under
-# the card's head and above its brief: the screen as `task screen` gives it,
-# escaped, in a <pre>, under what the agent is doing and how long ago it was
-# read; that its agent is not running, with no <pre>, for a card with no
-# agent in its tab; the server's why alone, with no <pre>, when it refused
+# What a card's view shows of its agent's terminal (view.js's screenOf), in a
+# box under the card's head and above its brief, which the card's view draws
+# empty, whatever the screen: the screen as `task screen` gives it, as text
+# for the box's <pre>, under what the agent is doing and how long ago it was
+# read; that its agent is not running, with no screen, for a card with no
+# agent in its tab; the server's why alone, with no screen, when it refused
 # the screen with 403; and what was said when a read failed, over the screen
 # read last. The page's app.js, run in node on a stand-in page and server,
-# reads /api/screen as the card opens, again SCREEN_MS later, which is 5
-# seconds or less, and at once when the page shows again, and draws each
-# screen it reads, so that a change in the agent's tab shows within 10
-# seconds with no reload. It passes a 403's why to the view, drops what comes
-# for a card no longer open, and reads no screen once the view is closed.
+# whose card element makes the box anew each time the view is put in it, as
+# a browser does, reads /api/screen as the card opens, again SCREEN_MS later,
+# which is 5 seconds or less, and at once when the page shows again, and
+# puts each screen it reads in the box's <pre> as text, so that a change in
+# the agent's tab shows within 10 seconds with no reload. A read puts
+# nothing else in the page: the view is not put in it again, and the <pre>
+# stays the same element, scrolled sideways as far as it was. A view put in
+# the page again, as by Refresh, shows the screen in its new box. It passes
+# a 403's why to the box, drops what comes for a card no longer open, and
+# reads no screen once the view is closed.
 case_web_page_shows_the_agents_screen_and_reads_it_every_5_seconds() {
   local out
   [ -n "$NODE" ] || { fail "there is no node on the PATH the tests started with, and it takes one to run app.js"; return; }
   out=$(view_js '
     const now = Date.parse("2026-12-08T10:50:00Z");
     const data = { space: "shop", card: "ABC-5", tab: "abc-5-five", terminal: "t4", seen: "working", text: "✻ <b>Running</b> & \"tests\"\n❯ " };
+    const shown = (screen) => console.log(JSON.stringify(screenOf(screen, now)));
     console.log(SCREEN_MS <= 5000);
-    console.log(screenOf({ state: "read", data, at: "2026-12-08T10:49:58Z" }, now));
-    console.log(screenOf({ state: "read", data: { ...data, tab: null, terminal: null, seen: "none", text: null }, at: "2026-12-08T10:49:58Z" }, now));
-    console.log(screenOf({ state: "refused", data: null, error: "only the Mac sees <it>." }, now));
-    console.log(screenOf({ state: "failed", data: { ...data, seen: "blocked" }, at: "2026-12-08T10:48:00Z", error: "could not <read>" }, now));
-    console.log(screenOf({ state: "failed", data: null, at: null, error: "the server answered 502." }, now));
-    console.log(screenOf(null, now));
-    const html = cardView({ space: "shop", card: "ABC-5" }, null, null, null, now, new Map(), { state: "read", data, at: "2026-12-08T10:49:58Z" });
-    console.log(html.indexOf("</header>") < html.indexOf("<section class=\"box terminal\">"),
-      html.indexOf("<section class=\"box terminal\">") < html.indexOf("<section class=\"box brief\">"));') || { fail "$out"; return; }
+    shown({ state: "read", data, at: "2026-12-08T10:49:58Z" });
+    shown({ state: "read", data: { ...data, tab: null, terminal: null, seen: "none", text: null }, at: "2026-12-08T10:49:58Z" });
+    shown({ state: "refused", data: null, error: "only the Mac sees <it>." });
+    shown({ state: "failed", data: { ...data, seen: "blocked" }, at: "2026-12-08T10:48:00Z", error: "could not <read>" });
+    shown({ state: "failed", data: null, at: null, error: "the server answered 502." });
+    shown(null);
+    const html = cardView({ space: "shop", card: "ABC-5" }, null, null, null, now);
+    const box = html.indexOf("<section class=\"box terminal\">");
+    console.log(html.indexOf("</header>") < box, box < html.indexOf("<section class=\"box brief\">"));
+    console.log(html.slice(box, html.indexOf("</section>", box) + 10));') || { fail "$out"; return; }
   [ "$(sed -n 1p <<< "$out")" = true ] || fail "the screen is not read every 5 seconds or less: $out"
-  [ "$(sed -n 2,3p <<< "$out")" = '<section class="box terminal"><h3>Its terminal</h3><p class="note">Its agent is working · read just now</p><pre class="screen">✻ &#60;b&#62;Running&#60;/b&#62; &#38; &#34;tests&#34;
-❯ </pre></section>' ] || fail "the agent's screen does not show, escaped, in a <pre>, with what it is doing: $(sed -n 2,3p <<< "$out")"
-  [ "$(sed -n 4p <<< "$out")" = '<section class="box terminal"><h3>Its terminal</h3><p class="note">Its agent is not running, so it has no terminal to show.</p></section>' ] ||
-    fail "a card with no agent running does not say so, with no terminal: $(sed -n 4p <<< "$out")"
-  [ "$(sed -n 5p <<< "$out")" = '<section class="box terminal"><h3>Its terminal</h3><p class="said">only the Mac sees &#60;it&#62;.</p></section>' ] ||
-    fail "a screen the server refused does not show why alone: $(sed -n 5p <<< "$out")"
-  [ "$(sed -n 6,7p <<< "$out")" = '<section class="box terminal"><h3>Its terminal</h3><p class="said">could not &#60;read&#62;</p><p class="note">Its agent is blocked, waiting on you · read 2m ago</p><pre class="screen">✻ &#60;b&#62;Running&#60;/b&#62; &#38; &#34;tests&#34;
-❯ </pre></section>' ] || fail "a read that failed does not say so over the screen read last: $(sed -n 6,7p <<< "$out")"
-  [ "$(sed -n 8p <<< "$out")" = '<section class="box terminal"><h3>Its terminal</h3><p class="said">the server answered 502.</p></section>' ] ||
-    fail "a first read that failed does not say what was said: $(sed -n 8p <<< "$out")"
-  [ "$(sed -n 9p <<< "$out")" = '<section class="box terminal"><h3>Its terminal</h3><p class="note">Reading its terminal…</p></section>' ] ||
-    fail "a screen not read yet does not say it is being read: $(sed -n 9p <<< "$out")"
-  [ "$(sed -n 10p <<< "$out")" = 'true true' ] || fail "the terminal is not under the card's head and above its brief: $out"
+  [ "$(sed -n 2p <<< "$out")" = '{"said":"<p class=\"note\">Its agent is working · read just now</p>","text":"✻ <b>Running</b> & \"tests\"\n❯ "}' ] ||
+    fail "the agent's screen does not show as it is, as text, with what it is doing: $(sed -n 2p <<< "$out")"
+  [ "$(sed -n 3p <<< "$out")" = '{"said":"<p class=\"note\">Its agent is not running, so it has no terminal to show.</p>","text":null}' ] ||
+    fail "a card with no agent running does not say so, with no terminal: $(sed -n 3p <<< "$out")"
+  [ "$(sed -n 4p <<< "$out")" = '{"said":"<p class=\"said\">only the Mac sees &#60;it&#62;.</p>","text":null}' ] ||
+    fail "a screen the server refused does not show why alone: $(sed -n 4p <<< "$out")"
+  [ "$(sed -n 5p <<< "$out")" = '{"said":"<p class=\"said\">could not &#60;read&#62;</p><p class=\"note\">Its agent is blocked, waiting on you · read 2m ago</p>","text":"✻ <b>Running</b> & \"tests\"\n❯ "}' ] ||
+    fail "a read that failed does not say so over the screen read last: $(sed -n 5p <<< "$out")"
+  [ "$(sed -n 6p <<< "$out")" = '{"said":"<p class=\"said\">the server answered 502.</p>","text":null}' ] ||
+    fail "a first read that failed does not say what was said: $(sed -n 6p <<< "$out")"
+  [ "$(sed -n 7p <<< "$out")" = '{"said":"<p class=\"note\">Reading its terminal…</p>","text":null}' ] ||
+    fail "a screen not read yet does not say it is being read: $(sed -n 7p <<< "$out")"
+  [ "$(sed -n 8p <<< "$out")" = 'true true' ] || fail "the terminal is not under the card's head and above its brief: $out"
+  [ "$(sed -n 9p <<< "$out")" = '<section class="box terminal"><h3>Its terminal</h3><div id="screen-said"></div><pre class="screen" id="screen-text" hidden></pre></section>' ] ||
+    fail "the card's view does not draw the terminal's box empty, for the page to fill: $(sed -n 9p <<< "$out")"
 
   page_code
   out=$("$NODE" --input-type=module -e "$CARDS_SAMPLE$CARD_SAMPLE"'
@@ -3205,6 +3215,22 @@ case_web_page_shows_the_agents_screen_and_reads_it_every_5_seconds() {
       addEventListener: (type, f) => { on[`${id} ${type}`] = f; } });
     const els = Object.fromEntries(["machine", "machines", "host", "heading", "status", "list", "cards", "cards-status", "card-list", "card"].map((id) => [id, el(id)]));
     els.card.hidden = true;
+    // The card element, as a browser has it: each time the view is put in
+    // it, the terminal box it draws is made anew, its <pre> empty, hidden and
+    // not scrolled, and the writes of each of its parts are counted.
+    let cardHTML = "";
+    let cardWrites = 0;
+    const part = (id, html) => {
+      const p = { textContent: "", hidden: html.includes(`id="${id}" hidden`), scrollLeft: 0, innerHTMLWrites: 0 };
+      let inner = "";
+      Object.defineProperty(p, "innerHTML", { get: () => inner, set: (v) => { inner = v; p.innerHTMLWrites += 1; } });
+      return p;
+    };
+    Object.defineProperty(els.card, "innerHTML", { get: () => cardHTML, set: (v) => {
+      cardHTML = v;
+      cardWrites += 1;
+      for (const id of ["screen-said", "screen-text"]) if (v.includes(`id="${id}"`)) els[id] = part(id, v); else delete els[id];
+    } });
     const docOn = {};
     globalThis.document = { getElementById: (id) => els[id], activeElement: null, visibilityState: "visible",
       addEventListener: (type, f) => { docOn[type] = f; } };
@@ -3223,7 +3249,8 @@ case_web_page_shows_the_agents_screen_and_reads_it_every_5_seconds() {
       await settle();
     };
     const screens = () => reads.filter((p) => p.startsWith("/api/screen?"));
-    const shownScreen = () => (els.card.innerHTML.match(/<pre class="screen">([^<]*)<\/pre>/) ?? [])[1] ?? "none";
+    const shownScreen = () => !els["screen-text"] || els["screen-text"].hidden ? "none" : els["screen-text"].textContent;
+    const said = () => els["screen-said"]?.innerHTML ?? "";
     const lastTimer = () => timers.filter(([f]) => f.name === "readScreen").pop();
     await import(pathToFileURL(process.argv[1]).href);
     await settle();
@@ -3232,22 +3259,30 @@ case_web_page_shows_the_agents_screen_and_reads_it_every_5_seconds() {
     console.log(screens().join(" "), shownScreen(), els.card.innerHTML.indexOf("box terminal") < els.card.innerHTML.indexOf("box brief"));
     const timer = lastTimer();
     console.log(timer[1] > 0 && timer[1] <= 5000);
-    text = "second screen";
+    text = "<b>second</b> screen";
+    let pre = els["screen-text"];
+    pre.scrollLeft = 240;
+    let writes = cardWrites;
     await timer[0]();
     await settle();
-    console.log(screens().length, shownScreen());
+    console.log(screens().length, shownScreen(), els["screen-text"] === pre, pre.scrollLeft, pre.innerHTMLWrites, cardWrites - writes);
+    writes = cardWrites;
+    await click("card", { refresh: "" });
+    console.log(cardWrites > writes, els["screen-text"] !== pre, shownScreen(), said());
     text = "third screen";
+    pre = els["screen-text"];
+    writes = cardWrites;
     docOn.visibilitychange();
     await settle();
-    console.log(screens().length, shownScreen());
+    console.log(screens().length, shownScreen(), els["screen-text"] === pre, cardWrites - writes);
     answer = { ok: false, status: 403, json: async () => ({ error: "only the Mac, or a device signed in to the tailnet with the Mac&#39;s own login, sees it." }) };
     await lastTimer()[0]();
     await settle();
-    console.log(shownScreen(), els.card.innerHTML.includes("<p class=\"said\">only the Mac, or a device signed in to the tailnet with the Mac&#38;#39;s own login, sees it.</p>"));
+    console.log(shownScreen(), said() === "<p class=\"said\">only the Mac, or a device signed in to the tailnet with the Mac&#38;#39;s own login, sees it.</p>");
     answer = { ok: true, status: 200, json: async () => ({ space: "shop", card: "ABC-5", tab: null, terminal: null, seen: "none", text: null }) };
     await lastTimer()[0]();
     await settle();
-    console.log(shownScreen(), els.card.innerHTML.includes("Its agent is not running"));
+    console.log(shownScreen(), said().includes("Its agent is not running"), cardWrites - writes);
     answer = null;
     let release;
     held = new Promise((r) => { release = r; });
@@ -3261,7 +3296,7 @@ case_web_page_shows_the_agents_screen_and_reads_it_every_5_seconds() {
     release();
     await settle();
     const now = lastTimer();
-    console.log(shownScreen(), now[1]);
+    console.log(shownScreen(), said(), now[1]);
     await now[0]();
     await settle();
     console.log(screens().slice(-2).join(" "), shownScreen());
@@ -3275,14 +3310,18 @@ case_web_page_shows_the_agents_screen_and_reads_it_every_5_seconds() {
   [ "$(sed -n 2p <<< "$out")" = '/api/screen?space=shop&card=ABC-5 ABC-5: first screen true' ] ||
     fail "a card's view does not read its agent's screen as it opens, and show it above its brief: $out"
   [ "$(sed -n 3p <<< "$out")" = true ] || fail "the screen is not read again within 5 seconds: $out"
-  [ "$(sed -n 4p <<< "$out")" = '2 ABC-5: second screen' ] || fail "a change in the agent's tab does not show at the next read: $out"
-  [ "$(sed -n 5p <<< "$out")" = '3 ABC-5: third screen' ] || fail "the screen is not read at once when the page shows again: $out"
-  [ "$(sed -n 6p <<< "$out")" = 'none true' ] || fail "a screen the server refused does not show why, with no terminal: $out"
-  [ "$(sed -n 7p <<< "$out")" = 'none true' ] || fail "a card with no agent running does not say so, with no terminal: $out"
-  [ "$(sed -n 8p <<< "$out")" = 'none 0' ] || fail "what came for a card no longer open was not dropped, or the open one not read at once: $out"
-  [ "$(sed -n 9p <<< "$out")" = '/api/screen?space=shop&card=ABC-5 /api/screen?space=shop&card=ABC-2 ABC-2: third screen' ] ||
+  [ "$(sed -n 4p <<< "$out")" = '2 ABC-5: <b>second</b> screen true 240 0 0' ] ||
+    fail "a change in the agent's tab does not show at the next read, as text, in the same <pre>, scrolled as it was, with nothing else put in the page: $out"
+  [ "$(sed -n 5p <<< "$out")" = 'true true ABC-5: <b>second</b> screen <p class="note">Its agent is working · read just now</p>' ] ||
+    fail "a view put in the page again does not show the screen in its new box: $out"
+  [ "$(sed -n 6p <<< "$out")" = '3 ABC-5: third screen true 0' ] || fail "the screen is not read at once when the page shows again: $out"
+  [ "$(sed -n 7p <<< "$out")" = 'none true' ] || fail "a screen the server refused does not show why, with no terminal: $out"
+  [ "$(sed -n 8p <<< "$out")" = 'none true 0' ] || fail "a card with no agent running does not say so, with no terminal: $out"
+  [ "$(sed -n 9p <<< "$out")" = 'none <p class="note">Reading its terminal…</p> 0' ] ||
+    fail "what came for a card no longer open was not dropped, or the open one not read at once: $out"
+  [ "$(sed -n 10p <<< "$out")" = '/api/screen?space=shop&card=ABC-5 /api/screen?space=shop&card=ABC-2 ABC-2: third screen' ] ||
     fail "the card opened while a read for another ran does not show its own screen: $out"
-  [ "$(sed -n 10p <<< "$out")" = '0 true' ] || fail "the page read a screen once the card's view was closed: $out"
+  [ "$(sed -n 11p <<< "$out")" = '0 true' ] || fail "the page read a screen once the card's view was closed: $out"
 }
 
 # --- starting, resuming and closing a card -------------------------------------

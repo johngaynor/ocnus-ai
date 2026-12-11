@@ -81,7 +81,10 @@
 // seconds. What comes for a card no longer open is dropped. A read that
 // fails keeps the screen read last, under what was said; one the server
 // refused, as it does for a device that is not the Mac's own, shows why, with
-// no screen.
+// no screen. A read puts nothing in the page but the terminal's box, and in
+// it only the part that changed, so the <pre> of the screen stays where it
+// was scrolled sideways, and a tap or a selection elsewhere in the view is
+// not lost to a redraw.
 //
 // Beside a card's row, Start, Resume and Close, where the card list offers
 // them (view.js's actsOf), post the card to /api/start, /api/resume or
@@ -95,7 +98,7 @@
 import * as order from "./order.js";
 import { ASKS_MS, CARDS_MS, gone, heading, list, titlesOf } from "./view.js";
 import { LOG_MS, cardList, cardView, cardsBySpace, hashOf, targetOf } from "./view.js";
-import { SCREEN_MS } from "./view.js";
+import { SCREEN_MS, screenOf } from "./view.js";
 import { ACTS, actKey, goneActs } from "./view.js";
 import { pageTitle } from "./view.js";
 import { awayOf, isAway } from "./view.js";
@@ -200,6 +203,11 @@ let screen = null;
 let screenTimer = null;
 let screenBusy = false;
 let screenAgain = false; // read it again once the read under way ends
+// What the terminal's box shows, as screenOf gave it: the HTML above the
+// screen, and the screen's text or null, each undefined until it is put in
+// the box the view drew last.
+let screenSaid;
+let screenText;
 
 // What the server answers at path, as JSON, or an Error with what it said,
 // and the status it answered with as its status.
@@ -479,15 +487,40 @@ function drawCards() {
   if (open) {
     const id = open.card.toUpperCase();
     const row = spaces.find((p) => p.space === open.space)?.rows.find((r) => r.id.toUpperCase() === id) ?? null;
-    const view = cardView(open, row, detail, brief, Date.now(), far, screen);
+    const view = cardView(open, row, detail, brief, Date.now(), far);
     if (view !== viewShown) {
       byId("card").innerHTML = view;
       viewShown = view;
+      screenSaid = undefined;
+      screenText = undefined;
     }
+    drawScreen();
   }
   byId("list").hidden = Boolean(open);
   byId("cards").hidden = Boolean(open);
   byId("card").hidden = !open;
+}
+
+// What the open card's agent's terminal shows, in the box of it that the
+// card's view drew (view.js's SCREEN_BOX): what is said of it, and the
+// screen, as text, in its <pre>, shown once there is one. Each is put there
+// only when it has changed, and nothing else in the view is drawn again, so
+// the <pre> stays the same element, scrolled sideways as far as it was. A
+// view with no such box, as a card another machine holds has, takes nothing.
+function drawScreen() {
+  const said = byId("screen-said");
+  const pre = byId("screen-text");
+  if (!open || !said || !pre) return;
+  const shown = screenOf(screen, Date.now());
+  if (shown.said !== screenSaid) {
+    said.innerHTML = shown.said;
+    screenSaid = shown.said;
+  }
+  if (shown.text !== screenText) {
+    pre.textContent = shown.text ?? "";
+    pre.hidden = shown.text === null;
+    screenText = shown.text;
+  }
 }
 
 // Where the cards stand, every LOG_MS, from when the last read started, or
@@ -615,7 +648,7 @@ async function readScreen() {
   screenAgain = false;
   if (open === at) {
     screen = next;
-    drawCards();
+    drawScreen();
   }
   if (!open) return;
   clearTimeout(screenTimer);

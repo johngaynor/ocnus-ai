@@ -760,43 +760,53 @@ const SEEN = new Map([
   ["error", "stopped on an error"],
 ]);
 
+// The box of the agent's terminal in a card's view, which cardView draws
+// empty, whatever the screen, so that the view's HTML does not change as the
+// screen does. app.js's drawScreen fills it, and fills it again at each
+// read: what is said of the terminal in #screen-said, and the screen in the
+// <pre> #screen-text, as text, which it shows once there is one. So the
+// <pre> stays the same element from one read to the next, scrolled sideways
+// as far as it was, and nothing else in the view is drawn again for a read.
+const SCREEN_BOX = '<section class="box terminal"><h3>Its terminal</h3><div id="screen-said"></div>' +
+  '<pre class="screen" id="screen-text" hidden></pre></section>';
+
 // What the open card's agent's terminal shows, as /api/screen gives it from
 // `task screen --json`, `screen` as app.js keeps it, {state: "read" |
 // "failed" | "refused", data, at, error}, or null until the first read has
-// ended, and `now` the time how long ago it was read is told from. It is the
-// screen as text, escaped, in a <pre> that scrolls sideways within itself,
-// under what the agent is doing and how long ago it was read; or that its
-// agent is not running, with no <pre>, when no agent runs in its tab; or,
-// for a request the server refused, as it does for a device that is not the
-// Mac's own, the server's why alone, with no <pre>. A read that failed says
-// what was said, over the screen read last, which says how long ago that was.
+// ended, and `now` the time how long ago it was read is told from, as the
+// two parts of the terminal's box (SCREEN_BOX): {said, text}. `said` is the
+// HTML above the screen, and `text` the screen as text, for the <pre> that
+// scrolls sideways within itself, or null for none. It is the screen under
+// what the agent is doing and how long ago it was read; or that its agent is
+// not running, with no screen, when no agent runs in its tab; or, for a
+// request the server refused, as it does for a device that is not the Mac's
+// own, the server's why alone, with no screen. A read that failed says what
+// was said, over the screen read last, which says how long ago that was.
 export function screenOf(screen, now = Date.now()) {
-  let body;
-  if (!screen) body = '<p class="note">Reading its terminal…</p>';
-  else if (screen.state === "refused") body = said(screen.error);
-  else {
-    const s = isObject(screen.data) ? screen.data : null;
-    body = screen.state === "failed" ? said(screen.error) : "";
-    if (s && typeof s.text === "string") {
-      const read = ago(screen.at, now);
-      body += `<p class="note">Its agent is ${escape(SEEN.get(s.seen) ?? "doing what Herdr cannot tell")}` +
-        `${read ? ` · read ${escape(read)}` : ""}</p><pre class="screen">${escape(s.text)}</pre>`;
-    } else if (s) body += '<p class="note">Its agent is not running, so it has no terminal to show.</p>';
+  if (!screen) return { said: '<p class="note">Reading its terminal…</p>', text: null };
+  if (screen.state === "refused") return { said: said(screen.error), text: null };
+  const s = isObject(screen.data) ? screen.data : null;
+  let head = screen.state === "failed" ? said(screen.error) : "";
+  if (s && typeof s.text === "string") {
+    const read = ago(screen.at, now);
+    head += `<p class="note">Its agent is ${escape(SEEN.get(s.seen) ?? "doing what Herdr cannot tell")}` +
+      `${read ? ` · read ${escape(read)}` : ""}</p>`;
+    return { said: head, text: s.text };
   }
-  return `<section class="box terminal"><h3>Its terminal</h3>${body}</section>`;
+  if (s) head += '<p class="note">Its agent is not running, so it has no terminal to show.</p>';
+  return { said: head, text: null };
 }
 
 // A card's view, `at` {space, card}: Cards, which goes back to the list, the
 // card, with where it stands as its row in the list says, `row`, or null;
-// what its agent's terminal shows; its brief; what its agent did; and its
-// text from Linear. `detail` is what /api/card gave, and `brief` what
-// /api/brief gave, each as app.js keeps it, {state: "reading" | "read" |
-// "failed", data, error}, or null before it is asked for, `now` the time the
-// brief's age and the terminal's are told from, and `screen` what
-// /api/screen gave, as screenOf takes it. A card another machine holds
-// (awayOf), `away`, shows Cards, its space and ID, and which machine holds
-// it, and nothing more.
-export function cardView(at, row, detail, brief, now = Date.now(), away = new Map(), screen = null) {
+// the box of its agent's terminal (SCREEN_BOX), which app.js fills; its
+// brief; what its agent did; and its text from Linear. `detail` is what
+// /api/card gave, and `brief` what /api/brief gave, each as app.js keeps
+// it, {state: "reading" | "read" | "failed", data, error}, or null before it
+// is asked for, and `now` the time the brief's age is told from. A card
+// another machine holds (awayOf), `away`, shows Cards, its space and ID, and
+// which machine holds it, and nothing more.
+export function cardView(at, row, detail, brief, now = Date.now(), away = new Map()) {
   const held = away?.get(`${at.space}/${up(at.card)}`);
   if (held) {
     const says = held.released
@@ -819,7 +829,7 @@ export function cardView(at, row, detail, brief, now = Date.now(), away = new Ma
     title ? `<h2 class="card-title">${escape(title)}</h2>` : "",
     row ? `<p class="line">${lineOf(row)}</p>` : "",
     "</header>",
-    screenOf(screen, now),
+    SCREEN_BOX,
     briefOf(brief, now),
     didOf(detail),
     linearOf(detail),
