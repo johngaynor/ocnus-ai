@@ -19,7 +19,16 @@
 // read of `task ls`, which it then reads every 40 seconds, so that a
 // hand-off, a new blocker or a merged card shows within a minute. When that
 // read fails, Nothing needs you. shows with what `task ls` said under it.
-// The Dashboard keeps its one line.
+// The Dashboard keeps its one line. A click on a card this machine holds
+// opens its agent, as a click on its row in the card list does: a running
+// card's at once, by setting ocnus.open (open), and a parked card's once
+// `ocnus task resume <space> <card>` has resumed it (resumeCard), or, when
+// it could not, a notification says what ocnus said and nothing opens.
+// Which of the space's cards run here, and which are parked, is ocnus's to
+// say, in `ocnus task log <space> --json`, which it reads while the graph
+// shows every 6 seconds and at once when Herdr's tabs change (readAgents),
+// on its own, so that the questions never wait on it. Every other card has
+// no click (clickOf, in graph.js).
 //
 // Above the lanes, the Backlog control, Off · On, off by default, adds the
 // space's cards in Backlog and Triage, drawn fainter: each in the lane of
@@ -102,7 +111,7 @@ import { exec, spaces, panes, terminals, theme, window, checking, appHome, share
 import { opened, place, shut, nextCard, pullName } from "./opened.js";
 import { commands, opened as spaceOpened } from "./show.js";
 import { stillFolded, standsAlone, tabTerminal } from "./fold.js";
-import { graphOf, HEAD_PX, PAD_PX } from "./graph.js";
+import { graphOf, clickOf, HEAD_PX, PAD_PX } from "./graph.js";
 
 // How often to see whether another space is showing, or Herdr's tabs in it
 // have changed. A change in them is read at once, so a question shows within
@@ -231,7 +240,10 @@ const ALL = Symbol("every space");
 // column in mac-studio's lane. ABC-61, a Todo card that waits on nothing in
 // flight, is not drawn as a card, but ABC-33 waits on it, so it is a stub
 // at the top of mac-mini's lane, as OPS-7, a card of another team that
-// ABC-51 waits on, is at the top of No machine's. Then it draws a space
+// ABC-51 waits on, is at the top of No machine's. Of mac-mini's cards,
+// ABC-30 is running, and opens with a click, ABC-31 is parked, and resumes
+// first, and ABC-34 has no agent here, and no click, as no card of another
+// machine, or of no machine, and no stub, has. Then it draws a space
 // where no card blocks another, its cards in their lanes with no arrows,
 // and the graph's face for a read of the cards that failed.
 const SAMPLE = {
@@ -362,6 +374,8 @@ const SAMPLE = {
       { name: "In Progress", type: "started", cards: [
         { id: "ABC-30", title: "Orders split across two warehouses", holder: { machine: "mac-mini", released: false, step: "build" },
           blockedBy: [] },
+        { id: "ABC-34", title: "Held here, with no agent here", holder: { machine: "mac-mini", released: false, step: "review" },
+          blockedBy: [] },
         { id: "ABC-41", title: "A title long enough that the graph has to cut it short at the edge of its card",
           holder: { machine: "mac-studio", released: false, step: "review" }, blockedBy: [] },
         { id: "ABC-50", title: "Released for another machine", holder: { machine: "mac-studio", released: true, step: "build" },
@@ -382,6 +396,12 @@ const SAMPLE = {
         { id: "ABC-72", title: "Orders by region", holder: { machine: "mac-studio", released: false, step: "pr" }, blockedBy: [] },
       ] },
     ] },
+    // What `task log demo --json` lists of them: the cards with an agent on
+    // this machine, running or parked.
+    agents: [
+      { card: "ABC-30", running: true, parked: false },
+      { card: "ABC-31", running: false, parked: true },
+    ],
     error: "could not reach Linear (curl: (6) Could not resolve host: api.linear.app). Check the network, then run this again.",
   },
   opened: [
@@ -581,6 +601,18 @@ function saveGraph(all) {
   }
 }
 
+// The graph of `listing`, as `task ls <space> --json` printed it, as
+// graphOf() gives it with this machine's name as the listing gives it and
+// the Backlog control set to `backlog`, with what a click on each of its
+// cards does, as its click (clickOf), from `agents`, the cards `task log
+// <space> --json` listed, or null before they have been read, when no card
+// has a click.
+function clickable(listing, agents, backlog = false) {
+  const me = typeof listing.machine === "string" ? listing.machine : null;
+  const g = graphOf(listing, { me, backlog });
+  return { ...g, nodes: g.nodes.map((n) => ({ ...n, click: clickOf(n, agents, me) })) };
+}
+
 // What a failed command said, without the name it starts its errors with.
 const said = (r) => (r.stderr || r.stdout).trim().replace(/^ocnus: /, "");
 // An ocnus from before `task asks` answers with its usage line, not JSON.
@@ -709,12 +741,23 @@ export default class NeedsYou extends View {
     this.listingWhy = null;
     // The graph's controls for each space, as loadGraph() keeps them.
     this.graphs = loadGraph();
+    // The cards `task log <space> --json` listed for the space agentsFor,
+    // each with whether it is running or parked here, for the graph's
+    // clicks, or null; when the last read of them began; and what Herdr
+    // showed of the space's tabs then.
+    this.agents = null;
+    this.agentsFor = null;
+    this.agentsAt = 0;
+    this.agentsSeen = null;
+    this.agentsBusy = false;
     // What became of each click, by question (keyOf): sending, sent, or
     // failed with what ocnus said. Kept until ocnus no longer lists the
     // question.
     this.answers = new Map();
     this.opening = null; // the space whose `space open` is running, from a click on the Dashboard
-    this.resuming = null; // the question whose card's `task resume` is running, by its key (keyOf)
+    // The card whose `task resume` is running: a question's, by its key
+    // (keyOf), or a card's of the graph, as space/card.
+    this.resuming = null;
     // The opened agent: the card that what follows was read for, as
     // space/card, or null with none open.
     this.openKey = null;
@@ -797,6 +840,7 @@ export default class NeedsYou extends View {
   look(cx) {
     if (window()?.visible === false) return;
     this.lookTitles(cx);
+    this.readAgents(cx);
     this.lookOpen(cx);
     if (this.busy) return;
     const folder = shownFolder();
@@ -955,6 +999,38 @@ export default class NeedsYou extends View {
     return this.titlesFor === space ? this.titles : new Map();
   }
 
+  // Reads which of the space's cards have an agent here, running or parked,
+  // with `task log <space> --json`, the read the card list makes, for the
+  // graph's clicks (clickOf): while the graph shows, 6 seconds after the
+  // last read began, and at once when Herdr's tabs in the space change, as
+  // they do when an agent ends or a card is resumed. It runs on its own, so
+  // that the questions never wait on it. A read that fails keeps what the
+  // space's last read gave.
+  readAgents(cx) {
+    if (this.agentsBusy || !this.graphShows()) return;
+    const space = this.space;
+    const seen = herdrSees(this.foldersOf(shownFolder()));
+    if (this.agentsFor === space && seen === this.agentsSeen && Date.now() - this.agentsAt < LOG_DUE_MS) return;
+    this.agentsBusy = true;
+    const started = Date.now();
+    cx.spawn(async (cx) => {
+      let agents = null;
+      try {
+        const r = await this.ocnus(["task", "log", space, "--json"], { fallback: true });
+        const got = r.code === 0 ? parse(r.stdout) : null;
+        if (Array.isArray(got?.cards)) agents = got.cards;
+      } catch {
+        // The clicks stay as the last read left them, until the next read.
+      }
+      this.agentsBusy = false;
+      this.agentsAt = started;
+      this.agentsSeen = seen;
+      if (agents || space !== this.agentsFor) this.agents = agents;
+      this.agentsFor = space;
+      this.redraw(cx);
+    });
+  }
+
   // What `task ls` printed for `space`, as it was read last, or null, and
   // what it said when it could not list the space's cards, or null.
   listingOf(space) {
@@ -965,14 +1041,13 @@ export default class NeedsYou extends View {
   }
 
   // The graph of the cards of `space`, from what `task ls` printed last, with
-  // this machine's name as it gives it and the space's Backlog control, or
-  // null before it has been read.
+  // this machine's name as it gives it and the space's Backlog control, and
+  // what a click on each card does, from what `task log` printed last
+  // (clickable), or null before the cards have been read.
   cardsGraph(space) {
     const listing = this.listingOf(space);
     if (!listing) return null;
-    return graphOf(listing, {
-      me: typeof listing.machine === "string" ? listing.machine : null, backlog: this.backlogOf(space),
-    });
+    return clickable(listing, this.agentsFor === space ? this.agents : null, this.backlogOf(space));
   }
 
   // Whether the Backlog control of `space` is on: off until it is turned on.
@@ -1374,6 +1449,34 @@ export default class NeedsYou extends View {
     });
   }
 
+  // A click on a parked card of this machine in the graph: resumes it with
+  // `task resume <space> <card>`, one card at a time, as resume() does for a
+  // question's, with no fallback, since one that timed out may have opened
+  // the tab. Once ocnus says it has resumed the card, its agent opens as a
+  // running card's does (open). When it fails, a notification shows what
+  // ocnus said, as the card list's resumeAgent() does, and nothing opens.
+  // Either way the agents are read again at the next look.
+  resumeCard(card, cx) {
+    if (this.resuming) return;
+    const space = this.space;
+    this.resuming = `${space}/${card}`;
+    cx.spawn(async (cx) => {
+      let failed = null;
+      try {
+        const r = await this.ocnus(["task", "resume", space, card], { timeout: RESUME_TIMEOUT_MS });
+        if (r.code !== 0) failed = said(r) || "ocnus task resume failed";
+      } catch (e) {
+        failed = `Could not run ocnus: ${e?.message ?? e}`;
+      }
+      this.resuming = null;
+      if (failed !== null) notify({ title: `Could not resume ${card}`, body: failed, level: "error" });
+      else this.open(space, { card }, cx);
+      this.agentsAt = 0;
+      cx.notify();
+      this.look(cx);
+    });
+  }
+
   // Whether the Dashboard shows, as the shown folder was last read.
   onDashboard() {
     const folder = shownFolder();
@@ -1431,9 +1534,9 @@ export default class NeedsYou extends View {
     if (sample) {
       const boardTitles = (s) => new Map(Object.entries(SAMPLE.boardTitles[s] ?? {}));
       items = [...entries(), line(NOT_A_SPACE, t.dim), line(OLD_CLI, t.blocked), line(NOTHING, t.dim),
-        ...this.graph(graphOf(SAMPLE.graph.listing, { me: SAMPLE.graph.listing.machine, backlog: true }), null, line, t,
+        ...this.graph(clickable(SAMPLE.graph.listing, SAMPLE.graph.agents, true), null, line, t,
           true, null),
-        ...this.graph(graphOf(SAMPLE.graph.quiet, { me: SAMPLE.graph.quiet.machine }), null, line, t, false, null, "quiet"),
+        ...this.graph(clickable(SAMPLE.graph.quiet, null), null, line, t, false, null, "quiet"),
         ...this.graph(null, SAMPLE.graph.error, line, t),
         ...this.boardItems(SAMPLE.board, boardTitles, answers, line, t), ...this.samples(titles, answers, t)];
     } else if (!fresh) items = [line("Reading…", t.dim)];
@@ -1465,7 +1568,9 @@ export default class NeedsYou extends View {
   // calls pick(on, cx), unless pick is null, as in the sample. The cards and
   // the arrows sit in a layer that leaves the gutter on its right,
   // `g.gutter` px, for the arrows' tracks. `name` starts each id, so that
-  // the sample can draw two graphs.
+  // the sample can draw two graphs. A card whose click is open opens its
+  // agent (open), one whose click is resume resumes it first (resumeCard),
+  // and one with none, a stub among them, has no click and no hover.
   graph(g, why, line, t, backlog = false, pick = null, name = "graph") {
     if (why) return [line(NOTHING, t.dim), line(why, t.blocked)];
     if (!g) return [line(NOTHING, t.dim)];
@@ -1478,6 +1583,8 @@ export default class NeedsYou extends View {
     const nodes = g.nodes.filter((n) => !n.stub).map((n) => div().id(`${name}-card-${n.id}`).absolute()
       .left(`${n.x.toFixed(3)}%`).w(`${n.w.toFixed(3)}%`).top(n.y).h(n.h).px(PAD_PX)
       .when(n.faint, (el) => el.opacity(FAINT))
+      .when(n.click !== null, (el) => el.cursor_pointer().hover((s) => s.opacity(0.85))
+        .on_click((_e, cx) => (n.click === "resume" ? this.resumeCard(n.id, cx) : this.open(this.space, { card: n.id }, cx))))
       .child(v_flex().size_full().px(8).py(5).gap(2).rounded(8).bg(t.background).border_1()
         .border_color(n.flight ? t.working + "88" : t.border)
         .child(h_flex().gap(6).items_center().text_size(11.5)
