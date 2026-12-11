@@ -5939,8 +5939,9 @@ const rowsOf = (spaces) => spaces.map((s) => `${s.space}: ${s.rows.map((r) => `$
 # card each machine's log has but the other holds once, as its holder's,
 # with its holder's log row. mac-b's rows offer what the card list offers
 # them, ABC-3, parked, its Resume, carrying mac-b. ABC-7, which both list and no machine holds, shows once,
-# naming no machine, with Start, and lists both machines; ABC-8, which mac-b
-# alone lists, shows with no Start; and ABC-9, which mac-c holds, has no
+# naming no machine, with a Start that asks which machine to start it on,
+# and lists both machines; ABC-8, which mac-b alone lists, shows with such a
+# Start too; and ABC-9, which mac-c holds, has no
 # row. mac-b's space that could not be read names mac-b. The machines not
 # read have a line each at the top of the cards: mac-c out of reach, and
 # mac-d, which shares 1, saying to update ocnus on it, with none of its
@@ -5979,16 +5980,16 @@ case_web_page_merges_every_machines_cards() {
     console.log(aloneHtml === cardList(cardsBySpace(A.log, A.cards, order, away, A.asks), new Map(), away), aloneHtml.includes("machine"));') ||
     { fail "$out"; return; }
   [ "$(sed -n 1p <<< "$out")" = '2 ["mac-b"]' ] || fail "the page does not read mac-b alone, the one machine serving and sharing 2: $out"
-  [ "$(sed -n 2p <<< "$out")" = 'shop: mac-b/ABC-3:resume mac-a/ABC-1:- mac-b/ABC-5:- -/ABC-8:- -/ABC-7:start | site: ' ] ||
-    fail "shop does not hold both machines' cards in the card list's order, each from the machine that holds it, with Resume for ABC-3 and Start for ABC-7 alone: $(sed -n 2p <<< "$out")"
+  [ "$(sed -n 2p <<< "$out")" = 'shop: mac-b/ABC-3:resume mac-a/ABC-1:- mac-b/ABC-5:- -/ABC-8:start -/ABC-7:start | site: ' ] ||
+    fail "shop does not hold both machines' cards in the card list's order, each from the machine that holds it, with Resume for ABC-3 and Start for ABC-7 and ABC-8 alone: $(sed -n 2p <<< "$out")"
   [ "$(sed -n 3p <<< "$out")" = '<button type="button" class="card-row" data-space="shop" data-card="ABC-5" data-machine="mac-b"><span class="card-name"><span class="machine">mac-b</span> <span class="id">ABC-5</span> <span class="title">Five</span></span><span class="line"><span class="stand">build</span> <span class="word working">Working</span> <span class="for">12m</span></span></button>' ] ||
     fail "mac-b's card that mac-a lists does not show as mac-b's, naming mac-b, with mac-b's log row: $(sed -n 3p <<< "$out")"
   [ "$(sed -n 4p <<< "$out")" = 'true true 1 1' ] ||
     fail "a card shows more than once, or not with the log row and questions of the machine that holds it: $(sed -n 4p <<< "$out")"
-  [ "$(sed -n 5p <<< "$out")" = '<button type="button" class="answer" data-act="resume" data-space="shop" data-card="ABC-3" data-machine="mac-b"> 2' ] ||
-    fail "mac-b's parked ABC-3 does not offer Resume carrying mac-b, or another row offers more: $(sed -n 5p <<< "$out")"
-  [ "$(sed -n 6p <<< "$out")" = '<button type="button" class="card-row" data-space="shop" data-card="ABC-7"><span class="card-name"><span class="id">ABC-7</span> <span class="title">Seven</span></span><span class="line"><span class="word">Backlog</span></span></button><div class="acts"><div class="buttons"><button type="button" class="answer" data-act="start" data-space="shop" data-card="ABC-7">Start</button></div></div>' ] ||
-    fail "the card no machine holds does not show once, naming no machine, with Start: $(sed -n 6p <<< "$out")"
+  [ "$(sed -n 5p <<< "$out")" = '<button type="button" class="answer" data-act="resume" data-space="shop" data-card="ABC-3" data-machine="mac-b"> 3' ] ||
+    fail "mac-b's parked ABC-3 does not offer Resume carrying mac-b, or another row than ABC-7 and ABC-8 offers more: $(sed -n 5p <<< "$out")"
+  [ "$(sed -n 6p <<< "$out")" = '<button type="button" class="card-row" data-space="shop" data-card="ABC-7"><span class="card-name"><span class="id">ABC-7</span> <span class="title">Seven</span></span><span class="line"><span class="word">Backlog</span></span></button><div class="acts"><div class="buttons"><button type="button" class="answer" data-act="start" data-space="shop" data-card="ABC-7" data-pick="">Start</button></div></div>' ] ||
+    fail "the card no machine holds does not show once, naming no machine, with a Start that asks which machine: $(sed -n 6p <<< "$out")"
   [ "$(sed -n 7p <<< "$out")" = '[["ABC-8",[{"machine":"mac-b","space":"shop"}]],["ABC-7",[{"machine":"mac-a","space":"shop"},{"machine":"mac-b","space":"shop"}]]]' ] ||
     fail "a card no machine holds does not list the machines that list it, the page's own first: $(sed -n 7p <<< "$out")"
   [ "$(sed -n 8,9p <<< "$out")" = "<p class=\"unread away\" data-machine=\"mac-c\">mac-c is out of reach: its page is not serving.</p>
@@ -6001,6 +6002,52 @@ case_web_page_merges_every_machines_cards() {
   [ "$(sed -n 12p <<< "$out")" = 'shop: mac-a/ABC-1:- -/ABC-7:start | <p class="unread away" data-machine="mac-b">mac-b is out of reach: its page refused the connection.</p>' ] ||
     fail "a read that found mac-b out of reach does not leave out every mac-b row for its line: $(sed -n 12p <<< "$out")"
   [ "$(sed -n 13p <<< "$out")" = 'true false' ] || fail "with mac-a alone, the cards are not as they were, or name a machine: $(sed -n 13p <<< "$out")"
+}
+
+# The pick of the machine to start a card no machine holds on (view.js's
+# pickOf), as mac-a's page draws it from mac-a's and mac-b's merged cards,
+# with ABC-6 in Backlog too, which mac-a lists under shop and mac-b under
+# store. ABC-7, in Backlog, which both list and neither holds, has a Start
+# with data-pick and no machine. Its pick, open, takes the Start's place,
+# and offers mac-a, then mac-b, each with shop, the space it lists it under,
+# then Cancel. ABC-6's offers mac-a with shop and mac-b with store, each
+# carrying the row's key, shop/ABC-6, and ABC-8's, which mac-b alone lists,
+# offers mac-b alone. While mac-b's start of ABC-7 runs, its button reads
+# Starting…, and no button takes a tap. With mac-a alone, ABC-7's Start
+# carries no data-pick, and starts at once.
+case_web_page_offers_the_machines_a_card_can_start_on() {
+  local out
+  out=$(view_order_js "$MERGE_CARDS_SAMPLE"'
+    const A2 = { ...A, cards: { spaces: [{ ...A.cards.spaces[0], statuses: A.cards.spaces[0].statuses.map((st) => (st.type === "backlog"
+      ? { ...st, cards: [...st.cards, { space: "shop", id: "ABC-6", title: "Six", holder: null }] } : st)) }] } };
+    const B2 = { ...B, cards: { spaces: [...B.cards.spaces, { space: "store", machine: "mac-b", statuses: [{ name: "Backlog", type: "backlog",
+      cards: [{ space: "store", id: "ABC-6", title: "Six", holder: null }] }] }] } };
+    const away = awayOf(A2.cards, "mac-a");
+    const m = merged([{ machine: "mac-a", ...A2 }, { machine: "mac-b", ...B2 }], "mac-a");
+    const spaces = cardsBySpace(m.log, m.cards, order, m.away, m.asks);
+    const acts = (html, id) => ((html.split("<li>").find((p) => p.includes(`data-card="${id}"`)) ?? "").split("</li>")[0]
+      .match(/<div class="acts">.*<\/div>/) ?? ["none"])[0];
+    console.log(acts(cardList(spaces, new Map(), away), "ABC-7"));
+    console.log(acts(cardList(spaces, new Map(), away, null, [], "shop/ABC-7"), "ABC-7"));
+    console.log(acts(cardList(spaces, new Map(), away, null, [], "shop/ABC-6"), "ABC-6"));
+    console.log(acts(cardList(spaces, new Map(), away, null, [], "shop/ABC-8"), "ABC-8"));
+    const running = new Map([["shop/ABC-7", { act: "start", state: "running", machine: "mac-b" }]]);
+    console.log(acts(cardList(spaces, running, away, null, [], "shop/ABC-7"), "ABC-7"));
+    const alone = merged([{ machine: "mac-a", ...A2 }], "mac-a");
+    console.log(acts(cardList(cardsBySpace(alone.log, alone.cards, order, alone.away, alone.asks), new Map(), away, null, [], "shop/ABC-7"), "ABC-7"));') ||
+    { fail "$out"; return; }
+  [ "$(sed -n 1p <<< "$out")" = '<div class="acts"><div class="buttons"><button type="button" class="answer" data-act="start" data-space="shop" data-card="ABC-7" data-pick="">Start</button></div></div>' ] ||
+    fail "the Start of a card both machines list and neither holds does not carry data-pick, with no machine: $(sed -n 1p <<< "$out")"
+  [ "$(sed -n 2p <<< "$out")" = '<div class="acts"><div class="pick"><p class="picking">Start ABC-7 on:</p><div class="buttons"><button type="button" class="answer" data-act="start" data-space="shop" data-card="ABC-7" data-machine="mac-a" data-key="shop/ABC-7">mac-a</button><button type="button" class="answer" data-act="start" data-space="shop" data-card="ABC-7" data-machine="mac-b" data-key="shop/ABC-7">mac-b</button><button type="button" class="answer" data-unpick="">Cancel</button></div></div></div>' ] ||
+    fail "the pick of ABC-7 does not offer mac-a, then mac-b, each with shop, then Cancel, in place of the Start: $(sed -n 2p <<< "$out")"
+  [ "$(sed -n 3p <<< "$out")" = '<div class="acts"><div class="pick"><p class="picking">Start ABC-6 on:</p><div class="buttons"><button type="button" class="answer" data-act="start" data-space="shop" data-card="ABC-6" data-machine="mac-a" data-key="shop/ABC-6">mac-a</button><button type="button" class="answer" data-act="start" data-space="store" data-card="ABC-6" data-machine="mac-b" data-key="shop/ABC-6">mac-b</button><button type="button" class="answer" data-unpick="">Cancel</button></div></div></div>' ] ||
+    fail "the pick of ABC-6 does not offer each machine with the space it lists it under, and the row'\''s key: $(sed -n 3p <<< "$out")"
+  [ "$(sed -n 4p <<< "$out")" = '<div class="acts"><div class="pick"><p class="picking">Start ABC-8 on:</p><div class="buttons"><button type="button" class="answer" data-act="start" data-space="shop" data-card="ABC-8" data-machine="mac-b" data-key="shop/ABC-8">mac-b</button><button type="button" class="answer" data-unpick="">Cancel</button></div></div></div>' ] ||
+    fail "the pick of ABC-8, which mac-b alone lists, does not offer mac-b alone: $(sed -n 4p <<< "$out")"
+  [ "$(sed -n 5p <<< "$out")" = '<div class="acts"><div class="pick"><p class="picking">Start ABC-7 on:</p><div class="buttons"><button type="button" class="answer" data-act="start" data-space="shop" data-card="ABC-7" data-machine="mac-a" data-key="shop/ABC-7" disabled>mac-a</button><button type="button" class="answer going" data-act="start" data-space="shop" data-card="ABC-7" data-machine="mac-b" data-key="shop/ABC-7" disabled>Starting…</button><button type="button" class="answer" data-unpick="" disabled>Cancel</button></div></div></div>' ] ||
+    fail "while mac-b'\''s start of ABC-7 runs, its button does not read Starting…, or a button takes a tap: $(sed -n 5p <<< "$out")"
+  [ "$(sed -n 6p <<< "$out")" = '<div class="acts"><div class="buttons"><button type="button" class="answer" data-act="start" data-space="shop" data-card="ABC-7">Start</button></div></div>' ] ||
+    fail "with mac-a alone, ABC-7'\''s Start does not start it at once: $(sed -n 6p <<< "$out")"
 }
 
 # The page's app.js, run in node on a stand-in page and server, where
@@ -6439,6 +6486,115 @@ case_web_page_opens_another_machines_card() {
   out=$("$NODE" --input-type=module -e "$code" "$TMP/page/app.js" '#card/mac-b/shop/ABC-5' old 2>&1) || { fail "app.js did not run: $out"; return; }
   [ "$out" = '/api/brief?space=shop&card=ABC-5&machine=mac-b /api/card?space=shop&card=ABC-5&machine=mac-b false | 3 false' ] ||
     fail "under a server from before ocnus update that refuses mac-b's card, the view does not say to restart ocnus web on mac-a: $out"
+}
+
+# The page's app.js, run in node on a stand-in page and server, where
+# /api/machines gives mac-b, serving and sharing, and ABC-6, in Backlog,
+# which no machine holds, mac-a lists under shop and mac-b under store. A
+# tap on ABC-6's Start opens its pick and posts nothing, and Cancel closes
+# it. A tap on mac-b's button posts /api/start with "machine":"mac-b" and
+# store, mac-b's space; while it runs, the pick shows mac-b's button
+# Starting…, and once it has ended the pick is closed, and the row's Start
+# reads Starting… until mac-b's log has been read again. Once mac-b's cards
+# and log give ABC-6 as mac-b's, the card shows as mac-b's, under store,
+# with no pick and no Start.
+case_web_page_asks_which_machine_starts_a_card() {
+  local out
+  [ -n "$NODE" ] || { fail "there is no node on the PATH the tests started with, and it takes one to run app.js"; return; }
+  page_code
+  out=$("$NODE" --input-type=module -e "$MERGE_CARDS_SAMPLE"'
+    import { pathToFileURL } from "node:url";
+    const posts = [];
+    const six = (space, machine) => ({ space, id: "ABC-6", title: "Six", holder: machine ? holder(machine) : null });
+    const backlog = (cards, more) => ({ ...cards, spaces: cards.spaces.map((p, i) => (i ? p : { ...p, statuses: p.statuses.map((st) =>
+      (st.type === "backlog" ? { ...st, cards: [...st.cards, ...more] } : st)) })) });
+    let aCards = backlog(A.cards, [six("shop", null)]);
+    const store = (machine) => ({ space: "store", machine: "mac-b", statuses: [{ name: machine ? "In Progress" : "Backlog",
+      type: machine ? "started" : "backlog", cards: [six("store", machine)] }] });
+    let bCards = { spaces: [...B.cards.spaces, store(null)] };
+    let bLog = B.log;
+    let postGate = null;
+    globalThis.fetch = async (path, init = {}) => {
+      if (init.method === "POST") {
+        posts.push(`${path} ${init.body}`);
+        if (postGate) await postGate;
+        return { ok: true, status: 200, headers: { get: () => null }, json: async () => ({ said: "Done." }) };
+      }
+      const mark = { "x-ocnus-relay": "mac-b", "x-ocnus-shares": "2" };
+      const headers = { get: (h) => (path.endsWith("?machine=mac-b") ? mark[h.toLowerCase()] ?? null : null) };
+      const body = path === "/api/machine" ? { machine: "mac-a", shares: 2 }
+        : path === "/api/machines" ? { machines: [{ machine: "mac-b", url: at("mac-b"), serving: true, shares: 2 }] }
+          : path === "/api/asks" ? A.asks : path === "/api/cards" ? aCards : path === "/api/log" ? A.log
+            : path === "/api/asks?machine=mac-b" ? B.asks : path === "/api/cards?machine=mac-b" ? bCards
+              : path === "/api/log?machine=mac-b" ? bLog : {};
+      return { ok: true, status: 200, headers, json: async () => body };
+    };
+    const timers = [];
+    globalThis.setTimeout = (f, ms) => { timers.push([f, ms]); return timers.length; };
+    globalThis.clearTimeout = () => {};
+    globalThis.HTMLTextAreaElement = class {};
+    const on = {};
+    const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, scrollTop: 0, contains: () => false,
+      querySelectorAll: () => [], addEventListener: (type, f) => { on[`${id} ${type}`] = f; } });
+    const els = Object.fromEntries(["machine", "machines", "host", "heading", "status", "list", "cards", "cards-status", "card-list", "card"]
+      .map((id) => [id, el(id)]));
+    globalThis.document = { title: "ocnus: Needs you", getElementById: (id) => els[id], activeElement: null, visibilityState: "visible",
+      addEventListener: () => {} };
+    globalThis.window = { addEventListener: () => {}, scrollTo: () => {} };
+    globalThis.location = { hash: "", pathname: "/", search: "" };
+    globalThis.history = { state: null, pushState: () => {}, replaceState: () => {}, back: () => {} };
+    const settle = async () => { for (let i = 0; i < 40; i++) await new Promise((r) => setImmediate(r)); };
+    const timer = (name) => timers.filter(([f]) => f.name === name).at(-1);
+    const row = () => (els["card-list"].innerHTML.split("<li>").find((p) => p.includes("data-card=\"ABC-6\"")) ?? "none").split("</li>")[0];
+    const acts = () => (row().match(/<div class="acts">.*<\/div>/) ?? ["none"])[0];
+    const tap = (dataset) => {
+      const b = { dataset };
+      b.closest = () => b;
+      on["card-list click"]({ target: b });
+    };
+    await import(pathToFileURL(process.argv[1]).href);
+    await settle();
+    console.log(acts());
+    tap({ act: "start", space: "shop", card: "ABC-6", pick: "" });
+    await settle();
+    console.log(posts.length, acts().includes("<p class=\"picking\">Start ABC-6 on:</p>"));
+    tap({ unpick: "" });
+    await settle();
+    console.log(posts.length, acts().includes("class=\"pick\""), acts().includes("data-pick=\"\""));
+    tap({ act: "start", space: "shop", card: "ABC-6", pick: "" });
+    await settle();
+    let release = () => {};
+    postGate = new Promise((r) => { release = r; });
+    tap({ act: "start", space: "store", card: "ABC-6", machine: "mac-b", key: "shop/ABC-6" });
+    await settle();
+    console.log(posts.at(-1), "|", (acts().match(/<button[^>]*data-machine="mac-b"[^>]*>[^<]*<\/button>/) ?? ["none"])[0]);
+    postGate = null;
+    release();
+    await settle();
+    console.log(acts());
+    console.log(acts().includes("class=\"pick\""), acts().includes(">Start<"));
+    aCards = backlog(A.cards, [six("shop", "mac-b")]);
+    bCards = { spaces: [...B.cards.spaces, store("mac-b")] };
+    bLog = { spaces: [...B.log.spaces, { space: "store", cards: [{ card: "ABC-6", status: "done", stand: "define", running: true, parked: false,
+      word: "Working", mark: "working", need: 3, for: "1m", agent: null, below: null }] }] };
+    await timer("readTitles")[0]();
+    await timer("readLog")[0]();
+    await settle();
+    const html = els["card-list"].innerHTML;
+    console.log(row().includes("data-space=\"store\" data-card=\"ABC-6\" data-machine=\"mac-b\""), html.split("data-card=\"ABC-6\"").length - 1,
+      html.includes("class=\"pick\""), html.includes("data-act=\"start\" data-space=\"shop\" data-card=\"ABC-6\""));' "$TMP/page/app.js" 2>&1) ||
+    { fail "app.js did not run: $out"; return; }
+  [ "$(sed -n 1p <<< "$out")" = '<div class="acts"><div class="buttons"><button type="button" class="answer" data-act="start" data-space="shop" data-card="ABC-6" data-pick="">Start</button></div></div>' ] ||
+    fail "ABC-6, which no machine holds, has no Start that asks which machine: $out"
+  [ "$(sed -n 2p <<< "$out")" = '0 true' ] || fail "a tap on Start posts something, or does not open the pick: $out"
+  [ "$(sed -n 3p <<< "$out")" = '0 false true' ] || fail "Cancel does not close the pick, with the Start back, or posts something: $out"
+  [ "$(sed -n 4p <<< "$out")" = '/api/start {"space":"store","card":"ABC-6","machine":"mac-b"} | <button type="button" class="answer going" data-act="start" data-space="store" data-card="ABC-6" data-machine="mac-b" data-key="shop/ABC-6" disabled>Starting…</button>' ] ||
+    fail "mac-b'\''s button does not post the start with mac-b and store, or does not read Starting… while it runs: $out"
+  [ "$(sed -n 5p <<< "$out")" = '<div class="acts"><div class="buttons"><button type="button" class="answer" data-act="start" data-space="shop" data-card="ABC-6" data-pick="">Start</button></div></div>' ] ||
+    fail "the pick does not close once its start has ended, and mac-b'\''s log has been read again: $out"
+  [ "$(sed -n 6p <<< "$out")" = 'false true' ] || fail "the pick is still open once its start has ended: $out"
+  [ "$(sed -n 7p <<< "$out")" = 'true 1 false false' ] ||
+    fail "once mac-b'\''s cards and log give ABC-6 as mac-b'\''s, the card does not show once, as mac-b'\''s, with no pick and no Start: $out"
 }
 
 # The npm package has web/, which ocnus web serves from on an install from
