@@ -53,6 +53,7 @@ ocnus task ls <space> [--json]
   |---|---|
   | `parent` | The card it is a sub-issue of, as `{"id", "title", "subIssues", "done"}`, or `null` for a card with none. |
   | `place` | Where the card comes among its parent's sub-issues, from 1, in the order they were made. |
+  | `children` | The card's own sub-issues, as `{"subIssues", "done"}`, or `null` for a card with none. |
   | `blockedBy` | The cards that block it, each with its `id`, its `title` and its `status`, which is the `name` and the `type` of the status it is in: `[{"id", "title", "status": {"name", "type"}}]`, the form `linear read --json` gives them in. |
   | `waits` | `true` when the card waits to start: it is approved, and has not started. |
   | `held` | `true` when the card has not started, and a card that blocks it, or that blocks its parent, is not done. |
@@ -68,6 +69,9 @@ ocnus task ls <space> [--json]
   - `place`: That is the order `ocnus linear read` lists a card's sub-issues in, so the place agrees with the `slice N of M` a brief gives.
     It is `null` for a card with no parent, and for one that Linear's answer about the sub-issues no longer has, as when its parent changed while the list was read.
     With the parent's counts, a card can be shown as `place`/`subIssues`, and its parent as `done`/`subIssues` merged.
+  - `children`: `subIssues` is how many sub-issues the card has, and `done` is how many of them are done, counted as for a parent.
+    It is there whether a listed card names the card as its parent or not, so that an open card whose sub-issues have all merged, which no open card names, can be told from a card with none, as the card list's Machines does with `5/5 merged`.
+    Its sub-issues start the card, as `waits` and `held` say, only when a listed card names it as its parent: a card whose sub-issues are all done, with none of them open, waits and is held by its own status, as a card with none does.
   - `blockedBy`: A blocker is listed done or not, and whatever team it is in.
     A card that is only related to it is not a blocker.
     A card nothing blocks has an empty list.
@@ -96,7 +100,7 @@ ocnus task ls <space> [--json]
     A pull request closed without merging is not one, nor is any above it until it is rebuilt.
 
   To say this, `--json` asks Linear up to two more questions after the list, each only when the list has something to ask about.
-  The first is for the sub-issues of every parent the cards name, all in one question.
+  The first is for the sub-issues of every parent the cards name, and of every card that has sub-issues, which the list's question tells by asking for each card's first one, all in one question.
   It is read page by page to the last sub-issue, so a place or a count never stops short.
   The second is for the blockers of the cards that another card is related to, and of the parents of the cards that have not started, 50 cards at a time.
   When either fails, or cannot be read to its end, the command fails rather than print a list without it.

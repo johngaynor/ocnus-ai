@@ -623,24 +623,26 @@ holder_unstarted() {
 }
 
 # The card's open sub-issues, neither completed nor canceled, as a JSON list
-# of their IDs in HOLDER_SUBS, from one question (linear_read), or fail,
-# saying why in HOLDER_WHY.
+# of their IDs in HOLDER_SUBS, and all of them, open or not, the same way in
+# HOLDER_ALL_SUBS, from one question (linear_read), or fail, saying why in
+# HOLDER_WHY.
 #   holder_open_subs <card ID, in upper case>
-HOLDER_SUBS='[]'
+HOLDER_SUBS='[]' HOLDER_ALL_SUBS='[]'
 holder_open_subs() {
-  local card=$1 read='' ids=''
-  HOLDER_WHY='' HOLDER_SUBS='[]'
+  local card=$1 read='' ids='' all=''
+  HOLDER_WHY='' HOLDER_SUBS='[]' HOLDER_ALL_SUBS='[]'
   if ! read=$(linear_read "$card" --json 2>&1); then
     HOLDER_WHY="Linear could not be asked for $card's sub-issues: $(first_sentence "$read")"
     return 1
   fi
   ids=$(jq -c '[.subIssues[] | select(.status.type != "completed" and .status.type != "canceled") | .id]' \
     <<< "$read" 2>/dev/null) || ids=''
-  if [ -z "$ids" ]; then
+  all=$(jq -c '[.subIssues[] | .id]' <<< "$read" 2>/dev/null) || all=''
+  if [ -z "$ids" ] || [ -z "$all" ]; then
     HOLDER_WHY="Linear's answer about $card's sub-issues was not one ocnus can read"
     return 1
   fi
-  HOLDER_SUBS=$ids
+  HOLDER_SUBS=$ids HOLDER_ALL_SUBS=$all
 }
 
 # The open sub-issues of the card $1 that the machine $2 holds in Linear as
@@ -649,15 +651,21 @@ holder_open_subs() {
 # (holder_open_subs), in the order they were made, and one their
 # attachments (holder_read_many). It leaves them in HOLDER_UNSTARTED as one
 # JSON object, each sub-issue's attachment's metadata by its ID, in that
-# order, so that a take of a stack from $2, should it be lost, takes them
-# with the stack (task_pickup, in handover.sh). One with no attachment is
-# no one's to take. It fails, saying why in HOLDER_WHY, when Linear cannot
-# be asked, or answers with something ocnus cannot read.
-#   holder_unstarted_subs <card ID, in upper case> <the machine>
-HOLDER_UNSTARTED='{}'
+# order, so that a take from $2, should it be lost, takes them with the
+# stack, or with the card itself when it is in no stack (task_pickup, in
+# handover.sh). One with no attachment is no one's to take. Given this
+# machine's name as $3, it also takes one that this machine holds, unstarted,
+# from $2, as a take of the card holds it, so that a take run again, after
+# one that stopped once it held them, takes them still. It leaves each open
+# sub-issue it does not take in HOLDER_LEFT, a JSON list of their IDs, in
+# that order, for the take of a card in no stack to name (pickup_name_subs).
+# It fails, saying why in HOLDER_WHY, when Linear cannot be asked, or
+# answers with something ocnus cannot read.
+#   holder_unstarted_subs <card ID, in upper case> <the machine> [<this machine's name>]
+HOLDER_UNSTARTED='{}' HOLDER_LEFT='[]'
 holder_unstarted_subs() {
-  local card=$1 machine=$2 metas='' sub='' meta='' out='{}'
-  HOLDER_UNSTARTED='{}'
+  local card=$1 machine=$2 me=${3:-} metas='' sub='' meta='' out='{}' left='[]'
+  HOLDER_UNSTARTED='{}' HOLDER_LEFT='[]'
   holder_open_subs "$card" || return 1
   [ "$HOLDER_SUBS" != '[]' ] || return 0
   if ! metas=$(holder_read_many "$HOLDER_SUBS" 2>&1); then
@@ -666,15 +674,20 @@ holder_unstarted_subs() {
   fi
   for sub in $(jq -r '.[]' <<< "$HOLDER_SUBS"); do
     [[ $sub =~ $CARD_RE ]] || continue
-    meta=$(jq -c --arg c "$sub" --arg m "$machine" '.[$c] // empty | select(.machine == $m and .released == false)' \
+    meta=$(jq -c --arg c "$sub" --arg m "$machine" --arg me "$me" '.[$c] // empty | select(.released == false
+        and (.machine == $m or ($me != "" and .machine == $me and .from == $m)))' \
       <<< "$metas" 2>/dev/null) || meta=''
-    [ -n "$meta" ] && holder_unstarted "$meta" || continue
-    out=$(jq -c --arg c "$sub" --argjson m "$meta" '. + {($c): $m}' <<< "$out") || {
+    if [ -n "$meta" ] && holder_unstarted "$meta"; then
+      out=$(jq -c --arg c "$sub" --argjson m "$meta" '. + {($c): $m}' <<< "$out") || out=''
+    else
+      left=$(jq -c --arg c "$sub" '. + [$c]' <<< "$left") || left=''
+    fi
+    [ -n "$out" ] && [ -n "$left" ] || {
       HOLDER_WHY="could not put the attachments of $card's sub-issues together"
       return 1
     }
   done
-  HOLDER_UNSTARTED=$out
+  HOLDER_UNSTARTED=$out HOLDER_LEFT=$left
 }
 
 # Release each open sub-issue of the card in the space, as `task handover`

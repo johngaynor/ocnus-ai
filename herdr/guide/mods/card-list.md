@@ -3,6 +3,7 @@
 The card list, at the top of the `vibe` layout's middle column, and in a column of its own beside the terminals on `showcase`: the cards of the space that is showing, in three views.
 Agents lists the cards running now, and the parked ones, which wait on you with no agent running, the ones that need you first; Linear lists every open card under its parent card, with Start for a card not approved yet.
 Machines lists every open card under the machine that holds it, with the cards no machine holds apart.
+There a parent card shows how many of its sub-issues have merged, with its open sub-issues the same machine holds under it, as in Linear, and a sub-issue whose parent is elsewhere names its parent.
 In Linear, a card another machine has released has Pick up, and one another machine holds has Take, which asks before it takes the card.
 In Agents, a card built on another running card, as a stacked slice is on the slice below, is drawn under it.
 In Linear, a slice in a stack says how its stack stands, and the one that can be merged now says so.
@@ -33,6 +34,7 @@ It shows the cards of the space that is showing in three views, so that you can 
   In Linear, a card that matches shows with its parent's row and that parent's other sub-issues, and one with no parent under `No parent card`, without the cards there that do not match.
   In Agents, a card that matches shows with the rest of its stack, the cards it is built on and the ones built on it.
   In Machines, a card that matches shows under its machine's row, and one no machine holds under `No machine`, without the cards there that do not match.
+  A sub-issue that matches where it is drawn under its parent's row shows with that row and the parent's other sub-issues there, under `No machine` too, as in Linear.
   `No machine` shows under a search only when one of its cards matches, and its count stays the number of every open card no machine holds, so `No machine (5)` can stand over the 2 cards that match.
   A machine's row matches its name, and this machine's matches `this machine` too, so a search for a machine shows all the cards it holds.
   Each card that matches has a border round its row, which the rows shown with it have not, and every row keeps its click, Start and Close.
@@ -117,7 +119,13 @@ It shows the cards of the space that is showing in three views, so that you can 
   Under it come those cards, the highest number first: those a machine has released, and those no machine has held, or whose run has ended.
   It shows whenever Machines lists an open card, as `No machine (0)` with no card under it when a machine holds every one, so that an empty `No machine` can be told from a view that has not read the cards.
   Where one line stands in place of the rows, as when the cards cannot be read from Linear or no card is open, `No machine` does not show either.
-  Each card's row is the one Linear gives it, but for its place under its parent: a running card has its status, a card another machine holds has Take, one it has released has Pick up, and one not approved yet has Start.
+  Each card's row is the one Linear gives it: a running card has its status, a card another machine holds has Take, one it has released has Pick up, and one not approved yet has Start.
+  A card that an open card names as its parent has the row Linear gives a parent instead, in its place under the machine that holds it or under `No machine`: its ID, its title, its status when it is running or parked, or `no agent`, and how many of its sub-issues have merged, as `1/4 merged`, whichever machines hold them.
+  So a parent's row has no steps and no button, and Machines offers no Take, Pick up or Start on a parent card, as Linear does not.
+  Directly under it come its open sub-issues held under the same row, in the order of their places, each row starting with its place, as `2/4`, so that it is drawn further right.
+  A card whose sub-issues have all merged, so that no open card names it as its parent, has a parent's row too, from the sub-issues that `task ls --json` counts in its `children`, with its count, as `5/5 merged`, and nothing under it, so that a card that only waits to be closed stands out.
+  A sub-issue whose parent another machine holds, no machine holds, or that is not open stays under the row that holds it, in its place by number, and the line under its title names its place and its parent, as `2/4 of LAB-30` and that card's title.
+  A card that has sub-issues of its own is never drawn under its parent: it shows only as the head of its own sub-issues, as in Linear.
   A machine's row and `No machine` have no click and no button.
   A machine holds a card only as of the card's last hand-off, so a card stays under a machine whose agent has stopped until it is released, picked up or taken.
 - **A slice in a stack says how its stack stands**, under its title in Linear, whether it is running or not, from the `stack` that `task ls --json` gives it (see [Seeing a space's cards](../seeing-a-spaces-cards.md) and [Tasks: stacking slices](../../../guide/tasks/stacking-slices.md)).
@@ -205,6 +213,8 @@ While the Dashboard shows, the card list has every space's cards, each space's u
 - **Linear has every space's open cards**, each space's under its parents as in its own list, or, for a space whose cards could not be listed, why, in the words of `task ls`, such as a space with no Linear team, and every other space's part shows.
 - **Machines has every space's open cards in one list**, under the machine that holds each, so that a machine's cards from every space come together under its one row.
   Each card's row starts with its space's name, before its ID, and its Start, Pick up and Take act in that space.
+  A parent's row starts with its space's name too, and a click on it acts in that space.
+  Parents and their sub-issues show as in one space's Machines, and a sub-issue is drawn under its parent only when that parent is the card of that ID in the sub-issue's own space.
   `No machine`'s count is of the cards no machine holds in every space whose cards were listed.
   The cards of one machine come the highest number first, a team's after those of a team whose key sorts after it, and two cards of one ID in the order of their spaces.
   A space whose cards could not be listed has a line above the machines' rows, with its name and why, in the words of `task ls`, which a search leaves out.

@@ -461,12 +461,65 @@ research_ran() {
     order by id desc limit 1), 0);" 2>/dev/null)" = 1 ]
 }
 
+# Refuse the card $2 of the space $1 at task new, since its write-up has
+# been approved and its build phase has not started, as $3 says it is known,
+# after "approved" and before ", so", or nothing for its latest row here: it
+# never returns. It names how to go on, by what one question to Linear says
+# of the card's sub-issues (holder_open_subs, in linear-holder.sh). A card
+# with none goes on with task start for itself. A card with any, open or
+# not, as the chain counts them, was sliced, and is built in its slices,
+# each started in a task of its own, as the approval and the chain start
+# them, never as itself: task start for it would make a second task for the
+# whole card beside its slices. So the refusal names its open slices, and
+# task start for a slice, or, when none is open, says that each is done or
+# canceled, so that the card has nothing left to start: its own latest row
+# stays its approval once its slices have merged, in a team with no map,
+# which never records the merge of the whole card (merge_whole, in
+# handoff.sh). A slice has no sub-issues of its own, so it is named task
+# start for itself. When Linear cannot be asked, as with no key saved, the
+# refusal says so, and names task start for the card unless it was sliced,
+# and for each slice if it was.
+#   refuse_approved <space> <card ID, in upper case> <how it is known, or nothing>
+refuse_approved() {
+  local name=$1 card=$2 said='' sub='' subs=()
+  said="$card's write-up has been approved$3, so it is not written up again, and no agent was started."
+  holder_open_subs "$card" ||
+    die "$said $HOLDER_WHY. So it is not known whether it was sliced. Unless it was, start it with: ocnus task start $name $card, and if it was, start each of its slices that has not started in its place, with: ocnus task start $name <slice>. Nothing was changed."
+  [ "$HOLDER_ALL_SUBS" != '[]' ] ||
+    die "$said Its build phase has not started: start it with: ocnus task start $name $card. Nothing was changed."
+  if [ "$HOLDER_SUBS" = '[]' ]; then
+    while IFS= read -r sub; do subs+=("$sub"); done < <(jq -r '.[]' <<< "$HOLDER_ALL_SUBS")
+    die "$said It was sliced, and none of its slices is open, as each is done or canceled in Linear: $(and_list ${subs[@]+"${subs[@]}"}). So it has nothing left to start. Nothing was changed."
+  fi
+  while IFS= read -r sub; do subs+=("$sub"); done < <(jq -r '.[]' <<< "$HOLDER_SUBS")
+  die "$said It was sliced, so it is built in its slices, each in a task of its own, not as itself: $(and_list ${subs[@]+"${subs[@]}"}). Go on with a slice in its tab, or start one that has not started with: ocnus task start $name <slice>. Nothing was changed."
+}
+
 # Start writing a card up: a tab in the space, in the space's folder, running
 # an agent whose first message names the card and the skills. The tab is a
 # terminal in herdr-core, opened by the Herdr app while it is open, and by
 # herdr-core itself while it is not (open_agent_tab).
 # It makes no branch, worktree or task folder; `task start` does that once the
 # card has a type.
+#
+# A card whose write-up has been approved is not written up again, which
+# would start that write-up over from define: it is refused, whatever its
+# options or its Flow label, before anything is opened, made or recorded.
+# One whose build phase has not started is refused naming task start,
+# which starts it: its latest row here is its approval, at breakdown or at
+# the quick step, or the chain's question at its start or its answer
+# (approved_unstarted, in handover.sh), or, with no row here, as a slice
+# has none until it starts, Linear has it held by this machine from its
+# approval (holder_unstarted, in linear-holder.sh). A card that was sliced,
+# whose own latest row stays its approval while its slices are built, is
+# refused naming its open slices instead, since it is built in them, never
+# as itself (refuse_approved). One in its build phase,
+# whose latest row is at a step from start on (write_up_step, in
+# agents.sh), is refused naming task resume, which brings its session
+# back. A quick card its build step handed back for the full write-up
+# (handed_back) is written up in full, as below. A card whose latest row is
+# its handover, which holder_check judges, or whose run has ended, merged
+# or closed, which this begins again, is not refused (handover_state).
 #
 # With --research, for a card with the research label of the Flow group, or
 # for a card Linear says is still typed research, the write-up starts at the
@@ -624,6 +677,22 @@ task_new() {
   # taken from here is recorded as handed over here first, and a run of it
   # that has ended there holds it for no machine (linear-holder.sh).
   holder_check "$name" "$card" --new || die "$HOLDER_WHY Nothing was started."
+  # Nor is a card written up again once its write-up has been approved:
+  # one whose build phase has not started, by its latest row or, with no
+  # row here, by the attachment holder_check read, goes on with task start,
+  # or a sliced one with its slices (refuse_approved), and one in its build
+  # phase in its task's tab. A quick card handed back, one handed over and
+  # one that has ended are left to what follows, as handover_state leaves
+  # the last two.
+  if handover_state "$name" "$card"; then
+    if approved_unstarted "$HANDOVER_STEP" "$HANDOVER_STATUS" "$HANDOVER_NEXT"; then
+      refuse_approved "$name" "$card" ''
+    elif [ "$back" = 0 ] && ! write_up_step "$HANDOVER_STEP"; then
+      die "$card's write-up has been approved and its build phase has started, so it is not written up again, and no agent was started. Go on in its task's tab, or bring its session back with: ocnus task resume $name $card. Nothing was changed."
+    fi
+  elif [ -z "$HANDOVER_STEP" ] && [ -n "$HOLDER_META" ] && holder_unstarted "$HOLDER_META"; then
+    refuse_approved "$name" "$card" ', as Linear has it held by this machine from its approval'
+  fi
   # The label or the research type set aside decides nothing, once the
   # write-up has gone past where either starts the card: aside says which
   # path took it there.

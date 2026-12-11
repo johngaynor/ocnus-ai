@@ -19,7 +19,10 @@
 // the rest of its stack, the cards it is built on and the ones built on it;
 // in Linear, its parent's row and that parent's other sub-issues, or, for a
 // card with no parent, the line No parent card, without the cards under it
-// that do not match. Only a matching row has `hit`, which main.js draws.
+// that do not match; in Machines, the machine that holds it with the rest of
+// what that machine holds, or No machine, with only the cards under it that
+// match, each with its parent's row and that parent's other sub-issues where
+// it is drawn under them. Only a matching row has `hit`, which main.js draws.
 // An empty search gives the rows back as they are, and a search no row
 // matches gives none.
 
@@ -90,6 +93,46 @@ export function narrowLinear(rows, query) {
     }
   }
   out.push(...shown(group, query));
+  if (found.length) out.push(loose, ...found);
+  return out;
+}
+
+// Machines' rows, as machines.js makes them, narrowed to `query`: each
+// machine's head with the rows under it, whole when one of them matches,
+// then No machine, with each card under it that matches, a parent's row with
+// the sub-issues drawn under it, those with a place, whole when one of them
+// matches, and only when one does. Rows before the first head, the lines on
+// the Dashboard for the spaces whose cards could not be listed, match
+// nothing, so a search leaves them out.
+export function narrowMachines(rows, query) {
+  const list = Array.isArray(rows) ? rows : [];
+  if (norm(query) === "") return list;
+  const out = [];
+  let group = [];
+  let loose = null;
+  const found = [];
+  let family = [];
+  for (const r of list) {
+    if (r?.loose) {
+      out.push(...shown(group, query));
+      group = [];
+      loose = r;
+    } else if (loose) {
+      if (r?.place === undefined) {
+        found.push(...shown(family, query));
+        family = [];
+      }
+      family.push(r);
+    } else {
+      if (r?.machine) {
+        out.push(...shown(group, query));
+        group = [];
+      }
+      group.push(r);
+    }
+  }
+  out.push(...shown(group, query));
+  found.push(...shown(family, query));
   if (found.length) out.push(loose, ...found);
   return out;
 }

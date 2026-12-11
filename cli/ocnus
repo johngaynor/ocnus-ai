@@ -137,9 +137,9 @@ Usage:
                                        nothing else, unless the agent's turn is known to go on
   ocnus task tell <space> <card> <text>
                                        type the message into the card's agent's tab, as if typed
-                                       there, and press Enter, while the agent is idle, done or
-                                       working, and type nothing while it waits on a prompt or a
-                                       dialog, has hit an error or is not running
+                                       there, and press Enter, while the agent is idle, done,
+                                       working or stopped on an error, and type nothing while it
+                                       waits on a prompt or a dialog or is not running
   ocnus task handover <space> <card>   hand a card over to another machine, in its write-up phase
                                        or in its build phase, while it waits on its merge too: put
                                        its agent's session away once its turn ends, push a build
@@ -174,8 +174,11 @@ Usage:
                                        on from its latest hand-off (--take: take it from a machine
                                        that holds it and never released it, as one that is lost,
                                        with what that machine's last hand-off left in Linear and
-                                       on origin; --no-focus: open its tab without Herdr showing
-                                       it, as a mod does while the Dashboard shows)
+                                       on origin, and start the build phase of a card it approved:
+                                       of each of its open sub-issues that machine approved and had
+                                       not started, taken with it, or of the card when it has none;
+                                       --no-focus: open its tab without Herdr showing it, as a mod
+                                       does while the Dashboard shows)
   ocnus task finish <space> <card>     end a task whose work has merged: remove its worktrees,
                                        its branch in each repo and its folder, and close its tab
   ocnus task merged <space> <card>     record the merge of a card whose pull requests have all

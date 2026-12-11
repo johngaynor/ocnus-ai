@@ -174,7 +174,12 @@
 // typed in it is kept for each card until it is sent, as a question's own
 // words are (drafts), so that the form keeps it when the view is drawn anew.
 // The form shows no more than the terminal does: not while no agent runs,
-// nor on a device the server refuses the screen to.
+// nor on a device the server refuses the screen to. While the screen says
+// the agent stopped on an error, Retry shows in the form too: a tap on it
+// sends continue the same way, which says it is being sent, with Retry and
+// Send taking no tap, then that it was sent or why not, and leaves what is
+// typed in the box as it is. The screen read again then shows the agent
+// working, and Retry goes.
 //
 // Beside a card's row, Start, Resume and Close, where the card list offers
 // them (view.js's actsOf), post the card to /api/start, /api/resume or
@@ -960,8 +965,10 @@ function holderKnown() {
 // card's view drew (view.js's SCREEN_BOX): what is said of it, and the
 // screen, as text, in its <pre>, shown once there is one. Each is put there
 // only when it has changed, and nothing else in the view is drawn again, so
-// the <pre> stays the same element, scrolled sideways as far as it was. A
-// view with no such box, as a card another machine holds has, takes nothing.
+// the <pre> stays the same element, scrolled sideways as far as it was.
+// Retry shows only while there is a screen and it says the agent stopped on
+// an error. A view with no such box, as a card another machine holds has,
+// takes nothing.
 function drawScreen() {
   const said = byId("screen-said");
   const pre = byId("screen-text");
@@ -978,12 +985,14 @@ function drawScreen() {
     if (form) form.hidden = shown.text === null;
     screenText = shown.text;
   }
+  const retry = byId("retry");
+  if (retry) retry.hidden = shown.text === null || screen?.data?.seen !== "error";
   drawTell();
 }
 
 // What the form under the open card's terminal says of the message sent
 // last (view.js's tellOf), put in #tell-said only when it has changed, with
-// Send taking no tap while one is being sent. A form drawn anew, as when
+// Send and Retry taking no tap while one is being sent. A form drawn anew, as when
 // the whole view is put in the page again, gets the card's unsent message
 // back in its textarea.
 function drawTell() {
@@ -1002,6 +1011,8 @@ function drawTell() {
     tellSaid = shown.said;
   }
   send.disabled = shown.sending;
+  const retry = byId("retry");
+  if (retry) retry.disabled = shown.sending;
 }
 
 // Send the open card's agent the message in the form under its terminal, by
@@ -1012,12 +1023,15 @@ function drawTell() {
 // it says what ocnus or the server said, and the message stays in the box
 // to send again. The screen is read again once it has ended, to show the
 // agent taking it. What ends for a card no longer open is dropped, but for
-// its message, which is no longer kept once it was sent.
-async function tell() {
+// its message, which is no longer kept once it was sent. Given `given`, as
+// Retry gives continue, it sends that in place of what is in the box, and
+// leaves the box, and the message kept for the card, as they are.
+async function tell(given) {
   const box = byId("tell-text");
   if (!open || fromOf(open) || !box || told?.state === "sending") return;
   const at = open;
-  const text = String(box.value ?? "").trim();
+  const typed = given === undefined;
+  const text = String(typed ? box.value ?? "" : given).trim();
   if (!text) return;
   told = { state: "sending", text, error: null };
   drawTell();
@@ -1029,10 +1043,12 @@ async function tell() {
       body: JSON.stringify({ space: at.space, card: at.card, text }),
     });
     next = { state: "sent", text, error: null };
-    const key = messageKey(at);
-    if (String(messages.get(key) ?? "").trim() === text) messages.delete(key);
-    const now = open === at ? byId("tell-text") : null;
-    if (now && String(now.value ?? "").trim() === text) now.value = "";
+    if (typed) {
+      const key = messageKey(at);
+      if (String(messages.get(key) ?? "").trim() === text) messages.delete(key);
+      const now = open === at ? byId("tell-text") : null;
+      if (now && String(now.value ?? "").trim() === text) now.value = "";
+    }
   } catch (e) {
     next = { state: "failed", text, error: e?.message ?? String(e) };
   }
@@ -1368,10 +1384,12 @@ byId("card-list").addEventListener("click", (e) => {
   history.pushState(cardState(), "", hashOf(at));
   show(at);
 });
+// Retry, under the terminal of an agent that hit an error, sends it continue.
 byId("card").addEventListener("click", (e) => {
-  const button = e.target.closest("button[data-back], button[data-refresh]");
+  const button = e.target.closest("button[data-back], button[data-refresh], button#retry");
   if (!button || !open) return;
-  if (button.dataset.back !== undefined) back();
+  if (button.id === "retry") tell("continue");
+  else if (button.dataset.back !== undefined) back();
   else if (brief?.state !== "reading" && !openAway && !viewWaits) {
     readCard();
     readBrief(true);
