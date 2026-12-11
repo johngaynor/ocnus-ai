@@ -54,6 +54,7 @@ The words these docs use, such as step, phase and harness, are in [GLOSSARY.md](
 - [Tasks: permission prompts](guide/tasks/permission-prompts.md)
 - [Tasks: quick cards](guide/tasks/quick-cards.md)
 - [Tasks: research before the write-up](guide/tasks/research-cards.md)
+- [Tasks: retrying an agent that hit an error](guide/tasks/retries.md)
 - [Tasks: stacking slices](guide/tasks/stacking-slices.md)
 - [Tasks: targets and branches](guide/tasks/targets-and-branches.md)
 - [Tasks: `task answer`](guide/tasks/task-answer.md)
