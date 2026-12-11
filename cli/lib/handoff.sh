@@ -148,8 +148,11 @@ store() {
 }
 
 # Print a value as an SQL string literal, or NULL when it is empty. Doubling
-# the quote is SQLite's only escape, and no value holds a newline, so nothing
-# in a value can end the literal or start a sqlite3 dot-command.
+# the quote is SQLite's only escape, so nothing in a value can end the
+# literal. A value with a line break in it, as a message's text may have
+# (tell.sh), goes only in SQL given to store as an argument, which sqlite3
+# runs as SQL whole, never in SQL on its stdin, where a line of the value
+# that starts with a dot would be read as a sqlite3 dot-command.
 # LC_ALL=C: sed must not give up on text that is not valid in this locale.
 sql_str() {
   [ -n "$1" ] || { printf 'NULL'; return; }
@@ -1365,14 +1368,15 @@ log_all() {
 # card is in has used so far, and the card in all, which says when it is not
 # the whole card's, then what its agent is doing, and, when its agent is out
 # of date, a line naming its profile and `ocnus task restart` (agents_table).
-# A card with nothing recorded says so once. With no card, list the space's
-# cards instead. With --json, the same view as one line of
-# JSON: each of steps has tokens and cost, each null when not recorded;
-# current is the step the card is in and what it has used since the latest
-# row, null once the card has merged; spent is the rows' figures and
-# current's added, null when none is recorded, with partial true when a row
-# or current is not recorded; and sessions lists its agents' Claude Code
-# sessions.
+# Each message `task tell` sent the card's agent shows at its time among the
+# rows, with its text. A card with nothing recorded says so once. With no
+# card, list the space's cards instead. With --json, the same view as one
+# line of JSON: each of steps has tokens and cost, each null when not
+# recorded; current is the step the card is in and what it has used since
+# the latest row, null once the card has merged; spent is the rows' figures
+# and current's added, null when none is recorded, with partial true when a
+# row or current is not recorded; sessions lists its agents' Claude Code
+# sessions; and messages lists the messages sent its agent.
 #
 # With --all in the space's place, it lists every space's cards at once
 # (log_all), and takes no card.
@@ -1411,7 +1415,7 @@ task_log() {
 
   if [ "$json" = 1 ]; then
     if [ ! -e "$STORE" ]; then
-      printf '{"space":"%s","card":"%s","state":null,"waiting":null,"waiting_below":null,"run":null,"agent":null,"stand":null,"word":null,"mark":null,"terminal":null,"steps":[],"current":null,"spent":null,"sessions":[],"trace":null,"pulls":[]}\n' \
+      printf '{"space":"%s","card":"%s","state":null,"waiting":null,"waiting_below":null,"run":null,"agent":null,"stand":null,"word":null,"mark":null,"terminal":null,"steps":[],"current":null,"spent":null,"sessions":[],"messages":[],"trace":null,"pulls":[]}\n' \
         "$(json_str "$name")" "$(json_str "$card")"
       return
     fi
@@ -1426,6 +1430,15 @@ task_log() {
     ! store_has_sessions || sessions="(select json_group_array(json(entry)) from (
         select json_object('session', session, 'phase', phase, 'at', at) as entry
         from main.sessions where space = $(sql_str "$name") and card = $(sql_str "$card") and session is not null
+        order by id))"
+    # The messages `task tell` recorded for the card (tell.sh), oldest first,
+    # each with its time, its clock as a row has it, and its text as it was
+    # sent. A store made before messages were recorded has no table for them,
+    # and the log never makes one: the card has none then.
+    local messages='json_array()'
+    ! store_has_messages || messages="(select json_group_array(json(entry)) from (
+        select json_object('at', at, 'clock', strftime('%H:%M', at, 'localtime'), 'text', text) as entry
+        from main.messages where space = $(sql_str "$name") and card = $(sql_str "$card")
         order by id))"
     # SQLite builds the JSON, so no value is escaped by hand. A store that
     # cannot be read is an error, not an empty history. Each hand-off's
@@ -1471,6 +1484,7 @@ task_log() {
             'partial', json(case when missing > 0 then 'true' else 'false' end)) end
           from told where part = 2)),
         'sessions', $sessions,
+        'messages', $messages,
         'trace', json($(trace_json)),
         'pulls', json_array());") ||
       die "could not read the hand-offs in $STORE. It may not be ocnus's store."
@@ -1490,25 +1504,52 @@ task_log() {
   # What the agents used: tokens is each row's line, sofar that of the step
   # the card is in, with the step, and inall the card's. sofar is empty once
   # the card has merged, and inall when nothing is recorded for the card.
-  local tokens sofar inall so_far='' in_all=''
+  local tokens sofar inall so_far='' in_all='' row text said='' sent=0
   if [ -e "$STORE" ]; then
-    found=$(log_read "$name" "$view" "
-      select shown.at, shown.step, what, took, coalesce(summary, ''), coalesce(flags, ''),
-        coalesce(approved, ''), coalesce(closed, ''), coalesce(risk, ''), coalesce(findings, ''),
-        coalesce(question, ''), coalesce(options, ''),
-        coalesce(answer, ''), coalesce(reason, ''), waiting || waiting_below, t.line,
-        coalesce((select 'so far in ' || step || ': ' || line from told where part = 1), ''),
-        coalesce((select case when recorded then line || case when missing = 0 then ''
-            else ', not the whole card: ' || missing || case when missing = 1 then ' step' else ' steps' end
-              || ' not recorded' end end
-          from told where part = 2), '')
-      from shown join told t on t.part = 0 and t.id = shown.id order by shown.id;" -separator "$sep") ||
+    # The messages `task tell` recorded for the card (tell.sh) go among its
+    # rows, each after the last hand-off recorded at or before its second,
+    # or before the first hand-off when none was, as a row of its own whose
+    # text is made one line: a line break or a tab in it is a space. A store
+    # made before messages were recorded has no table for them, and the log
+    # never makes one, since it reads a store it cannot write too: the card
+    # has none then.
+    ! store_has_messages || said="
+        union all
+        select 'message', coalesce((select max(id) from shown where shown.at <= m.at), 0), 1, m.id,
+          m.at, 'message', 'sent to the agent', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '',
+          replace(replace(replace(m.text, char(13), ' '), char(10), ' '), char(9), ' ')
+        from main.messages m where m.space = $(sql_str "$name") and m.card = $(sql_str "$card")"
+    found=$(log_read "$name" "$view" ",
+      lined(row, place, sub, id, at, step, what, took, summary, flags, approved, closed, risk, findings,
+        question, options, answer, reason, waiting, tokens, sofar, inall, text) as (
+        select 'handoff', shown.id, 0, shown.id,
+          shown.at, shown.step, what, took, coalesce(summary, ''), coalesce(flags, ''),
+          coalesce(approved, ''), coalesce(closed, ''), coalesce(risk, ''), coalesce(findings, ''),
+          coalesce(question, ''), coalesce(options, ''),
+          coalesce(answer, ''), coalesce(reason, ''), waiting || waiting_below, t.line,
+          coalesce((select 'so far in ' || step || ': ' || line from told where part = 1), ''),
+          coalesce((select case when recorded then line || case when missing = 0 then ''
+              else ', not the whole card: ' || missing || case when missing = 1 then ' step' else ' steps' end
+                || ' not recorded' end end
+            from told where part = 2), ''), ''
+        from shown join told t on t.part = 0 and t.id = shown.id$said)
+      select row, at, step, what, took, summary, flags, approved, closed, risk, findings,
+        question, options, answer, reason, waiting, tokens, sofar, inall, text
+      from lined order by place, sub, id;" -separator "$sep") ||
       die "could not read the hand-offs in $STORE. It may not be ocnus's store."
   fi
-  while IFS=$sep read -r at step what took summary flags approved closed risk findings question options answer reason waiting tokens sofar inall; do
+  while IFS=$sep read -r row at step what took summary flags approved closed risk findings question options answer reason waiting tokens sofar inall text; do
     [ -n "$at" ] || continue
+    [ "$count" -gt 0 ] || [ "$sent" -gt 0 ] || say "$card in '$name'"
+    # A message is no hand-off: it has no time, nothing used, and no part in
+    # where the card stands.
+    if [ "$row" = message ]; then
+      sent=$((sent + 1))
+      printf '%s  %-10s %s\n' "$at" message "$what"
+      printf '    text: %s\n' "$(plain_note "$text")"
+      continue
+    fi
     so_far=$sofar in_all=$inall
-    [ "$count" -gt 0 ] || say "$card in '$name'"
     count=$((count + 1))
     if [ -n "$took" ]; then printf '%s  %-10s %-22s %s\n' "$at" "$step" "$what" "$took"
     else printf '%s  %-10s %s\n' "$at" "$step" "$what"
