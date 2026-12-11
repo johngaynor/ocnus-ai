@@ -152,9 +152,8 @@ Each machine's running and parked cards are the ones its own hand-offs hold.
 Each machine leaves out each card that another machine holds in Linear, or has released there and it has not picked up, as `task ls` gives each card's `holder` (see [Tasks: `task handover` and `task pickup`](task-handover.md)), so a card shows once, from the machine that holds it, with where it stands there.
 A card that a machine the page does not read holds, such as one out of reach, has no row, not even among the open cards that wait to start, and its question, if it has one on this machine, is not listed or counted.
 An open card that no machine holds, such as one in Backlog that no machine has written up, shows once, named by no machine.
-It has Start when the page's own machine lists it, as it has on that machine's page alone, and none when only other machines list it.
+It has a Start whichever machines list it, which asks which of them to start it on (see [Starting, resuming and closing a card](#starting-resuming-and-closing-a-card)).
 Another machine's row has the Start, Resume or Close the card list would give it there, and each runs on that machine.
-A card no machine holds that only other machines list has no Start, since which machine would start it is not known: start it on the page of a machine that lists it.
 A tap on another machine's row opens the card's full view as that machine has it, read from that machine, as [A card's view](#a-cards-view) says.
 A tap on a card no machine holds that only other machines list opens a view that says which machines list it, and nothing more.
 That view reads nothing of the card on the page's own machine, so a tap on it runs no ocnus for it there.
@@ -260,6 +259,9 @@ Under a card's row, the page offers what [the card list](../../herdr/guide/mods/
 
 - **Start, for a card not started yet:** one neither running nor parked, in a status of the type Triage or Backlog in Linear, that no card holds and that `task ls` does not say is approved.
   It runs [`task new`](task-new.md), as the card list's Start does, which opens the card's tab on the Mac with its write-up agent.
+  With other machines read, Start for a card no machine holds asks which machine to start it on first, and starts nothing yet: `Start <ID> on:`, with a button for each machine in reach that lists the card, the page's own first, then the others by name, and Cancel, which starts nothing.
+  A machine's button starts the card on that machine, in the space that machine lists it under, and from then on the card shows as that machine's.
+  With no other machine read, Start starts the card at once on this machine.
 - **Resume, for a parked card:** one that waits on you with no agent running.
   It runs [`task resume`](task-resume.md), as a click on a parked card's row does in the card list, which opens the card's tab with its agent's session continued.
 - **Close, where the card list's Agents has Close:** a running card whose agent the log says can be put away, such as one stuck or done with its turn.
@@ -294,6 +296,7 @@ Once the page has read again that the card is that machine's, the card has no ro
 Whichever machine's page you open, an answer to another machine's question, and a start, a resume or a close of another machine's card, runs on that machine, as it would from that machine's own page.
 The page sends it to its own server with the machine's name, and that server passes it on to the other machine's server, over the tailnet, which runs `task answer`, `task new`, `task resume` or `task close --detach` there, by the same rules as for its own page.
 A start runs on the machine that holds the card, and a resume or a close on the machine whose log has the card's session.
+A start of a card no machine holds runs on the machine you pick, in the space that machine lists it under.
 What that machine's server answered comes back as it is, so the question or the row shows what was done, or what was said, as for the page's own machine.
 Once it has ended, the page reads every machine's questions, or every machine's cards and where they stand, again at once, and a start, a resume or a close keeps its button saying what it is doing until that machine's cards have been read again.
 
@@ -513,5 +516,6 @@ Only an agent's terminal, and a message to its agent, have a gate of their own: 
   `view.js`'s `awayOf` takes the cards another machine holds from `/api/cards`, each card whose `holder` names a machine other than the page's, as `/api/machine` gives it, and the questions, rows and view it makes leave them out.
   `view.js`'s `readable` takes the other machines whose questions and cards the page reads from `/api/machines`, those serving whose `shares` is the page's own, while the page's own server's `/api/machine` gives the same, and `merged` puts every machine's questions into the one list, and every machine's cards into the shapes `task log` and `task ls` give, without each machine's questions and cards of a card another machine holds by that machine's own cards, each named by its machine.
   `merged` lists a card no machine holds once, with the machines that list it, the page's own first, and marks another machine's card, whose row's buttons, and each question, carry the machine they are sent with.
+  `view.js`'s `pickOf` makes the pick of the machine to start a card no machine holds on, a button for each machine that lists it, which `app.js` shows in place of the row's buttons at a tap on its Start.
   It gives too each card another machine it reads holds, and each card no machine holds that only other machines list, whose view says which machine holds or lists it, and which `app.js` reads nothing of from the page's own server.
   The buttons, rows and cards are at least 44 pixels high, and the box's text is 16 pixels, so that the phone does not zoom in on it.
