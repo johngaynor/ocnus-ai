@@ -56,12 +56,15 @@ export function about(space, kind) {
 
 // The line the header draws on a layout with no block for the chat, from the
 // names of Herdr's layouts, as layouts() gives them: that the chat shows on
-// the vibe layout, where vibe is one of them, and that this layout has no
-// place for the chat where it is not, as on a machine whose install left it
-// out, so that it never names a layout the machine does not have. Anything
-// that is not a list of names has no vibe in it.
+// each of the vibe and hive layouts that is one of them, and that this
+// layout has no place for the chat where neither is, as on a machine whose
+// install left both out, so that it never names a layout the machine does
+// not have. A name matches only as it is, and anything that is not a list of
+// names has neither in it. Each line is whole, so that it reads as a sentence.
 export function elsewhere(names) {
-  return Array.isArray(names) && names.includes("vibe")
-    ? "The chat shows on the vibe layout."
-    : "This layout has no place for the chat.";
+  const has = (n) => Array.isArray(names) && names.includes(n);
+  if (has("vibe") && has("hive")) return "The chat shows on the vibe and hive layouts.";
+  if (has("vibe")) return "The chat shows on the vibe layout.";
+  if (has("hive")) return "The chat shows on the hive layout.";
+  return "This layout has no place for the chat.";
 }
