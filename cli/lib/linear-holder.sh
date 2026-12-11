@@ -162,12 +162,30 @@ log_export() {
 # the log's order, for this machine, named $4: a row whose origin is this
 # machine counts by its id here, and any other by its origin and its id
 # there. So a card that comes back to a machine it was on gets only the rows
-# it has not seen.
-#   log_missing_sql <space> <card ID, in upper case> <the log> <this machine's name>
+# it has not seen. It prints several tables, a comma between them, for the
+# with of the statement that uses them:
+#   - lacking, the rows of the log that the card's log here does not have;
+#   - extra, the card's rows here, but a handover row, that the log does
+#     not have, by the same rule;
+#   - missing, the rows to add: none when this machine is ahead of the log,
+#     and lacking otherwise.
+# This machine is ahead when the log has rows it lacks and it has a row the
+# log lacks that was recorded after the newest of them, as when it carried
+# the card on while the log's machine still held it in Linear (LAB-645):
+# those rows would put the card back where that machine left it, so they
+# are left out (log_ahead). Times are compared only where the two logs have
+# split, so a machine whose rows are all in the log is never ahead,
+# whatever its clock says, and a card that comes back to a machine it was
+# on still gets the rows recorded since. With --part, the log is a part of
+# the card's, such as the merge of a slice below that a stack carries
+# (stack_merged_sql, in stack.sh), and missing is lacking.
+#   log_missing_sql <space> <card ID, in upper case> <the log> <this machine's name> [--part]
 log_missing_sql() {
-  local s c
+  local s c ahead='0'
   s=$(sql_str "$1") c=$(sql_str "$2")
-  printf "missing as (
+  [ "${5:-}" = --part ] ||
+    ahead="exists (select 1 from extra where extra.at > (select max(json_extract(r, '\$.at')) from lacking))"
+  printf "lacking as (
       select j.key as nth, j.value as r, json_extract(j.value, '\$.origin') as origin,
         cast(json_extract(j.value, '\$.id') as text) as origin_id
       from json_each(%s) as j
@@ -175,20 +193,49 @@ log_missing_sql() {
         and ((json_extract(j.value, '\$.origin') = %s and h.origin is null
             and cast(h.id as text) = cast(json_extract(j.value, '\$.id') as text))
           or (h.origin = json_extract(j.value, '\$.origin')
-            and h.origin_id = cast(json_extract(j.value, '\$.id') as text)))))" \
-    "$(sql_str "$3")" "$s" "$c" "$(sql_str "$4")"
+            and h.origin_id = cast(json_extract(j.value, '\$.id') as text))))),
+    extra as (
+      select h.id, h.at from handoffs h
+      where h.space = %s and h.card = %s and h.step <> 'handover'
+        and not exists (select 1 from json_each(%s) as j
+          where (json_extract(j.value, '\$.origin') = %s and h.origin is null
+              and cast(h.id as text) = cast(json_extract(j.value, '\$.id') as text))
+            or (h.origin = json_extract(j.value, '\$.origin')
+              and h.origin_id = cast(json_extract(j.value, '\$.id') as text)))),
+    missing as (select * from lacking where not (%s))" \
+    "$(sql_str "$3")" "$s" "$c" "$(sql_str "$4")" "$s" "$c" "$(sql_str "$3")" "$(sql_str "$4")" "$ahead"
 }
 
 # How many of the rows of the log $3 the card's log in the space does not
-# have yet (log_missing_sql), or fail when the store cannot be read.
+# have yet and would add (log_missing_sql's missing), or fail when the store
+# cannot be read.
 #   log_missing <space> <card ID, in upper case> <the log> <this machine's name>
 log_missing() {
   store_ready || return 1
   printf '%s\n' "with $(log_missing_sql "$@") select count(*) from missing;" | store "$STORE"
 }
 
+# When this machine is ahead of the log $3 (log_missing_sql), print the
+# card's latest row here, but a handover row, and how many of the log's
+# rows it lacks, on one line, \x1f between them: its step, its status, its
+# next, or nothing, its time and the count. Otherwise print nothing. It
+# fails when the store cannot be read.
+#   log_ahead <space> <card ID, in upper case> <the log> <this machine's name>
+log_ahead() {
+  local s c
+  s=$(sql_str "$1") c=$(sql_str "$2")
+  store_ready || return 1
+  printf '%s\n' "with $(log_missing_sql "$@")
+    select h.step, h.status, coalesce(h.next, ''), h.at, (select count(*) from lacking)
+    from handoffs h
+    where h.space = $s and h.card = $c and h.step <> 'handover'
+      and exists (select 1 from lacking) and not exists (select 1 from missing)
+    order by h.id desc limit 1;" | store -separator $'\x1f' "$STORE"
+}
+
 # Add to the card's log in the space each row of the log $3 that it does not
-# have yet (log_missing_sql), in the log's order, after the rows it has, each
+# have yet and would add (log_missing_sql's missing: none when this machine
+# is ahead of the log), in the log's order, after the rows it has, each
 # with its time, its lines and where it was first recorded, in one
 # statement. The SQL goes to sqlite3 on stdin, since a long log is too long
 # for an argument. Then, when the card's latest row is still the row a
@@ -205,8 +252,8 @@ log_import() {
 
 # The statements of log_import, without the transaction around them, so
 # that task pickup can import the logs of every slice of a stack in one
-# (handover.sh), and none of them when one fails.
-#   log_import_sql <space> <card ID, in upper case> <the log> <this machine's name>
+# (handover.sh), and none of them when one fails. --part is log_missing_sql's.
+#   log_import_sql <space> <card ID, in upper case> <the log> <this machine's name> [--part]
 log_import_sql() {
   local s c
   s=$(sql_str "$1") c=$(sql_str "$2")
@@ -413,7 +460,11 @@ HOLDER_TAKE_OVER='def take_over($machine):
 # task handover do too (handover.sh). Nor does it write
 # when this machine released the card, nor when the attachment's log has
 # hand-offs this machine lacks, as once a pickup here stopped part way: the
-# write would lose them. Once it has written the attachment, the card's
+# write would lose them. But it writes when this machine is ahead of that
+# log (log_missing_sql), as once a take here kept a card that this machine
+# had carried past it (task_pickup, in handover.sh): its hand-offs are left
+# out here, so the attachment carries this machine's log in place of them.
+# Once it has written the attachment, the card's
 # Machine label follows it (holder_label, in linear-machine.sh): this
 # machine's, or none once the row written ends the card's run, done with
 # merged next. It never fails: each thing that goes wrong is a note on

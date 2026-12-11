@@ -1415,6 +1415,108 @@ case_take_holds_an_approved_card_and_opens_no_tab() {
   [ "$(tab_calls)" = 0 ] && [ "$(hc_runs)" = 0 ] || fail "opened a tab for the slice: $(hc_calls) $(tab_opened)"
 }
 
+# --- tasks: a card this machine carried past its attachment -----------------
+
+# ABC-122 carried past its attachment on A, as LAB-645 was: A has it at pr
+# needs-human, with its task, as merge_wait_demo sets it up, and the
+# attachment says mac-b has it at its approval, breakdown done with start
+# next, with no repos and a log of mac-b's new, define, plan and breakdown
+# rows, each recorded in 2020, before any of A's. A's rows, as rows_of has
+# them, are in AHEAD_ROWS, and its newest id in AHEAD_LAST.
+ahead_demo() {
+  merge_wait_demo
+  agent_stub claude
+  AHEAD_ROWS=$(rows_of)
+  AHEAD_LAST=$(a_q "select max(id) from handoffs")
+}
+# Have the attachment say mac-b holds ABC-122 as ahead_demo says, released
+# when $1 is true, and A's hc and herdr logs start afresh.
+#   ahead_attachment <true|false>
+ahead_attachment() {
+  jq -cn --argjson released "$1" '{machine: "mac-b", released: $released, at: "2020-01-02T10:04:00Z",
+      step: "breakdown", status: "done", next: "start", repos: [],
+      log: ([["new", "define"], ["define", "plan"], ["plan", "breakdown"], ["breakdown", "start"]] | to_entries
+        | map({origin: "mac-b", id: (.key + 1), at: ("2020-01-02T10:0\(.key):00Z"), step: .value[0],
+            status: "done", next: .value[1], summary: "Done on mac-b."}) | tojson)}' \
+    > "$TMP/linear/attachment-ABC-122.json"
+  : > "$TMP/hc-calls.log"; : > "$TMP/herdr-calls.log"
+}
+
+# A take of a card that this machine carried past its attachment, or a
+# pickup of it once mac-b released it, leaves it where A's own hand-offs
+# put it, as LAB-645's take did not: it adds none of mac-b's rows, which
+# came before A's, says the hand-off it kept the card at and how many of
+# mac-b's it left out, holds the card on mac-a, from mac-b, with A's log,
+# and makes no task, opens no tab, starts nothing and does not say the
+# chain will start it.
+case_a_take_keeps_a_card_this_machine_carried_past_its_attachment() {
+  ahead_demo
+  local released args out
+  for released in false true; do
+    ahead_attachment "$released"
+    args=(pickup demo ABC-122)
+    [ "$released" = true ] || args+=(--take)
+    out=$("$E" task "${args[@]}" 2>&1) || fail "task ${args[*]} exited non-zero: $out"
+    [ "$(rows_of)" = "$AHEAD_ROWS" ] || fail "task ${args[*]} changed A's rows: $(rows_of)"
+    [ "$(a_q "select count(*) from handoffs where id > $AHEAD_LAST or origin is not null")" = 0 ] ||
+      fail "task ${args[*]} added rows to A: $(a_q "select id, origin, step, status from handoffs where id > $AHEAD_LAST")"
+    case $out in
+      *'Kept ABC-122 at its latest hand-off here, pr needs-human, recorded at '*': this machine carried it past its attachment in Linear, so the 4 hand-offs there that its log lacks, from mac-b, were not added'*) ;;
+      *) fail "task ${args[*]} did not say the hand-off it kept the card at and how many it left out: $out" ;;
+    esac
+    case $out in
+      *'Picked up'* | *'Making task'* | *'Start it here'* | *'With the chain on'* | *'Starting ABC-122'*)
+        fail "task ${args[*]} said it picked the card up, made a task or would start it: $out" ;;
+    esac
+    [ "$(jq -c '[.machine, .released, .from, .step, .status]' <<< "$(kept)")" = '["mac-a",false,"mac-b","pr","needs-human"]' ] ||
+      fail "task ${args[*]} did not hold the card on mac-a, from mac-b, at its pr hand-off: $(kept)"
+    [ "$(jq -c '.log | fromjson | [length, (map(.origin) | unique)]' <<< "$(kept)")" = \
+      "[$(a_q "select count(*) from handoffs where card = 'ABC-122'"),[\"mac-a\"]]" ] ||
+      fail "task ${args[*]} did not put A's log in the attachment: $(kept)"
+    # Only ocnus's watch is woken, as after any pickup.
+    [ "$(tab_calls)" = 0 ] && [ "$(hc_calls | grep '^run ' | grep -vc -- '--name ocnus-merges ' || true)" = 0 ] ||
+      fail "task ${args[*]} opened a tab: $(hc_calls | tr '\n' ';') $(tab_opened)"
+    a_q "delete from handoffs where id > $AHEAD_LAST" >/dev/null
+  done
+}
+
+# Once a take has kept a card at its pr hand-off, ocnus's watch here goes on
+# with it from that hand-off: once its pull request has merged, it records
+# the answer, then the merge, and nothing starts the card again.
+case_the_watch_records_the_merge_of_a_card_a_take_kept() {
+  ahead_demo
+  local pr=https://github.com/acme/api/pull/7 out
+  ahead_attachment false
+  out=$("$E" task pickup demo ABC-122 --take 2>&1) || fail "task pickup --take exited non-zero: $out"
+  git -C "$BA/api" push -q origin HEAD:main || fail "could not merge the branch into main"
+  herdr_as stopped
+  core_terminals
+  gh_answers api "$(pr_answer MERGED "$pr" 600)"
+  out=$(HC_TERMINAL_ID=t9 "$E" task merges --once 2>&1) || fail "the watch's pass exited non-zero: $out"
+  out=$(a_q "select card || ' ' || step || ' ' || status || ' ' || coalesce(next, '-') from handoffs where id > $AHEAD_LAST order by id")
+  [ "$out" = "ABC-122 pr answered -
+ABC-122 pr done merged" ] || fail "the watch did not record the answer, then the merge, alone: $(tr '\n' ';' <<< "$out")"
+}
+
+# A machine whose own rows of a card are all in the attachment's log is
+# never ahead of it, whatever its clock says: with A's clock fast, so that
+# its rows are dated after B's, A still gets B's newer row when the card
+# comes back to it.
+case_a_card_back_where_it_was_gets_the_newer_rows_whatever_the_clocks() {
+  handover_demo
+  local out
+  tab_closed
+  "$E" task handover demo ABC-122 >/dev/null 2>&1 || fail "task handover on A exited non-zero"
+  as_b task pickup demo ABC-122 >/dev/null 2>&1 || fail "task pickup on B exited non-zero"
+  handover_row "$TMP/b" breakdown needs-human '' '' 'Approve ABC-122?' 'approve | change'
+  out=$(as_b task handover demo ABC-122 2>&1) || fail "task handover on B exited non-zero: $out"
+  a_q "update handoffs set at = '2099-01-01T00:00:00Z' where card = 'ABC-122'" >/dev/null
+  out=$("$E" task pickup demo ABC-122 2>&1) || fail "task pickup on A exited non-zero: $out"
+  [ "$(a_q "select step || ' ' || status from handoffs where card = 'ABC-122' order by id desc limit 1")" = 'breakdown needs-human' ] ||
+    fail "A did not get B's newer row: $(a_q "select step, status, at from handoffs where card = 'ABC-122'") $out"
+  case $out in *'Kept ABC-122'*) fail "A kept the card as ahead of its attachment: $out" ;; esac
+}
+
 # --- an approved card, handed over with its sub-issues ----------------------
 
 # ABC-122 approved on A, mac-a, as handover_demo sets it up, with its
