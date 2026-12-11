@@ -11,6 +11,13 @@
 // next ones wait in the lobby, and any the lobby has no seat for are counted
 // outside. A lifter waiting in the lobby takes a machine as soon as one is
 // free, before any lifter that comes after it.
+//
+// Each lifter has a state, which the floor shows: it lifts (working), waits
+// on you with the "needs a spot" bubble (waiting), shows the check once it
+// has finished (done), or stands still with no mark (standing). An agent on
+// a card, which its terminal's ocnus.card label names, waits on you while
+// `ocnus task asks` lists a question for its card; one with no card, while
+// Herdr says it is blocked, as on a permission prompt.
 
 /** A string's FNV-1a hash, as agent-gym's data.js gives it: picks each lifter's look. */
 export function hash(s) {
@@ -19,27 +26,84 @@ export function hash(s) {
   return h >>> 0;
 }
 
-/** The lifter for one of agents()'s entries: its terminal's address, and whether
- *  it lifts, which it does while Herdr says its agent is working. Null for an
- *  entry with no address. */
-export function lifterOf(agent) {
-  if (!agent || typeof agent.address !== "string" || agent.address === "") return null;
-  return { address: agent.address, working: agent.status === "working" };
+// A label's value, when it is a name: a string that is not empty, as the
+// names mod reads them.
+const label = (labels, key) => {
+  const value = labels?.[key];
+  return typeof value === "string" && value !== "" ? value : null;
+};
+
+/** The labels of each terminal terminals() lists, by its address: a Map that
+ *  liftersOf reads each agent's ocnus.space and ocnus.card from. */
+export function labelsOf(terminals) {
+  const out = new Map();
+  if (!Array.isArray(terminals)) return out;
+  for (const t of terminals) {
+    if (t && typeof t.address === "string" && t.labels && typeof t.labels === "object") out.set(t.address, t.labels);
+  }
+  return out;
 }
 
-/** The lifters for what agents() gives, in its order, each address once.
- *  Anything that is not a list gives none. */
-export function liftersOf(list) {
+/** The cards that have a question waiting on you, as `space/card`, from what
+ *  `ocnus task asks --all --json` prints, parsed: each space's questions,
+ *  leaving out a space whose questions could not be listed. Null for anything
+ *  that is not that answer, so that the floor keeps its last read. */
+export function waitingOf(answer) {
+  if (!answer || !Array.isArray(answer.spaces)) return null;
+  const out = new Set();
+  for (const part of answer.spaces) {
+    if (!part || typeof part.space !== "string" || !Array.isArray(part.questions)) continue;
+    for (const q of part.questions) if (q && typeof q.card === "string" && q.card) out.add(`${part.space}/${q.card}`);
+  }
+  return out;
+}
+
+/** The lifter for one of agents()'s entries: its terminal's address; its
+ *  state, as the comment at the top says; whether it lifts, which floor.js
+ *  and nextChange read, true only while its state is working; and its card,
+ *  the ocnus.card label of its terminal in `labels` (what labelsOf gives), or
+ *  null with none. `waiting` is what waitingOf gives. Null for an entry with
+ *  no address. */
+export function lifterOf(agent, labels = new Map(), waiting = new Set()) {
+  if (!agent || typeof agent.address !== "string" || agent.address === "") return null;
+  const own = labels instanceof Map ? labels.get(agent.address) : null;
+  const card = label(own, "ocnus.card");
+  const space = label(own, "ocnus.space");
+  const status = agent.status;
+  let state;
+  if (card ? waiting instanceof Set && !!space && waiting.has(`${space}/${card}`) : status === "blocked") state = "waiting";
+  else if (status === "working") state = "working";
+  else if (status === "done" || status === "idle") state = "done";
+  else state = "standing";
+  return { address: agent.address, working: state === "working", state, card };
+}
+
+/** The lifters for what agents() gives, in its order, each address once, with
+ *  the labels and the cards waiting that lifterOf reads. Anything that is not
+ *  a list gives none. */
+export function liftersOf(list, labels, waiting) {
   if (!Array.isArray(list)) return [];
   const seen = new Set();
   const out = [];
   for (const a of list) {
-    const l = lifterOf(a);
+    const l = lifterOf(a, labels, waiting);
     if (!l || seen.has(l.address)) continue;
     seen.add(l.address);
     out.push(l);
   }
   return out;
+}
+
+/** What the billboard counts: how many lifters lift and how many wait on
+ *  you, of every lifter on the floor, in the lobby and outside. */
+export function counts(lifters) {
+  let working = 0;
+  let waiting = 0;
+  for (const l of Array.isArray(lifters) ? lifters : []) {
+    if (l?.state === "working") working++;
+    else if (l?.state === "waiting") waiting++;
+  }
+  return { working, waiting };
 }
 
 /** Where each lifter stands, kept from one draw to the next, and when the
@@ -125,11 +189,17 @@ const LOOKS = [0, 1, 2, 3, 4, 5];
 const POSES = ["w0", "w1", "i"];
 const FACES = ["x", "-x", "y", "-y"];
 
+/** The bubbles a lifter shows above it: "needs a spot" while it waits on you,
+ *  and the check once it is done. agent-gym draws them 7 x 8 art pixels at the
+ *  bubble mark of the lifter's spot, so the gym's data has no offsets for them. */
+export const BUBBLES = { waiting: "bubble-blocked", done: "bubble-done" };
+
 /** The name of every sprite the floor can draw, from the gym's data, sorted:
  *  the building, the car and the door, each machine empty and with a lifter in
- *  its shirt, a lifter walking in each shirt, and one sitting in the lobby. */
+ *  its shirt, a lifter walking in each shirt, one sitting in the lobby, and
+ *  the two bubbles. */
 export function artNames(meta) {
-  const names = new Set(["base", "car", "door-open", "door-closed"]);
+  const names = new Set(["base", "car", "door-open", "door-closed", ...Object.values(BUBBLES)]);
   const shirts = new Set(["n"]);
   for (const s of meta.stations) {
     const kind = `${s.t}${s.face}`;

@@ -17,7 +17,7 @@ Shared setup for the [Herdr](https://herdr.dev) desktop app: mods (panels) and l
 | [`mods/cards/`](guide/mods/cards.md) | The open Linear cards of the space that is showing, under their statuses. |
 | [`mods/cpu/`](guide/mods/cpu.md) | Live CPU usage with a scrolling history. |
 | [`mods/digest/`](guide/mods/digest.md) | The Shipped section: how many cards shipped today in every space, and a popup that shows a day's digest of what shipped, with a link to each pull request, and steps between the days. |
-| [`mods/gym/`](guide/mods/gym.md) | The gym floor, ported from agent-gym: every agent running in Herdr, in any space, as a pixel-art lifter that lifts while its agent is working and stands otherwise. |
+| [`mods/gym/`](guide/mods/gym.md) | The gym floor, ported from agent-gym: every agent running in Herdr, in any space, as a pixel-art lifter that lifts while its agent is working, shows a bubble while it waits on you and a check once it is done, and carries its card ID. |
 | [`mods/layout-switch/`](guide/mods/layout-switch.md) | A dropdown that shows the current layout and switches to another. |
 | [`mods/memory/`](guide/mods/memory.md) | Live memory use with a scrolling history, like the CPU mod's. |
 | [`mods/names/`](guide/mods/names.md) | Gives the spaces and tabs the app takes in from herdr-core, for agents started while the app was closed, the names ocnus gave them. |
