@@ -2882,10 +2882,85 @@ ROWS
   web_cleanup
 }
 
+# POST /api/answer, /api/start, /api/resume and /api/close on mac-a's
+# server, with "machine":"mac-b" in the body, pass the body on to mac-b's
+# own server, which runs `task answer`, `task new --no-focus`, `task resume
+# --no-focus` or `task close --detach` on mac-b's stand-in ocnus alone, with
+# the arguments as they came, once its own space ls and log say so; mac-a
+# answers what mac-b answered, with the relay's mark, and its own ocnus runs
+# nothing but the web machines that finds mac-b. A row each.
+# "machine":"mac-a" runs the answer on mac-a, as with no machine. Where
+# mac-b's task answer refuses the answer, saying mac-c holds the card, mac-a
+# answers mac-b's 502 with those words, and neither stand-in runs anything
+# more. A POST that mac-b's server gets passed on from another machine, which
+# names yet another, is refused there with 400, and nothing runs, so that a
+# POST is passed on once at most.
+case_web_server_relays_an_answer_start_resume_and_close() {
+  local item path body log want said out f held ran
+  web_repo || return
+  two_servers || { web_cleanup; return; }
+  answer_spaces
+  act_log
+  printf 'Started ABC-3.\n' > "$TMP/ocnus-says.task-new"
+  printf 'Resumed WEB-7.\n' > "$TMP/ocnus-says.task-resume"
+  printf 'Closed ABC-5.\n' > "$TMP/ocnus-says.task-close"
+  for f in space-ls task-answer task-log task-new task-resume task-close; do cp "$TMP/ocnus-says.$f" "$TMP/mac-b/ocnus-says.$f"; done
+  for item in \
+    '/api/answer|{"space":"shop","card":"ABC-3","question":"43","answer":"my own words","machine":"mac-b"}||[task][answer][shop][ABC-3][43][my own words]|Sent your answer to the agent.' \
+    '/api/start|{"space":"shop","card":"ABC-3","machine":"mac-b"}|[task][log][shop][--json]|[task][new][shop][ABC-3][--no-focus]|Started ABC-3.' \
+    '/api/resume|{"space":"site","card":"WEB-7","machine":"mac-b"}|[task][log][site][--json]|[task][resume][site][WEB-7][--no-focus]|Resumed WEB-7.' \
+    '/api/close|{"space":"shop","card":"ABC-5","machine":"mac-b"}|[task][log][shop][--json]|[task][close][shop][ABC-5][--detach]|Closed ABC-5.'; do
+    IFS='|' read -r path body log want said <<< "$item"
+    : > "$TMP/ocnus-args.log"
+    : > "$TMP/mac-b/ocnus-args.log"
+    out=$(post_act "$path" "$body")
+    [ "$(answer_status "$out")" = 200 ] && [ "$(answer_body "$out" | jq -r .said)" = "$said" ] ||
+      { fail "$path naming mac-b did not give what mac-b's ocnus said: $out"; continue; }
+    [ "$(answer_headers "$out" | jq -r '[."x-ocnus-relay", ."x-ocnus-shares"] | map(. // "none") | join(" ")')" = 'mac-b 2' ] ||
+      fail "$path naming mac-b does not carry the relay's mark for mac-b: $out"
+    ran='[space][ls][--json]'
+    [ -z "$log" ] || ran+=$'\n'"$log"
+    ran+=$'\n'"$want"
+    [ "$(cat "$TMP/mac-b/ocnus-args.log")" = "$ran" ] ||
+      fail "$path naming mac-b did not run $want on mac-b alone, once its space and its log said so: $(cat "$TMP/mac-b/ocnus-args.log")"
+    [ -z "$(grep -vxF '[web][machines][--json]' "$TMP/ocnus-args.log")" ] || fail "$path naming mac-b ran ocnus on mac-a: $(ocnus_args)"
+  done
+  : > "$TMP/ocnus-args.log"
+  : > "$TMP/mac-b/ocnus-args.log"
+  out=$(post_answer '{"space":"shop","card":"ABC-3","question":"43","answer":"approve","machine":"mac-a"}')
+  [ "$(answer_status "$out")" = 200 ] && [ "$(ocnus_args)" = '[space][ls][--json]
+[task][answer][shop][ABC-3][43][approve]' ] || fail "an answer naming mac-a did not run on mac-a: $out $(ocnus_args)"
+  [ ! -s "$TMP/mac-b/ocnus-args.log" ] || fail "an answer naming mac-a ran ocnus on mac-b: $(cat "$TMP/mac-b/ocnus-args.log")"
+  held="$(held_says ABC-3 | sed 's/mac-b/mac-c/g') Nothing was sent or merged."
+  printf 'ocnus: %s\n' "$held" > "$TMP/mac-b/ocnus-fails.task-answer"
+  : > "$TMP/ocnus-args.log"
+  : > "$TMP/mac-b/ocnus-args.log"
+  out=$(post_answer '{"space":"shop","card":"ABC-3","question":"43","answer":"approve","machine":"mac-b"}')
+  [ "$(answer_status "$out")" = 502 ] && [ "$(answer_body "$out" | jq -r .error)" = "$held" ] ||
+    fail "an answer naming mac-b of a card mac-c has taken does not give mac-b's 502 and what its ocnus said: $out"
+  [ "$(cat "$TMP/mac-b/ocnus-args.log")" = '[space][ls][--json]
+[task][answer][shop][ABC-3][43][approve]' ] || fail "mac-b ran more than the task answer it refused: $(cat "$TMP/mac-b/ocnus-args.log")"
+  [ -z "$(ocnus_args)" ] || fail "an answer of a card mac-c has taken ran ocnus on mac-a: $(ocnus_args)"
+  : > "$TMP/mac-b/ocnus-args.log"
+  out=$(web_post "$MAC_B_PORT" /api/start '{"space":"shop","card":"ABC-3","machine":"mac-c"}' 'X-Ocnus-Web: 1' \
+    'Content-Type: application/json' 'X-Ocnus-Relayed-By: mac-a')
+  [ "$(answer_status "$out")" = 400 ] || fail "a start passed on to mac-b naming mac-c was not refused with 400: $out"
+  case $(answer_body "$out" | jq -r .error) in
+    *'passed on once at most'*) ;;
+    *) fail "a start passed on to mac-b naming mac-c does not say a POST is passed on once at most: $out" ;;
+  esac
+  [ ! -s "$TMP/mac-b/ocnus-args.log" ] && [ -z "$(ocnus_args)" ] ||
+    fail "a start passed on twice ran ocnus: $(cat "$TMP/mac-b/ocnus-args.log") $(ocnus_args)"
+  [ ! -s "$TMP/server.err" ] && [ ! -s "$TMP/mac-b/server.err" ] ||
+    fail "a server printed on stderr: $(cat "$TMP/server.err" "$TMP/mac-b/server.err")"
+  web_cleanup
+}
+
 # A read naming mac-b, once mac-b's server has stopped, answers 504 within 5
 # seconds, with "reach": false and an error that says mac-b is out of reach,
 # and the relay's mark, and runs nothing on mac-a but the web machines that
-# finds mac-b.
+# finds mac-b. So does an answer naming mac-b, whose error says too that
+# nothing was sent, and runs nothing on mac-a.
 case_web_server_says_a_machine_is_out_of_reach() {
   local out pid start
   web_repo || return
@@ -2904,17 +2979,33 @@ case_web_server_says_a_machine_is_out_of_reach() {
     *) fail "a read of mac-b out of reach did not say mac-b is out of reach: $out" ;;
   esac
   [ "$(ocnus_calls)" = 'web machines --json' ] || fail "mac-a's ocnus ran more than the web machines that finds mac-b: $(ocnus_calls)"
+  : > "$TMP/ocnus-calls.log"
+  start=$SECONDS
+  out=$(web_post "$SERVER_PORT" /api/answer '{"space":"shop","card":"ABC-3","question":"43","answer":"approve","machine":"mac-b"}' \
+    'X-Ocnus-Web: 1' 'Content-Type: application/json')
+  [ $((SECONDS - start)) -le 5 ] || fail "an answer to mac-b out of reach took $((SECONDS - start))s, more than 5"
+  [ "$(answer_status "$out")" = 504 ] && [ "$(answer_body "$out" | jq -c .reach)" = false ] ||
+    fail "an answer to mac-b out of reach did not answer 504 with reach false: $out"
+  case $(answer_body "$out" | jq -r .error) in
+    'mac-b is out of reach: '*' Nothing was sent.') ;;
+    *) fail "an answer to mac-b out of reach did not say mac-b is out of reach and nothing was sent: $out" ;;
+  esac
+  [ -z "$(ocnus_calls)" ] || fail "an answer to mac-b out of reach ran ocnus on mac-a: $(ocnus_calls)"
   web_cleanup
 }
 
 # mac-a's server relays only a read of the questions, the cards, the log, a
-# card's view or its brief, of a machine web machines found, for a request that carries the page's
-# header: a read naming a machine web machines does not list, a name no
-# machine may have, two machines, the agent's terminal and the host's
-# readings naming mac-b, an answer naming mac-b in its query, and an
-# answer, a message and a start naming mac-b in their body, and a read
-# naming mac-b without the page's header, are each refused with a 4xx and
-# why, a row each, and none runs anything on mac-b, nor on mac-a but the web
+# card's view or its brief, and an answer, a start, a resume or a close, of
+# a machine web machines found, for a request that carries the page's header
+# and, for a POST, that passes every check a POST of the page's own does: a
+# read naming a machine web machines does not list, a name no machine may
+# have, two machines, the agent's terminal and the host's readings naming
+# mac-b, an answer naming mac-b in its query, a message naming mac-b in its
+# body, an answer naming mac-b in its body from another site's page, not
+# sent as JSON, or of more than 64 KB, an answer naming a machine web
+# machines does not list, or a name no machine may have, in its body, and a
+# read naming mac-b without the page's header, are each refused with a 4xx
+# and why, a row each, and none runs anything on mac-b, nor on mac-a but the web
 # machines that looks the machine up. The page's own requests, which name no
 # machine, are refused as before by the cases above.
 case_web_server_relays_nothing_it_would_refuse() {
@@ -2928,15 +3019,20 @@ case_web_server_relays_nothing_it_would_refuse() {
       GET) out=$(web_ask GET "$SERVER_PORT" "$path" 'X-Ocnus-Web: 1') ;;
       BARE) out=$(web_ask GET "$SERVER_PORT" "$path") ;;
       POST) out=$(web_post "$SERVER_PORT" "$path" "$body" 'X-Ocnus-Web: 1' 'Content-Type: application/json') ;;
+      SITE) out=$(web_post "$SERVER_PORT" "$path" "$body" 'X-Ocnus-Web: 1' 'Content-Type: application/json' 'Origin: https://evil.example') ;;
+      TEXT) out=$(web_post "$SERVER_PORT" "$path" "$body" 'X-Ocnus-Web: 1' 'Content-Type: text/plain') ;;
+      BIG)
+        body=$(printf '{"space":"shop","card":"ABC-3","question":"43","answer":"%s","machine":"mac-b"}' "$(head -c 70000 /dev/zero | tr '\0' a)")
+        out=$(web_post "$SERVER_PORT" "$path" "$body" 'X-Ocnus-Web: 1' 'Content-Type: application/json') ;;
     esac
-    [ "$(answer_status "$out")" = "$want" ] || { fail "$method $path $body did not get $want: $out"; continue; }
+    [ "$(answer_status "$out")" = "$want" ] || { fail "$method $path ${body:0:200} did not get $want: $out"; continue; }
     case $(answer_body "$out" | jq -r .error) in
       *"$why"*) ;;
-      *) fail "$method $path $body did not say why: $out" ;;
+      *) fail "$method $path ${body:0:200} did not say why: $out" ;;
     esac
-    case $path in
+    case "$path $body" in
       *mac-z*) [ "$(ocnus_calls)" = 'web machines --json' ] || fail "$method $path ran more than web machines on mac-a: $(ocnus_calls)" ;;
-      *) [ -z "$(ocnus_calls)" ] || fail "$method $path $body ran ocnus on mac-a: $(ocnus_calls)" ;;
+      *) [ -z "$(ocnus_calls)" ] || fail "$method $path ${body:0:200} ran ocnus on mac-a: $(ocnus_calls)" ;;
     esac
   done <<'ROWS'
 GET|/api/asks?machine=mac-z||400|no machine called mac-z has been found on the tailnet
@@ -2945,9 +3041,13 @@ GET|/api/asks?machine=mac-b&machine=mac-a||400|one machine at most
 GET|/api/screen?space=shop&card=ABC-3&machine=mac-b||400|GET /api/screen for mac-b is refused
 GET|/api/host?machine=mac-b||400|GET /api/host for mac-b is refused
 POST|/api/answer?machine=mac-b|{"space":"shop","card":"ABC-3","question":"43","answer":"yes"}|400|POST /api/answer for mac-b is refused
-POST|/api/answer|{"space":"shop","card":"ABC-3","question":"43","answer":"yes","machine":"mac-b"}|400|runs an answer on mac-a alone, and this one names mac-b
 POST|/api/tell|{"space":"shop","card":"ABC-3","text":"go on","machine":"mac-b"}|400|runs a message on mac-a alone, and this one names mac-b
-POST|/api/start|{"space":"shop","card":"ABC-3","machine":"mac-b"}|400|runs a start on mac-a alone, and this one names mac-b
+SITE|/api/answer|{"space":"shop","card":"ABC-3","question":"43","answer":"yes","machine":"mac-b"}|403|from another site's page is refused
+SITE|/api/close|{"space":"shop","card":"ABC-5","machine":"mac-b"}|403|from another site's page is refused
+TEXT|/api/answer|{"space":"shop","card":"ABC-3","question":"43","answer":"yes","machine":"mac-b"}|415|takes JSON alone
+BIG|/api/answer||413|holds 64 KB at most
+POST|/api/answer|{"space":"shop","card":"ABC-3","question":"43","answer":"yes","machine":"mac-z"}|400|no machine called mac-z has been found on the tailnet
+POST|/api/start|{"space":"shop","card":"ABC-3","machine":"two words"}|400|'two words' is not a machine's name
 BARE|/api/asks?machine=mac-b||403|X-Ocnus-Web
 ROWS
   [ ! -s "$TMP/mac-b/ocnus-calls.log" ] || fail "a refused request ran ocnus on mac-b: $(cat "$TMP/mac-b/ocnus-calls.log")"
@@ -3450,7 +3550,8 @@ case_web_page_reads_the_questions_every_5_seconds() {
 # /api/answer as JSON, with the page's header, and the question's space, card
 # and id, which its article carries. A question being sent, or sent, takes
 # no second answer, and what became of it is kept by question, from view.js's
-# keyOf, with the words typed in each box. The questions are read again as
+# keyOf, with the words typed in each box, until no machine read lists the
+# question. The questions are read again as
 # soon as an answer has ended, and once a read under way has ended when one
 # is.
 case_web_page_posts_an_answer_and_reads_again() {
@@ -3461,12 +3562,12 @@ case_web_page_posts_an_answer_and_reads_again() {
     'space: article.dataset.space, card: article.dataset.card, question: article.dataset.question, answer: value' \
     'if (was === "sending" || was === "sent") return;' 'given.set(key, { state: "sending", label });' \
     'given.set(key, { state: "sent", label });' \
-    'given.set(key, { state: "failed", label, said: e?.message ?? String(e), cardsAfter: cardsBegun });' \
-    'list(all.asks, all.titles, given, confirming, away(), [...reading.off, ...all.off])' 'button[data-answer]' 'addEventListener("submit"' 'e.preventDefault();' \
+    'given.set(key, { state: "failed", label, said: e?.message ?? String(e), cardsAfter: cardsBegun,' \
+    'list(all.asks, all.titles, given, confirming, away(), [...reading.off, ...all.off], holdersOf(away(), all))' 'button[data-answer]' 'addEventListener("submit"' 'e.preventDefault();' \
     'drafts.set(keyOfArticle(article), e.target.value)' 'timer = setTimeout(readAsks, 0);' \
-    'for (const key of gone(asks, given.keys())) {' \
-    'if (st.state !== "sending" && !(st.state === "failed" && (isAway(key, far) || cardsRead <= st.cardsAfter))) given.delete(key);' \
-    'for (const key of gone(asks, drafts.keys())) drafts.delete(key);'; do
+    'const far = holdersOf(away(), m);' 'for (const key of gone(all, given.keys())) {' \
+    'if (st.state !== "sending" && !(st.state === "failed" && (heldAway(key, st, far) || cardsRead <= st.cardsAfter))) given.delete(key);' \
+    'for (const key of gone(all, drafts.keys())) drafts.delete(key);'; do
     case $app in *"$want"*) ;; *) fail "app.js does not have: $want" ;; esac
   done
   case $app in
@@ -5607,10 +5708,10 @@ const found = { machines: [
 # merges last, each naming its machine, and mac-b's with its title from
 # mac-b's own cards. mac-b's question of a card mac-b's cards say mac-a
 # holds is left out, mac-b's space that could not be listed names mac-b, and
-# the heading counts both machines' questions. mac-b's question shows what
-# it asks with nothing that answers it, whatever the page keeps of an
-# answer, and says to answer it on mac-b's page, while mac-a's keeps its
-# buttons and its box. The machines found that are not read have a line
+# the heading counts both machines' questions. mac-b's question takes what
+# the page keeps of an answer, as mac-a's does, showing it sent in place of
+# what answers it, and with nothing kept, has its buttons, as mac-a's keeps
+# its buttons and its box. The machines found that are not read have a line
 # each at the top, by name, with none of their questions: mac-c out of
 # reach, mac-d and mac-e saying which machine's ocnus to update and its ocnus
 # web to restart (readable). While mac-a's own server gives no shares, as one
@@ -5636,7 +5737,7 @@ case_web_page_merges_every_machines_questions() {
     const b5 = article(html, "ABC-5");
     console.log(b5.match(/<p class="where">.*?<\/p>/)[0]);
     console.log(["data-answer", "data-confirm", "class=\"row\"", "<textarea", "Sent"].map((x) => b5.includes(x)).join(" "),
-      b5.match(/<p class="later elsewhere">.*?<\/p>/)?.[0]);
+      article(list(m.asks, m.titles, new Map(), new Map(), away, []), "ABC-5").includes("data-answer"));
     console.log(["data-answer", "<textarea"].map((x) => article(html, "ABC-1").includes(x)).join(" "), html.includes("Old B one?"));
     console.log(html.split("\n").slice(0, 4).join("\n"));
     const outOf = merged([{ machine: "mac-a", ...A }, { machine: "mac-b", asks: null, cards: null,
@@ -5662,8 +5763,8 @@ case_web_page_merges_every_machines_questions() {
     fail "the list does not hold both machines' questions, most urgent first, each naming its machine, counted together: $(sed -n 2p <<< "$out")"
   [ "$(sed -n 3p <<< "$out")" = '<p class="where"><span class="machine">mac-b</span> <span class="space">shop</span> <span class="card">ABC-5</span> <span class="title">Five &#60;b&#62;</span></p>' ] ||
     fail "mac-b's question does not name mac-b, with its title from mac-b's cards: $(sed -n 3p <<< "$out")"
-  [ "$(sed -n 4p <<< "$out")" = "false false false false false <p class=\"later elsewhere\">Answer it on mac-b's page, which its button at the top of this page goes to.</p>" ] ||
-    fail "mac-b's question has a way to answer it, or does not say to answer it on mac-b's page: $(sed -n 4p <<< "$out")"
+  [ "$(sed -n 4p <<< "$out")" = 'false false false false true true' ] ||
+    fail "mac-b's question does not show its answer sent, or has no buttons with nothing kept: $(sed -n 4p <<< "$out")"
   [ "$(sed -n 5p <<< "$out")" = 'true true false' ] ||
     fail "mac-a's question has lost what answers it, or mac-b's question of a card mac-a holds is listed: $(sed -n 5p <<< "$out")"
   [ "$(sed -n 6,9p <<< "$out")" = "<p class=\"unread away\" data-machine=\"mac-c\">mac-c is out of reach: its page is not serving.</p>
@@ -5836,8 +5937,8 @@ const rowsOf = (spaces) => spaces.map((s) => `${s.space}: ${s.rows.map((r) => `$
 # both machines under one heading, mac-a's and mac-b's running and parked
 # cards in the card list's order, each naming the machine that holds it, a
 # card each machine's log has but the other holds once, as its holder's,
-# with its holder's log row. mac-b's rows offer no start, resume or close,
-# and carry mac-b. ABC-7, which both list and no machine holds, shows once,
+# with its holder's log row. mac-b's rows offer what the card list offers
+# them, ABC-3, parked, its Resume, carrying mac-b. ABC-7, which both list and no machine holds, shows once,
 # naming no machine, with Start, and lists both machines; ABC-8, which mac-b
 # alone lists, shows with no Start; and ABC-9, which mac-c holds, has no
 # row. mac-b's space that could not be read names mac-b. The machines not
@@ -5862,8 +5963,7 @@ case_web_page_merges_every_machines_cards() {
     console.log(li("ABC-5"));
     console.log(li("ABC-3").includes("<span class=\"agent\">parked</span>"), li("ABC-1").includes(">4m<"),
       ["ABC-1", "ABC-5"].map((id) => html.split(`data-card="${id}"`).length - 1).join(" "));
-    console.log(html.split("<li>").filter((p) => p.includes("data-machine=\"mac-b\"")).some((p) => p.includes("data-act")),
-      html.split("data-act=").length - 1);
+    console.log((li("ABC-3").match(/<button type="button" class="answer"[^>]*>/g) ?? []).join(" "), html.split("data-act=").length - 1);
     console.log(li("ABC-7"));
     console.log(JSON.stringify(spaces[0].rows.filter((r) => r.listed).map((r) => [r.id, r.listed])));
     console.log(html.split("\n").slice(0, 2).join("\n"));
@@ -5879,13 +5979,14 @@ case_web_page_merges_every_machines_cards() {
     console.log(aloneHtml === cardList(cardsBySpace(A.log, A.cards, order, away, A.asks), new Map(), away), aloneHtml.includes("machine"));') ||
     { fail "$out"; return; }
   [ "$(sed -n 1p <<< "$out")" = '2 ["mac-b"]' ] || fail "the page does not read mac-b alone, the one machine serving and sharing 2: $out"
-  [ "$(sed -n 2p <<< "$out")" = 'shop: mac-b/ABC-3:- mac-a/ABC-1:- mac-b/ABC-5:- -/ABC-8:- -/ABC-7:start | site: ' ] ||
-    fail "shop does not hold both machines' cards in the card list's order, each from the machine that holds it, with Start for ABC-7 alone: $(sed -n 2p <<< "$out")"
+  [ "$(sed -n 2p <<< "$out")" = 'shop: mac-b/ABC-3:resume mac-a/ABC-1:- mac-b/ABC-5:- -/ABC-8:- -/ABC-7:start | site: ' ] ||
+    fail "shop does not hold both machines' cards in the card list's order, each from the machine that holds it, with Resume for ABC-3 and Start for ABC-7 alone: $(sed -n 2p <<< "$out")"
   [ "$(sed -n 3p <<< "$out")" = '<button type="button" class="card-row" data-space="shop" data-card="ABC-5" data-machine="mac-b"><span class="card-name"><span class="machine">mac-b</span> <span class="id">ABC-5</span> <span class="title">Five</span></span><span class="line"><span class="stand">build</span> <span class="word working">Working</span> <span class="for">12m</span></span></button>' ] ||
     fail "mac-b's card that mac-a lists does not show as mac-b's, naming mac-b, with mac-b's log row: $(sed -n 3p <<< "$out")"
   [ "$(sed -n 4p <<< "$out")" = 'true true 1 1' ] ||
     fail "a card shows more than once, or not with the log row and questions of the machine that holds it: $(sed -n 4p <<< "$out")"
-  [ "$(sed -n 5p <<< "$out")" = 'false 1' ] || fail "a row of mac-b offers a start, a resume or a close: $(sed -n 5p <<< "$out")"
+  [ "$(sed -n 5p <<< "$out")" = '<button type="button" class="answer" data-act="resume" data-space="shop" data-card="ABC-3" data-machine="mac-b"> 2' ] ||
+    fail "mac-b's parked ABC-3 does not offer Resume carrying mac-b, or another row offers more: $(sed -n 5p <<< "$out")"
   [ "$(sed -n 6p <<< "$out")" = '<button type="button" class="card-row" data-space="shop" data-card="ABC-7"><span class="card-name"><span class="id">ABC-7</span> <span class="title">Seven</span></span><span class="line"><span class="word">Backlog</span></span></button><div class="acts"><div class="buttons"><button type="button" class="answer" data-act="start" data-space="shop" data-card="ABC-7">Start</button></div></div>' ] ||
     fail "the card no machine holds does not show once, naming no machine, with Start: $(sed -n 6p <<< "$out")"
   [ "$(sed -n 7p <<< "$out")" = '[["ABC-8",[{"machine":"mac-b","space":"shop"}]],["ABC-7",[{"machine":"mac-a","space":"shop"},{"machine":"mac-b","space":"shop"}]]]' ] ||
@@ -6049,6 +6150,174 @@ case_web_page_reads_every_machines_cards_every_5_seconds() {
     fail "once mac-a lists ABC-8 too, its open view is not read from mac-a's server: $out"
   [ "$(sed -n 9p <<< "$out")" = '/api/card?space=shop&card=ABC-7 /api/brief?space=shop&card=ABC-7 /api/screen?space=shop&card=ABC-7 true' ] ||
     fail "once a read finds mac-b out of reach, a tap on ABC-7, which mac-a lists, does not read its view at once: $out"
+}
+
+# The page's app.js, run in node on a stand-in page and server, where
+# /api/machines gives mac-b, serving and sharing: mac-b's question ABC-3 has
+# its buttons, carrying mac-b, and a tap on its answer posts it with
+# "machine":"mac-b", then reads mac-b's questions again. Close under mac-b's
+# row of ABC-5, which mac-b's log gives Close, carries mac-b, and a tap on it
+# posts the close with "machine":"mac-b", then reads mac-b's log and cards
+# again; it reads Closing… until that read of mac-b's log has ended, however
+# soon the page's own log is read. An answer to mac-b's question ABC-5 that
+# comes back 504 with "reach": false, as from a machine gone out of reach
+# since, shows what was said, with the question's buttons back, once, in the
+# question alone, though the page's own cards say mac-b holds ABC-5, and it
+# goes once mac-b no longer lists the question. An answer to mac-b's
+# question of ABC-9, which the page's own cards say mac-c holds, that mac-b
+# refuses, saying so, shows what was said once, in the card's place at the
+# top, and keeps it while mac-c holds the card. A close of ABC-5 that mac-b
+# refuses shows what was said once, beside its row, and it goes once the row
+# no longer offers Close. Start under mac-b's row of site/WEB-7, of a space
+# only mac-b has, carries mac-b; once mac-b refuses it, saying mac-c has
+# taken the card, and mac-b's next cards say so, the row is gone, and what
+# was said shows under site's name, and stays.
+case_web_page_acts_on_another_machines_card() {
+  local out
+  [ -n "$NODE" ] || { fail "there is no node on the PATH the tests started with, and it takes one to run app.js"; return; }
+  page_code
+  out=$("$NODE" --input-type=module -e "$MERGE_CARDS_SAMPLE"'
+    import { pathToFileURL } from "node:url";
+    const reads = [];
+    const posts = [];
+    const ask = (id, card) => ({ id, space: "shop", card, kind: "choice", step: "build", seconds: 20, text: `${card}?`, options: ["c", "d"] });
+    let bAsks = { spaces: [{ space: "shop", questions: [...B.asks.spaces[0].questions, ask("4", "ABC-5"), ask("9", "ABC-9")] }] };
+    const logOf = (close) => ({ spaces: [{ ...B.log.spaces[0], cards: B.log.spaces[0].cards.map((c) => (c.card === "ABC-5" ? { ...c, close } : c)) }] });
+    let bLog = logOf(true);
+    let closeFails = false;
+    const site = (machine) => ({ space: "site", machine: "mac-b", statuses: [{ name: "Backlog", type: "backlog", cards: [
+      { space: "site", id: "WEB-7", title: "Dark mode", holder: holder(machine) }] }] });
+    let bCards = B.cards;
+    let release = () => {};
+    let gate = null;
+    const fails = (status, error, more = {}) => ({ ok: false, status, headers: { get: () => null }, json: async () => ({ error, ...more }) });
+    globalThis.fetch = async (path, init = {}) => {
+      if (init.method === "POST") {
+        posts.push(`${path} ${init.body}`);
+        const { card } = JSON.parse(init.body);
+        if (card === "ABC-5" && path === "/api/answer") {
+          return fails(504, "mac-b is out of reach: its page refused the connection. Nothing was sent.", { reach: false });
+        }
+        if (card === "ABC-9") return fails(502, "ABC-9 is held by mac-c in Linear, so this machine leaves it alone.");
+        if (closeFails && path === "/api/close") return fails(502, "ABC-5 has no session to close on mac-b.");
+        if (card === "WEB-7") return fails(502, "WEB-7 is held by mac-c in Linear, so this machine leaves it alone.");
+        return { ok: true, status: 200, headers: { get: () => null }, json: async () => ({ said: "Done." }) };
+      }
+      reads.push(path);
+      const mark = { "x-ocnus-relay": "mac-b", "x-ocnus-shares": "2" };
+      const headers = { get: (h) => (path.endsWith("?machine=mac-b") ? mark[h.toLowerCase()] ?? null : null) };
+      if (gate && path === "/api/log?machine=mac-b") await gate;
+      const body = path === "/api/machine" ? { machine: "mac-a", shares: 2 }
+        : path === "/api/machines" ? { machines: [{ machine: "mac-b", url: at("mac-b"), serving: true, shares: 2 }] }
+          : path === "/api/asks" ? A.asks : path === "/api/cards" ? A.cards : path === "/api/log" ? A.log
+            : path === "/api/asks?machine=mac-b" ? bAsks : path === "/api/cards?machine=mac-b" ? bCards
+              : path === "/api/log?machine=mac-b" ? bLog : {};
+      return { ok: true, status: 200, headers, json: async () => body };
+    };
+    const timers = [];
+    globalThis.setTimeout = (f, ms) => { timers.push([f, ms]); return timers.length; };
+    globalThis.clearTimeout = () => {};
+    globalThis.HTMLTextAreaElement = class {};
+    const on = {};
+    const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, scrollTop: 0, contains: () => false,
+      querySelectorAll: () => [], addEventListener: (type, f) => { on[`${id} ${type}`] = f; } });
+    const els = Object.fromEntries(["machine", "machines", "host", "heading", "status", "list", "cards", "cards-status", "card-list", "card"]
+      .map((id) => [id, el(id)]));
+    globalThis.document = { title: "ocnus: Needs you", getElementById: (id) => els[id], activeElement: null, visibilityState: "visible",
+      addEventListener: () => {} };
+    globalThis.window = { addEventListener: () => {}, scrollTo: () => {} };
+    globalThis.location = { hash: "", pathname: "/", search: "" };
+    globalThis.history = { state: null, pushState: () => {}, replaceState: () => {}, back: () => {} };
+    const settle = async () => { for (let i = 0; i < 40; i++) await new Promise((r) => setImmediate(r)); };
+    const timer = (name) => timers.filter(([f]) => f.name === name).at(-1);
+    const times = (html, words) => html.split(words).length - 1;
+    const count = (p) => reads.filter((r) => r === p).length;
+    const article = (card) => els.list.innerHTML.split("<article ").find((x) => x.includes(`data-card="${card}"`)) ?? "";
+    const close = () => (els["card-list"].innerHTML.match(/<button type="button" class="answer[^"]*" data-act="close" data-space="shop" data-card="ABC-5"[^>]*>[^<]*<\/button>/) ?? ["none"])[0];
+    const tap = (where, dataset) => {
+      const b = { dataset };
+      b.closest = () => b;
+      on[`${where} click`]({ target: b });
+    };
+    await import(pathToFileURL(process.argv[1]).href);
+    await settle();
+    const a3 = article("ABC-3");
+    console.log(a3.includes("data-machine=\"mac-b\""), a3.includes("data-answer=\"a\""), close());
+    let before = count("/api/asks?machine=mac-b");
+    tap("list", { space: "shop", card: "ABC-3", question: "3", machine: "mac-b", answer: "a", label: "a" });
+    await settle();
+    console.log(posts.at(-1), "|", count("/api/asks?machine=mac-b") - before, article("ABC-3").includes("Sent: a"));
+    gate = new Promise((r) => { release = r; });
+    before = [count("/api/log?machine=mac-b"), count("/api/cards?machine=mac-b")];
+    tap("card-list", { act: "close", space: "shop", card: "ABC-5", machine: "mac-b" });
+    await settle();
+    console.log(posts.at(-1), "|", count("/api/log?machine=mac-b") - before[0], count("/api/cards?machine=mac-b") - before[1], close());
+    gate = null;
+    release();
+    await settle();
+    console.log(close());
+    tap("list", { space: "shop", card: "ABC-5", question: "4", machine: "mac-b", answer: "c", label: "c" });
+    await settle();
+    const a5 = article("ABC-5");
+    console.log(posts.at(-1), "|", (a5.match(/<p class="said">.*?<\/p>/) ?? ["none"])[0], a5.includes("data-answer=\"c\""));
+    console.log(times(els.list.innerHTML, "mac-b is out of reach"), els.list.innerHTML.includes("said away"));
+    tap("list", { space: "shop", card: "ABC-9", question: "9", machine: "mac-b", answer: "c", label: "c" });
+    await settle();
+    console.log(els.list.innerHTML.split("\n")[0], "|", times(els.list.innerHTML, "held by mac-c"), article("ABC-9").includes("data-answer=\"c\""));
+    bAsks = { spaces: [{ space: "shop", questions: [...B.asks.spaces[0].questions, ask("9", "ABC-9")] }] };
+    await timer("readTitles")[0]();
+    await timer("readAsks")[0]();
+    await settle();
+    console.log(times(els.list.innerHTML, "mac-b is out of reach"), times(els.list.innerHTML, "held by mac-c"));
+    closeFails = true;
+    tap("card-list", { act: "close", space: "shop", card: "ABC-5", machine: "mac-b" });
+    await settle();
+    console.log(times(els["card-list"].innerHTML, "no session to close"), els["card-list"].innerHTML.includes("said away"), close());
+    bLog = logOf(false);
+    await timer("readLog")[0]();
+    await timer("readTitles")[0]();
+    await settle();
+    console.log(times(els["card-list"].innerHTML, "no session to close"), close());
+    bCards = { spaces: [...B.cards.spaces, site("mac-b")] };
+    await timer("readTitles")[0]();
+    await settle();
+    console.log((els["card-list"].innerHTML.match(/<button type="button" class="answer[^"]*" data-act="start" data-space="site" data-card="WEB-7"[^>]*>/) ?? ["none"])[0]);
+    tap("card-list", { act: "start", space: "site", card: "WEB-7", machine: "mac-b" });
+    await settle();
+    bCards = { spaces: [...B.cards.spaces, site("mac-c")] };
+    await timer("readTitles")[0]();
+    await timer("readLog")[0]();
+    await settle();
+    await timer("readTitles")[0]();
+    await settle();
+    const cardsHtml = els["card-list"].innerHTML;
+    console.log(posts.at(-1), "|", (cardsHtml.match(/<p class="said away">.*?<\/p>/) ?? ["none"])[0], times(cardsHtml, "held by mac-c"),
+      cardsHtml.includes("data-card=\"WEB-7\" data-machine"));' "$TMP/page/app.js" 2>&1) ||
+    { fail "app.js did not run: $out"; return; }
+  [ "$(sed -n 1p <<< "$out")" = 'true true <button type="button" class="answer" data-act="close" data-space="shop" data-card="ABC-5" data-machine="mac-b">Close</button>' ] ||
+    fail "mac-b's question has no buttons carrying mac-b, or mac-b's row of ABC-5 no Close carrying mac-b: $out"
+  [ "$(sed -n 2p <<< "$out")" = '/api/answer {"space":"shop","card":"ABC-3","question":"3","answer":"a","machine":"mac-b"} | 1 true' ] ||
+    fail "a tap on mac-b's answer does not post it with mac-b, or does not read mac-b's questions again: $out"
+  [ "$(sed -n 3p <<< "$out")" = '/api/close {"space":"shop","card":"ABC-5","machine":"mac-b"} | 1 1 <button type="button" class="answer going" data-act="close" data-space="shop" data-card="ABC-5" data-machine="mac-b" disabled>Closing…</button>' ] ||
+    fail "a tap on Close under mac-b's row does not post it with mac-b, read mac-b's log and cards again, or hold Closing… while mac-b's log is read: $out"
+  [ "$(sed -n 4p <<< "$out")" = '<button type="button" class="answer" data-act="close" data-space="shop" data-card="ABC-5" data-machine="mac-b">Close</button>' ] ||
+    fail "Close does not come back once mac-b's log has been read again: $out"
+  [ "$(sed -n 5p <<< "$out")" = '/api/answer {"space":"shop","card":"ABC-5","question":"4","answer":"c","machine":"mac-b"} | <p class="said">mac-b is out of reach: its page refused the connection. Nothing was sent.</p> true' ] ||
+    fail "an answer to mac-b gone out of reach does not say so, with the question's buttons back: $out"
+  [ "$(sed -n 6p <<< "$out")" = '1 false' ] ||
+    fail "what was said of an answer to mac-b's card does not show once, in the question alone: $out"
+  [ "$(sed -n 7p <<< "$out")" = '<p class="said away"><span class="space">shop</span> <span class="card">ABC-9</span> ABC-9 is held by mac-c in Linear, so this machine leaves it alone.</p> | 1 true' ] ||
+    fail "what mac-b said of an answer to a card mac-c holds does not show once, in the card's place at the top: $out"
+  [ "$(sed -n 8p <<< "$out")" = '0 1' ] ||
+    fail "what was said of an answer to mac-b's card does not go once mac-b no longer lists the question, or what was said of mac-c's card does not stay: $out"
+  [ "$(sed -n 9p <<< "$out")" = '1 false <button type="button" class="answer" data-act="close" data-space="shop" data-card="ABC-5" data-machine="mac-b">Close</button>' ] ||
+    fail "what mac-b said of a close it refused does not show once, beside its row, with Close back: $out"
+  [ "$(sed -n 10p <<< "$out")" = '0 none' ] ||
+    fail "what mac-b said of a close it refused does not go once the row no longer offers Close: $out"
+  [ "$(sed -n 11p <<< "$out")" = '<button type="button" class="answer" data-act="start" data-space="site" data-card="WEB-7" data-machine="mac-b">' ] ||
+    fail "mac-b's row of a card of a space only mac-b has does not offer Start carrying mac-b: $out"
+  [ "$(sed -n 12p <<< "$out")" = '/api/start {"space":"site","card":"WEB-7","machine":"mac-b"} | <p class="said away"><span class="id">WEB-7</span> WEB-7 is held by mac-c in Linear, so this machine leaves it alone.</p> 1 false' ] ||
+    fail "what mac-b said of a start of a card mac-c took, in a space only mac-b has, does not stay under the space's name once the row is gone: $out"
 }
 
 # mac-a's page, reading mac-b, run in node: a tap on mac-b's row of ABC-5,
