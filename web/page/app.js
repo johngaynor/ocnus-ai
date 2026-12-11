@@ -163,7 +163,7 @@ import { LOG_MS, cardList, cardParts, cardsBySpace, hashOf, partsView, targetOf 
 import { SCREEN_MS, screenOf, tellOf } from "./view.js";
 import { ACTS, actKey, goneActs } from "./view.js";
 import { pageTitle } from "./view.js";
-import { awayOf, isAway } from "./view.js";
+import { awayOf, holdsHere, isAway } from "./view.js";
 import { HOST_MS, hostStrip } from "./view.js";
 import { MACHINES_MS, machineLinks } from "./view.js";
 import { WIDE, noCard } from "./view.js";
@@ -180,6 +180,7 @@ let asks = null;
 // /api/machine is read again.
 let machine = null;
 let shares = null;
+let machineTried = false; // a read of /api/machine has ended, with a name or none
 // The shares a read of /api/machine gave, `said`, or 0 when it gave none, as
 // a server started before ocnus update does.
 const sharesOf = (said) => (Number.isFinite(said?.shares) ? said.shares : 0);
@@ -218,6 +219,7 @@ let cardsShown = null;
 // it has said whether another machine holds its card.
 let cardsBegun = 0;
 let cardsRead = 0;
+let cardsTried = false; // a read of the page's own cards has ended, well or not
 // How many reads of the log have begun, and how many have ended, which go
 // one at a time, so that the read that began after a start, a resume or a
 // close ended is known by its number.
@@ -260,6 +262,7 @@ let machinesTimer = null;
 let machinesBusy = false;
 let machinesAgain = false; // read them again once the read under way ends
 let machinesShown = null;
+let machinesTried = false; // a read of /api/machines has ended, well or not
 // The other machines whose questions the page reads, and those it does not,
 // as view.js's readable gave them from the last read of /api/machines that
 // ended well, once the machine's name and its server's shares are read
@@ -294,6 +297,12 @@ let screenAgain = false; // read it again once the read under way ends
 // says so, and nothing of it is read from this machine's server, as its
 // text, its brief and its terminal are this machine's alone (readView).
 let openAway = false;
+// Whether the open card's view waits to be read: from when it opens until
+// the page knows it is this machine's (holderKnown), as on a page that
+// loads at a card's address, which knows no holder yet, and again while it
+// is another machine's, so that it is read once it comes to be this
+// machine's while it is open (drawCards).
+let viewWaits = false;
 // What the terminal's box shows, as screenOf gave it: the HTML above the
 // screen, and the screen's text or null, each undefined until it is put in
 // the box the view drew last.
@@ -372,6 +381,10 @@ async function readMachine() {
   }
   const name = said?.machine;
   if (typeof name !== "string" || !name) {
+    if (!machineTried) {
+      machineTried = true;
+      drawCards();
+    }
     setTimeout(readMachine, ASKS_MS);
     return;
   }
@@ -382,6 +395,7 @@ async function readMachine() {
   machine = name;
   shares = sharesOf(said);
   follow();
+  machineTried = true;
   draw();
   drawCards();
   drawHost();
@@ -454,13 +468,14 @@ async function readMachines() {
     machines = null;
   } finally {
     machinesBusy = false;
+    machinesTried = true;
   }
   drawMachines();
   if (machines) {
     follow();
     draw();
-    drawCards();
   }
+  drawCards();
   if (machinesAgain) {
     machinesAgain = false;
     machinesTimer = setTimeout(readMachines, 0);
@@ -698,12 +713,15 @@ async function readTitles() {
   try {
     cards = await read("/api/cards");
     cardsRead = Math.max(cardsRead, n);
+    cardsTried = true;
     if (asks) forget();
     draw();
     drawCards();
   } catch {
     // The list shows without titles, or with the last ones read, and the
     // cards with the last ones read, or as the log has them.
+    cardsTried = true;
+    drawCards();
   }
   clearTimeout(cardsTimer);
   cardsTimer = setTimeout(readTitles, CARDS_MS);
@@ -723,7 +741,6 @@ const byId = (id) => document.getElementById(id);
 // The whole view is put in for another card, or for other parts, as when
 // another machine comes to hold the card.
 function drawCards() {
-  let cameBack = false;
   const far = away();
   const all = merged(parts(), machine);
   const spaces = cardsBySpace(all.log, all.cards, order, all.away, all.asks);
@@ -742,8 +759,8 @@ function drawCards() {
     const row = spaces.find((p) => p.space === open.space)?.rows.find((r) => r.id.toUpperCase() === id) ?? null;
     const notHere = new Map([...far, ...all.held]);
     const parts = cardParts(open, row, detail, brief, Date.now(), notHere);
-    cameBack = openAway && !notHere.has(`${open.space}/${id}`);
     openAway = notHere.has(`${open.space}/${id}`);
+    if (openAway) viewWaits = true;
     const view = partsView(parts);
     if (view !== viewShown) {
       const was = partsShown?.at === open && partsShown.parts.length === parts.length &&
@@ -773,8 +790,25 @@ function drawCards() {
   byId("list").hidden = Boolean(open) && !beside;
   byId("cards").hidden = Boolean(open) && !beside;
   byId("card").hidden = !open && !beside;
-  if (!open) openAway = false;
-  if (cameBack) readView();
+  if (!open) {
+    openAway = false;
+    viewWaits = false;
+  } else if (viewWaits && !openAway && holderKnown()) {
+    viewWaits = false;
+    readView();
+  }
+}
+
+// Whether the page knows which machine holds the open card well enough to
+// read its view from this machine's server: its own cards say this machine
+// holds it in Linear, so that no other does, or every read that could say
+// another machine does has ended: the machine's name, which says which
+// other machines are read (follow), the other machines, the page's own
+// cards, and each other machine read's cards and log, each well or not.
+function holderKnown() {
+  if (holdsHere(cards, machine, open)) return true;
+  return machineTried && machinesTried && cardsTried &&
+    [...others.values()].every((o) => (o.cards !== null || o.failed.cards) && (o.log !== null || o.failed.log));
 }
 
 // What the open card's agent's terminal shows, in the box of it that the
@@ -999,8 +1033,8 @@ async function readScreen() {
 
 // The open card's view, read: its text, its brief and its agent's terminal,
 // again and again while it is open, unless it is another machine's
-// (openAway), whose view reads nothing from this machine's server. One that
-// comes to be this machine's while it is open is read then (drawCards).
+// (openAway), whose view reads nothing from this machine's server. drawCards
+// reads it once the page knows the card is this machine's (viewWaits).
 function readView() {
   if (!open || openAway) return;
   readCard();
@@ -1011,12 +1045,13 @@ function readView() {
 // Show the card's view, `at` {space, card}, or the questions and the cards
 // for null. A card opened anew starts at the top, in the window and, where
 // it scrolls on its own beside the list, in its side, and its view is read
-// (readView).
+// once the page knows the card is this machine's (viewWaits).
 function show(at) {
   const same = isOpen(at);
   if (!same) {
     open = at;
     openAway = false;
+    viewWaits = Boolean(at);
     detail = null;
     brief = null;
     screen = null;
@@ -1029,7 +1064,6 @@ function show(at) {
   if (at && !same) {
     window.scrollTo(0, 0);
     byId("card").scrollTop = 0;
-    readView();
   }
 }
 

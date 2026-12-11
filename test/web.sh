@@ -5871,7 +5871,10 @@ case_web_page_merges_every_machines_cards() {
 }
 
 # The page's app.js, run in node on a stand-in page and server, where
-# /api/machines gives mac-b, serving and sharing: it reads /api/log, its own
+# /api/machines gives mac-b, serving and sharing. Loaded at the address of
+# ABC-8, which no machine holds and mac-b alone lists, it shows the view
+# that says so, and reads nothing of the card from mac-a's server, though
+# it loads before the page knows who holds the card. It reads /api/log, its own
 # and mac-b's, with machine=mac-b, as soon as mac-b is read, and every 5
 # seconds, and draws both machines' cards under shop, each row naming the
 # machine that holds its card. A card that mac-b's next log moves to another
@@ -5913,14 +5916,24 @@ case_web_page_reads_every_machines_cards_every_5_seconds() {
     globalThis.document = { title: "ocnus: Needs you", getElementById: (id) => els[id], activeElement: null, visibilityState: "visible",
       addEventListener: () => {} };
     globalThis.window = { addEventListener: () => {}, scrollTo: () => {} };
-    globalThis.location = { hash: "", pathname: "/", search: "" };
+    globalThis.location = { hash: "#card/shop/ABC-8", pathname: "/", search: "" };
     globalThis.history = { state: null, pushState: (s) => { history.state = s; }, replaceState: () => {}, back: () => {} };
     const settle = async () => { for (let i = 0; i < 40; i++) await new Promise((r) => setImmediate(r)); };
     const timer = (name) => timers.filter(([f]) => f.name === name).at(-1);
     const rows = () => [...els["card-list"].innerHTML.matchAll(/<button type="button" class="card-row[^"]*" data-space="shop" data-card="([^"]+)"(?: data-machine="([^"]+)")?/g)]
       .map((x) => `${x[2] ?? "-"}/${x[1]}`).join(" ");
     const line = (id) => (els["card-list"].innerHTML.match(new RegExp(`data-card="${id}"[^>]*>.*?<span class="line">(.*?)</span></button>`)) ?? [])[1] ?? "none";
+    const note = () => (els.card.innerHTML.match(/<p class="note away">(.*?)<\/p>/) ?? [])[1] ?? "none";
+    let from = 0;
+    let timed = 0;
+    const viewed = () => [reads.slice(from).filter((p) => /^\/api\/(card|brief|screen)\?/.test(p)).join(" ") || "none",
+      timers.slice(timed).some(([f]) => f.name === "readScreen")].join(" ");
     await import(pathToFileURL(process.argv[1]).href);
+    await settle();
+    console.log(els.card.hidden, note(), "|", viewed());
+    const cards = { dataset: { back: "" } };
+    cards.closest = () => cards;
+    on["card click"]({ target: cards });
     await settle();
     console.log(["/api/log", "/api/log?machine=mac-b"].every((p) => reads.includes(p)), timer("readLog")[1] <= 5000);
     console.log(rows());
@@ -5929,11 +5942,6 @@ case_web_page_reads_every_machines_cards_every_5_seconds() {
     await timer("readLog")[0]();
     await settle();
     console.log(reads.filter((p) => p === "/api/log?machine=mac-b").length - before, line("ABC-5"));
-    const note = () => (els.card.innerHTML.match(/<p class="note away">(.*?)<\/p>/) ?? [])[1] ?? "none";
-    let from = 0;
-    let timed = 0;
-    const viewed = () => [reads.slice(from).filter((p) => /^\/api\/(card|brief|screen)\?/.test(p)).join(" ") || "none",
-      timers.slice(timed).some(([f]) => f.name === "readScreen")].join(" ");
     for (const card of ["ABC-5", "ABC-8"]) {
       const b = { dataset: { space: "shop", card } };
       b.closest = () => b;
@@ -5949,16 +5957,18 @@ case_web_page_reads_every_machines_cards_every_5_seconds() {
     await settle();
     console.log(note(), "|", viewed());' "$TMP/page/app.js" 2>&1) ||
     { fail "app.js did not run: $out"; return; }
-  [ "$(sed -n 1p <<< "$out")" = 'true true' ] || fail "the page does not read its own and mac-b's log, or not every 5 seconds: $out"
-  [ "$(sed -n 2p <<< "$out")" = 'mac-b/ABC-3 mac-a/ABC-1 mac-b/ABC-5 -/ABC-8 -/ABC-7' ] ||
+  [ "$(sed -n 1p <<< "$out")" = 'false No machine holds ABC-8, and only mac-b lists it, so this machine leaves it alone. | none false' ] ||
+    fail "the page loaded at the address of a card mac-b alone lists does not say so, or reads its view from mac-a's server: $out"
+  [ "$(sed -n 2p <<< "$out")" = 'true true' ] || fail "the page does not read its own and mac-b's log, or not every 5 seconds: $out"
+  [ "$(sed -n 3p <<< "$out")" = 'mac-b/ABC-3 mac-a/ABC-1 mac-b/ABC-5 -/ABC-8 -/ABC-7' ] ||
     fail "the page does not draw both machines' cards under shop, each naming the machine that holds it: $out"
-  [ "$(sed -n 3p <<< "$out")" = '1 <span class="stand">review</span> <span class="word working">Working</span> <span class="for">1s</span>' ] ||
+  [ "$(sed -n 4p <<< "$out")" = '1 <span class="stand">review</span> <span class="word working">Working</span> <span class="for">1s</span>' ] ||
     fail "a step mac-b's next log moves ABC-5 to does not show once the 5-second timer runs: $out"
-  [ "$(sed -n 4p <<< "$out")" = 'false mac-b holds ABC-5 in Linear, so this machine leaves it alone. | none false' ] ||
+  [ "$(sed -n 5p <<< "$out")" = 'false mac-b holds ABC-5 in Linear, so this machine leaves it alone. | none false' ] ||
     fail "a tap on mac-b's row does not open the view that says mac-b holds the card, or reads its view from mac-a's server: $out"
-  [ "$(sed -n 5p <<< "$out")" = 'false No machine holds ABC-8, and only mac-b lists it, so this machine leaves it alone. | none false' ] ||
+  [ "$(sed -n 6p <<< "$out")" = 'false No machine holds ABC-8, and only mac-b lists it, so this machine leaves it alone. | none false' ] ||
     fail "a tap on a card no machine holds that mac-b alone lists does not say so, or reads its view from mac-a's server: $out"
-  [ "$(sed -n 6p <<< "$out")" = 'none | /api/card?space=shop&card=ABC-8 /api/brief?space=shop&card=ABC-8 /api/screen?space=shop&card=ABC-8 true' ] ||
+  [ "$(sed -n 7p <<< "$out")" = 'none | /api/card?space=shop&card=ABC-8 /api/brief?space=shop&card=ABC-8 /api/screen?space=shop&card=ABC-8 true' ] ||
     fail "once mac-a lists ABC-8 too, its open view is not read from mac-a's server: $out"
 }
 

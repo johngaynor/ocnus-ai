@@ -132,6 +132,21 @@ export function awayOf(cards, machine) {
   return away;
 }
 
+// Whether the page's own cards, `cards`, as `task ls --all --json` gives
+// them, say that this machine, `machine`, or until that is read, the one
+// `task ls` names for the space, holds the card at `at` {space, card} in
+// Linear, as awayOf reads a holder: no other machine then holds it, so its
+// view is this machine's to read (app.js's viewWaits).
+export function holdsHere(cards, machine, at) {
+  const id = up(at?.card);
+  return spacesOf(cards).some((p) => {
+    const me = has(machine) ? machine : has(p.machine) ? p.machine : null;
+    return me !== null && (Array.isArray(p.statuses) ? p.statuses : []).some((status) =>
+      (Array.isArray(status?.cards) ? status.cards : []).some((c) => String(c?.space ?? p.space) === at?.space && up(c?.id) === id &&
+        isObject(c.holder) && c.holder.machine === me));
+  });
+}
+
 // Whether the card of a key, "<space>/<card>" or "<space>/<card>/<question's
 // id>", as keyOf and actKey give them, is one awayOf gives, `away`.
 export function isAway(key, away) {
