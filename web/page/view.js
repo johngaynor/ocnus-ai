@@ -65,8 +65,8 @@
 // own server, which runs it there (actsOf). A tap on it opens the
 // card's view as that machine has it, read from there through the page's
 // server, at an address that names the machine, whose terminal's part says
-// that the card's terminal, and the box that messages its agent, show on
-// that machine's own page (cardParts). A card's view of another machine's
+// that the card's terminal, the box that messages its agent and Retry show
+// on that machine's own page (cardParts). A card's view of another machine's
 // card opened without its machine, as at an address from before, says only
 // which machine holds it, and so does the view of a card at an address that
 // names a machine the page does not read. The lines of the machines not
@@ -1351,16 +1351,20 @@ const SEEN = new Map([
 
 // The form that types the human's message into the agent's tab, through
 // app.js's tell and /api/tell, built as a question's box for the human's
-// own words is: its textarea, #tell-text, Send, #tell-send, and what became
-// of the message sent last, #tell-said, which app.js fills (tellOf). It is
-// in the terminal's box, under the screen (SCREEN_BOX), drawn hidden, and
-// app.js's drawScreen shows it only while the box shows a screen: so not
-// while no agent runs in the card's tab, nor while the server refused the
-// screen, as it does for a device that is not the Mac's own, which it
-// refuses a message too.
+// own words is: its textarea, #tell-text, Send, #tell-send, Retry, #retry,
+// and what became of the message sent last, #tell-said, which app.js fills
+// (tellOf). It is in the terminal's box, under the screen (SCREEN_BOX),
+// drawn hidden, and app.js's drawScreen shows it only while the box shows a
+// screen: so not while no agent runs in the card's tab, nor while the
+// server refused the screen, as it does for a device that is not the Mac's
+// own, which it refuses a message too. Retry, drawn hidden too, types
+// continue into the agent's tab the same way, and drawScreen shows it only
+// while the screen shows and says the agent stopped on an error, after
+// which Claude Code waits at its prompt for a message to try again.
 const TELL_FORM = '<form class="words tell" id="tell" hidden>' +
   '<textarea name="message" id="tell-text" rows="2" aria-label="A message to its agent" placeholder="A message to its agent, as if typed in its tab"></textarea>' +
-  '<button type="submit" class="answer" id="tell-send">Send</button><div id="tell-said"></div></form>';
+  '<button type="submit" class="answer" id="tell-send">Send</button>' +
+  '<button type="button" class="answer" id="retry" hidden>Retry</button><div id="tell-said"></div></form>';
 
 // The box of the agent's terminal in a card's view, which cardView draws
 // empty, whatever the screen, so that the view's HTML does not change as the
@@ -1376,10 +1380,11 @@ const SCREEN_BOX = '<section class="box terminal"><h3>Its terminal</h3><div id="
 
 // The terminal's part of the view of a card another machine has, `machine`,
 // in place of SCREEN_BOX: the page's server never passes on a read of its
-// terminal, or a message to its agent, which answer the Mac's own login
-// alone (server.mjs), so they show on that machine's own page.
+// terminal, or a message to its agent, Retry's included, which answer the
+// Mac's own login alone (server.mjs), so they show on that machine's own
+// page.
 const elsewhereBox = (machine) => '<section class="box terminal"><h3>Its terminal</h3>' +
-  `<p class="note elsewhere">Its terminal, and the box that messages its agent, show on ${escape(machine)}'s own page.</p></section>`;
+  `<p class="note elsewhere">Its terminal, the box that messages its agent and Retry show on ${escape(machine)}'s own page.</p></section>`;
 
 // What the open card's agent's terminal shows, as /api/screen gives it from
 // `task screen --json`, `screen` as app.js keeps it, {state: "read" |
@@ -1427,8 +1432,8 @@ export function tellOf(told) {
 // it stands as its row in the list says, `row`, or null; screen, the box of
 // its agent's terminal (SCREEN_BOX), which app.js fills, or for a card
 // another machine has that the page reads, `at` {machine, space, card}, that
-// its terminal and the box that messages its agent show on that machine's
-// own page (elsewhereBox), the head naming the machine; brief, its brief;
+// its terminal, the box that messages its agent and Retry show on that
+// machine's own page (elsewhereBox), the head naming the machine; brief, its brief;
 // did, what its agent did; and linear, its text from Linear. `detail` is what
 // /api/card gave, and `brief` what /api/brief gave, each as app.js keeps it,
 // {state: "reading" | "read" | "failed", data, error}, or null before it is

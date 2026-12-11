@@ -11,12 +11,12 @@ ocnus task tell <space> <card> <text>
 - **It types the message as [`task answer`](task-answer.md) types your own words**, with `hc send`, line breaks and all, and without the terminal it runs in, so that the agent takes it as typed in its tab and not as a message from another terminal.
   It goes after `--`, so that a message that starts with `-`, such as one written as a list, is not taken for one of hc's options.
   Words after the card are joined into one message, and the spaces and line breaks around it are left out.
-- **It types into an agent that is idle, done with its turn or working.**
+- **It types into an agent that is idle, done with its turn, working or stopped on an error.**
   Claude Code queues a message to a working agent, as it does one you type in its tab while it works.
+  After an API error, such as a lost connection, Claude Code leaves the session at its prompt, so a message to an agent that hit an error starts a new turn, which is how the web page's Retry sends it `continue`.
   hc holds a message back for up to a minute while someone has a draft in the agent's prompt box, as it does an answer.
 - **It types nothing, and exits non-zero saying why**, when:
   - the agent waits on a prompt or a dialog in its tab, which you answer first;
-  - the agent has hit an error in its tab;
   - the agent is not running: no tab of the card's is open, as for a parked card, or its terminal holds its own shell alone;
   - Herdr is not running, so neither herdr-core nor the Herdr app lists the space's tabs, or hc is not installed;
   - its tab runs a program that reports no status, so what it is doing is not known;
