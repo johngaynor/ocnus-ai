@@ -170,6 +170,7 @@ The questions and the cards keep up beside the view as they do without it, and y
 Each card you tap has an address of its own, so the browser's back goes to the card that was open before, then to no card open, and Cards is hidden, since the list is beside the view.
 A card's address opened in such a window shows the list with that card's view beside it.
 Resizing the window across 1024 pixels switches between the two layouts with no reload, and the card that was open stays open.
+Cards, once the window is narrower, goes back to the list, past each card you opened beside it.
 
 - **Where it stands:** its space, ID and title, with its step, its status and how long it has been so, which keep up with the list.
   Where its agent is, for a card that waits on you, and how many of its slices are done, for a parent, show as on its row.

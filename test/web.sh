@@ -3123,7 +3123,13 @@ wide_page_js() {
       get state() { return stack[at].state; },
       pushState: (s, _t, url) => { stack.splice(at + 1, stack.length, { state: s, hash: url }); at += 1; pushed.push(url); location.hash = url; },
       replaceState: (s, _t, url) => { stack[at] = { state: s, hash: String(url).startsWith("#") ? url : "" }; location.hash = stack[at].hash; },
-      back: () => { if (at === 0) return; at -= 1; location.hash = stack[at].hash; winOn.popstate({}); } };
+      go: (n) => {
+        if (!n || at + n < 0 || at + n >= stack.length) return;
+        at += n;
+        location.hash = stack[at].hash;
+        winOn.popstate({});
+      },
+      back: () => history.go(-1) };
     const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); };
     const resize = async (matches) => {
       media.matches = matches;
@@ -3241,9 +3247,12 @@ case_web_page_keeps_the_list_working_beside_a_card() {
 # (wide_page_js), opened at ABC-5's address: as the window narrows past
 # WIDE, ABC-5's view takes the place of the questions and the cards, as on a
 # phone, and as it widens again, all three show, with ABC-5's row marked,
-# and ABC-5 is not read again either way.
+# and ABC-5 is not read again either way. Cards, which shows again in a
+# narrow window, goes to the list however many cards were opened in the
+# wide one: back past each of them, to the list they were opened from, or,
+# for cards opened from a card's address, in place of the address.
 case_web_page_switches_layout_as_the_window_crosses_1024_pixels() {
-  local out
+  local out start
   out=$(wide_page_js "#card/shop/ABC-5" '
     reads.length = 0;
     await resize(false);
@@ -3254,6 +3263,18 @@ case_web_page_switches_layout_as_the_window_crosses_1024_pixels() {
   [ "$(sed -n 1p <<< "$out")" = 'true true false true' ] || fail "narrowing the window does not show the open card's view alone: $out"
   [ "$(sed -n 2p <<< "$out")" = 'false false false true true' ] || fail "widening the window does not show the list beside the open card's view: $out"
   [ "$(sed -n 3p <<< "$out")" = '0 #card/shop/ABC-5' ] || fail "crossing 1024 pixels reads the card again or leaves its address: $out"
+  # Opened at the list, and at ABC-5's address.
+  for start in "" "#card/shop/ABC-5"; do
+    out=$(wide_page_js "$start" '
+      await click("card-list", { space: "shop", card: "ABC-5" });
+      await click("card-list", { space: "shop", card: "ABC-2" });
+      await click("card-list", { space: "shop", card: "ABC-6" });
+      await resize(false);
+      await click("card", { back: "" });
+      console.log(JSON.stringify(location.hash), els.list.hidden, els.cards.hidden, els.card.hidden);') ||
+      { fail "app.js did not run: $out"; return; }
+    [ "$out" = '"" false false true' ] || fail "Cards in a narrow window does not go to the list past the cards opened in a wide one, opened at \"$start\": $out"
+  done
 }
 
 # --- starting, resuming and closing a card -------------------------------------

@@ -84,7 +84,9 @@
 // one on the card open does nothing. Cards is hidden there, since the list
 // is beside the view. The page is drawn again as the window crosses that
 // width, so that it switches layouts with no reload, and the card open
-// stays open. A window with no matchMedia counts as narrow.
+// stays open, and once it is narrow, Cards goes back to the list past each
+// card opened beside it (back). A window with no matchMedia counts as
+// narrow.
 //
 // Beside a card's row, Start, Resume and Close, where the card list offers
 // them (view.js's actsOf), post the card to /api/start, /api/resume or
@@ -612,10 +614,30 @@ function show(at) {
   }
 }
 
-// Back to the list: as the browser's back does, when the page put the card's
-// address there, or else in place of the address it was opened at.
+// How many entries back in the browser's history the list is, from a card's
+// address the page put there: its state's `back`, which is 1 for a card
+// opened from the list, one more for each card opened beside the list in a
+// wide window since, and 0 for cards opened from an address the page did not
+// put there, which have no list behind them. A state from before `back` was
+// kept counts as 1, as the page then put a card's address only over the
+// list. 0 for any other entry.
+const listBehind = () => (history.state?.card ? (history.state.back ?? 1) : 0);
+
+// The state the page puts with the address of a card it opens: one entry
+// further from the list than the entry it opens it from, the list itself
+// when no card is open.
+const cardState = () => {
+  const behind = open ? listBehind() : 0;
+  return { card: true, back: !open ? 1 : behind ? behind + 1 : 0 };
+};
+
+// Back to the list: as the browser's back does, past each card's address the
+// page put there since the list, or else in place of the address it was
+// opened at.
 function back() {
-  if (history.state?.card) history.back();
+  const behind = listBehind();
+  if (behind === 1) history.back();
+  else if (behind > 1) history.go(-behind);
   else {
     history.replaceState(null, "", `${location.pathname}${location.search}`);
     show(null);
@@ -695,7 +717,7 @@ byId("card-list").addEventListener("click", (e) => {
   }
   const at = { space: button.dataset.space, card: button.dataset.card };
   if (isOpen(at)) return;
-  history.pushState({ card: true }, "", hashOf(at));
+  history.pushState(cardState(), "", hashOf(at));
   show(at);
 });
 byId("card").addEventListener("click", (e) => {
