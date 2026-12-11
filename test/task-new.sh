@@ -91,30 +91,46 @@ case_task_new_stops_at_a_card_another_machine_holds() {
 # breakdown or at the quick step, or the chain's question at its start. So
 # is a slice with no row here, which this machine holds in Linear from the
 # approval of the card it was sliced from (holder_approve). A card in its
-# build phase, from its start on, is refused, naming task resume.
+# build phase, from its start on, is refused, naming task resume. A card
+# that was sliced, whose own latest row stays its approval while its slices
+# are built, is refused naming its open slices, never task start for
+# itself, which would build it whole beside them. With no key, Linear cannot
+# say whether a card was sliced, and the refusal says so. Each row is a
+# card, its latest row here, or - for none, the sub-issues Linear gives it,
+# with their statuses, or - for no key, and what the refusal names.
 case_task_new_refuses_a_card_already_approved() {
   card_demo
-  local row card step status next out want
-  for row in 'ABC-1 breakdown done start' 'ABC-2 quick done start' 'ABC-3 start needs-human -' \
-      'ABC-4 start done refresh' 'ABC-5 - - -'; do
-    read -r card step status next <<< "$row"
+  # The store is made before the key is, so that its making writes nothing in
+  # Linear.
+  records_store demo
+  machine_named mac-a
+  export LINEAR_API_KEY=$KEY
+  stub_linear_holder
+  b_approval | jq -c '.machine = "mac-a"' > "$TMP/linear/attachment-ABC-5.json"
+  local row card step status next subs kind out want
+  for row in 'ABC-1 breakdown done start {} start' 'ABC-2 quick done start {} start' \
+      'ABC-3 start needs-human - {} start' 'ABC-4 start done refresh {} resume' 'ABC-5 - - - {} start' \
+      'ABC-6 breakdown done start {"ABC-11":"Todo","ABC-12":"Backlog","ABC-13":"Done","ABC-14":"Canceled"} slices' \
+      'ABC-7 breakdown done start - unsaid'; do
+    read -r card step status next subs kind <<< "$row"
     [ "$next" != - ] || next=''
-    if [ "$card" = ABC-5 ]; then
-      machine_named mac-a
-      export LINEAR_API_KEY=$KEY
-      stub_linear_holder
-      linear_answers "$(card_answer ABC-5 X feat)"
-      b_approval | jq -c '.machine = "mac-a"' > "$TMP/linear/attachment-ABC-5.json"
+    [ "$step" = - ] || records_row "$card" demo "$step" "$status" "$next"
+    case $kind in
+      start) want="Its build phase has not started: start it with: ocnus task start demo $card." ;;
+      resume) want="Go on in its task's tab, or bring its session back with: ocnus task resume demo $card." ;;
+      slices) want="It was sliced, so it is built in its slices, each in a task of its own, not as itself: ABC-11 and ABC-12. Go on with a slice in its tab, or start one that has not started with: ocnus task start demo <slice>." ;;
+      unsaid) want="Linear could not be asked for $card's sub-issues: no Linear key is saved, so ocnus cannot read Linear. So it is not known whether it was sliced. Unless it was, start it with: ocnus task start demo $card, and if it was, start each of its slices that has not started in its place, with: ocnus task start demo <slice>." ;;
+    esac
+    if [ "$subs" = - ]; then
+      out=$(env -u LINEAR_API_KEY "$E" task new demo "$card" 2>&1) && fail "task new exited zero for $card, which is approved: $out"
     else
-      records_row "$card" demo "$step" "$status" "$next"
+      sliced_card_answer "$card" "$subs" > "$TMP/linear/card-$card.json"
+      out=$("$E" task new demo "$card" 2>&1) && fail "task new exited zero for $card, which is approved: $out"
     fi
-    out=$("$E" task new demo "$card" 2>&1) && fail "task new exited zero for $card, which is approved: $out"
-    want="ocnus task start demo $card"
-    [ "$card" != ABC-4 ] || want="ocnus task resume demo $card"
-    case $out in *"$want"*'Nothing was changed.') ;; *) fail "the refusal of $card does not name $want: $out" ;; esac
+    case $out in *"no agent was started. $want Nothing was changed.") ;; *) fail "the refusal of $card does not end: $want: $out" ;; esac
     [ "$(tab_calls)" = 0 ] && [ "$(hc_runs)" = 0 ] || fail "opened a tab or started an agent for $card: $(cat "$TMP/herdr-calls.log")"
   done
-  [ "$(store_q "select count(*) from handoffs where card like 'ABC-%'")" = 4 ] ||
+  [ "$(store_q "select count(*) from handoffs where card like 'ABC-%'")" = 6 ] ||
     fail "recorded a row: $(store_q "select card || ' ' || step from handoffs")"
   [ -z "$(attachments_sent)" ] || fail "wrote in Linear: $(attachments_sent)"
 }
