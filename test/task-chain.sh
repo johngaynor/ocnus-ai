@@ -558,30 +558,19 @@ case_task_merges_starts_no_card_with_the_chain_off() {
 # behind what Herdr shows, as `task start --no-focus` opens it, and Herdr goes
 # on showing the space it showed. With demo's space open in Herdr as spcmine,
 # a pass that frees ABC-5 selects no space, makes none, and opens ABC-5's tab
-# in spcmine with focus false, its agent running. With no space open for
-# demo, the next pass, which frees ABC-6, makes one with focus false and
-# opens ABC-6's tab in the one made, spnew, selecting none. Before LAB-596
-# each start had Herdr show demo's space.
+# in spcmine with focus false, its agent running. With no space open, as in
+# the other cases, chain_started checks that each start makes one with focus
+# false and opens its tab there. Before LAB-596 each start had Herdr show
+# demo's space.
 case_task_merges_opens_the_build_tab_behind_what_herdr_shows() {
   STARTS=()
   start_answers ABC-5 'Next slice' '{"ABC-1":"Done"}'
   chain_demo "$(blocks_answer ABC-1 Done "[$(waiting_card ABC-5 Todo '{"ABC-1":"Done"}')]")" "${STARTS[@]}"
   demo_open_in_herdr
-  : > "$TMP/herdr-calls.log"
   chain_pass 'a merge with demo open in Herdr'
   chain_started ABC-5 abc-5-next-slice 'a card started with demo open in Herdr' demo api spcmine
   ! grep -q '^do space\.new' "$TMP/herdr-calls.log" ||
     fail "made a second space for demo: $(grep '^do space' "$TMP/herdr-calls.log")"
-
-  STARTS=()
-  start_answers ABC-6 'Another slice' '{"ABC-1":"Done"}'
-  chain_again "$(blocks_answer ABC-1 Done "[$(waiting_card ABC-6 Todo '{"ABC-1":"Done"}')]")" "${STARTS[@]}"
-  rm "$TMP/herdr-ls.json"
-  : > "$TMP/herdr-calls.log"
-  chain_pass 'a merge with no space open for demo'
-  chain_started ABC-6 abc-6-another-slice 'a card started with no space open for demo'
-  [ "$(grep '^do space\.new' "$TMP/herdr-calls.log")" = "do space.new {\"name\":\"demo\",\"folder\":\"$P/demo\",\"focus\":false}" ] ||
-    fail "did not make demo's Herdr space once, with focus false: $(grep '^do space' "$TMP/herdr-calls.log")"
 }
 
 # With no Linear key saved, Linear is not used on this machine, so the watch
