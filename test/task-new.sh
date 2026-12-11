@@ -132,30 +132,6 @@ EOF
   case $call in *sdlc-quick*) ;; *) fail "--quick was lost beside --no-focus: $call" ;; esac
 }
 
-# Herdr has the space's Herdr space open, spcmine, listed on several lines,
-# as the app lists it, and the stand-in hc says the terminal tc, which
-# HC_TERMINAL_ID names to every command run in it, has the labels $1, a JSON
-# object, or knows no tc with none.
-#   from_terminal [<labels>]
-from_terminal() {
-  cat > "$TMP/herdr-ls.json" <<EOF
-{
-  "spaces": [
-    {
-      "id": "spcmine",
-      "name": "demo",
-      "folder": "$P/demo",
-      "tabs": []
-    }
-  ],
-  "recent": []
-}
-EOF
-  rm -f "$TMP/hc-get-tc.json"
-  [ -z "${1:-}" ] || printf '{"address":"tc","state":"live","labels":%s}\n' "$1" > "$TMP/hc-get-tc.json"
-  : > "$TMP/herdr-calls.log"
-}
-
 # Run in a chat's terminal, as a chat runs it, `task new` opens the tab as
 # --no-focus does, though the chat left the option out: nothing is selected
 # or made, and the tab opens in the space's own Herdr space with focus false.

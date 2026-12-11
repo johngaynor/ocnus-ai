@@ -67,6 +67,35 @@ sub_line() { printf "'%s' %s '%s'" "$REPO/cli/agent-mark" "$1" "$(sub_dir "$2" "
 #   sub_dir <space> <card> <phase>
 sub_dir() { printf '%s' "$HOME/.config/ocnus/subagents/$1/$2.$3"; }
 
+# Herdr has the space demo's Herdr space open, spcmine, listed on several
+# lines, as the app lists it.
+demo_open_in_herdr() {
+  cat > "$TMP/herdr-ls.json" <<EOF
+{
+  "spaces": [
+    {
+      "id": "spcmine",
+      "name": "demo",
+      "folder": "$P/demo",
+      "tabs": []
+    }
+  ],
+  "recent": []
+}
+EOF
+}
+# Herdr has the space's Herdr space open, spcmine, as demo_open_in_herdr
+# lists it, and the stand-in hc says the terminal tc, which HC_TERMINAL_ID
+# names to every command run in it, has the labels $1, a JSON object, or
+# knows no tc with none. Herdr has been asked nothing yet.
+#   from_terminal [<labels>]
+from_terminal() {
+  demo_open_in_herdr
+  rm -f "$TMP/hc-get-tc.json"
+  [ -z "${1:-}" ] || printf '{"address":"tc","state":"live","labels":%s}\n' "$1" > "$TMP/hc-get-tc.json"
+  : > "$TMP/herdr-calls.log"
+}
+
 # --- tasks: writing a card up with the Herdr app closed ---------------------
 
 # The Herdr app with its window closed. herdr-core still runs.
@@ -113,10 +142,15 @@ task_demo() {
 
 # The call task start makes of the app for the tab of the task $1, in the
 # folder $2: its command is /bin/sh running the line $3, or the one that
-# starts ABC-1's agent. Neither may hold a " or a \.
+# starts ABC-1's agent. Neither may hold a " or a \. Given the id of a Herdr
+# space, $4, the tab opens behind what Herdr shows, as with --no-focus: in
+# that space, with focus false.
+#   start_tab <task> <folder> [<line>] [<Herdr space>]
 start_tab() {
-  printf 'do tab.new {"name":"%s","folder":"%s","argv":["/bin/sh","-c","%s"]}' \
-    "$1" "$2" "${3:-ocnus task build demo ABC-1}"
+  local behind=''
+  [ -z "${4:-}" ] || behind=",\"space\":\"$4\",\"focus\":false"
+  printf 'do tab.new {"name":"%s","folder":"%s","argv":["/bin/sh","-c","%s"]%s}' \
+    "$1" "$2" "${3:-ocnus task build demo ABC-1}" "$behind"
 }
 # The line that the last tab the app was asked for runs, with /bin/sh -c and
 # no first message, or what its argv is instead.

@@ -2,6 +2,7 @@
 
 A card that `task start` held starts by itself once the cards that block it are done: ocnus's watch starts it, with `task start`, as you would, so you do not come back for it.
 That is the chain.
+Each start it makes, the watch's and `task ready`'s, opens the card's build tab behind what Herdr shows, with `task start --no-focus`, so that Herdr goes on showing the space you are in (see [Tasks: `task start`](task-start.md#the-tab-and-the-agent)).
 A setting turns it off and on (see [Setting up a machine: the chain](../setting-up/chain.md)).
 
 ```sh

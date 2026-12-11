@@ -15,12 +15,18 @@
 # request merged on GitHub and its tab closed. The watch's catch-up has just
 # run, so a pass asks Linear only what recording the merge asks: the move of
 # ABC-1 to Done, which Linear answers, then the answers given, the first to
-# the chain's question about the cards ABC-1 blocks.
+# the chain's question about the cards ABC-1 blocks. Herdr has been asked
+# nothing since ABC-1's own start (herdr_afresh).
 chain_demo() {
   merges_demo api
   space_team_made demo ABC
   chain_answers "$@"
+  herdr_afresh
 }
+# Forget what Herdr was asked: ABC-1's own start, in merges_demo or
+# watch_demo, showed its space, as a start the human runs does, so that what
+# Herdr is asked from then on is the chain's (chain_started).
+herdr_afresh() { : > "$TMP/herdr-calls.log"; }
 # What a pass finds: ABC-1's pull request merged, a catch-up that has just
 # run, and Linear's answers, as chain_demo gives them.
 chain_answers() {
@@ -55,15 +61,28 @@ no_relation_changed() {
 }
 # Fail unless the card $1 was started: its task, $2, has a worktree of the
 # repo $5, api when left out, on its branch, in the space $4, demo when left
-# out, a tab that runs its build step, and a start row. No relation in Linear
-# was removed or changed. $3 says what the case is.
+# out, a tab that runs its build step, and a start row. The chain's start
+# opened the tab behind what Herdr shows, as `task start --no-focus` opens
+# it: in the Herdr space $6, the one Herdr made, spnew, when left out, with
+# focus false, and no space was selected or made with focus. A start the
+# human ran, $6 shown, opened it as Herdr shows it. No relation in Linear was
+# removed or changed. $3 says what the case is.
+#   chain_started <card> <task> <what> [<space>] [<repo>] [<Herdr space> | shown]
 chain_started() {
-  local card=$1 task=$2 what=$3 space=${4:-demo} repo=${5:-api} folder
+  local card=$1 task=$2 what=$3 space=${4:-demo} repo=${5:-api} herdr=${6:-spnew} folder behind
   folder=$P/$space/tasks/$task/$repo
   [ "$(branch_of "$folder" 2>&1)" = "feat/$task" ] ||
     fail "$what: $card has no task on feat/$task in '$space': $(ls "$P/$space/tasks" 2>&1) ${MERGES_OUT:-}"
-  grep -qxF "$(start_tab "$task" "$folder" "ocnus task build $space $card")" "$TMP/herdr-calls.log" 2>/dev/null ||
-    fail "$what: no tab was opened for $card: $(grep '^do ' "$TMP/herdr-calls.log" 2>&1)"
+  behind=$herdr
+  [ "$herdr" != shown ] || behind=''
+  grep -qxF "$(start_tab "$task" "$folder" "ocnus task build $space $card" "$behind")" "$TMP/herdr-calls.log" 2>/dev/null ||
+    fail "$what: no tab was opened for $card${behind:+ behind what Herdr shows, in $behind}: $(grep '^do ' "$TMP/herdr-calls.log" 2>&1)"
+  if [ "$herdr" != shown ]; then
+    ! grep -q '^do space\.select' "$TMP/herdr-calls.log" 2>/dev/null ||
+      fail "$what: selected a space: $(grep '^do space' "$TMP/herdr-calls.log")"
+    [ -z "$(grep '^do space\.new' "$TMP/herdr-calls.log" 2>/dev/null | grep -v '"focus":false}$')" ] ||
+      fail "$what: made a space with focus: $(grep '^do space' "$TMP/herdr-calls.log")"
+  fi
   [ "$(start_rows "$card")" = 1 ] || fail "$what: $card has $(start_rows "$card") start rows, not one"
   no_relation_changed "$what"
 }
@@ -357,7 +376,7 @@ case_task_merges_question_waits_until_the_card_starts() {
   start_answers ABC-12 'Held card' '{"ABC-1":"Done"}'
   ready_answers "${STARTS[@]}"
   out=$("$E" task start demo ABC-12 2>&1) || fail "task start exited non-zero once the relation was removed: $out"
-  chain_started ABC-12 abc-12-held-card 'the card the human started'
+  chain_started ABC-12 abc-12-held-card 'the card the human started' demo api shown
   [ "$(rows_of ABC-12)" = 'start needs-human '$'\n''start done refresh' ] || fail "the question and the start are not ABC-12's rows: $(rows_of ABC-12)"
   out=$("$E" task log demo 2>&1) || fail "task log exited non-zero: $out"
   grep -Eq '^ABC-12 +started +for ' <<<"$out" || fail "task log does not show ABC-12 started: $out"
@@ -535,6 +554,36 @@ case_task_merges_starts_no_card_with_the_chain_off() {
   chain_started ABC-5 abc-5-next-slice 'a ready card, with the chain on again'
 }
 
+# The watch starts a card with nobody at the keyboard, so its build tab opens
+# behind what Herdr shows, as `task start --no-focus` opens it, and Herdr goes
+# on showing the space it showed. With demo's space open in Herdr as spcmine,
+# a pass that frees ABC-5 selects no space, makes none, and opens ABC-5's tab
+# in spcmine with focus false, its agent running. With no space open for
+# demo, the next pass, which frees ABC-6, makes one with focus false and
+# opens ABC-6's tab in the one made, spnew, selecting none. Before LAB-596
+# each start had Herdr show demo's space.
+case_task_merges_opens_the_build_tab_behind_what_herdr_shows() {
+  STARTS=()
+  start_answers ABC-5 'Next slice' '{"ABC-1":"Done"}'
+  chain_demo "$(blocks_answer ABC-1 Done "[$(waiting_card ABC-5 Todo '{"ABC-1":"Done"}')]")" "${STARTS[@]}"
+  demo_open_in_herdr
+  : > "$TMP/herdr-calls.log"
+  chain_pass 'a merge with demo open in Herdr'
+  chain_started ABC-5 abc-5-next-slice 'a card started with demo open in Herdr' demo api spcmine
+  ! grep -q '^do space\.new' "$TMP/herdr-calls.log" ||
+    fail "made a second space for demo: $(grep '^do space' "$TMP/herdr-calls.log")"
+
+  STARTS=()
+  start_answers ABC-6 'Another slice' '{"ABC-1":"Done"}'
+  chain_again "$(blocks_answer ABC-1 Done "[$(waiting_card ABC-6 Todo '{"ABC-1":"Done"}')]")" "${STARTS[@]}"
+  rm "$TMP/herdr-ls.json"
+  : > "$TMP/herdr-calls.log"
+  chain_pass 'a merge with no space open for demo'
+  chain_started ABC-6 abc-6-another-slice 'a card started with no space open for demo'
+  [ "$(grep '^do space\.new' "$TMP/herdr-calls.log")" = "do space.new {\"name\":\"demo\",\"folder\":\"$P/demo\",\"focus\":false}" ] ||
+    fail "did not make demo's Herdr space once, with focus false: $(grep '^do space' "$TMP/herdr-calls.log")"
+}
+
 # With no Linear key saved, Linear is not used on this machine, so the watch
 # looks for no card to start and says nothing of it: the note on the card's
 # move says no key is saved already.
@@ -627,6 +676,7 @@ case_task_merges_starts_the_cards_a_mapped_merge_frees() {
   local deploy='{"ABC-1":"Ready to Deploy"}'
   merges_demo api
   space_team_made demo ABC
+  herdr_afresh
   team_map ABC merged 'Ready to Deploy'
   approval_recorded ABC-5
   approval_recorded ABC-6
@@ -663,6 +713,7 @@ case_task_merges_starts_what_a_sliced_card_blocks_once_its_last_slice_merges() {
   local above='{"ABC-40":"Ready to Deploy"}'
   merges_demo api
   space_team_made demo ABC
+  herdr_afresh
   team_map ABC merged 'Ready to Deploy'
   merged_in_store ABC-2
   approval_recorded ABC-50
@@ -754,6 +805,7 @@ case_task_merges_starts_what_an_archived_family_frees() {
   local blocks
   merges_demo api
   space_team_made demo ABC
+  herdr_afresh
   STARTS=()
   archived_start ABC-5 'Next slice' '{"ABC-1":"Done"}' ABC-1
   archived_start ABC-50 'After the parts' '{"ABC-40":"Done"}' ABC-40
@@ -1235,11 +1287,13 @@ case_task_ready_says_what_it_lacks() {
 
 # ABC-1's task waits on its pull request, which is still open, in the space
 # demo, whose team is ABC, and Linear answers what is given: the cards that
-# wait, then what each start asks.
+# wait, then what each start asks. Herdr has been asked nothing since ABC-1's
+# own start (herdr_afresh).
 catch_up_demo() {
   merges_demo api
   space_team_made demo ABC
   catch_up_answers "$@"
+  herdr_afresh
 }
 catch_up_answers() {
   gh_reset
@@ -1313,6 +1367,7 @@ case_task_merges_wake_starts_the_watch_for_a_look_that_is_due() {
   start_answers ABC-5 'Next slice' '{"ABC-4":"Done"}'
   watch_demo api
   space_team_made demo ABC
+  herdr_afresh
   ready_answers "$(waiting_page "[$(waiting_card ABC-5 Todo '{"ABC-4":"Done"}')]")" "${STARTS[@]}"
   local out
   wake() {
