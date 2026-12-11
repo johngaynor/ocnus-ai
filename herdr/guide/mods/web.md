@@ -22,12 +22,13 @@ ocnus web stop
   - **Open** opens the address in the Mac's default browser.
   - **Copy link** puts the address on the clipboard, and reads Copied for a moment.
 - **While the page is off**, it shows Start, which runs `ocnus web start`: that serves the page in the background, with no terminal held, until `ocnus web stop` or the Mac restarts, and returns once it serves.
+  With starting at login on, the page starts again by itself at the next login after a restart, as [Tasks: the web page at login](../../../guide/tasks/the-web-page-at-login.md) says, and the section shows it as it shows any page.
 - **When a start or a stop fails**, as with Tailscale not running, a machine with no name or a serve already on port 443, the section shows what ocnus said, in red, with the button back to try again.
   The line shows the last line of it, which says why, and its tooltip the whole of it.
   It stays until the next click, or until the page serves or is off, as the failed command left it no more.
 - **It is the machine's page, not a space's**, so the section reads no space, and is the same in every space and on the Dashboard.
 - **It reads every 5 seconds** while the window can be seen, with `ocnus web status --json`, and at once after a click, so a page started or stopped anywhere, in a terminal too, shows within 5 seconds.
-  It works nothing out itself: whether the page serves, and at what address, comes from the command, which prints `{"serving":true,"url":"https://…/","port":4317}` or `{"serving":false,"url":null,"port":null}`.
+  It works nothing out itself: whether the page serves, and at what address, comes from the command, which prints `{"serving":true,"url":"https://…/","port":4317,"login":false}` or `{"serving":false,"url":null,"port":null,"login":false}`.
   When `ocnus` is not on Herdr's `PATH`, it runs the copy the mod is linked from.
 - **An ocnus too old for it**, from before `ocnus web status`, gives a line saying to run `ocnus update`.
 - **On the sidebar's rail**, when the sidebar is too narrow for the words, it shows the dot alone, with the words and the address in its tooltip.

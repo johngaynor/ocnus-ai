@@ -1,6 +1,8 @@
 # Tests for `ocnus web` (cli/lib/web.sh): what it needs before it serves
 # anything, the server it starts on 127.0.0.1 and the tailscale serve in
-# front of it, and that Ctrl-C ends both; the server's routes
+# front of it, and that Ctrl-C ends both; `ocnus web login on|off`
+# (cli/lib/web-login.sh), the launchd agent that starts the page at login,
+# whose run each case plays launchd's part in; the server's routes
 # (web/server.mjs); and what the page shows (web/page/). What the page shows
 # is worked out in view.js, which imports nothing, so node runs it here, and
 # app.js, which opens a confirm and sends an answer, runs in node on a
@@ -722,24 +724,41 @@ case_web_serves_two_machines_at_once() {
 # web_record_file: the record ocnus web keeps of the page while it serves.
 web_record_file() { printf '%s\n' "$HOME/.config/ocnus/web.json"; }
 
+# Whether web_status_is expects the page to start at login: off, as on a
+# machine where web login on never ran, or on, which a case sets once it has
+# turned it on.
+WEB_LOGIN_IS=off
+
 # web_status_is <off|serving> [<port>]: `web status` alone and with --json
-# say the page is off, or serving at the tailnet address from the port.
-# Fails the case, saying what each said, when one does not.
+# say the page is off, or serving at the tailnet address from the port, and
+# on a second line, or in "login", whether it starts at login, as
+# WEB_LOGIN_IS says. Fails the case, saying what each said, when one does
+# not.
 web_status_is() {
-  local out json
+  local out json login
   out=$("$E" web status 2>&1) || fail "web status exited non-zero: $out"
   json=$("$E" web status --json 2>&1) || fail "web status --json exited non-zero: $json"
+  if [ "$WEB_LOGIN_IS" = on ]; then
+    login='The page starts at each login. To turn that off, run: ocnus web login off'
+  else
+    login='The page does not start at login. To have it start at each login, run: ocnus web login on'
+  fi
+  [ "$(sed -n 2p <<< "$out")" = "$login" ] && [ "$(wc -l <<< "$out" | tr -d ' ')" = 2 ] ||
+    fail "web status did not say on its second line that the page starts at login $WEB_LOGIN_IS: $out"
+  out=$(sed -n 1p <<< "$out")
   if [ "$1" = off ]; then
     [ "$out" = 'ocnus web is not serving the page. To serve it, run: ocnus web' ] ||
       fail "web status did not say the page is off: $out"
-    jq -e '. == {serving: false, url: null, port: null}' <<< "$json" >/dev/null 2>&1 ||
-      fail "web status --json did not say the page is off: $json"
+    jq -e --argjson login "$([ "$WEB_LOGIN_IS" = on ] && echo true || echo false)" \
+      '. == {serving: false, url: null, port: null, login: $login}' <<< "$json" >/dev/null 2>&1 ||
+      fail "web status --json did not say the page is off, and starts at login $WEB_LOGIN_IS: $json"
   else
     case $out in *"serving the page at https://mac.example.ts.net/, from 127.0.0.1:$2."*'ocnus web stop'*) ;;
       *) fail "web status did not say the page serves at its address and port $2: $out" ;;
     esac
-    jq -e --argjson port "$2" '. == {serving: true, url: "https://mac.example.ts.net/", port: $port}' <<< "$json" >/dev/null 2>&1 ||
-      fail "web status --json did not say the page serves at its address and port $2: $json"
+    jq -e --argjson port "$2" --argjson login "$([ "$WEB_LOGIN_IS" = on ] && echo true || echo false)" \
+      '. == {serving: true, url: "https://mac.example.ts.net/", port: $port, login: $login}' <<< "$json" >/dev/null 2>&1 ||
+      fail "web status --json did not say the page serves at its address and port $2, and starts at login $WEB_LOGIN_IS: $json"
   fi
 }
 
@@ -1054,6 +1073,234 @@ case_web_start_starts_no_second_page() {
   [ "$(node_calls | wc -l | tr -d ' ')" = 1 ] || fail "the server was started other than once: $(node_calls)"
   web_status_is serving 4317
   stop_web
+  web_cleanup
+}
+
+# --- starting the page at login ------------------------------------------------
+
+# The label of the launchd agent web login on writes, which the helpers of
+# test/helpers/launchd.sh read.
+LAUNCHD_LABEL=com.johngaynor.ocnus.web
+
+# web_login_log: the file launchd gives the agent's output.
+web_login_log() { printf '%s\n' "$HOME/.config/ocnus/web-login.log"; }
+
+# web_bootstraps: how many times launchctl has been asked to load an agent.
+web_bootstraps() {
+  local n=''
+  n=$(grep -c '^bootstrap ' "$TMP/launchctl-calls.log" 2>/dev/null) || true
+  printf '%s\n' "${n:-0}"
+}
+
+# web_login_loaded <bootstraps> <process>: launchctl has been asked to load
+# an agent more than <bootstraps> times, and has loaded the page's, or the
+# process, web login on, has ended.
+web_login_loaded() {
+  web_gone "$2" && return 0
+  [ "$(web_bootstraps)" -gt "$1" ] && [ -f "$TMP/launchctl-print.$LAUNCHD_LABEL" ]
+}
+
+# web_login_on: run `web login on` in the background, as from a terminal,
+# and play launchd's part: once it has loaded the agent, run the agent's
+# command as launchd runs one with RunAtLoad, at once, with launchd_run. Then
+# wait for web login on to end, with what it printed in $TMP/login.out and
+# its exit code in $code. Fails the case when it has not ended 40s later.
+web_login_on() {
+  local pid before
+  before=$(web_bootstraps)
+  "$E" web login on > "$TMP/login.out" 2>&1 &
+  pid=$!
+  web_waits 100 web_login_loaded "$before" "$pid" || true
+  if [ "$(web_bootstraps)" -gt "$before" ] && [ -f "$TMP/launchctl-print.$LAUNCHD_LABEL" ]; then
+    launchd_run
+  fi
+  web_waits 400 web_gone "$pid" || { fail "web login on had not ended 40s later: $(cat "$TMP/login.out")"; kill "$pid" 2>/dev/null; }
+  code=0
+  wait "$pid" 2>/dev/null || code=$?
+}
+
+# web login on writes the launchd agent that starts the page at each login,
+# and loads it into the user's own domain. launchd runs it once it is
+# loaded, as at each login, and never again until the next one, since it has
+# no KeepAlive and no StartInterval, and ends nothing the run started once
+# the run exits (AbandonProcessGroup). It runs `ocnus web start --at-login`
+# through sh, naming its own plist and service, so that it can remove
+# itself, with the PATH web login on ran with, and its output in
+# web-login.log. Run as launchd runs it, it writes a dated line there, and
+# serves the page at the tailnet address, as an ordinary page started in the
+# background: web login on prints the address, and web status says serving,
+# and that the page starts at login. web stop ends it, and nothing starts it
+# again until web start does. Once the ocnus it names is gone, its command
+# removes its plist and boots it out of launchd.
+case_web_login_on_serves_the_page_at_each_login() {
+  local plist log out code pid want
+  web_repo || return
+  stub_node
+  stub_tailscale Running mac.example.ts.net.
+  plist=$(launchd_plist)
+  log=$(web_login_log)
+  web_login_on
+  out=$(cat "$TMP/login.out")
+  [ "$code" = 0 ] || { fail "web login on exited $code: $out $(cat "$log" 2>/dev/null)"; web_cleanup; return; }
+  [ -f "$plist" ] || { fail "web login on wrote no launchd agent: $out"; web_cleanup; return; }
+  launchd_lint "web login on"
+  [ "$(launchd_value Label)" = "$LAUNCHD_LABEL" ] || fail "the agent's label is '$(launchd_value Label)'"
+  [ "$(grep -A1 -F '<key>RunAtLoad</key>' "$plist" | tail -n 1 | tr -d '[:space:]')" = '<true/>' ] ||
+    fail "launchd does not run it once loaded: $(cat "$plist")"
+  [ "$(grep -A1 -F '<key>AbandonProcessGroup</key>' "$plist" | tail -n 1 | tr -d '[:space:]')" = '<true/>' ] ||
+    fail "launchd would end what the run started once it exits: $(cat "$plist")"
+  ! grep -qE '<key>(KeepAlive|StartInterval)</key>' "$plist" ||
+    fail "launchd would run it again, not once a login: $(cat "$plist")"
+  [ "$(launchd_env PATH)" = "$PATH" ] || fail "the agent's PATH is '$(launchd_env PATH)', not web login on's: $PATH"
+  [ -z "$(launchd_env OCNUS_HOME)" ] || fail "gave the agent an OCNUS_HOME that was not set: $(launchd_env OCNUS_HOME)"
+  [ "$(launchd_value StandardOutPath)" = "$log" ] && [ "$(launchd_value StandardErrorPath)" = "$log" ] ||
+    fail "the agent's output does not go to $log: $(cat "$plist")"
+  want="/bin/sh
+-c
+$(launchd_argv | sed -n 3p)
+$REPO/cli/ocnus
+$plist
+$(launchd_service)"
+  [ "$(launchd_argv)" = "$want" ] || fail "the agent does not run sh with ocnus, its plist and its service: $(launchd_argv)"
+  case $(launchd_argv | sed -n 3p) in
+    *'exec "$0" web start --at-login'*) ;;
+    *) fail "the agent does not run web start --at-login: $(launchd_argv | sed -n 3p)" ;;
+  esac
+  [ "$(launchctl_calls)" = "print $(launchd_service)
+bootstrap gui/$(id -u) $plist" ] || fail "did not load the agent into the user's domain: $(launchctl_calls)"
+  case $out in *'Serving the questions'*'at https://mac.example.ts.net/,'*'in the background'*) ;;
+    *) fail "web login on did not print the tailnet address: $out" ;;
+  esac
+  case $out in *"The page starts at each login, with the output of each start in $log. To turn that off, run: ocnus web login off"*) ;;
+    *) fail "web login on did not say the page starts at each login: $out" ;;
+  esac
+  grep -qE '^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2} [-+][0-9]{4}  ocnus web start --at-login: starting the page at login$' "$log" ||
+    fail "the run wrote no dated line in web-login.log: $(cat "$log")"
+  grep -q 'Serving the questions' "$log" || fail "the run's output was not in web-login.log: $(cat "$log")"
+  pid=$(jq -r '.pid // empty' "$(web_record_file)" 2>/dev/null) || pid=''
+  [ -n "$pid" ] || { fail "the run left no record of the page"; web_cleanup; return; }
+  WEB_PIDS="$WEB_PIDS $pid"
+  [ "$(ps -o pgid= -p "$pid" | tr -d ' ')" = "$pid" ] || fail "the page's run does not lead a group of its own"
+  WEB_LOGIN_IS=on
+  web_status_is serving 4317
+
+  # web stop ends it, and it stays off: nothing runs the agent again.
+  : > "$TMP/launchctl-calls.log"
+  out=$("$E" web stop 2>&1) || fail "web stop exited non-zero: $out"
+  web_waits 100 web_gone "$pid" || fail "the page's run was still going after web stop"
+  web_status_is off
+  [ -z "$(launchctl_calls)" ] || fail "web stop asked launchctl: $(launchctl_calls)"
+  [ -f "$plist" ] || fail "web stop removed the agent, so the page does not start at the next login"
+  out=$("$E" web start 2>&1) || fail "web start exited non-zero once the page was stopped: $out"
+  pid=$(jq -r '.pid // empty' "$(web_record_file)" 2>/dev/null) || pid=''
+  WEB_PIDS="$WEB_PIDS $pid"
+  web_status_is serving 4317
+  "$E" web stop >/dev/null 2>&1 || fail "the second web stop exited non-zero"
+  [ -z "$pid" ] || web_waits 100 web_gone "$pid" || fail "the page's run was still going after the second web stop"
+  web_cleanup
+
+  rm "$REPO/cli/ocnus"
+  out=$(launchd_run) || fail "the agent's command exited non-zero with ocnus gone: $out $(cat "$log")"
+  [ ! -e "$plist" ] || fail "the agent left its plist with ocnus gone"
+  [ "$(launchctl_calls)" = "bootout $(launchd_service)" ] || fail "the agent did not boot itself out: $(launchctl_calls)"
+}
+
+# web login off boots the page's launchd agent out of launchd and removes
+# its plist, so that nothing starts the page at the next login, and leaves a
+# page that serves as it is, and the agent that wakes ocnus's watch on the
+# merges loaded. Run again, with nothing left to turn off, it says so and
+# exits 0.
+case_web_login_off_leaves_nothing_to_start() {
+  local plist out code pid
+  web_repo || return
+  stub_node
+  stub_tailscale Running mac.example.ts.net.
+  plist=$(launchd_plist)
+  : > "$TMP/launchctl-print"
+  web_login_on
+  [ "$code" = 0 ] || { fail "web login on exited $code: $(cat "$TMP/login.out")"; web_cleanup; return; }
+  pid=$(jq -r '.pid // empty' "$(web_record_file)" 2>/dev/null) || pid=''
+  WEB_PIDS="$WEB_PIDS $pid"
+  : > "$TMP/launchctl-calls.log"
+  out=$("$E" web login off 2>&1) || fail "web login off exited non-zero: $out"
+  [ "$(launchctl_calls)" = "bootout $(launchd_service)" ] || fail "did not boot the agent out, and only that: $(launchctl_calls)"
+  [ ! -f "$TMP/launchctl-print.$LAUNCHD_LABEL" ] || fail "the page's agent is still loaded"
+  [ ! -e "$plist" ] || fail "the page's agent's plist is left, so it starts at the next login"
+  [ -f "$TMP/launchctl-print" ] || fail "web login off booted out the agent that wakes ocnus's watch on the merges"
+  case $out in *"booted out $(launchd_service)"*"removed  $plist"*'The page no longer starts at login.'*'ocnus web stop'*) ;;
+    *) fail "web login off did not say it booted out the agent, removed its plist, and left the page serving: $out" ;;
+  esac
+  web_status_is serving 4317
+
+  : > "$TMP/launchctl-calls.log"
+  out=$("$E" web login off 2>&1) || fail "a second web login off exited non-zero: $out"
+  case $out in *"no launchd agent at $plist"*'The page no longer starts at login.'*) ;;
+    *) fail "a second web login off did not say there was nothing to turn off: $out" ;;
+  esac
+  case $out in *'booted out'*) fail "a second web login off said it booted something out: $out" ;; esac
+  "$E" web stop >/dev/null 2>&1 || fail "web stop exited non-zero"
+  [ -z "$pid" ] || web_waits 100 web_gone "$pid" || fail "the page's run was still going after web stop"
+  web_cleanup
+}
+
+# web login on refuses, writing no agent and asking launchctl and Tailscale
+# nothing, when a wait cannot fix what is missing: a name for the machine,
+# or launchctl, with no launchd to start the page. When launchctl refuses to
+# load the agent, it removes the plist it wrote and says why. When the page
+# cannot serve now, as with Tailscale stopped, which may be connected at the
+# next login, the agent stays, and web login on exits 1 with what the run of
+# web start said, and that the page starts at login all the same.
+case_web_login_on_refuses_what_a_wait_cannot_fix() {
+  local plist out code
+  web_repo || return
+  stub_node
+  stub_tailscale Running mac.example.ts.net.
+  plist=$(launchd_plist)
+  rm -f "$HOME/.config/ocnus/machine"
+  code=0
+  "$E" web login on > "$TMP/out" 2> "$TMP/err" || code=$?
+  [ "$code" = 1 ] || fail "web login on exited $code with no name for the machine"
+  case $(cat "$TMP/err") in *'this machine has no name yet'*'starting the page at login was not turned on'*'then run ocnus web login on again'*) ;;
+    *) fail "web login on did not say the machine has no name: $(cat "$TMP/err")" ;;
+  esac
+  [ ! -e "$plist" ] || fail "web login on wrote the agent with no name for the machine"
+  [ -z "$(launchctl_calls)" ] || fail "web login on asked launchctl with no name for the machine: $(launchctl_calls)"
+  [ -z "$(tailscale_calls)" ] || fail "web login on asked tailscale with no name for the machine: $(tailscale_calls)"
+  machine_named mac-a
+
+  : > "$TMP/launchctl-fails"
+  code=0
+  "$E" web login on > "$TMP/out" 2> "$TMP/err" || code=$?
+  [ "$code" = 1 ] || fail "web login on exited $code with launchctl refusing to load the agent"
+  case $(cat "$TMP/err") in *"launchctl could not load $plist (Bootstrap failed: 5: Input/output error)"*'starting the page at login was not turned on'*) ;;
+    *) fail "web login on did not say launchctl refused: $(cat "$TMP/err")" ;;
+  esac
+  [ ! -e "$plist" ] || fail "web login on left a plist launchctl refused, which launchd loads at the next login"
+  rm -f "$TMP/launchctl-fails"
+
+  stub_tailscale Stopped
+  web_login_on
+  out=$(cat "$TMP/login.out")
+  [ "$code" = 1 ] || fail "web login on exited $code with Tailscale stopped: $out"
+  case $out in *'Tailscale is not running'*"the page starts at each login all the same, but it did not serve now"*) ;;
+    *) fail "web login on did not say what web start said, and that the page starts at login all the same: $out" ;;
+  esac
+  [ -f "$plist" ] || fail "web login on removed the agent though only Tailscale was not running"
+  WEB_LOGIN_IS=on
+  web_status_is off
+  "$E" web login off >/dev/null 2>&1 || fail "web login off exited non-zero"
+  WEB_LOGIN_IS=off
+
+  : > "$TMP/launchctl-calls.log"
+  hide_cmd launchctl
+  code=0
+  "$E" web login on > "$TMP/out" 2> "$TMP/err" || code=$?
+  [ "$code" = 1 ] || fail "web login on exited $code with no launchctl"
+  case $(cat "$TMP/err") in *'launchctl is not on this machine'*'starting the page at login was not turned on'*) ;;
+    *) fail "web login on did not say there is no launchctl: $(cat "$TMP/err")" ;;
+  esac
+  [ ! -e "$plist" ] || fail "web login on wrote the agent with no launchctl"
+  [ -z "$(launchctl_calls)" ] || fail "called a launchctl that is not there: $(launchctl_calls)"
   web_cleanup
 }
 

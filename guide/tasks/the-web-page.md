@@ -84,7 +84,7 @@ Serving the questions that wait on you at https://mac.example.ts.net/, for the d
 
 It returns once the page serves, and prints its address.
 The page then keeps serving with no terminal held, after you close the terminal or quit Herdr too, until `ocnus web stop` or the Mac restarts.
-It does not start again by itself when the Mac starts: run `ocnus web start` again then.
+It does not start again by itself when the Mac starts: run `ocnus web start` again then, or have it start at each login with `ocnus web login on`, as [Tasks: the web page at login](the-web-page-at-login.md) says.
 What it would have printed in a terminal goes to `~/.config/ocnus/web.log`, which each `ocnus web start` begins anew.
 
 When the page cannot serve, as with no name for the machine, Tailscale not running or a serve already on port 443, it says why, with what Tailscale said, and exits non-zero.
@@ -94,13 +94,14 @@ In Herdr, [the Web section](../../herdr/guide/mods/web.md), right above Step cou
 
 ## Seeing whether it serves, and stopping it
 
-From any terminal on the Mac, `ocnus web status` says whether `ocnus web` is serving the page, and at what address and port:
+From any terminal on the Mac, `ocnus web status` says whether `ocnus web` is serving the page, and at what address and port, and on a second line whether the page starts at login:
 
 ```
 ocnus web is serving the page at https://mac.example.ts.net/, from 127.0.0.1:4317. To stop it, run: ocnus web stop
+The page does not start at login. To have it start at each login, run: ocnus web login on
 ```
 
-With `--json`, it says the same as `{"serving":true,"url":"https://mac.example.ts.net/","port":4317}`, or `{"serving":false,"url":null,"port":null}` when the page is not serving.
+With `--json`, it says the same as `{"serving":true,"url":"https://mac.example.ts.net/","port":4317,"login":false}`, or `{"serving":false,"url":null,"port":null,"login":false}` when the page is not serving.
 It exits 0 either way.
 
 `ocnus web stop` stops the page from any terminal, as Ctrl-C in the terminal it runs in would, so you need not find that terminal.
@@ -303,7 +304,7 @@ Only an agent's terminal, and a message to its agent, have a gate of their own: 
   - Then it starts `ocnus web --port <port>` in a session and a process group of its own, with its input from `/dev/null` and its output in `~/.config/ocnus/web.log`, so that it holds no terminal, and no pipe of whatever started it, such as a Herdr mod.
   - It waits, up to 20 seconds, until that run's record names it, then 2 seconds more to see that the serve holds, as one refused for a serve already on port 443 does not.
   - It then prints the address and exits 0, or, when the run has ended, or has not served after 20 seconds and is told to stop, prints what `web.log` holds and exits 1.
-  - It writes no launchd agent, so the page does not start with the Mac.
+  - It writes no launchd agent: `ocnus web login on` writes one, which starts the page at each login, as [Tasks: the web page at login](the-web-page-at-login.md) says.
   - A worktree's copy refuses it, as it does `ocnus web`.
 - **`ocnus web status [--json]`** says whether the page is serving, from the record.
 
@@ -313,7 +314,13 @@ Only an agent's terminal, and a message to its agent, have a gate of their own: 
 
   - The page is serving while the process the record names is running and started when the record says it did.
   - A record whose process has ended, or whose process started at another time, as when `ocnus web` was killed with `kill -9` and its process number was given to another, is off, and is removed.
+  - It says that the page starts at login while the launchd agent `ocnus web login on` writes is there, `~/Library/LaunchAgents/com.johngaynor.ocnus.web.plist`, and gives `"login": true` with `--json`.
   - A worktree's copy runs it, since it only reads, and leaves a record that is off as it is.
+- **`ocnus web login on|off`** turns starting the page at each login on or off, with a launchd agent, as [Tasks: the web page at login](the-web-page-at-login.md) says.
+
+  ```sh
+  ocnus web login on|off
+  ```
 - **`ocnus web machines [--json]`** lists the other machines whose ocnus page has been found on the tailnet, now or before, and whether each one's page serves.
 
   ```sh
