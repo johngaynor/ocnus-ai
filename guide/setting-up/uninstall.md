@@ -1,6 +1,6 @@
 # Setting up a machine: uninstalling
 
-`ocnus uninstall` takes ocnus out of the tools on a machine and keeps its data, so that `ocnus install` brings everything back.
+`ocnus uninstall` takes ocnus out of the tools on a machine and keeps its data, so that `ocnus install` brings everything back but starting the web page at login, which `ocnus web login on` turns on again.
 `ocnus uninstall --purge` goes on to remove the data and the task worktrees too, as [Removing the data too](#removing-the-data-too) says.
 `ocnus uninstall --purge --transcripts` also removes Claude Code's transcripts of ocnus's tasks and Brainstorm chats, as [Removing the transcripts too](#removing-the-transcripts-too) says.
 
@@ -18,6 +18,8 @@ ocnus uninstall --purge --transcripts  # the same, then Claude Code's transcript
   On a clone, the `~/.local/bin/ocnus` link goes too, while it points at the clone.
 - The dev profiles a clone writes into `~/.claude/agents`, `ocnus-reviewer.md` and `ocnus-verifier.md`: each file whose `# Written by ocnus from` mark names a source in this ocnus.
 - The launchd agent, `~/Library/LaunchAgents/com.johngaynor.ocnus.merges.plist`, which it boots out of launchd before it removes the file.
+- The launchd agent that starts the web page at login, `~/Library/LaunchAgents/com.johngaynor.ocnus.web.plist`, when `ocnus web login on` wrote it, which it boots out the same way, as `ocnus web login off` does (see [Tasks: the web page at login](../tasks/the-web-page-at-login.md)).
+  A page that serves is left as it is, until `ocnus web stop`.
 - ocnus's watch on the merges and the host recorder, the terminals `ocnus-merges` and `ocnus-host` in herdr-core, which it stops while herdr-core runs.
 
 With `HERDR_APP_HOME` or `CLAUDE_CONFIG_DIR` set, in your shell or in ocnus's env file, it removes them from the folders those name, as `install` linked them there, and the default places are left as they are.
@@ -89,7 +91,8 @@ It never removes Claude Code's other files, such as the trust entries in `~/.cla
 
 ## Installing again
 
-After a plain `ocnus uninstall`, `ocnus install` brings back everything `uninstall` removed: the links, the dev profiles, the launchd agent and Herdr's panels.
+After a plain `ocnus uninstall`, `ocnus install` brings back everything `uninstall` removed but starting the web page at login: the links, the dev profiles, the launchd agent that wakes ocnus's watch on the merges and Herdr's panels.
+When `uninstall` turned starting the web page at login off, it says as it ends to run `ocnus web login on` after `ocnus install`, which turns it on again.
 On a machine installed through npm, `ocnus` is still on your `PATH`, so run `ocnus install`.
 On a clone, the `PATH` link is gone, so run the clone's own copy, `<clone>/cli/ocnus install`, which puts the link back.
 `uninstall` ends by naming the command to run.

@@ -85,7 +85,7 @@ Serving the questions that wait on you at https://mac.example.ts.net/, for the d
 
 It returns once the page serves, and prints its address.
 The page then keeps serving with no terminal held, after you close the terminal or quit Herdr too, until `ocnus web stop` or the Mac restarts.
-It does not start again by itself when the Mac starts: run `ocnus web start` again then.
+It does not start again by itself when the Mac starts: run `ocnus web start` again then, or have it start at each login with `ocnus web login on`, as [Tasks: the web page at login](the-web-page-at-login.md) says.
 What it would have printed in a terminal goes to `~/.config/ocnus/web.log`, which each `ocnus web start` begins anew.
 
 When the page cannot serve, as with no name for the machine, Tailscale not running or a serve already on port 443, it says why, with what Tailscale said, and exits non-zero.
@@ -95,13 +95,14 @@ In Herdr, [the Web section](../../herdr/guide/mods/web.md), right above Step cou
 
 ## Seeing whether it serves, and stopping it
 
-From any terminal on the Mac, `ocnus web status` says whether `ocnus web` is serving the page, and at what address and port:
+From any terminal on the Mac, `ocnus web status` says whether `ocnus web` is serving the page, and at what address and port, and on a second line whether the page starts at login:
 
 ```
 ocnus web is serving the page at https://mac.example.ts.net/, from 127.0.0.1:4317. To stop it, run: ocnus web stop
+The page does not start at login. To have it start at each login, run: ocnus web login on
 ```
 
-With `--json`, it says the same as `{"serving":true,"url":"https://mac.example.ts.net/","port":4317}`, or `{"serving":false,"url":null,"port":null}` when the page is not serving.
+With `--json`, it says the same as `{"serving":true,"url":"https://mac.example.ts.net/","port":4317,"login":false}`, or `{"serving":false,"url":null,"port":null,"login":false}` when the page is not serving.
 It exits 0 either way.
 
 `ocnus web stop` stops the page from any terminal, as Ctrl-C in the terminal it runs in would, so you need not find that terminal.
@@ -241,7 +242,8 @@ Under a card's row, the page offers what [the card list](../../herdr/guide/mods/
   It reads Closing…, and takes no tap, while the log says a close waits for the card.
 
 A start and a resume open the card's tab without Herdr showing it, with `--no-focus`, so the Mac goes on showing what it showed.
-Herdr has to run on the Mac for any of them, since the card's tab is Herdr's.
+Herdr has to be installed on the Mac for any of them, since the card's tab is Herdr's, but its app need not be open.
+A start and a resume start herdr-core, which runs the card's tab, when it is not running, as [`task new`](task-new.md) and [`task resume`](task-resume.md) do, and a page started at login has started herdr-core with it (see [Tasks: the web page at login](the-web-page-at-login.md)).
 
 One runs at a time on the page.
 From the tap, its button says what it is doing, such as Starting…, and no button takes a tap.
@@ -253,7 +255,7 @@ Just before it runs one, it reads where the card stands, and refuses it where th
 So a second tap, on this page or another, never starts or resumes a card twice.
 The server sees only what its pages ask, so a start or a resume from the card list in Herdr, or by ocnus's watch, at the same moment as one from the page is not refused.
 
-When the server or ocnus refuses it or cannot do it, as with Herdr not running, the row shows what was said, with its button back, so you can try again.
+When the server or ocnus refuses it or cannot do it, as with Herdr not installed, the row shows what was said, with its button back, so you can try again.
 So does a server out of reach.
 A command that has not ended in time, 1 minute for a start or a resume and 2 for a close, may still be going: the row says so, and the server refuses another start, resume or close of that card until it has ended.
 
@@ -336,7 +338,7 @@ Only an agent's terminal, and a message to its agent, have a gate of their own: 
   - Then it starts `ocnus web --port <port>` in a session and a process group of its own, with its input from `/dev/null` and its output in `~/.config/ocnus/web.log`, so that it holds no terminal, and no pipe of whatever started it, such as a Herdr mod.
   - It waits, up to 20 seconds, until that run's record names it, then 2 seconds more to see that the serve holds, as one refused for a serve already on port 443 does not.
   - It then prints the address and exits 0, or, when the run has ended, or has not served after 20 seconds and is told to stop, prints what `web.log` holds and exits 1.
-  - It writes no launchd agent, so the page does not start with the Mac.
+  - It writes no launchd agent: `ocnus web login on` writes one, which starts the page at each login, as [Tasks: the web page at login](the-web-page-at-login.md) says.
   - A worktree's copy refuses it, as it does `ocnus web`.
 - **`ocnus web status [--json]`** says whether the page is serving, from the record.
 
@@ -346,7 +348,13 @@ Only an agent's terminal, and a message to its agent, have a gate of their own: 
 
   - The page is serving while the process the record names is running and started when the record says it did.
   - A record whose process has ended, or whose process started at another time, as when `ocnus web` was killed with `kill -9` and its process number was given to another, is off, and is removed.
+  - It says that the page starts at login while the launchd agent `ocnus web login on` writes is there, `~/Library/LaunchAgents/com.johngaynor.ocnus.web.plist`, and gives `"login": true` with `--json`.
   - A worktree's copy runs it, since it only reads, and leaves a record that is off as it is.
+- **`ocnus web login on|off`** turns starting the page at each login on or off, with a launchd agent, as [Tasks: the web page at login](the-web-page-at-login.md) says.
+
+  ```sh
+  ocnus web login on|off
+  ```
 - **`ocnus web machines [--json]`** lists the other machines whose ocnus page has been found on the tailnet, now or before, and whether each one's page serves.
 
   ```sh

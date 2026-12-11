@@ -75,6 +75,73 @@ case_pr_gives_the_risk_and_how_to_revert() {
     *) fail "sdlc-pr's example description has no Risk and How to revert lines" ;; esac
 }
 
+# Every description opens with a Try it walkthrough of the whole card,
+# straight after the card link and above the Done when items, the same in
+# every repo's pull request: a start state, then numbered steps, each with
+# the exact command or click, what the human should see, and whether the
+# agent ran it or wrote it from the code. A change with nothing to see says
+# so in one line. Section 3 finds how a person gets a merged change, for the
+# start state. The example's description has the section, and each summary
+# the merge is asked for with carries its short form. Before this change
+# the description opened with the Done when items.
+case_pr_opens_each_description_with_try_it() {
+  local skill=$REPO/skills/sdlc-pr/SKILL.md item want example asks
+  item=$(pr_section 4 | grep -E '^3\. Write the description')
+  [ -n "$item" ] || { fail "sdlc-pr's section 4 has no item 3 that writes the description"; return; }
+  for want in 'Straight after the card link, and above the Done when items, it has a **Try it:** section' \
+      'the whole card, end to end in one pass' 'Write it from the diff and the Review' \
+      "every repo's pull request the same whole walkthrough" 'It opens with a start state' \
+      'after the merge' "on the task's branch before it" 'anything to set up first' \
+      'Then come numbered steps, each with the exact command or click and what the human should see after it' \
+      'Each step starts with its mark: **Ran.**' 'ran that exact command or click on the card'"'"'s work and saw that result' \
+      '**From the code.** otherwise' 'A test that covers the step never makes it **Ran.**' \
+      'runs nothing new for the walkthrough' 'A change with nothing to see, such as a refactor or a chore' \
+      '`**Try it:** nothing to see; <what should behave the same as before>.`' 'no invented steps' \
+      "inside the template's description"; do
+    case $item in *"$want"*) ;; *) fail "sdlc-pr's section 4, item 3, does not say: $want" ;; esac
+  done
+  case $item in *'It links the card'*'**Try it:**'*'It lists each Done when item'*) ;;
+    *) fail "sdlc-pr's section 4, item 3, does not put Try it between the card link and the Done when items" ;; esac
+  # Back from the review step, a merge, a fix or a rebase that alters a step
+  # of Try it rewrites it in every open pull request of the card, whether or
+  # not a branch moved, as after a rebase `task restack` pushed already.
+  # Section 9's rebase that conflicts points there.
+  case $(pr_section 4) in
+    *"**Back from the review step.**"*"**Try it, back from the review step.**"*"whether or not any branch moved now"*"rewrite that step in the Try it of every open pull request of the card"*) ;;
+    *) fail "sdlc-pr's Back from the review step leaves Try it as it was after a change that alters a step" ;;
+  esac
+  # One write for each pull request: a description this step writes anyway,
+  # as for a branch that moved, takes the rewritten step in that same body,
+  # so that a body read before the rewrite never writes it back as it was.
+  case $(pr_section 4) in
+    *"**Try it, back from the review step.**"*"Make it one write for each pull request"*"put the rewritten step into that same body"*) ;;
+    *) fail "sdlc-pr's Back from the review step may write a description twice, the second from a body read before the Try it rewrite" ;;
+  esac
+  case $(pr_section 9) in
+    *'**A rebase that conflicts.**'*'its Try it is rewritten in every open pull request of the card, as **Try it, back from the review step** in section 4 says'*) ;;
+    *) fail "sdlc-pr's section 9 leaves Try it as it was after a rebase that conflicts" ;;
+  esac
+  case $(pr_section 3) in *'**How a person gets a merged change and runs it.**'*'start state'*) ;;
+    *) fail "sdlc-pr's section 3 does not look for how a person gets a merged change, for Try it's start state" ;; esac
+  case $(sed -n '2,/^---$/p' "$skill") in *'opens with a Try it walkthrough'*) ;;
+    *) fail "sdlc-pr's description does not say each pull request opens with a Try it walkthrough" ;; esac
+  example=$(awk '/^\*\*The description of the pull request in api\*\*$/ { on = 1 } on && /^\*\*The hand-offs\*\*$/ { exit } on' "$skill")
+  case $example in *'Builds [ABC-122]'*'**Try it:**'*'**Done when:**'*) ;;
+    *) fail "sdlc-pr's example description has no Try it between the card link and the Done when items" ;; esac
+  for want in 'Start:' '1. **' '2. **' '**Ran.**' '**From the code.**'; do
+    case $example in *"$want"*) ;; *) fail "sdlc-pr's example Try it has no $want" ;; esac
+  done
+  # In the example, each checking summary, and each summary the merge is
+  # asked for with, ends with Try it in short form.
+  asks=$(awk '/^## Example$/ { on = 1 } on' "$skill" | awk '
+    /^status: / { st = $2 }
+    /^summary: / { s = $0; if (st == "checking" && s !~ /Try it: /) print "checking: " s }
+    /^question: Merge / && s !~ /Try it: / { print "merge: " s }')
+  [ -z "$asks" ] || fail "sdlc-pr's example has summaries without Try it: $asks"
+  [ "$(awk '/^## Example$/ { on = 1 } on' "$skill" | grep -c '^summary: .*Try it: ')" -ge 3 ] ||
+    fail "sdlc-pr's example has fewer than 3 summaries with Try it"
+}
+
 # While the pull requests wait, the agent runs no watch of its own:
 # ocnus's watch on the merges is the only one. The wait hands off
 # needs-human with the links, saying that ocnus's watch records the
@@ -282,6 +349,22 @@ case_pr_makes_a_change_asked_for_in_the_tab() {
     *'`checking` again'*) ;;
     *) fail "sdlc-pr does not hand off checking again once the change is pushed" ;;
   esac
+  # A change that alters a step of Try it rewrites that step, and the next
+  # merge question shows the walkthrough as it is after the change.
+  case $section in
+    *"When the change alters what a step of Try it tells the human to do or see, rewrite that step in the description's Try it"*) ;;
+    *) fail "sdlc-pr's section that makes a change does not keep Try it up to date" ;;
+  esac
+  grep -qE '^summary: .*Try it' <<<"$(grep -A1 -xF 'status: checking' <<<"$section")" ||
+    fail "sdlc-pr's checking hand-off after a change does not end with Try it"
+  # Every pull request of the card has the same walkthrough, so the step is
+  # rewritten in each open one, not only in the one the change went into.
+  case $section in
+    *'and rewrite it the same way in every other open pull request of the card, though its branch has no new commit'*) ;;
+    *) fail "sdlc-pr's section that makes a change rewrites Try it only in the pull request the change went into" ;;
+  esac
+  grep -qF 'acme/api#141 and acme/web#88 both have step 3 of Try it as it is now' <<<"$(awk '/^## Example$/ { on = 1 } on' "$skill")" ||
+    fail "sdlc-pr's example rewrites Try it in only one of the card's pull requests after a change"
 }
 
 # Woken to make a change asked for in the tab, or to settle a conflict,
@@ -980,6 +1063,15 @@ case_pr_waits_for_the_checks_before_asking_for_the_merge() {
     *'Only the pr step records `checking`, with a `summary` and no other line but its step and its status'*) ;;
     *) fail "sdlc-pr does not say what a checking hand-off holds" ;;
   esac
+  # Every checking summary ends with Try it in short form, which ocnus's
+  # watch puts on the merge question.
+  grep -qE '^summary: .*Try it in short form, as `Try it: ' <<<"$(grep -A1 -xF 'status: checking' <<<"$wait" | sed -n 2p)" ||
+    fail "sdlc-pr's checking hand-off does not end its summary with Try it in short form"
+  for want in 'Every `checking` summary, here and in sections 6, 9 and 10, ends with Try it in short form, on one line, as the description has it now' \
+      '`Try it: nothing to see; <what behaves the same>.`' \
+      'so the human sees the walkthrough where they approve the merge'; do
+    case $wait in *"$want"*) ;; *) fail "sdlc-pr's wait does not say: $want" ;; esac
+  done
   # The question and options are the ones the watch records.
   grep -qxF "question: Merge <the link of each pull request>. ocnus's watch sees the merge on <forge> and records it; tell me here if you want a change instead." <<<"$wait" ||
     fail "sdlc-pr's wait does not show the merge question"

@@ -31,20 +31,22 @@
 # started it, its output in web.log in ocnus's folder, and returns once that
 # run has recorded itself and its serve has held for a moment. So the page
 # serves with no terminal held, until `ocnus web stop` or a restart. It is no
-# launchd agent: the page does not start with the Mac.
+# launchd agent itself: `ocnus web login on` writes one, which runs `ocnus
+# web start --at-login` at each login, so that the page starts with the Mac
+# (web-login.sh).
 #
 # `ocnus web machines` lists the other machines whose ocnus page is on the
 # tailnet, for the buttons at the top of the page that go to each one's
 # (web-machines.sh).
 #
-# A worktree's copy refuses `ocnus web`, `ocnus web start`, `ocnus web stop`
-# and `ocnus web machines`, as it does any command that changes the machine
-# (guard.sh): the first two start a server and change what the tailnet
-# serves, the third ends them, and the last writes the machines it
-# remembers. `ocnus web status` only reads, and there it leaves a record
+# A worktree's copy refuses `ocnus web`, `ocnus web start`, `ocnus web stop`,
+# `ocnus web login` and `ocnus web machines`, as it does any command that
+# changes the machine (guard.sh): the first two start a server and change
+# what the tailnet serves, the third ends them, the fourth writes or removes
+# a launchd agent, and the last writes the machines it remembers. `ocnus web status` only reads, and there it leaves a record
 # that is off as it is.
 
-WEB_USAGE='usage: ocnus web [--port <port>] | ocnus web start [--port <port>] | ocnus web status [--json] | ocnus web stop | ocnus web machines [--json]'
+WEB_USAGE='usage: ocnus web [--port <port>] | ocnus web start [--port <port>] | ocnus web status [--json] | ocnus web stop | ocnus web login on|off | ocnus web machines [--json]'
 # The port the server listens on, on 127.0.0.1, when --port gives none.
 WEB_PORT=4317
 # Where the macOS app keeps Tailscale's command, which it does not put on the
@@ -64,8 +66,10 @@ WEB_UP_TENTHS=200
 # on port 443 ends Tailscale's at once, and the run within a second of it.
 WEB_HOLD_TENTHS=20
 
-# What web_args read: the port, as given or WEB_PORT.
+# What web_args read: the port, as given or WEB_PORT, and, for `web start`,
+# whether launchd runs it at login, with --at-login (web-login.sh): 1 or 0.
 WEB_ARG_PORT=''
+WEB_ARG_AT_LOGIN=0
 
 # What web_ready found: this machine's name, Tailscale's command, this
 # machine's name on the tailnet, the login it is signed in to Tailscale with,
@@ -163,26 +167,34 @@ web_serving() {
   return 1
 }
 
-# ocnus web status [--json]: whether the page is serving, and where. Exits 0
-# either way.
+# ocnus web status [--json]: whether the page is serving, and where, and,
+# on a second line or in "login", whether it starts at login (web-login.sh).
+# Exits 0 either way.
 web_status() {
-  local json=0
+  local json=0 login=false
   case $# in
     0) ;;
     1) [ "$1" = --json ] || die "$WEB_USAGE"; json=1 ;;
     *) die "$WEB_USAGE" ;;
   esac
+  ! web_at_login_is_on || login=true
   if web_serving; then
     if [ "$json" = 1 ]; then
-      jq -cn --arg url "$WEB_ON_URL" --arg port "$WEB_ON_PORT" \
-        '{serving: true, url: $url, port: ($port | tonumber? // null)}'
+      jq -cn --arg url "$WEB_ON_URL" --arg port "$WEB_ON_PORT" --argjson login "$login" \
+        '{serving: true, url: $url, port: ($port | tonumber? // null), login: $login}'
     else
       say "ocnus web is serving the page at $WEB_ON_URL, from 127.0.0.1:$WEB_ON_PORT. To stop it, run: ocnus web stop"
     fi
   elif [ "$json" = 1 ]; then
-    printf '%s\n' '{"serving":false,"url":null,"port":null}'
+    printf '{"serving":false,"url":null,"port":null,"login":%s}\n' "$login"
   else
     say "ocnus web is not serving the page. To serve it, run: ocnus web"
+  fi
+  [ "$json" = 1 ] && return 0
+  if [ "$login" = true ]; then
+    say "The page starts at each login. To turn that off, run: ocnus web login off"
+  else
+    say "The page does not start at login. To have it start at each login, run: ocnus web login on"
   fi
 }
 
@@ -222,6 +234,16 @@ web_tailscale() {
   printf '%s\n' "$app"
 }
 
+# web_ts_state <status>: Tailscale's state, its BackendState in what
+# `tailscale status --json` printed, such as Running, or nothing when it
+# gives none, as when its daemon is not running at all. web_name reads it for
+# its messages, and the run at login waits on it (web-login.sh).
+web_ts_state() {
+  local state=''
+  state=$(jq -r 'if type == "object" then .BackendState // "" else "" end' <<< "$1" 2>/dev/null) || state=''
+  printf '%s\n' "$state"
+}
+
 # web_name <tailscale> <status>: this machine's name on the tailnet, without
 # the dot that ends it, as the page's address needs it, or stop, saying which
 # of Tailscale's states keeps it from serving: not running, not signed in, or
@@ -231,7 +253,7 @@ web_tailscale() {
 # running at all.
 web_name() {
   local ts=$1 status=$2 state='' name=''
-  state=$(jq -r 'if type == "object" then .BackendState // "" else "" end' <<< "$status" 2>/dev/null) || state=''
+  state=$(web_ts_state "$status")
   case $state in
     Running) ;;
     NeedsLogin)
@@ -291,16 +313,24 @@ web_stop() {
   [ -z "$WEB_URL" ] || say "Stopped: $WEB_URL no longer serves the page."
 }
 
-# web_args [--port <port>]: read the port, into WEB_ARG_PORT, or stop on
-# anything else, or on a port that is not a number from 0 to 65535.
+# web_args <web|start> [--port <port>] [--at-login]: read the port, into
+# WEB_ARG_PORT, and for start alone --at-login, into WEB_ARG_AT_LOGIN, or
+# stop on anything else, or on a port that is not a number from 0 to 65535.
 web_args() {
-  local port=$WEB_PORT
+  local port=$WEB_PORT for=$1
+  shift
+  WEB_ARG_AT_LOGIN=0
   while [ "$#" -gt 0 ]; do
     case $1 in
       --port)
         [ "$#" -ge 2 ] || die "$WEB_USAGE"
         port=$2
         shift 2
+        ;;
+      --at-login)
+        [ "$for" = start ] || die "$WEB_USAGE"
+        WEB_ARG_AT_LOGIN=1
+        shift
         ;;
       *) die "$WEB_USAGE" ;;
     esac
@@ -313,26 +343,36 @@ web_args() {
   WEB_ARG_PORT=$port
 }
 
-# web_ready: find what the page needs before anything is served, into
-# WEB_MACHINE, WEB_TS, WEB_NAME and WEB_NODE, or stop, saying what is
-# missing: the machine's name, jq, Tailscale, running and with a name for
-# this machine, node, and web/server.mjs. `ocnus web` and `ocnus web start`
-# both run it. Tailscale's status is read once, for the name and the login.
-web_ready() {
-  local status=''
+# web_needs <what was not done> <the command to run again>: the checks of
+# web_ready that a wait cannot fix, which come before Tailscale's state, into
+# WEB_MACHINE, WEB_TS and WEB_NODE, or stop, saying what is missing, what was
+# not done for it, and to run the command again once it is there: the
+# machine's name, jq, Tailscale installed, node, and web/server.mjs. `ocnus
+# web login on` runs them alone (web-login.sh).
+web_needs() {
   # Before Tailscale is asked anything: with no name, nothing is served.
   WEB_MACHINE=$(machine_name) ||
-    die "this machine has no name yet, and the page names the machine that serves it, so ocnus web served nothing. Run ocnus install in a terminal to give it one, then run ocnus web again."
-  command -v jq >/dev/null 2>&1 || die "jq is not installed, and ocnus web needs it to read what Tailscale says. Install it, then run ocnus web again."
+    die "this machine has no name yet, and the page names the machine that serves it, so $1. Run ocnus install in a terminal to give it one, then run $2 again."
+  command -v jq >/dev/null 2>&1 || die "jq is not installed, and ocnus web needs it to read what Tailscale says, so $1. Install it, then run $2 again."
   WEB_TS=$(web_tailscale) ||
-    die "Tailscale is not installed: there is no tailscale command on the PATH, and none at ${OCNUS_TAILSCALE_APP:-$WEB_TAILSCALE_APP}, so ocnus web served nothing. Install it from https://tailscale.com/download, sign in, then run ocnus web again."
+    die "Tailscale is not installed: there is no tailscale command on the PATH, and none at ${OCNUS_TAILSCALE_APP:-$WEB_TAILSCALE_APP}, so $1. Install it from https://tailscale.com/download, sign in, then run $2 again."
+  WEB_NODE=$(command -v node) ||
+    die "node is not installed, and ocnus web needs it to serve the page, so $1. Install Node, then run $2 again."
+  [ -f "$REPO/web/server.mjs" ] ||
+    die "this copy of ocnus has no web/server.mjs, so $1. Run: ocnus update"
+}
+
+# web_ready: find what the page needs before anything is served, into
+# WEB_MACHINE, WEB_TS, WEB_NODE, WEB_NAME and WEB_LOGIN, or stop, saying what
+# is missing: what web_needs checks, then Tailscale running, with a name for
+# this machine. `ocnus web` and `ocnus web start` both run it. Tailscale's
+# status is read once, for the name and the login.
+web_ready() {
+  local status=''
+  web_needs 'ocnus web served nothing' 'ocnus web'
   status=$("$WEB_TS" status --json 2>/dev/null) || true
   WEB_NAME=$(web_name "$WEB_TS" "$status") || exit 1
   WEB_LOGIN=$(web_login "$status")
-  WEB_NODE=$(command -v node) ||
-    die "node is not installed, and ocnus web needs it to serve the page, so it served nothing. Install Node, then run ocnus web again."
-  [ -f "$REPO/web/server.mjs" ] ||
-    die "this copy of ocnus has no web/server.mjs, so ocnus web served nothing. Run: ocnus update"
 }
 
 # web_log: the path of the file that `ocnus web start` gives its run's
@@ -348,12 +388,18 @@ web_start_failed() {
   die "ocnus web start started ocnus web, process $1, but $2, so nothing is served. What it said, in $log, is above."
 }
 
-# ocnus web start [--port <port>]: serve the page as `ocnus web` does, in
-# the background, with no terminal held, and return once it serves. With a
-# page serving already, however it was started, say so and start none.
+# ocnus web start [--port <port>] [--at-login]: serve the page as `ocnus
+# web` does, in the background, with no terminal held, and return once it
+# serves. With a page serving already, however it was started, say so and
+# start none. With --at-login, as launchd runs it at login, it writes a
+# dated line first, and a line with its exit code last, and waits for
+# Tailscale to connect before it starts the page, unless a page serves by
+# then (web-login.sh).
 web_start() {
   local log pid n now started
-  web_args "$@"
+  web_args start "$@"
+  [ "$WEB_ARG_AT_LOGIN" = 0 ] || web_at_login_began
+  [ "$WEB_ARG_AT_LOGIN" = 0 ] || web_serving || web_at_login_wait
   if web_serving; then
     say "ocnus web is serving the page already, at $WEB_ON_URL, from 127.0.0.1:$WEB_ON_PORT, so it started no second page. To stop it, run: ocnus web stop"
     return 0
@@ -415,9 +461,10 @@ cmd_web() {
     start) shift; web_start "$@"; return ;;
     status) shift; web_status "$@"; return ;;
     stop) shift; web_stop_page "$@"; return ;;
+    login) shift; web_at_login "$@"; return ;;
     machines) shift; web_machines "$@"; return ;;
   esac
-  web_args "$@"
+  web_args web "$@"
   port=$WEB_ARG_PORT
   # One page at a time: a second run would only fight the first for the
   # tailnet's address.
