@@ -3,7 +3,9 @@
 // questions that wait on the human in every space, from
 // `ocnus task asks --all --json`, and the cards' titles, from
 // `ocnus task ls --all --json`, with what answers each question; every
-// space's open cards, from that and `ocnus task log --all --json`; and a
+// space's open cards, from that and `ocnus task log --all --json`, as a list
+// or as a board, with a column for each part of ocnus's flow, under the
+// toggle between them and, on the board, a pill for each space; and a
 // card's view, from `task log`, `task events` and `linear read` for the card
 // and its `task brief` and what its agent's terminal shows, from `task
 // screen`; beside a card's row, what starts, resumes or closes
@@ -921,14 +923,39 @@ function actsHtml(r, acting) {
 // `open` {space, card}, is marked, for a wide window, where the view shows
 // beside the list (WIDE).
 function cardRow(r, acting, open = null) {
-  const opened = Boolean(open) && open.space === r.space && up(open.card) === up(r.id);
-  const machine = has(r.machine) ? r.machine : null;
+  const opened = isOpenRow(r, open);
   return `<li><button type="button" class="card-row${r.depth > 0 ? " under" : ""}${opened ? " open" : ""}"` +
-    `${opened ? ' aria-current="true"' : ""} data-space="${escape(r.space)}" data-card="${escape(r.id)}"` +
-    `${machine ? ` data-machine="${escape(machine)}"` : ""}>` +
-    `<span class="card-name">${machine ? `<span class="machine">${escape(machine)}</span> ` : ""}` +
-    `<span class="id">${escape(r.id)}</span>${r.title ? ` <span class="title">${escape(r.title)}</span>` : ""}</span>` +
+    `${opened ? ' aria-current="true"' : ""}${cardData(r)}>${cardName(r)}` +
     `<span class="line">${lineOf(r)}</span></button>${actsHtml(r, acting)}</li>`;
+}
+
+// Whether a card's row, `r`, is of the card whose view is open, `open`
+// {space, card}, or none.
+const isOpenRow = (r, open) => Boolean(open) && open.space === r.space && up(open.card) === up(r.id);
+
+// What a card's button carries for app.js: its space and ID, and its
+// machine, when merged gave it one.
+const cardData = (r) => ` data-space="${escape(r.space)}" data-card="${escape(r.id)}"` +
+  `${has(r.machine) ? ` data-machine="${escape(r.machine)}"` : ""}`;
+
+// A card's name on its row or on the board: its machine, when merged gave it
+// one, then its ID and its title.
+const cardName = (r) => `<span class="card-name">${has(r.machine) ? `<span class="machine">${escape(r.machine)}</span> ` : ""}` +
+  `<span class="id">${escape(r.id)}</span>${r.title ? ` <span class="title">${escape(r.title)}</span>` : ""}</span>`;
+
+// What is said under a space's name, as cardsBySpace gives the space, `s`:
+// what ocnus said of each part of it that could not be read, with its
+// machine when merged gave it one, and what ocnus said of a start, a resume
+// or a close it refused of a card another machine holds (awayOf), `away`,
+// which has no row, so that it says which machine holds the card.
+function spaceSaid(s, acting, away) {
+  return [
+    ...s.errors.map((e) => (isObject(e)
+      ? `<p class="error"><span class="machine">${escape(e.machine)}</span> ${escape(e.error)}</p>`
+      : `<p class="error">${escape(e)}</p>`)),
+    ...[...acting].filter(([key, a]) => a?.state === "failed" && isAway(key, away) && key.startsWith(`${s.space}/`))
+      .map(([key, a]) => `<p class="said away"><span class="id">${escape(key.slice(s.space.length + 1))}</span> ${escape(a.said)}</p>`),
+  ];
 }
 
 // Every space's cards, each space under its name, with what ocnus said of
@@ -948,14 +975,85 @@ export function cardList(spaces, acting = new Map(), away = new Map(), open = nu
   if (!spaces.length) return [...offs, '<p class="nothing">No open cards.</p>'].join("\n");
   return [...offs, ...spaces.map((s) => [
     `<section class="space-cards"><h3 class="space-name">${escape(s.space)}</h3>`,
-    ...s.errors.map((e) => (isObject(e)
-      ? `<p class="error"><span class="machine">${escape(e.machine)}</span> ${escape(e.error)}</p>`
-      : `<p class="error">${escape(e)}</p>`)),
-    ...[...acting].filter(([key, a]) => a?.state === "failed" && isAway(key, away) && key.startsWith(`${s.space}/`))
-      .map(([key, a]) => `<p class="said away"><span class="id">${escape(key.slice(s.space.length + 1))}</span> ${escape(a.said)}</p>`),
+    ...spaceSaid(s, acting, away),
     s.rows.length ? `<ul class="cards">${s.rows.map((r) => cardRow(r, acting, open)).join("")}</ul>` : s.errors.length ? "" : '<p class="nothing">No open cards.</p>',
     "</section>",
   ].join(""))].join("\n");
+}
+
+// --- the board -----------------------------------------------------------------
+
+// The board's columns, in order, one for each part of ocnus's flow, with the
+// steps a card stands on in it, and whether a card in it shows its own step,
+// as it does where a column holds more than one step that tells it apart. A
+// card on no step of any of them, as one with no hand-off yet, such as one
+// in Backlog, is in Not started (columnOf).
+export const COLUMNS = [
+  { name: "Not started", steps: [], showsStep: false },
+  { name: "Write-up", steps: ["research", "define", "plan", "breakdown", "quick"], showsStep: true },
+  { name: "Approved, waiting", steps: ["start"], showsStep: false },
+  { name: "Build", steps: ["refresh", "build"], showsStep: true },
+  { name: "Review", steps: ["review"], showsStep: false },
+  { name: "Pull request", steps: ["pr"], showsStep: false },
+];
+
+// The column of a card on the step `stand`, as its row gives it, or Not
+// started for a step in no column.
+export function columnOf(stand) {
+  return COLUMNS.find((c) => c.steps.includes(stand)) ?? COLUMNS[0];
+}
+
+// The buttons that show the cards as a list or as a board, the one shown
+// pressed, each carrying its view for app.js.
+export function cardsToggle(board) {
+  const button = (view, label, on) => `<button type="button" class="toggle" data-view="${view}" aria-pressed="${on}">${label}</button>`;
+  return `<div class="view-toggle" role="group" aria-label="Show the cards as">${button("list", "List", !board)}` +
+    `${button("board", "Board", board)}</div>`;
+}
+
+// A pill for each space, as cardsBySpace gives them, `spaces`, in their
+// order, each carrying its space for app.js, those in `picked` pressed.
+export function spacePills(spaces, picked = new Set()) {
+  if (!spaces.length) return "";
+  return `<div class="pills" role="group" aria-label="Spaces">${spaces.map((s) =>
+    `<button type="button" class="pill" data-pill="${escape(s.space)}" aria-pressed="${picked.has(s.space)}">${escape(s.space)}</button>`)
+    .join("")}</div>`;
+}
+
+// A card on the board, in the column `column`: a button that opens its view,
+// as its row in the list does, with its name (cardName), its space, and
+// where it stands (lineOf), its step left out in a column that does not show
+// it, and under it the buttons that start, resume or close it (actsHtml).
+// The card whose view is open, `open` {space, card}, is marked as its row is.
+function boardCard(r, column, acting, open) {
+  const opened = isOpenRow(r, open);
+  return `<li><button type="button" class="board-card${opened ? " open" : ""}"${opened ? ' aria-current="true"' : ""}${cardData(r)}>` +
+    `${cardName(r)}<span class="board-space">${escape(r.space)}</span>` +
+    `<span class="line">${lineOf(column.showsStep ? r : { ...r, stand: null })}</span></button>${actsHtml({ ...r, depth: 0 }, acting)}</li>`;
+}
+
+// Every space's cards as a board, from the same spaces, `spaces`, as
+// cardsBySpace gives them, and the same `acting`, `away`, `open` and `off`
+// as cardList takes: above it, the line of each machine the page does not
+// read (offLines), and under the name of each space that has any, what is
+// said of it (spaceSaid); then a column for each of COLUMNS, with its name
+// and how many cards it holds, which shows even with none. Each card is in
+// the column of the step it stands on (columnOf), each space's in the list's
+// order, the spaces in theirs. Only the spaces in `picked` show, or every
+// space while none is picked. It moves no card: nothing on it can be
+// dragged.
+export function cardBoard(spaces, acting = new Map(), away = new Map(), picked = new Set(), open = null, off = []) {
+  const offs = offLines(off);
+  if (!spaces.length) return [...offs, '<p class="nothing">No open cards.</p>'].join("\n");
+  const shown = picked.size ? spaces.filter((s) => picked.has(s.space)) : spaces;
+  const said = shown.map((s) => [s, spaceSaid(s, acting, away)]).filter(([, lines]) => lines.length)
+    .map(([s, lines]) => `<section class="space-cards"><h3 class="space-name">${escape(s.space)}</h3>${lines.join("")}</section>`);
+  const columns = COLUMNS.map((column) => {
+    const rows = shown.flatMap((s) => s.rows.filter((r) => columnOf(r.stand) === column));
+    return `<section class="board-column"><h3 class="board-heading">${escape(column.name)} <span class="count">${rows.length}</span></h3>` +
+      `${rows.length ? `<ul class="cards">${rows.map((r) => boardCard(r, column, acting, open)).join("")}</ul>` : ""}</section>`;
+  });
+  return [...offs, ...said, `<div class="board">${columns.join("")}</div>`].join("\n");
 }
 
 // --- a card's view --------------------------------------------------------------

@@ -101,6 +101,18 @@
 // the card list's order.js, served as /order.js: where each stands is read
 // from the log every LOG_MS, as the questions are, so that a card's move to
 // another step shows within 10 seconds, and the open cards with the titles.
+// Above them, List and Board show the cards as a list, one row each under
+// its space's name, or as a board (view.js's cardBoard), with a column for
+// each part of ocnus's flow and each card in the column of the step it
+// stands on, with a pill for each space above it, which picks the spaces
+// whose cards it shows, or every space's while none is picked. The board
+// holds the same cards as the list, each naming its machine as its row
+// does, and offers the same Start, Resume and Close, keeping up as the list
+// does; it moves no card. Until List or Board is tapped, the cards show as
+// the window's width says: a board in a window from 1024 pixels, view.js's
+// WIDE, and a list below it, switching as the window crosses it. What was
+// tapped, and the pills picked, last for the page's life, and nothing keeps
+// them across a reload.
 // A tap on a card opens its view in place of the questions and the cards,
 // at the card's address in the page, #card/<space>/<card>, so that the
 // browser's back goes back to the list, and its forward, or the address
@@ -114,7 +126,10 @@
 // sides, the view shows on the right instead, beside the questions and the
 // cards, which stay showing, keep up and take taps as they do with no card
 // open, with the open card's row marked; and while no card is open, the
-// right side says to pick one (view.js's noCard). A tap on another card
+// right side says to pick one beside the list (view.js's noCard), and is
+// hidden beside the board, which takes the full width, its columns side by
+// side, until a card opens, when the board scrolls sideways on the left
+// (style.css). A tap on another card
 // opens it there at its own address, so that back goes card by card, and
 // one on the card open does nothing. Cards is hidden there, since the list
 // is beside the view. The page is drawn again as the window crosses that
@@ -160,6 +175,7 @@
 import * as order from "./order.js";
 import { ASKS_MS, CARDS_MS, SHARES, gone, heading, list, merged, readable } from "./view.js";
 import { LOG_MS, cardList, cardParts, cardsBySpace, hashOf, partsView, targetOf } from "./view.js";
+import { cardBoard, cardsToggle, spacePills } from "./view.js";
 import { SCREEN_MS, screenOf, tellOf } from "./view.js";
 import { ACTS, actKey, goneActs } from "./view.js";
 import { pageTitle } from "./view.js";
@@ -336,6 +352,16 @@ const messageKey = (at) => `${at.space}/${at.card.toUpperCase()}`;
 const wide = window.matchMedia?.(WIDE) ?? null;
 wide?.addEventListener?.("change", () => drawCards());
 const isWide = () => Boolean(wide?.matches);
+// How the cards show: "board" or "list", as the toggle above them was last
+// tapped to, or null until it is tapped, while they show as the window's
+// width says, a board in a wide window and a list in a narrow one, so that
+// a window that crosses WIDE switches them with it (isBoard). The spaces
+// whose pills are picked, whose cards alone the board shows, or every
+// space's while none is. Both last for the page's life, and a reload forgets
+// them.
+let mode = null;
+const picked = new Set();
+const isBoard = () => (mode ?? (isWide() ? "board" : "list")) === "board";
 // Whether `at` {space, card} is the card whose view is open.
 const isOpen = (at) => Boolean(open && at && open.space === at.space && open.card === at.card);
 
@@ -737,10 +763,14 @@ async function readTitles() {
 
 const byId = (id) => document.getElementById(id);
 
-// The cards, with the open card's row marked, and the card's view while one
-// is open: in place of the questions and the cards in a narrow window, and
-// beside them in a wide one, where the view's place says to pick a card
-// while none is open. Each is put in the page only when it has changed, so
+// The cards, under the toggle that shows them as a list or a board
+// (isBoard), as a list or, with the space pills above it, as a board, the
+// same cards either way, with the open card marked, and the card's view
+// while one is open: in place of the questions and the cards in a narrow
+// window, and beside them in a wide one, where the view's place says to pick
+// a card while none is open beside the list, and is hidden while none is
+// open beside the board, which then takes the window's full width
+// (style.css). Each is put in the page only when it has changed, so
 // that a tap is not lost to a redraw: of the view, only the parts that
 // changed, each in its own element (view.js's partsView), while the same
 // card's view has the same parts, as its head does at each read of the log
@@ -759,7 +789,11 @@ function drawCards() {
   const status = byId("cards-status");
   status.textContent = logProblem ? `Could not read where the cards stand: ${logProblem}` : log || cards ? "" : "Reading…";
   status.className = logProblem ? "part-status problem" : "part-status";
-  const html = log || cards ? cardList(spaces, acting, far, open, [...reading.off, ...all.off]) : "";
+  const off = [...reading.off, ...all.off];
+  const board = isBoard();
+  const html = !(log || cards) ? ""
+    : board ? [cardsToggle(true), spacePills(spaces, picked), cardBoard(spaces, acting, far, picked, open, off)].join("\n")
+      : [cardsToggle(false), cardList(spaces, acting, far, open, off)].join("\n");
   if (html !== cardsShown) {
     byId("card-list").innerHTML = html;
     cardsShown = html;
@@ -790,7 +824,7 @@ function drawCards() {
       partsShown = { at: open, parts };
     }
     drawScreen();
-  } else if (beside) {
+  } else if (beside && !board) {
     const view = noCard();
     if (view !== viewShown) {
       byId("card").innerHTML = view;
@@ -800,7 +834,7 @@ function drawCards() {
   }
   byId("list").hidden = Boolean(open) && !beside;
   byId("cards").hidden = Boolean(open) && !beside;
-  byId("card").hidden = !open && !beside;
+  byId("card").hidden = !open && (!beside || board);
   if (!open) {
     openAway = false;
     viewWaits = false;
@@ -1170,14 +1204,26 @@ listEl.addEventListener("input", (e) => {
 });
 
 // A tap on a card opens its view, at its address, and one on Start, Resume
-// or Close beside its row does that to the card. A tap on the card whose
-// view is open beside the list does nothing, so that back is not asked to
-// go back to it again. In the view, Cards goes back, and Refresh reads the
-// card again and asks for a new brief, while no brief is being read or
-// made.
+// or Close beside its row does that to the card, in the list and on the
+// board alike. A tap on the card whose view is open beside the list does
+// nothing, so that back is not asked to go back to it again. A tap on List
+// or Board shows the cards that way from then on, and one on a space's pill
+// picks the space, or unpicks it, each drawing the cards again with no
+// read. In the view, Cards goes back, and Refresh reads the card again and
+// asks for a new brief, while no brief is being read or made.
 byId("card-list").addEventListener("click", (e) => {
-  const button = e.target.closest("button[data-act], button[data-card]");
+  const button = e.target.closest("button[data-view], button[data-pill], button[data-act], button[data-card]");
   if (!button) return;
+  if (button.dataset.view !== undefined) {
+    mode = button.dataset.view === "board" ? "board" : "list";
+    drawCards();
+    return;
+  }
+  if (button.dataset.pill !== undefined) {
+    if (!picked.delete(button.dataset.pill)) picked.add(button.dataset.pill);
+    drawCards();
+    return;
+  }
   if (button.dataset.act !== undefined) {
     act(button.dataset.act, button.dataset.space, button.dataset.card);
     return;

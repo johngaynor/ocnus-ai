@@ -196,6 +196,44 @@ A space whose hand-offs or cards could not be read shows what ocnus said for it,
 The page reads where the cards stand every 5 seconds, and at once when it shows again, so a card's move to another step, or its being parked or resumed, shows within 10 seconds, with no reload.
 It reads the open cards, with their titles and each parent's count, every minute, so a slice's move to Done shows in its parent's count within 2 minutes.
 
+## The board
+
+Above the cards, List and Board show them as the list above or as a board, with a column for each part of ocnus's flow, and back, with no reload.
+In a window 1024 pixels wide or wider, as on a laptop, the page opens on the board.
+Below that, as on a phone, it opens on the list.
+Until you tap List or Board, the cards follow the window's width as it is resized across 1024 pixels.
+Once you tap one, the cards stay that way while the page is open, and a reload forgets it.
+
+The board has six columns, in this order, each with how many cards it holds, and a column with no card still shows:
+
+- **Not started:** a card on no step yet, such as one in Backlog.
+- **Write-up:** a card on the research, define, plan, breakdown or quick step.
+- **Approved, waiting:** a card on the start step, approved and not started yet, as while another card blocks it.
+- **Build:** a card on the refresh step or the build step.
+- **Review:** a card on the review step.
+- **Pull request:** a card on the pr step.
+
+The step a card stands on is the one its row in the list shows, from `ocnus task log --all`.
+Each card on the board shows its ID and title, its space, and its status in its colour, with how long it has been so, as its row does, so the cards that wait on you stand out.
+A card in Write-up or Build also shows its own step, such as plan, since each of those columns holds more than one step.
+Where its agent is, for a card that waits on you, and how many of its slices are done, for a parent, show as on its row.
+The board holds the same cards as the list: with other machines on your tailnet serving their own page, every machine's open cards, each named by the machine that holds it as its row is, and a card no machine holds once (see [More than one machine](#more-than-one-machine)).
+The questions stay above the board as they are.
+A space whose hand-offs or cards could not be read shows what ocnus said for it above the board, under the space's name, and each machine the page does not read has its line there, as above the list.
+
+Above the board there is a pill for each space.
+Tap one or more to show only those spaces' cards, and tap a pill again to drop its space.
+With no pill picked, the board shows every space's cards.
+The pills picked last while the page is open, as List and Board do.
+
+The board moves no card: no card can be dragged to another column, since ocnus's flow moves a card from step to step.
+Start, Resume and Close show under a card wherever the list offers them, and do what they do from the list, and a tap on a card opens its view, as from the list.
+The board keeps up as the list does, so a card whose step changes moves to its new column within 10 seconds, with no reload.
+
+In a window 1440 pixels wide with no card open, the board takes the full width under the questions, with its six columns side by side.
+A tap on a card opens its view on the right, as beside the list (see [A card's view](#a-cards-view)), and the board then sits on the left and scrolls sideways.
+On a phone, the board scrolls sideways within itself, and the page does not, so its cards read without zooming.
+
 ## A card's view
 
 A tap on a card opens its view in place of the questions and the cards, at an address of its own, so the phone's back goes back to the list, and the address opens the card again.
@@ -203,7 +241,8 @@ Cards, at its top, goes back too.
 
 That is the page below 1024 pixels wide, as on a phone, where it is one column.
 In a window 1024 pixels wide or wider, as on a laptop, the page has two sides instead: the questions and the cards on the left, and the view of the card you tap on the right, with that card's row marked in the list.
-With no card open, the right side says to pick a card to see its view there.
+With no card open beside the list, the right side says to pick a card to see its view there.
+Beside the board with no card open, there is no right side, and the board takes the full width (see [The board](#the-board)).
 Each side scrolls on its own, so scrolling a long list of cards leaves the view where it is, and scrolling the view leaves the list where it is.
 The questions and the cards keep up beside the view as they do without it, and you answer a question, or start, resume or close a card, from there as you do with no card open.
 Each card you tap has an address of its own, so the browser's back goes to the card that was open before, then to no card open, and Cards is hidden, since the list is beside the view.
