@@ -1857,6 +1857,10 @@ $want"
 #     on mac-b, whose parent mac-m holds. So does one whose parent is not
 #     listed, LAB-61 under mac-m and LAB-62 under No machine. A nested row has
 #     no such line, and a card with no parent, LAB-12, has none either.
+#   - A card whose sub-issues have all merged, so that no listed card names
+#     it, has a parent's row too, from its own counts, its children, as
+#     `task ls --json` gives them, with nothing under it: LAB-80 under mac-m
+#     reads 5/5 merged, and so does LAB-90 under No machine.
 #   - The rows come in the order they did, a parent's row in its card's place
 #     among them, and the counts are of every card a row holds, parents and
 #     sub-issues alike.
@@ -1892,11 +1896,14 @@ case_card_list_draws_a_machines_sub_issues_under_their_parent() {
       { id: "LAB-43", title: "Its parent on no machine", parent: loose, place: 3, holder: held("mac-m") },
       { id: "LAB-61", title: "Its parent not open", parent: gone, place: 2, holder: held("mac-m") },
       { id: "LAB-62", title: "Its parent not open, loose", parent: gone, place: 1 },
+      { id: "LAB-80", title: "All merged", children: { subIssues: 5, done: 5 }, holder: held("mac-m") },
+      { id: "LAB-90", title: "All merged, loose", children: { subIssues: 5, done: 5 } },
     ];
     const kept = JSON.stringify(cards);
     console.log(show(machineRows(cards, "mac-m", row, head)));
     console.log("left as they were:", JSON.stringify(cards) === kept);') || { fail "$out"; return; }
-  want='mac-m(this machine,9)
+  want='mac-m(this machine,10)
+  LAB-80 head 5/5 merged
   LAB-70 head 0/1 merged
     1/1 LAB-71 of LAB-70 Sub-parent
   LAB-61 · 2/2 of LAB-60 Merged parent
@@ -1909,7 +1916,8 @@ case_card_list_draws_a_machines_sub_issues_under_their_parent() {
 mac-b(2)
   LAB-50 head 1/2 merged
   LAB-32 · 2/5 of LAB-30 Vibe layout
-No machine(4)
+No machine(5)
+  LAB-90 head 5/5 merged
   LAB-62 · 1/2 of LAB-60 Merged parent
   LAB-40 head 0/3 merged
     1/3 LAB-41 of LAB-40 Loose parent
@@ -2570,7 +2578,7 @@ case_card_list_mod_asks_ocnus() {
     '"needs-human"' '"ready"' 'running: false' 'held: true' 'waits: true' 'tokens: null' 'tokens: { total: 0' 'tokens: null, outdated: true' \
     'const SAMPLE_STARTING = ' 'const SAMPLE_TAKING = ' 'const SAMPLE_PICKS = ' 'machine: "mac-a",' \
     'sampleHolder("mac-b", true, ' 'sampleHolder("mac-b", false, ' 'sampleHolder("mac-c", false, ' 'sampleHolder("mac-a", false, ' \
-    'type: "backlog"' 'type: "unstarted"' 'SAMPLE_OTHER' 'SAMPLE_LINES' \
+    'type: "backlog"' 'type: "unstarted"' 'SAMPLE_OTHER' 'SAMPLE_LINES' 'children: { subIssues: 5, done: 5 }' \
     'close: true, closing: false' 'close: true, closing: true' 'const SAMPLE_BOARD = ' \
     'stack: { below: null, inGitHubStack: true, changeComing: false, canMerge: true }' \
     'stack: { below: "ABC-9", inGitHubStack: null, changeComing: true, canMerge: false }' \

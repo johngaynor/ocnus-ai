@@ -230,7 +230,7 @@ ocnus task handover <space> <card> --tell-agent  # tell the card's agent to stop
   A sub-issue that a slice it needs still blocks is held, as `task start` holds it, with no task, and ocnus's watch here starts it once that slice is done, while the chain is on.
   A start that stops, as in a space with no repos, is a note that says why and how to start that card with `task start`, and the pickup goes on with the next.
   With `--no-focus`, each build tab opens without Herdr showing it.
-  A card taken with `--take`, which was never released, is held alone, with none of its sub-issues, and starts itself only when Linear says it has no open sub-issue, as [taking a card from a machine that is lost](#taking-a-card-from-a-machine-that-is-lost) says.
+  A card taken with `--take`, which was never released, takes with it each of its open sub-issues that the lost machine approved and had not started, which start in its place, and starts itself only when Linear says it has no open sub-issue, as [taking a card from a machine that is lost](#taking-a-card-from-a-machine-that-is-lost) says.
   A card whose sub-issues Linear could not say, or none of whose sub-issues was held here, starts nothing: the pickup says to start it with `task start`, as ocnus's watch here does once it is ready while the chain is on.
   A sub-issue is held with no machine it came from, so the machine that released it never counts it as taken from there, and a handover row this machine recorded of it goes, so that `task start` here starts it.
   A handover row that ends an earlier run of the sub-issue here stays, with that run's hand-offs, and a note says that `task start` here refuses the sub-issue for it.
@@ -291,11 +291,14 @@ ocnus task handover <space> <card> --tell-agent  # tell the card's agent to stop
   The take holds it here and adds its hand-offs, of which a sub-issue held from its approval has none, then asks Linear for its open sub-issues, and starts it when it has none, whether the chain is on or off.
   A card that a card it needs still blocks is held, as `task start` holds it, with no task, and ocnus's watch here starts it once that card is done, while the chain is on.
   A start that stops, as in a space with no repos, is a note that says why and how to start the card with `task start`.
-  A card with open sub-issues does not start, since they start in its place: the take holds the card alone, and names each sub-issue, with how to go on with it, by who holds it in Linear.
-  One that the lost machine holds is taken with `task pickup <space> <sub-issue> --take`, as the card was.
+  A card with open sub-issues does not start, since they start in its place: the take takes with it each one that the lost machine approved and had not started, then starts each, in order, whether the chain is on or off.
+  Each is held here, from the lost machine, with this machine's `Machine` label, and its hand-offs added, of which it has none, as the card is.
+  The take names each open sub-issue it leaves, with how to take it by itself, by who holds it in Linear.
+  One that the lost machine holds has started there, and is taken with `task pickup <space> <sub-issue> --take`, as the card was.
   One that another machine holds is left there, to hand over there, or to take with `--take` should that machine be lost too.
   One that a machine released is picked up with `task pickup <space> <sub-issue>`, and one that no machine holds is started here with `task start`.
-  When Linear cannot say whether it has any, the take says so, and to start it with `task start`, as ocnus's watch here does once it is ready while the chain is on.
+  A take run again, after one that stopped once it held the card, takes the sub-issues that one held here too.
+  When Linear cannot say whether it has any, or who holds them, the take takes none of them and says so, with how to take each by itself, and to start the card with `task start`, as ocnus's watch here does once it is ready while the chain is on.
 - **A slice in a [stack of slices](stacking-slices.md) is taken with every slice of its stack**, as [taking a stack from a machine that is lost](#taking-a-stack-from-a-machine-that-is-lost) says.
 - **It refuses a card in its build phase whose attachment names none of its task's repos**, and changes nothing, rather than open a session of the write-up phase for it.
   That happens when no hand-off on the machine it came from could push the card's commits to origin, as from a repo with no origin or a worktree on no branch, so there is nothing here to make its task from.

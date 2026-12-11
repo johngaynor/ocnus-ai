@@ -20,13 +20,16 @@
 // A sliced card shows as Linear shows it. A card that a listed card names
 // as its parent has the row of a parent, as Linear draws it, with how many
 // of its sub-issues have merged, whichever machines hold them, in its own
-// place under the machine that holds it, or under No machine. Directly under
-// it come its sub-issues held under the same row, by their places, each with
-// its place, as `2/4`. A sub-issue whose parent sits under another row, or
-// is not listed, as one that is not open, stays under the row that holds
-// it, with the line about its parent, as `2/4 of LAB-30` and its title. A
-// card that is a parent is never under another card, as in Linear, where it
-// shows only as the head of its own sub-issues.
+// place under the machine that holds it, or under No machine. So does a
+// card that has sub-issues of its own, as `task ls --json` counts them in
+// its children, though none of them is open, as a card whose sub-issues
+// have all merged, whose row reads `5/5 merged` with nothing under it.
+// Directly under a parent's row come its sub-issues held under the same row,
+// by their places, each with its place, as `2/4`. A sub-issue whose parent
+// sits under another row, or is not listed, as one that is not open, stays
+// under the row that holds it, with the line about its parent, as `2/4 of
+// LAB-30` and its title. A card that is a parent is never under another
+// card, as in Linear, where it shows only as the head of its own sub-issues.
 //
 // On the Dashboard, the cards are every space's, each with its space, so
 // that a machine's cards from every space come together under its head. Two
@@ -86,7 +89,8 @@ export function machineCount(cards) {
 // with its space on the Dashboard, and `me`, this machine's name, as `task
 // ls` gives it, or null. `row` makes a card's row, as main.js draws it, and
 // `head` a parent's, from its card and the parent as its sub-issues give it,
-// with its ID, title, sub-issues and how many are done.
+// or as its own children do, with its ID, title, sub-issues and how many are
+// done.
 //   - A head row for each machine that holds a card: { head, machine, title,
 //     word, count }, with the machine's name as its title, so that a search
 //     for it finds its cards, "this machine" as its word for this machine's,
@@ -94,8 +98,10 @@ export function machineCount(cards) {
 //     draws after the name, as `mac-a (2)`. The count is not in the title,
 //     which the search reads, so that a search for 2 finds no machine by it.
 //   - Under it, the row of each card it holds, by ID. A card that a listed
-//     card of its space names as its parent has the row `head` makes, with
-//     merged, how many of its sub-issues have merged, as `1/4 merged`, and
+//     card of its space names as its parent, or whose children count a
+//     sub-issue, has the row `head` makes, with merged, how many of its
+//     sub-issues have merged, as `1/4 merged`, from its children when it has
+//     them, else from what its sub-issues say of it, and
 //     right after it the rows of its sub-issues held under the same row, by
 //     place, then by ID, each with its place, as `2/4`, and of, its
 //     parent's ID and title, which a search finds it by (search.js). A card
@@ -114,10 +120,19 @@ export function machineCount(cards) {
 export function machineRows(cards, me, row, head) {
   const list = (Array.isArray(cards) ? cards : []).filter((k) => typeof k?.id === "string");
   // The parents among the cards: each card a listed card names as its
-  // parent, by its key, with the parent as that card gives it.
+  // parent, by its key, with the parent as that card gives it, and each card
+  // whose children count a sub-issue, with its own counts in place of those,
+  // so that a card whose sub-issues have all merged, which no listed card
+  // names, is a parent too.
   const parents = new Map();
   for (const k of list) {
     if (k.parent?.id && !parents.has(keyOf(k.space, k.parent.id))) parents.set(keyOf(k.space, k.parent.id), k.parent);
+  }
+  for (const k of list) {
+    const c = k.children;
+    if (Number.isInteger(c?.subIssues) && c.subIssues > 0) {
+      parents.set(keyOf(k.space, k.id), { id: k.id, title: k.title, subIssues: c.subIssues, done: c.done ?? 0 });
+    }
   }
   const listed = new Map(list.map((k) => [keyOf(k.space, k.id), k]));
   // The parent card a sub-issue is drawn under: its parent's card when that

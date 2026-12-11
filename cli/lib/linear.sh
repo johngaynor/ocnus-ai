@@ -268,11 +268,15 @@ LIST_RELATIONS=20
 # one tells whether any card is related to it at all, and so whether one may
 # block it: the blockers themselves are asked for afterwards, of those cards
 # alone (LIST_BLOCKERS_QUERY), since reading them here would cost every card
-# on the page a list of them. Each card comes with its ocnus attachment too,
-# whose URL starts with $holder, HOLDER_URL (linear-holder.sh): its title and
-# subtitle, which say which machine holds the card and the card's newest
-# hand-off, and when it was last written, but never its metadata, which
-# carries the card's whole log.
+# on the page a list of them. The first of its sub-issues tells the same way
+# whether it has any, as a card whose sub-issues have all merged has though
+# no card of the list names it as its parent: they are asked for afterwards,
+# with those of the parents the cards name (LIST_SUBS_QUERY), and it leaves
+# archived ones out, as that question does. Each card comes with its ocnus
+# attachment too, whose URL starts with $holder, HOLDER_URL
+# (linear-holder.sh): its title and subtitle, which say which machine holds
+# the card and the card's newest hand-off, and when it was last written, but
+# never its metadata, which carries the card's whole log.
 LIST_QUERY='query($teams: [String!], $types: [String!], $holder: String, $first: Int, $after: String) {
   teams(filter: {key: {in: $teams}}) { nodes { key } }
   workflowStates(first: 250, filter: {team: {key: {in: $teams}}, type: {in: $types}}) {
@@ -283,17 +287,19 @@ LIST_QUERY='query($teams: [String!], $types: [String!], $holder: String, $first:
     nodes { id identifier title url updatedAt state { name type position }
       parent { id identifier title }
       inverseRelations(first: 1, includeArchived: true) { nodes { id } }
+      children(first: 1) { nodes { id } }
       attachments(first: 1, filter: {url: {startsWith: $holder}}) { nodes { url title subtitle updatedAt } } }
     pageInfo { hasNextPage endCursor }
   }
 }'
 
-# One page of the sub-issues of some cards, the parents the open cards name,
-# by Linear's own ids for them: every sub-issue, whatever its status and its
-# team, with when it was made, the kind of status it is in and which of the
-# cards it is a sub-issue of. All the parents are asked about in one
-# question, which is paged through as the list is, in the order the
-# sub-issues were made, so that no parent's count stops short.
+# One page of the sub-issues of some cards, the parents the open cards name
+# and the open cards that have a sub-issue, by Linear's own ids for them:
+# every sub-issue, whatever its status and its team, with when it was made,
+# the kind of status it is in and which of the cards it is a sub-issue of.
+# All the parents are asked about in one question, which is paged through as
+# the list is, in the order the sub-issues were made, so that no parent's
+# count stops short.
 LIST_SUBS_QUERY='query($parents: [ID!], $first: Int, $after: String) {
   issues(first: $first, after: $after, orderBy: createdAt, filter: {parent: {id: {in: $parents}}}) {
     nodes { identifier createdAt state { type } parent { id } }
@@ -349,14 +355,17 @@ LIST_DEFS='
 
 # From the pages of the list (as for LIST_SHAPE, on stdin), what `task ls
 # --json` asks Linear next, by Linear's own ids: parents, the cards whose
-# sub-issues to read, which are the parents the cards name; and ids, the
-# cards whose blockers to read, which are the cards that some card is related
-# to and the parents of the cards that wait to start or have not started
+# sub-issues to read, which are the parents the cards name and the cards
+# that have a sub-issue (LIST_QUERY's children); and ids, the cards whose
+# blockers to read, which are the cards that some card is related to and
+# the parents of the cards that wait to start or have not started
 # (LIST_DEFS), since a card that blocks its parent holds such a card too.
 # Each id is there once.
 LIST_ASK=$LIST_DEFS'
   [.[].list.issues.nodes[]?] as $cards
-  | {parents: ([$cards[] | .parent.id? | strings] | unique),
+  | {parents: ([$cards[]
+                | .parent.id?, (select((.children.nodes? // []) | length > 0) | .id?)
+                | strings] | unique),
      ids: ([$cards[]
             | (select((.inverseRelations.nodes? // []) | length > 0) | .id?),
               (select(waiting or unbegun) | .parent.id?)
@@ -385,6 +394,11 @@ LIST_ASK=$LIST_DEFS'
 #     READ_SHAPE gives subIssues in; it is null should the card not be among
 #     them, as when its parent changed between the questions. Both are null
 #     for a card with no parent.
+#   - children is the card's own sub-issues, as {subIssues, done}: how many
+#     it has and how many of them are done, counted as a parent's are, so
+#     that an open card whose sub-issues have all merged, which no card of
+#     the list names as its parent, can be told from one with none. It is
+#     null for a card with none.
 #   - blockedBy is the cards that block it, done or not, archived or not, as
 #     READ_SHAPE gives them, and none for a card no card is related to. A card
 #     in Linear's trash has been deleted, and blocks nothing.
@@ -394,22 +408,25 @@ LIST_ASK=$LIST_DEFS'
 #     its parent's, and not its start, whatever status it is in (LIST_DEFS);
 #     and one of its own sub-issues that has started, or is done, has started
 #     it, as a slice's start moves the card it was sliced from. Its
-#     sub-issues are known when a card of the list names it as its parent.
+#     sub-issues start it only when a card of the list names it as its
+#     parent, $named, as before the list read a card's own sub-issues for
+#     its children, so that a card whose sub-issues are all done waits and
+#     is held as it was.
 #   - held is whether it has not started and a card that blocks it or its
 #     parent is not done (done, in LIST_DEFS), the test card_branch applies
 #     to a card `task start` is given (task.sh). It has not started when it
 #     waits to start, or when it is unbegun (LIST_DEFS), approved or not,
-#     and none of its own sub-issues has started or is done, so a card in
-#     Triage, Backlog or Todo can be held, and a card that has started, as
-#     one in progress, never is. With stacking on, its slice below
-#     holds it no more once its review step has handed on to pr: the one of
-#     its own blockers among its parent's sub-issues, done or not, that
-#     STACK_BELOW_DEF takes, from $past, the cards past their review step in
-#     the space, and the blockers read of each card of the list, nor do those
-#     of them it needs that are past their review step too (stack.sh).
-#     waitsOn is the cards that hold it, its
-#     own blockers and then its parent's, each once, and none when it is not
-#     held.
+#     and none of its own sub-issues has started or is done, those that
+#     start it as for waits, so a card in Triage, Backlog or Todo can be
+#     held, and a card that has started, as one in progress, never is. With
+#     stacking on, its slice below holds it no more once its review step has
+#     handed on to pr: the one of its own blockers among its parent's
+#     sub-issues, done or not, that STACK_BELOW_DEF takes, from $past, the
+#     cards past their review step in the space, and the blockers read of
+#     each card of the list, nor do those of them it needs that are past
+#     their review step too (stack.sh). waitsOn is the cards that hold it,
+#     its own blockers and then its parent's, each once, and none when it is
+#     not held.
 #   - blockersCut is true when blockers may be missing from that: the card
 #     has more relations than were read, or its parent has, when the parent's
 #     can hold it, or Linear's answer left one of the two out.
@@ -468,6 +485,7 @@ LIST_SHAPE=$LIST_DEFS'
         end;
     ([$cards[] | select(.identifier | type == "string") | {key: .identifier, value: [read(.id).by[].id]}]
       | from_entries) as $needs
+    | ([$cards[] | .parent | objects | .id | strings | {key: ., value: true}] | from_entries) as $named
     | def detail:
       . as $card
       | (if .parent == null then null
@@ -476,7 +494,8 @@ LIST_SHAPE=$LIST_DEFS'
          else error("unreadable") end) as $parent
       | (if $parent == null then [] else $subs[$parent.key] // [] end) as $among
       | (if (.id | type) == "string" then $subs[.id] // [] else [] end) as $mine
-      | any($mine[]; .done or (if .id | mapped then .id | recorded("started") else .type == "started" end)) as $begun
+      | (if (.id | type) == "string" and $named[.id] == true then $mine else [] end) as $starts
+      | any($starts[]; .done or (if .id | mapped then .id | recorded("started") else .type == "started" end)) as $begun
       | (waiting and ((((.identifier | strings) // "") | mapped | not) or ($begun | not))) as $waits
       | ($waits or (unbegun and ($begun | not))) as $before
       | (if ((.inverseRelations.nodes? // []) | length) > 0 then read(.id) else none end) as $own
@@ -490,6 +509,8 @@ LIST_SHAPE=$LIST_DEFS'
            else {id: $parent.id, title: $parent.title, subIssues: ($among | length),
                  done: ([$among[] | select(.done)] | length)} end),
          place: (($among | map(.id) | index($card.identifier)) as $at | if $at == null then null else $at + 1 end),
+         children: (if ($mine | length) == 0 then null
+           else {subIssues: ($mine | length), done: ([$mine[] | select(.done)] | length)} end),
          blockedBy: $own.by,
          blockersCut: ($own.cut or $above.cut),
          waits: $waits,
@@ -560,7 +581,7 @@ linear_pages() {
 # With the detail, which `task ls --json` asks for, each card also says
 # where it stands (LIST_SHAPE):
 #   {"id":"ABC-123","title":"…","url":"…",
-#    "parent":{"id":"ABC-100","title":"…","subIssues":3,"done":1},"place":2,
+#    "parent":{"id":"ABC-100","title":"…","subIssues":3,"done":1},"place":2,"children":null,
 #    "blockedBy":[{"id":"ABC-122","title":"…","status":{"name":"In Progress","type":"started"}}],
 #    "blockersCut":false,"waits":true,"held":true,
 #    "waitsOn":[{"id":"ABC-122","title":"…","status":{"name":"In Progress","type":"started"}}],
@@ -568,15 +589,15 @@ linear_pages() {
 # and the list gives this machine's name, as "machine", after "teams", or
 # null for a machine with none (machine_name, in machine.sh).
 # That takes up to two more questions, each asked only when the list holds
-# something to ask about: the sub-issues of the parents the cards name, all
-# in one question, paged to its end, and then the blockers of the cards
-# that some card is related to and of the parents of the cards that wait to
-# start or have not started, LIST_BLOCKED cards at a time. When one of them
-# fails, or cannot be read to its end, nothing is printed, as for the list
-# itself. Which cards of a team with a map wait to start, or have started,
-# is told from the store (moves_records, in moves.sh), which is read first,
-# and only for the detail: when a map or the store cannot be read, it stops
-# and says why, before Linear is asked.
+# something to ask about: the sub-issues of the parents the cards name and
+# of the cards that have any, all in one question, paged to its end, and
+# then the blockers of the cards that some card is related to and of the
+# parents of the cards that wait to start or have not started, LIST_BLOCKED
+# cards at a time. When one of them fails, or cannot be read to its end,
+# nothing is printed, as for the list itself. Which cards of a team with a
+# map wait to start, or have started, is told from the store (moves_records,
+# in moves.sh), which is read first, and only for the detail: when a map or
+# the store cannot be read, it stops and says why, before Linear is asked.
 #   linear_open_cards <space> <true, for the detail, or false> <team key>...
 linear_open_cards() {
   local space=$1 detail=$2 key teams pages ask count at=0 vars data list missing past me='' machine=null
