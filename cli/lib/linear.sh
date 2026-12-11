@@ -57,9 +57,18 @@ linear_post() {
   body=$(jq -cn --arg q "$query" --argjson v "$vars" '{query: $q, variables: $v}') ||
     die "could not put a question to Linear together."
   # Linear's headers, which say when its rate limit resets. With no file to
-  # save them in, a limit is held for LINEAR_LIMIT_WAIT.
-  headers=$(mktemp 2>/dev/null) || headers=''
-  [ -z "$headers" ] || dump=(--dump-header "$headers")
+  # save them in, a limit is held for LINEAR_LIMIT_WAIT. The file goes however
+  # this ends, a Ctrl-C while curl waits too: linear_post is only ever run in
+  # a command substitution, so the EXIT trap is its subshell's own, and bash
+  # runs it when a signal ends the subshell. The trap holds the file's name
+  # itself, since the local is gone by the time a subshell that returned
+  # exits.
+  headers=$(mktemp "${TMPDIR:-/tmp}/ocnus-linear.XXXXXX" 2>/dev/null) || headers=''
+  if [ -n "$headers" ]; then
+    # shellcheck disable=SC2064
+    trap "rm -f $(sh_quote "$headers")" EXIT
+    dump=(--dump-header "$headers")
+  fi
   # --disable has to be curl's first argument. It keeps a person's ~/.curlrc
   # from changing how Linear's answers are read, as -init /dev/null does for
   # sqlite3 in handoff.sh: a --fail or --include there would make a rejected
