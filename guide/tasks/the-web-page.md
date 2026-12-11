@@ -215,7 +215,8 @@ Under a card's row, the page offers what [the card list](../../herdr/guide/mods/
   It reads Closing…, and takes no tap, while the log says a close waits for the card.
 
 A start and a resume open the card's tab without Herdr showing it, with `--no-focus`, so the Mac goes on showing what it showed.
-Herdr has to run on the Mac for any of them, since the card's tab is Herdr's.
+Herdr has to be installed on the Mac for any of them, since the card's tab is Herdr's, but its app need not be open.
+A start and a resume start herdr-core, which runs the card's tab, when it is not running, as [`task new`](task-new.md) and [`task resume`](task-resume.md) do, and a page started at login has started herdr-core with it (see [Tasks: the web page at login](the-web-page-at-login.md)).
 
 One runs at a time on the page.
 From the tap, its button says what it is doing, such as Starting…, and no button takes a tap.
@@ -227,7 +228,7 @@ Just before it runs one, it reads where the card stands, and refuses it where th
 So a second tap, on this page or another, never starts or resumes a card twice.
 The server sees only what its pages ask, so a start or a resume from the card list in Herdr, or by ocnus's watch, at the same moment as one from the page is not refused.
 
-When the server or ocnus refuses it or cannot do it, as with Herdr not running, the row shows what was said, with its button back, so you can try again.
+When the server or ocnus refuses it or cannot do it, as with Herdr not installed, the row shows what was said, with its button back, so you can try again.
 So does a server out of reach.
 A command that has not ended in time, 1 minute for a start or a resume and 2 for a close, may still be going: the row says so, and the server refuses another start, resume or close of that card until it has ended.
 
