@@ -174,8 +174,9 @@ Usage:
                                        on from its latest hand-off (--take: take it from a machine
                                        that holds it and never released it, as one that is lost,
                                        with what that machine's last hand-off left in Linear and
-                                       on origin; --no-focus: open its tab without Herdr showing
-                                       it, as a mod does while the Dashboard shows)
+                                       on origin, and start the build phase of a card it approved
+                                       that has no open sub-issue; --no-focus: open its tab without
+                                       Herdr showing it, as a mod does while the Dashboard shows)
   ocnus task finish <space> <card>     end a task whose work has merged: remove its worktrees,
                                        its branch in each repo and its folder, and close its tab
   ocnus task merges [--once | --wake]  ocnus's watch on the merges: record the merge of each card
