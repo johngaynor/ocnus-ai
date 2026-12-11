@@ -3471,11 +3471,12 @@ wide_page_js() {
 # The page's app.js, run in node in a window as wide as view.js's WIDE
 # (wide_page_js), which it asks matchMedia for: with no card open, the
 # questions and the cards show, and beside them the line that says to pick
-# a card. A tap on ABC-5 reads its view and shows it beside them, from its
-# top, at its address, with its row marked; a second tap on it pushes no
-# address and reads nothing. A tap on ABC-2 opens its view there at its own
-# address, marked in its place, the browser's back opens ABC-5 again, and a
-# second back shows no card, marked nowhere, and the line. Opened at ABC-5's
+# a card. A tap on ABC-5 reads its view, its agent's terminal with it, and
+# shows it beside them, from its top, at its address, with its row marked; a
+# second tap on it pushes no address and reads nothing. A tap on ABC-2 opens
+# its view there at its own address, marked in its place, the browser's back
+# opens ABC-5 again, reading its view and its terminal, and a second back
+# shows no card, marked nowhere, and the line. Opened at ABC-5's
 # address, the page shows the list with ABC-5's view beside it.
 case_web_page_shows_a_card_beside_the_list_when_wide() {
   local out
@@ -3505,7 +3506,8 @@ case_web_page_shows_a_card_beside_the_list_when_wide() {
       els["card-list"].innerHTML.includes("aria-current"));') || { fail "app.js did not run: $out"; return; }
   [ "$(sed -n 1p <<< "$out")" = 'true false false false true' ] ||
     fail "a wide window with no card open does not show the list beside the line that says to pick a card: $out"
-  [ "$(sed -n 2p <<< "$out")" = '/api/brief?space=shop&card=ABC-5 /api/card?space=shop&card=ABC-5' ] || fail "a tap on a card does not read its view: $out"
+  [ "$(sed -n 2p <<< "$out")" = '/api/brief?space=shop&card=ABC-5 /api/card?space=shop&card=ABC-5 /api/screen?space=shop&card=ABC-5' ] ||
+    fail "a tap on a card does not read its view and its agent's terminal: $out"
   [ "$(sed -n 3p <<< "$out")" = '#card/shop/ABC-5 false false false 0 true' ] ||
     fail "a tap on a card does not show its view from its top beside the list, at its address: $out"
   [ "$(sed -n 4p <<< "$out")" = '<button type="button" class="card-row under open" aria-current="true" data-space="shop" data-card="ABC-5">' ] ||
@@ -3515,7 +3517,7 @@ case_web_page_shows_a_card_beside_the_list_when_wide() {
   [ "$(sed -n 6p <<< "$out")" = '1 0' ] || fail "a tap on the open card pushes its address again or reads it again: $out"
   [ "$(sed -n 7p <<< "$out")" = '#card/shop/ABC-5 #card/shop/ABC-2 true true false false' ] ||
     fail "a tap on another card does not open it beside the list at its address, marked in the first one's place: $out"
-  [ "$(sed -n 8p <<< "$out")" = '/api/brief?space=shop&card=ABC-5 /api/card?space=shop&card=ABC-5 #card/shop/ABC-5 true true false' ] ||
+  [ "$(sed -n 8p <<< "$out")" = '/api/brief?space=shop&card=ABC-5 /api/card?space=shop&card=ABC-5 /api/screen?space=shop&card=ABC-5 #card/shop/ABC-5 true true false' ] ||
     fail "back does not open the card that was open before: $out"
   [ "$(sed -n 9p <<< "$out")" = ' false false false true false' ] || fail "back to no card does not show the line that says to pick a card: $out"
   out=$(wide_page_js "#card/shop/ABC-5" '
