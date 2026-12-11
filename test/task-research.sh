@@ -138,8 +138,9 @@ case_task_new_starts_a_card_labelled_research_at_research() {
 # still typed research with no label. A research round that has not handed
 # on yet, a second one the breakdown approval sent the card back to among
 # them, is taken again, --research takes the research step whatever its log
-# says, and a start ends the setting aside. None of the cards here has a
-# research task left.
+# says, and a start ends the setting aside: once that run has ended, as task
+# new refuses a card in its build phase, the label takes the card again.
+# None of the cards here has a research task left.
 case_task_new_sets_the_flow_label_aside_once_the_write_up_is_past_it() {
   research_demo api
   local card want next
@@ -149,6 +150,7 @@ case_task_new_sets_the_flow_label_aside_once_the_write_up_is_past_it() {
   records_row ABC-4 demo new done research; records_row ABC-4 demo research needs-human ''
   records_row ABC-5 demo new done research; records_row ABC-5 demo research done define
   records_row ABC-6 demo research done define; records_row ABC-6 demo breakdown done start; records_row ABC-6 demo start done refresh
+  merged_in_store ABC-6
   records_row ABC-7 demo new done research; records_row ABC-7 demo research done define
   records_row ABC-8 demo new done quick; records_row ABC-8 demo quick needs-human ''
   records_row ABC-9 demo new done research; records_row ABC-9 demo research done define; records_row ABC-9 demo define done plan

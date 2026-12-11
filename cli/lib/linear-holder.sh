@@ -672,24 +672,26 @@ holder_unstarted() {
 }
 
 # The card's open sub-issues, neither completed nor canceled, as a JSON list
-# of their IDs in HOLDER_SUBS, from one question (linear_read), or fail,
-# saying why in HOLDER_WHY.
+# of their IDs in HOLDER_SUBS, and all of them, open or not, the same way in
+# HOLDER_ALL_SUBS, from one question (linear_read), or fail, saying why in
+# HOLDER_WHY.
 #   holder_open_subs <card ID, in upper case>
-HOLDER_SUBS='[]'
+HOLDER_SUBS='[]' HOLDER_ALL_SUBS='[]'
 holder_open_subs() {
-  local card=$1 read='' ids=''
-  HOLDER_WHY='' HOLDER_SUBS='[]'
+  local card=$1 read='' ids='' all=''
+  HOLDER_WHY='' HOLDER_SUBS='[]' HOLDER_ALL_SUBS='[]'
   if ! read=$(linear_read "$card" --json 2>&1); then
     HOLDER_WHY="Linear could not be asked for $card's sub-issues: $(first_sentence "$read")"
     return 1
   fi
   ids=$(jq -c '[.subIssues[] | select(.status.type != "completed" and .status.type != "canceled") | .id]' \
     <<< "$read" 2>/dev/null) || ids=''
-  if [ -z "$ids" ]; then
+  all=$(jq -c '[.subIssues[] | .id]' <<< "$read" 2>/dev/null) || all=''
+  if [ -z "$ids" ] || [ -z "$all" ]; then
     HOLDER_WHY="Linear's answer about $card's sub-issues was not one ocnus can read"
     return 1
   fi
-  HOLDER_SUBS=$ids
+  HOLDER_SUBS=$ids HOLDER_ALL_SUBS=$all
 }
 
 # The open sub-issues of the card $1 that the machine $2 holds in Linear as
