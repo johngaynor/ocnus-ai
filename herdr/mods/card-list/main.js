@@ -192,13 +192,15 @@ const colors = (t) => ({ stuck: t.ansi1, "needs-human": t.ansi3, ready: t.ansi2,
 // holds, has a parent's row, with its slice ABC-34, which mac-a holds too,
 // under it at 2/3, and its slice ABC-35, which mac-b holds, under mac-b,
 // with the line naming ABC-33. Under No machine, ABC-30 has its slices
-// under it, in their places, and the slices of ABC-8, which is not listed,
-// each name it. Then Machines again, of only the cards a machine holds,
-// which draws No machine (0) with no card under it. Every view is marked
-// from SAMPLE_FAST, with test runs queued: a running card, ABC-14, one mac-b
-// holds, ABC-27, a running parent, ABC-30, and on the Dashboard SHOP-2. Then
-// Linear once more with test runs shared, under a space of its own, so that
-// the dimmed mark is drawn.
+// under it, in their places, the slices of ABC-8, which is not listed, each
+// name it, and ABC-36, whose sub-issues have all merged, so that it has
+// none open, has a parent's row reading 5/5 merged, from its own counts, as
+// `task ls --json` gives each listed parent's. Then Machines again, of only
+// the cards a machine holds, which draws No machine (0) with no card under
+// it. Every view is marked from SAMPLE_FAST, with test runs queued: a
+// running card, ABC-14, one mac-b holds, ABC-27, a running parent, ABC-30,
+// and on the Dashboard SHOP-2. Then Linear once more with test runs shared,
+// under a space of its own, so that the dimmed mark is drawn.
 const SAMPLE_STEPS = ["research", "define", "plan", "breakdown", "start", "refresh", "build", "review", "pr"];
 const SAMPLE_LOG = {
   steps: SAMPLE_STEPS,
@@ -239,8 +241,11 @@ const SAMPLE_LOG = {
 const SAMPLE_PARENT = { id: "ABC-30", title: "Vibe layout in Herdr", subIssues: 4, done: 0 };
 const SAMPLE_OTHER = { id: "ABC-8", title: "Sidebar polish", subIssues: 3, done: 1 };
 const SAMPLE_NEST = { id: "ABC-33", title: "Machines nests slices", subIssues: 3, done: 1 };
-const sampleCard = (id, title, more = {}) => ({ id, title, url: "", parent: null, place: null, waits: false, held: false, waitsOn: [],
-  holder: null, stack: null, ...more });
+const sampleCard = (id, title, more = {}) => ({ id, title, url: "", parent: null, place: null, children: null, waits: false,
+  held: false, waitsOn: [], holder: null, stack: null, ...more });
+// A parent's own counts, as `task ls --json` gives them in the parent's
+// children, from the parent `p` as its sub-issues give it.
+const sampleChildren = (p) => ({ children: { subIssues: p.subIssues, done: p.done } });
 const sampleHolder = (machine, released, step) => ({ machine, released, at: "2026-12-08T09:30:00.000Z", step });
 const SAMPLE_CARDS = {
   space: "sample",
@@ -259,7 +264,7 @@ const SAMPLE_CARDS = {
       sampleCard("ABC-13", "Idle section remembers fold"),
     ] },
     { name: "In Progress", type: "started", cards: [
-      sampleCard("ABC-30", "Vibe layout in Herdr"),
+      sampleCard("ABC-30", "Vibe layout in Herdr", sampleChildren(SAMPLE_PARENT)),
       sampleCard("ABC-15", "Brainstorm pane per space", { parent: SAMPLE_PARENT, place: 1 }),
       sampleCard("ABC-16", "Agent board mod", { parent: SAMPLE_PARENT, place: 2 }),
       sampleCard("ABC-12", "Steps timeline for each card", { parent: SAMPLE_OTHER, place: 2,
@@ -273,7 +278,8 @@ const SAMPLE_CARDS = {
       sampleCard("ABC-28", "Card list sort order", { holder: sampleHolder("mac-c", false, "review") }),
       sampleCard("ABC-31", "Machine with a long name", { holder: sampleHolder("john-mbp-m1-upstairs-studio", false, "plan") }),
       sampleCard("ABC-29", "Machine names in Linear", { holder: sampleHolder("mac-a", false, "build") }),
-      sampleCard("ABC-33", "Machines nests slices", { holder: sampleHolder("mac-a", false, "build") }),
+      sampleCard("ABC-33", "Machines nests slices", { ...sampleChildren(SAMPLE_NEST), holder: sampleHolder("mac-a", false, "build") }),
+      sampleCard("ABC-36", "Card list sorts by machine", { children: { subIssues: 5, done: 5 } }),
       sampleCard("ABC-34", "Nest a slice under its parent", { parent: SAMPLE_NEST, place: 2,
         holder: sampleHolder("mac-a", false, "review") }),
       sampleCard("ABC-35", "Name a parent held elsewhere", { parent: SAMPLE_NEST, place: 3,
@@ -316,7 +322,7 @@ const SAMPLE_ALL_CARDS = { parts: [
     { name: "In Progress", type: "started", cards: [
       sampleCard("SHOP-2", "Notes the customer sees", { holder: sampleHolder("mac-a", false, "build") }),
       sampleCard("SHOP-6", "Refunds by email", { holder: sampleHolder("mac-b", false, "review") }),
-      sampleCard("SHOP-8", "Gift cards", { holder: sampleHolder("mac-a", false, "build") }),
+      sampleCard("SHOP-8", "Gift cards", { ...sampleChildren(SAMPLE_GIFTS), holder: sampleHolder("mac-a", false, "build") }),
       sampleCard("SHOP-9", "Gift card balance", { parent: SAMPLE_GIFTS, place: 2,
         holder: sampleHolder("mac-a", false, "build") }),
     ] },

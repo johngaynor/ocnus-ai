@@ -123,6 +123,7 @@ It shows the cards of the space that is showing in three views, so that you can 
   A card that an open card names as its parent has the row Linear gives a parent instead, in its place under the machine that holds it or under `No machine`: its ID, its title, its status when it is running or parked, or `no agent`, and how many of its sub-issues have merged, as `1/4 merged`, whichever machines hold them.
   So a parent's row has no steps and no button, and Machines offers no Take, Pick up or Start on a parent card, as Linear does not.
   Directly under it come its open sub-issues held under the same row, in the order of their places, each row starting with its place, as `2/4`, so that it is drawn further right.
+  A card whose sub-issues have all merged, so that no open card names it as its parent, has a parent's row too, from the sub-issues that `task ls --json` counts in its `children`, with its count, as `5/5 merged`, and nothing under it, so that a card that only waits to be closed stands out.
   A sub-issue whose parent another machine holds, no machine holds, or that is not open stays under the row that holds it, in its place by number, and the line under its title names its place and its parent, as `2/4 of LAB-30` and that card's title.
   A card that has sub-issues of its own is never drawn under its parent: it shows only as the head of its own sub-issues, as in Linear.
   A machine's row and `No machine` have no click and no button.
