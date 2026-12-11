@@ -1,5 +1,8 @@
-/* The web page: one column, phone first, which reads at 390 pixels wide
-   without zooming or scrolling sideways. Nothing has a fixed width, and long
+/* The web page: one column below 1024 pixels wide, phone first, which reads
+   at 390 pixels wide without zooming or scrolling sideways, and two sides
+   from 1024 pixels, as on a laptop, which the @media block at the end lays
+   out: the questions and the cards on the left, and the open card's view on
+   the right, each scrolling on its own. Nothing has a fixed width, and long
    words, such as a link in a question, wrap. */
 
 :root {
@@ -623,9 +626,16 @@ main li,
   margin-left: 16px;
 }
 
-/* Start, Resume and Close, under the card's row they act on, in the page's
-   one column and as far in as the row, with what ocnus said above them when
-   one failed, and the one under way pulsing. */
+/* The row of the card whose view is open, beside the list in a wide
+   window. */
+.card-row.open {
+  border-color: var(--working);
+  box-shadow: inset 3px 0 0 var(--working);
+}
+
+/* Start, Resume and Close, under the card's row they act on, in the cards'
+   column and as far in as the row, with what ocnus said above them when one
+   failed, and the one under way pulsing. */
 
 .acts.under {
   margin-left: 16px;
@@ -689,10 +699,11 @@ main li,
   color: var(--working);
 }
 
-/* A card's view, in place of the questions and the cards: Cards, which goes
-   back, the card and where it stands, then a box each for its brief, what
-   its agent did, step by step, and its text from Linear, which keeps its
-   line breaks and wraps long words. */
+/* A card's view, in place of the questions and the cards, or beside them
+   in a wide window: Cards, which goes back, in a narrow window alone, the
+   card and where it stands, then a box each for its brief, what its agent
+   did, step by step, and its text from Linear, which keeps its line breaks
+   and wraps long words. */
 
 .opened {
   display: flex;
@@ -804,4 +815,48 @@ main li,
 .comments .by {
   margin: 0;
   font-size: 13px;
+}
+
+/* From 1024 pixels wide, view.js's WIDE, which app.js reads too, two sides
+   under the top: the questions and the cards on the left, and on the right
+   the open card's view, or the line that says to pick a card, about 2 to 3.
+   The body is the window's height, so that each side scrolls on its own and
+   the top stays. The 640-pixel cap is lifted, and Cards, which goes back,
+   is hidden, since the list is beside the view. Below it, the side and the
+   panes lay nothing out, and the page is one column, as above. */
+@media (min-width: 1024px) {
+  body {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    height: 100dvh;
+  }
+
+  .panes {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    grid-template-rows: minmax(0, 1fr);
+    flex: 1;
+    min-height: 0;
+  }
+
+  .side,
+  #card {
+    overflow-y: auto;
+    min-height: 0;
+  }
+
+  main,
+  .column {
+    max-width: none;
+    margin: 0;
+  }
+
+  #card {
+    border-left: 1px solid var(--border);
+  }
+
+  #card .back {
+    display: none;
+  }
 }

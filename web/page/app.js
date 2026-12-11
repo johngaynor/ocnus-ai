@@ -74,6 +74,18 @@
 // opened agent does: once as it opens, and again on Refresh, which asks for
 // a new brief, a model call. Cards goes back to the list.
 //
+// That is below 1024 pixels wide, as on a phone. In a window from 1024
+// pixels, view.js's WIDE, which style.css's @media block lays out as two
+// sides, the view shows on the right instead, beside the questions and the
+// cards, which stay showing, keep up and take taps as they do with no card
+// open, with the open card's row marked; and while no card is open, the
+// right side says to pick one (view.js's noCard). A tap on another card
+// opens it there at its own address, so that back goes card by card, and
+// one on the card open does nothing. Cards is hidden there, since the list
+// is beside the view. The page is drawn again as the window crosses that
+// width, so that it switches layouts with no reload, and the card open
+// stays open. A window with no matchMedia counts as narrow.
+//
 // Beside a card's row, Start, Resume and Close, where the card list offers
 // them (view.js's actsOf), post the card to /api/start, /api/resume or
 // /api/close, which run `ocnus task new`, `task resume` and `task close` as
@@ -91,6 +103,7 @@ import { pageTitle } from "./view.js";
 import { awayOf, isAway } from "./view.js";
 import { HOST_MS, hostStrip } from "./view.js";
 import { MACHINES_MS, machineLinks } from "./view.js";
+import { WIDE, noCard } from "./view.js";
 
 // Every request to /api/ carries it, or the server refuses it (server.mjs).
 const HEADERS = { "X-Ocnus-Web": "1" };
@@ -183,6 +196,15 @@ let open = null;
 let detail = null;
 let brief = null;
 let viewShown = null;
+
+// Whether the window is wide, from view.js's WIDE, where the card's view
+// shows beside the questions and the cards, or null in a window with no
+// matchMedia, which counts as narrow. The page is drawn again as it changes.
+const wide = window.matchMedia?.(WIDE) ?? null;
+wide?.addEventListener?.("change", () => drawCards());
+const isWide = () => Boolean(wide?.matches);
+// Whether `at` {space, card} is the card whose view is open.
+const isOpen = (at) => Boolean(open && at && open.space === at.space && open.card === at.card);
 
 // What the server answers at path, as JSON, or an Error with what it said.
 async function read(path, init = {}) {
@@ -439,9 +461,11 @@ async function readTitles() {
 
 const byId = (id) => document.getElementById(id);
 
-// The cards, and the card's view while one is open, in place of the
-// questions and the cards. Each is put in the page only when it has changed,
-// so that a tap is not lost to a redraw.
+// The cards, with the open card's row marked, and the card's view while one
+// is open: in place of the questions and the cards in a narrow window, and
+// beside them in a wide one, where the view's place says to pick a card
+// while none is open. Each is put in the page only when it has changed, so
+// that a tap is not lost to a redraw.
 function drawCards() {
   const far = away();
   const spaces = cardsBySpace(log, cards, order, far, asks);
@@ -449,23 +473,27 @@ function drawCards() {
   const status = byId("cards-status");
   status.textContent = logProblem ? `Could not read where the cards stand: ${logProblem}` : log || cards ? "" : "Reading…";
   status.className = logProblem ? "part-status problem" : "part-status";
-  const html = log || cards ? cardList(spaces, acting, far) : "";
+  const html = log || cards ? cardList(spaces, acting, far, open) : "";
   if (html !== cardsShown) {
     byId("card-list").innerHTML = html;
     cardsShown = html;
   }
+  const beside = isWide();
+  let view = null;
   if (open) {
     const id = open.card.toUpperCase();
     const row = spaces.find((p) => p.space === open.space)?.rows.find((r) => r.id.toUpperCase() === id) ?? null;
-    const view = cardView(open, row, detail, brief, Date.now(), far);
-    if (view !== viewShown) {
-      byId("card").innerHTML = view;
-      viewShown = view;
-    }
+    view = cardView(open, row, detail, brief, Date.now(), far);
+  } else if (beside) {
+    view = noCard();
   }
-  byId("list").hidden = Boolean(open);
-  byId("cards").hidden = Boolean(open);
-  byId("card").hidden = !open;
+  if (view !== null && view !== viewShown) {
+    byId("card").innerHTML = view;
+    viewShown = view;
+  }
+  byId("list").hidden = Boolean(open) && !beside;
+  byId("cards").hidden = Boolean(open) && !beside;
+  byId("card").hidden = !open && !beside;
 }
 
 // Where the cards stand, every LOG_MS, from when the last read started, or
@@ -565,9 +593,10 @@ async function readBrief(refresh) {
 }
 
 // Show the card's view, `at` {space, card}, or the questions and the cards
-// for null. A card opened anew starts at the top, and its view is read.
+// for null. A card opened anew starts at the top, in the window and, where
+// it scrolls on its own beside the list, in its side, and its view is read.
 function show(at) {
-  const same = Boolean(open && at && open.space === at.space && open.card === at.card);
+  const same = isOpen(at);
   if (!same) {
     open = at;
     detail = null;
@@ -577,6 +606,7 @@ function show(at) {
   drawCards();
   if (at && !same) {
     window.scrollTo(0, 0);
+    byId("card").scrollTop = 0;
     readCard();
     readBrief(false);
   }
@@ -651,9 +681,11 @@ listEl.addEventListener("input", (e) => {
 });
 
 // A tap on a card opens its view, at its address, and one on Start, Resume
-// or Close beside its row does that to the card. In the view, Cards goes
-// back, and Refresh reads the card again and asks for a new brief, while no
-// brief is being read or made.
+// or Close beside its row does that to the card. A tap on the card whose
+// view is open beside the list does nothing, so that back is not asked to
+// go back to it again. In the view, Cards goes back, and Refresh reads the
+// card again and asks for a new brief, while no brief is being read or
+// made.
 byId("card-list").addEventListener("click", (e) => {
   const button = e.target.closest("button[data-act], button[data-card]");
   if (!button) return;
@@ -662,6 +694,7 @@ byId("card-list").addEventListener("click", (e) => {
     return;
   }
   const at = { space: button.dataset.space, card: button.dataset.card };
+  if (isOpen(at)) return;
   history.pushState({ card: true }, "", hashOf(at));
   show(at);
 });

@@ -162,6 +162,15 @@ It reads the open cards, with their titles and each parent's count, every minute
 A tap on a card opens its view in place of the questions and the cards, at an address of its own, so the phone's back goes back to the list, and the address opens the card again.
 Cards, at its top, goes back too.
 
+That is the page below 1024 pixels wide, as on a phone, where it is one column.
+In a window 1024 pixels wide or wider, as on a laptop, the page has two sides instead: the questions and the cards on the left, and the view of the card you tap on the right, with that card's row marked in the list.
+With no card open, the right side says to pick a card to see its view there.
+Each side scrolls on its own, so scrolling a long list of cards leaves the view where it is, and scrolling the view leaves the list where it is.
+The questions and the cards keep up beside the view as they do without it, and you answer a question, or start, resume or close a card, from there as you do with no card open.
+Each card you tap has an address of its own, so the browser's back goes to the card that was open before, then to no card open, and Cards is hidden, since the list is beside the view.
+A card's address opened in such a window shows the list with that card's view beside it.
+Resizing the window across 1024 pixels switches between the two layouts with no reload, and the card that was open stays open.
+
 - **Where it stands:** its space, ID and title, with its step, its status and how long it has been so, which keep up with the list.
   Where its agent is, for a card that waits on you, and how many of its slices are done, for a parent, show as on its row.
 - **Its brief:** the task, what has happened so far and what its agent is doing now, as [`task brief`](task-brief.md) gives it, with how long ago it was made.
@@ -353,8 +362,9 @@ The tailnet is the only gate: the page has no login of its own, so any device yo
     When the command refuses or fails, the answer is 502, with what it said.
     It waits for the command as the card list does, up to 1 minute for `task new` and `task resume`, which open a tab, and up to 2 minutes for `task close`, then answers 504, saying that it may still be going.
     The command runs on for up to 10 minutes, and the card stays taken until it has ended.
-- **The page, in `web/page/`, is one column, for a phone first.**
+- **The page, in `web/page/`, is one column below 1024 pixels wide, for a phone first, and two sides from 1024 pixels.**
   It reads at 390 pixels wide without zooming or scrolling sideways, and follows the device's light or dark mode.
+  `view.js`'s `WIDE` is the media query for the two sides, which `style.css`'s `@media` block lays out and `app.js` reads with `matchMedia`, to leave the questions and the cards showing beside a card's view, and a window with no `matchMedia` counts as narrow.
   It needs nothing built and no framework: `view.js` makes the page's title and the HTML of the strip under the machine's name, the questions, the cards and a card's view from what ocnus prints, with what answers each question and each confirm, and what starts, resumes or closes each card, and `app.js` reads it, and the machine's name, from the server, draws it, opens and closes the confirms and a card's view and sends the answers, the starts, the resumes and the closes.
   `view.js`'s `machineLinks` makes the buttons to the other machines' pages, and makes a link only of an address of the form `https://<name on the tailnet>/`.
   `view.js`'s `awayOf` takes the cards another machine holds from `/api/cards`, each card whose `holder` names a machine other than the page's, as `/api/machine` gives it, and the questions, rows and view it makes leave them out.
