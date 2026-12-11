@@ -173,11 +173,20 @@
 // it, as on a machine that has gone out of reach since, the row shows what
 // was said, with its button back. Every machine's log and cards are read
 // again as soon as one has ended.
+//
+// With more than one machine read, the Start of a card no machine holds
+// (view.js's pickable) posts nothing: a tap on it opens its pick in place of
+// its row's buttons (view.js's pickOf), which asks which of the machines
+// that list it to start it on, the page's own first, and a tap on a
+// machine's button posts the start with that machine and the space it lists
+// the card under, kept by the row's key, so that it is held as any other
+// start is; Cancel closes the pick, and so does the start's end. With the
+// page's own machine alone, Start starts the card at once, as above.
 import * as order from "./order.js";
 import { ASKS_MS, CARDS_MS, SHARES, gone, heading, list, merged, readable } from "./view.js";
 import { LOG_MS, cardList, cardParts, cardsBySpace, hashOf, partsView, targetOf } from "./view.js";
 import { SCREEN_MS, screenOf, tellOf } from "./view.js";
-import { ACTS, actKey, goneActs } from "./view.js";
+import { ACTS, actKey, goneActs, pickable } from "./view.js";
 import { pageTitle } from "./view.js";
 import { awayOf, heldAway, holdersOf, holdsHere } from "./view.js";
 import { HOST_MS, hostStrip } from "./view.js";
@@ -254,6 +263,10 @@ let logsEnded = 0;
 // that what was said of it stays beside its row when that machine holds the
 // card (view.js's heldAway).
 const acting = new Map();
+// The row whose pick of the machine to start its card on is open, by
+// view.js's actKey, or null: one at a time, from a tap on its Start until
+// Cancel, until its start has ended, or until its row no longer offers it.
+let picking = null;
 // The machine's strip: what /api/host gave last, or null until it is read,
 // what the last read of it met when it failed, whether its test runs are
 // opened, and the strip's HTML as it was last put in the page.
@@ -823,10 +836,11 @@ function drawCards() {
   const spaces = cardsBySpace(all.log, all.cards, order, all.away, all.asks);
   const held = holdersOf(far, all);
   for (const key of goneActs(spaces, acting, held)) if (cardsRead > (acting.get(key).cardsAfter ?? -1)) acting.delete(key);
+  if (picking !== null && !spaces.some((s) => s.rows.some((r) => actKey(r.space, r.id) === picking && pickable(r)))) picking = null;
   const status = byId("cards-status");
   status.textContent = logProblem ? `Could not read where the cards stand: ${logProblem}` : log || cards ? "" : "Reading…";
   status.className = logProblem ? "part-status problem" : "part-status";
-  const html = log || cards ? cardList(spaces, acting, held, open, [...reading.off, ...all.off]) : "";
+  const html = log || cards ? cardList(spaces, acting, held, open, [...reading.off, ...all.off], picking) : "";
   if (html !== cardsShown) {
     byId("card-list").innerHTML = html;
     cardsShown = html;
@@ -1027,10 +1041,12 @@ async function readLog() {
 // that machine's log that begins now has ended; when ocnus refused it or
 // could not do it, as when that machine has gone out of reach since, the row
 // shows what was said, with its button back. Either way every machine's log
-// and cards are read again at once.
-async function act(kind, space, card, on = null) {
+// and cards are read again at once. It is kept by `key`, the card's row's
+// (view.js's actKey), which a pick's button carries, since the space it
+// posts is the one the machine picked lists the card under; and once it has
+// ended, its row's pick, when open, closes.
+async function act(kind, space, card, on = null, key = actKey(space, card)) {
   if (!ACTS.has(kind) || [...acting.values()].some((a) => a.state === "running")) return;
-  const key = actKey(space, card);
   acting.set(key, { act: kind, state: "running", machine: on });
   drawCards();
   try {
@@ -1044,6 +1060,7 @@ async function act(kind, space, card, on = null) {
   } catch (e) {
     acting.set(key, { act: kind, state: "failed", machine: on, said: e?.message ?? String(e), cardsAfter: cardsBegun, elsewhere: elsewhereOf(on) });
   }
+  if (picking === key) picking = null;
   drawCards();
   readLog();
   readTitles();
@@ -1264,16 +1281,30 @@ listEl.addEventListener("input", (e) => {
 
 // A tap on a card opens its view, at its address, with the machine its row
 // names when that is another machine, and one on Start, Resume or Close
-// beside its row does that to the card. A tap on the card whose
+// beside its row does that to the card, but for a Start that asks which
+// machine to start the card on (data-pick), which opens that pick, while
+// nothing is under way, and its Cancel (data-unpick), which closes it, each
+// posting nothing. A tap on the card whose
 // view is open beside the list does nothing, so that back is not asked to
 // go back to it again. In the view, Cards goes back, and Refresh reads the
 // card again and asks for a new brief, while no brief is being read or
 // made.
 byId("card-list").addEventListener("click", (e) => {
-  const button = e.target.closest("button[data-act], button[data-card]");
+  const button = e.target.closest("button[data-act], button[data-card], button[data-unpick]");
   if (!button) return;
+  if (button.dataset.unpick !== undefined) {
+    picking = null;
+    drawCards();
+    return;
+  }
+  if (button.dataset.pick !== undefined) {
+    if ([...acting.values()].some((a) => a.state === "running")) return;
+    picking = actKey(button.dataset.space, button.dataset.card);
+    drawCards();
+    return;
+  }
   if (button.dataset.act !== undefined) {
-    act(button.dataset.act, button.dataset.space, button.dataset.card, button.dataset.machine ?? null);
+    act(button.dataset.act, button.dataset.space, button.dataset.card, button.dataset.machine ?? null, button.dataset.key || undefined);
     return;
   }
   const on = button.dataset.machine;
