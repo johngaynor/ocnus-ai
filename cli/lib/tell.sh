@@ -1,0 +1,71 @@
+# `task tell`: type the human's message into a card's agent's tab, as if
+# typed there, and press Enter, which the web page's card view sends
+# (web/server.mjs, POST /api/tell). Sourced by cli/ocnus.
+#
+# The card's agent is the one `task screen` finds (screen.sh): the one
+# card_seen finds in the tab of the phase the card is in (agents.sh). The
+# message goes as `task answer` sends the human's own words (answer_send, in
+# asks.sh): with hc_send_command (common.sh), which drops HC_TERMINAL_ID, so
+# that it arrives as typed in the tab, line breaks and all, and not as a
+# message from the terminal this runs in, and never with --force. It goes to
+# an agent that is idle, done with its turn or working, which Claude Code
+# queues, as it does what is typed in its tab while it works. Nothing is
+# typed while the agent waits on a prompt or a dialog in its tab, has hit an
+# error, or is not running, while a `task close` waits to put its session
+# away (session_closing), for a card another machine holds (holder_check),
+# nor from inside an agent's session (answer_from_agent), since a message is
+# the human's own: it exits non-zero and says why. It exits zero once hc
+# says the agent's terminal took the message. It records nothing.
+
+TELL_USAGE='usage: ocnus task tell <space> <card> <text>'
+
+task_tell() {
+  local name=${1:-} card=${2:-} text='' dir='' low='' kind='' step=new plain='' t='' why=''
+  [ "$#" -ge 3 ] && [ -n "$name" ] || die "$TELL_USAGE"
+  shift 2
+  text=$*
+  ! answer_from_agent ||
+    die "this runs inside the session of an agent ocnus started, and only the human sends a card's agent a message. Nothing was typed."
+  dir=$(space_dir "$name")
+  [[ $card =~ $CARD_RE ]] || die "'$card' is not a card ID like ABC-122. $TELL_USAGE"
+  card=$(printf '%s' "$card" | tr '[:lower:]' '[:upper:]')
+  low=$(printf '%s' "$card" | tr '[:upper:]' '[:lower:]')
+  text=${text#"${text%%[![:space:]]*}"}
+  text=${text%"${text##*[![:space:]]}"}
+  [ -n "$text" ] || die "the message is empty. Nothing was typed. $TELL_USAGE"
+  # A line break or a tab is the human's own, in their own words. Any other
+  # control character, such as an escape, would be typed into the agent's
+  # terminal as a key.
+  plain=${text//$'\n'/}
+  plain=${plain//$'\t'/}
+  case $plain in
+    *[[:cntrl:]]*) die "the message has a control character in it. Give plain text. Nothing was typed." ;;
+  esac
+  command -v jq >/dev/null 2>&1 || die "jq is not installed, so $card's agent could not be found. Nothing was typed."
+  have_hc || die "Herdr's hc is not installed, so $card's agent could not be found. Nothing was typed."
+  holder_check "$name" "$card" || die "$card is not this machine's to tell: $HOLDER_WHY Nothing was typed."
+
+  # The tab of the phase the card is in, as `task screen` picks it.
+  kind=$(close_kind "$name" "$card")
+  [ "$kind" != build ] || step=build
+  agents_read "$name" "$dir"
+  [ "$AGENTS_ON" = 1 ] ||
+    die "neither herdr-core nor the Herdr app could list the tabs of the space for '$name', so $card's agent could not be found. Nothing was typed."
+  ! session_closing "$name" "$card" "$low" || die "$(resume_closing_why "$card" "$kind") Nothing was typed."
+  card_seen "$card" "$low" "$step"
+  t=$AGENT_TERMINAL
+  case $AGENT_SEEN in
+    idle | done | working) [ -n "$t" ] || die "which terminal $card's agent runs in is not known. Nothing was typed." ;;
+    blocked) die "$card's agent waits on a prompt or a dialog in its tab: answer that first. Nothing was typed." ;;
+    error) die "$card's agent hit an error in its tab, so nothing was typed. Look in its tab." ;;
+    closed) die "$card's agent is not running: no tab of $card's is open in the space for '$name'. Nothing was typed." ;;
+    none) die "$card's agent is not running: its tab $AGENT_TAB holds its own shell alone. Nothing was typed." ;;
+    *) die "what $card's agent is doing is not known: its tab $AGENT_TAB runs a program that reports no status, or hc cannot answer for it. Nothing was typed." ;;
+  esac
+
+  if ! why=$(hc_send_command "$t" "$text" 2>&1 >/dev/null); then
+    why=$(hc_reason "$why")
+    die "hc did not type the message into $t, the terminal of $card's agent in the tab $AGENT_TAB: ${why:-it gave no reason}. Nothing was typed."
+  fi
+  say "$card's agent's terminal, $t in the tab $AGENT_TAB, took the message."
+}

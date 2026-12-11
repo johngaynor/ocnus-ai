@@ -181,6 +181,13 @@ Cards, once the window is narrower, goes back to the list, past each card you op
   So a tap or a selection in a part that did not change is not lost to a read either.
   A card with no agent running in its tab, such as a parked card, shows no terminal, and says its agent is not running.
   Only the Mac's own Tailscale login, or the Mac itself, sees it: on any other device the view shows no terminal, and says why (see [Who can open it](#who-can-open-it)).
+- **A box to send its agent a message:** under the terminal, while the view shows one, a box with Send, like a question's box for your own words.
+  Send types what is in it into the agent's tab, as if you typed it there, line breaks and all, and presses Enter, as [`task tell`](task-tell.md) does, and the terminal is read again once it has ended.
+  The agent takes it as it takes what you type in its tab: as a message from you, queued until its turn ends when it is working.
+  The box says it is sending it, then that it was sent, with its text, and empties.
+  When it cannot be typed, as while the agent waits on a prompt or a dialog in its tab, has hit an error, or is not running, nothing is typed, the box says why, and the message stays in it to send again.
+  What you type in it is kept for its card until it is sent, and a read of the terminal leaves the box as it is.
+  It shows only where the terminal does: not for a card with no agent running in its tab, nor on a device signed in with another login, or a tagged device, which the server refuses a message too.
 - **Its brief:** the task, what has happened so far and what its agent is doing now, as [`task brief`](task-brief.md) gives it, with how long ago it was made.
   The page asks for it as the card opens, which gives the brief ocnus kept, when there is one.
   Refresh makes a new one, a model call that can take a minute, and reads the rest of the view again.
@@ -242,7 +249,7 @@ No other command needs Tailscale.
 ## Who can open it
 
 The tailnet is the gate: the page has no login of its own, so any device your tailnet lets reach the Mac can open it.
-Only an agent's terminal has a gate of its own: the Mac's own login.
+Only an agent's terminal, and a message to its agent, have a gate of their own: the Mac's own login.
 
 - **The Mac's local network cannot.**
   The page's server listens on 127.0.0.1 alone, so another machine on the Mac's network cannot open the page at the Mac's own address.
@@ -251,12 +258,16 @@ Only an agent's terminal has a gate of its own: the Mac's own login.
 - **Another site cannot have the server run anything.**
   A site open in a browser on a device of the tailnet can send it requests, but each request the page makes carries a header of its own, which another site's page cannot send, and the server answers no request without it and runs nothing for one.
   A request has to name the server, by the Mac's name on the tailnet or as 127.0.0.1 or localhost at its port, so a site whose own name is made to lead to 127.0.0.1 is refused too.
-  An answer, a start, a resume or a close has to come as JSON, which no form of another site can send, and from the page's own address, as the `Origin` a browser sends with it says, so no other site can answer a question, or start, resume or close a card, through the address.
+  An answer, a message, a start, a resume or a close has to come as JSON, which no form of another site can send, and from the page's own address, as the `Origin` a browser sends with it says, so no other site can answer a question, send an agent a message, or start, resume or close a card, through the address.
 - **Only the Mac's own login, or the Mac itself, sees an agent's terminal.**
   A terminal can show what the rest of the page does not, such as a file's contents or a command's output.
   So the server gives `/api/screen` only to a request that `tailscale serve` passed on from a device signed in to the tailnet with the login the Mac is signed in to Tailscale with, which serve names in the `Tailscale-User-Login` header, or to one made on the Mac itself, to 127.0.0.1 or localhost at its port.
   Serve drops any copy of that header a device sends, sends none for a tagged device, and sets `X-Forwarded-For` on every request it passes on, so a request that came through it is never taken for one made on the Mac, whatever `Host` it names.
   A device signed in with another login, or a tagged device, sees the card's view with no terminal, and the view says why, and so does every device but the Mac when Tailscale gave `ocnus web` no login for the Mac.
+- **Only the Mac's own login, or the Mac itself, sends an agent a message.**
+  A message can make an agent do anything it is allowed to.
+  So the server takes `/api/tell` only from the requests it gives `/api/screen` to, and refuses any other with 403 and why, having typed nothing.
+  A device signed in with another login, or a tagged device, sees no box to send one.
   Answers, starts, resumes and closes keep the tailnet's gate alone.
 
 ## In detail
@@ -351,6 +362,7 @@ Only an agent's terminal has a gate of its own: the Mac's own login.
   | `/api/brief?space=<space>&card=<card>` | What `ocnus task brief <space> <card> --json` prints, with `--refresh` only for `refresh=1` |
   | `/api/screen?space=<space>&card=<card>` | What `ocnus task screen <space> <card> --json` prints, what the card's agent's terminal shows, for the Mac's own login or the Mac itself alone |
   | `/api/answer` | A `POST` of `{"space", "card", "question", "answer"}`, with `"confirmed": true` for `merge` and `allow from now on`, which runs `ocnus task answer <space> <card> <question> <answer>` and answers `{"said": "<what ocnus said>"}` |
+  | `/api/tell` | A `POST` of `{"space", "card", "text"}`, which runs `ocnus task tell <space> <card> <text>` and answers `{"said": "<what ocnus said>"}`, for the Mac's own login or the Mac itself alone |
   | `/api/start` | A `POST` of `{"space", "card"}`, which runs `ocnus task new <space> <card> --no-focus` and answers `{"said": "<what ocnus said>"}` |
   | `/api/resume` | A `POST` of `{"space", "card"}`, which runs `ocnus task resume <space> <card> --no-focus` and answers `{"said": "<what ocnus said>"}` |
   | `/api/close` | A `POST` of `{"space", "card"}`, which runs `ocnus task close <space> <card> --detach` and answers `{"said": "<what ocnus said>"}` |
@@ -375,6 +387,12 @@ Only an agent's terminal has a gate of its own: the Mac's own login.
     It sends `merge` and `allow from now on` to `task answer` in those words, however they were spaced or capitalized.
     When `task answer` refuses the answer or cannot deliver it, the answer is 502, with what it said.
     It runs one at a time for a card with a start, a resume and a close, since an answer to a parked card resumes its session: while one of them or another answer runs for the card, from any page, it gets 409, and runs no `task answer`.
+  - `/api/tell`: It answers only the requests `/api/screen` answers, and any other gets 403 and why, before it reads the message, and runs nothing.
+    The text goes to `task tell` as one argument, without the spaces and line breaks around it, with no shell, and the server waits for it up to 2 minutes, as for an answer, since hc holds a message back for up to a minute while someone has a draft in the agent's tab.
+    It takes a space only when `ocnus space ls --json` lists it, and a card only when it is a card's ID.
+    It refuses, with 4xx and why, and runs no `task tell` for: a text that is empty or has a control character in it, a body that is not JSON, not `{"space", "card", "text"}` as text or over 64 KB, and an `Origin` that is not the page's own.
+    When `task tell` types nothing, as while the agent waits on a prompt in its tab, the answer is 502, with what it said.
+    It takes its card as an answer does: while a start, a resume, a close, an answer or another message runs for the card, from any page, it gets 409, and while it runs, they do.
   - `/api/start`, `/api/resume` and `/api/close`: Each runs its command with no shell.
     It takes a space only when `ocnus space ls --json` lists it, and a card only when it is a card's ID.
     It refuses, with 4xx and why, and runs none of them for: a body that is not JSON, not `{"space", "card"}` as text or over 64 KB, and an `Origin` that is not the page's own.
