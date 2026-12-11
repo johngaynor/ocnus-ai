@@ -141,22 +141,26 @@
 //   - GET /api/asks?machine=<name>, /api/cards?machine=<name> and
 //     /api/log?machine=<name>: another machine's questions, cards or log, for
 //     the page's one list of every machine's questions and its one list of
-//     every machine's cards (the relay). A machine that is missing, or names
+//     every machine's cards; and GET /api/card and /api/brief with
+//     machine=<name>, the view of a card that machine has, for the page's
+//     view of it (the relay). A machine that is missing, or names
 //     this one, is read here, as above. Another is looked up in what `ocnus
 //     web machines --json` gave last, or, when that names no such machine,
 //     in what a run of it gives now, and its address is only ever taken from
 //     there, never from the request: https://<its name on the tailnet>/, as
 //     web machines writes it, or http://127.0.0.1:<port>/, a server on this
-//     Mac, as the tests give one. The same route, with no query, is asked of
-//     that address with the page's header, so that a relay is never relayed
-//     again, and what that machine answered is answered as it is, its status
-//     and its body. A machine web machines does not list gets 400 and why,
+//     Mac, as the tests give one. The same route is asked of that address
+//     with the page's header, with no query, or for /api/card and
+//     /api/brief, only their space and card, and refresh=1 for a new brief,
+//     so that a relay is never relayed again, and what that machine answered
+//     is answered as it is, its status and its body. A machine web machines does not list gets 400 and why,
 //     with nothing asked of anyone. One that cannot be connected to within
 //     3s, as web machines gives a peer, gets 504 and {"error": "<machine> is
 //     out of reach: <why>.", "reach": false}, and one connected to that has
-//     not answered within RUN_TIMEOUT_MS and 10s more gets 504 and that it
-//     did not answer in time. One relay of a route to a machine answers
-//     every request for it that comes while it runs. Each of these answers
+//     not answered within RUN_TIMEOUT_MS and 10s more, or for /api/brief,
+//     BRIEF_TIMEOUT_MS and 10s more, gets 504 and that it did not answer in
+//     time. One relay of a route, with its query, to a machine answers every
+//     request for it that comes while it runs. Each of these answers
 //     carries the header X-Ocnus-Relay: <machine>, so that the page can tell
 //     it from what a server from before the relay gives, which reads the
 //     route here, as though there were no query, and X-Ocnus-Shares: <the
@@ -183,10 +187,11 @@
 //     to another as reads are.
 //     No other route takes another machine: /api/screen and /api/tell answer
 //     the Mac's own login alone (macOwn), and a relay would carry this Mac's
-//     login in place of the device's, so a message is typed only from the
-//     card's own machine's page. So a request whose query names another
-//     machine on any other route, a POST whose query does, and a message
-//     whose body does, gets 400 and why, with nothing run or asked of anyone.
+//     login in place of the device's, so a card's terminal, and the box that
+//     messages its agent, show on its machine's own page alone. So a request
+//     whose query names another machine on any other route, a POST whose
+//     query does, and a message whose body does, gets 400 and why, with
+//     nothing run or asked of anyone.
 //   - GET /, and /<name>.html, .js or .css: that file of web/page/, and no
 //     file anywhere else, but for /order.js: the card list's order.js, in
 //     herdr/mods/card-list/, so that the page orders the running and parked
@@ -268,8 +273,10 @@ const MACHINES_ROUTE = "/api/machines";
 // has it too, and reads only a machine that gives the same.
 const SHARES = 2;
 // The routes the relay reads for another machine, which the request names in
-// its query's machine.
-const RELAYED = new Set(["/api/asks", "/api/cards", "/api/log"]);
+// its query's machine: its questions, its cards and its log, and the view of
+// one of its cards, its text, log and events and its brief, which take the
+// query relayQuery passes on.
+const RELAYED = new Set(["/api/asks", "/api/cards", "/api/log", "/api/card", "/api/brief"]);
 // The headers each answer of the relay carries: the machine it was for,
 // which a server from before the relay never sends, and SHARES.
 const RELAY_HEADER = "X-Ocnus-Relay";
@@ -308,11 +315,13 @@ const HEADER = "x-ocnus-web";
 const LOGIN_HEADER = "tailscale-user-login";
 const FORWARDED = "x-forwarded-for";
 const RUN_TIMEOUT_MS = 30000; // task ls waits up to 20s on Linear
-// How long the relay waits, once it has connected, for another machine to
-// answer: as long as that machine's server waits for its ocnus, and 10s more.
-const RELAY_MS = RUN_TIMEOUT_MS + 10000;
 const ANSWER_TIMEOUT_MS = 120000; // as the Needs you mod gives task answer
 const BRIEF_TIMEOUT_MS = 180000; // as the Needs you mod gives task brief, a model call
+// How long the relay waits, once it has connected, for another machine to
+// answer: as long as that machine's server waits for its ocnus, and 10s more,
+// for a brief as long as it waits for task brief.
+const RELAY_MS = RUN_TIMEOUT_MS + 10000;
+const BRIEF_RELAY_MS = BRIEF_TIMEOUT_MS + 10000;
 const START_TIMEOUT_MS = 60000; // as the card list gives task new and task resume, which open a tab
 const CLOSE_TIMEOUT_MS = 120000; // as the card list gives task close --detach, which gives an agent 30s to exit
 // How long a start, a resume or a close may run, after its answer, before it
@@ -477,9 +486,9 @@ async function handle(req, res, port, running) {
     if (other !== null) {
       if (typeof other !== "string") return json(res, 400, other);
       if (req.method !== "GET" || !RELAYED.has(path)) {
-        return json(res, 400, { error: `only GET /api/asks, /api/cards and /api/log are read for another machine, so ${req.method} ${path} for ${other} is refused. Nothing was run.` });
+        return json(res, 400, { error: `only GET /api/asks, /api/cards, /api/log, /api/card and /api/brief are read for another machine, so ${req.method} ${path} for ${other} is refused. Nothing was run.` });
       }
-      return relayRoute(res, path, other, running);
+      return relayRoute(req, res, path, other, running);
     }
     if (path === ANSWER) return answerRoute(req, res, host, running);
     if (path === TELL) return tellRoute(req, res, host, port);
@@ -675,14 +684,32 @@ async function machinesKnown(name, running) {
   return { status: 400, error: `no machine called ${name} has been found on the tailnet, so nothing was asked of it.` };
 }
 
-// GET /api/asks, /api/cards or /api/log for another machine, `name`: what
-// that machine answered at the address web machines gives it, as it is, its
-// status and its body, through once, keyed by the route and the machine.
-async function relayRoute(res, path, name, running) {
+// What a relayed read of `path` asks the other machine with after the path:
+// for /api/card and /api/brief, the request's space and card, and for
+// /api/brief refresh=1 when it asked for a new brief, as "?<query>", which
+// that machine's server checks as it checks its own page's; for any other
+// route, nothing. Its machine is never passed on, so that a relay is never
+// relayed again.
+function relayQuery(req, path) {
+  if (path !== CARD_ROUTE && path !== BRIEF) return "";
+  const asked = new URLSearchParams(String(req.url ?? "").split("?").slice(1).join("?"));
+  const query = new URLSearchParams({ space: asked.get("space") ?? "", card: asked.get("card") ?? "" });
+  if (path === BRIEF && asked.get("refresh") === "1") query.set("refresh", "1");
+  return `?${query}`;
+}
+
+// GET /api/asks, /api/cards, /api/log, /api/card or /api/brief for another
+// machine, `name`: what that machine answered at the address web machines
+// gives it, as it is, its status and its body, through once, keyed by the
+// route, the query passed on (relayQuery) and the machine, so that two
+// cards' views read of one machine are never taken for each other.
+async function relayRoute(req, res, path, name, running) {
   const mark = { [RELAY_HEADER]: name, [SHARES_HEADER]: String(SHARES) };
   const found = await addressOf(name, running);
   if (found.error !== undefined) return json(res, found.status, { error: found.error }, mark);
-  const { status, body } = await once(`${path} ${name}`, running, () => relay(found.url, path, name));
+  const asked = `${path}${relayQuery(req, path)}`;
+  const wait = path === BRIEF ? BRIEF_RELAY_MS : RELAY_MS;
+  const { status, body } = await once(`${asked} ${name}`, running, () => relay(found.url, asked, name, wait));
   res.writeHead(status, { ...SAFE, ...mark, "Content-Type": "application/json; charset=utf-8" });
   return res.end(body);
 }
@@ -720,7 +747,7 @@ async function relayPost(req, res, path, other, text, wait, running) {
   }
   const found = await addressOf(other, running);
   if (found.error !== undefined) return json(res, found.status, { error: found.error }, mark);
-  const { status, body } = await relay(found.url, path, other, { body: text, wait: wait + 10000 });
+  const { status, body } = await relay(found.url, path, other, wait + 10000, text);
   res.writeHead(status, { ...SAFE, ...mark, "Content-Type": "application/json; charset=utf-8" });
   return res.end(body);
 }
@@ -736,18 +763,18 @@ function unreached(e) {
 }
 
 // Ask another machine, `name`, at its address, `base`, for `path`, with the
-// page's header and no query, so that what it answers is its own: {status,
-// body}, what it answered, as it is. A fresh connection each time, so that
-// one left open from before is never taken for one made now. 504 and
-// "reach": false when it does not connect within CONNECT_MS, or cannot; 504
-// when it has connected but not answered within RELAY_MS, or the connection
-// ends before its answer has; 502 for an answer over MAX_BYTES. With `post`,
-// {body, wait}, it is a POST of that body, as JSON, with RELAYED_BY naming
-// this machine, which waits `wait` in place of RELAY_MS; "reach": false then
-// says that nothing was sent, and an answer that does not come, that what
-// was sent may have been done all the same.
-function relay(base, path, name, post = null) {
-  const wait = post ? post.wait : RELAY_MS;
+// page's header and the query relayQuery gave, naming no machine, so that
+// what it answers is its own: {status, body}, what it answered, as it is. A
+// fresh connection each time, so that one left open from before is never
+// taken for one made now. 504 and "reach": false when it does not connect
+// within CONNECT_MS, or cannot; 504 when it has connected but not answered
+// within `wait` ms, or the connection ends before its answer has; 502 for an
+// answer over MAX_BYTES. With `sent`, a body, it is a POST of that body, as
+// JSON, with RELAYED_BY naming this machine; "reach": false then says that
+// nothing was sent, and an answer that does not come, that what was sent
+// may have been done all the same.
+function relay(base, path, name, wait, sent = null) {
+  const post = sent !== null;
   return new Promise((resolve) => {
     let ended = false;
     let connected = false;
@@ -768,7 +795,7 @@ function relay(base, path, name, post = null) {
       const target = new URL(path, base);
       const client = target.protocol === "https:" ? https : http;
       const headers = post
-        ? { "X-Ocnus-Web": "1", "Content-Type": "application/json", "Content-Length": Buffer.byteLength(post.body), [RELAYED_BY]: MACHINE }
+        ? { "X-Ocnus-Web": "1", "Content-Type": "application/json", "Content-Length": Buffer.byteLength(sent), [RELAYED_BY]: MACHINE }
         : { "X-Ocnus-Web": "1" };
       req = client.request(target, { method: post ? "POST" : "GET", headers, agent: false }, (r) => {
         const chunks = [];
@@ -794,7 +821,7 @@ function relay(base, path, name, post = null) {
         if (!connected) out(`it did not connect within ${CONNECT_MS / 1000}s`);
       }, CONNECT_MS));
       timers.push(setTimeout(() => late(""), wait));
-      req.end(post ? post.body : undefined);
+      req.end(post ? sent : undefined);
     } catch (e) {
       out(String(e?.message ?? e));
     }

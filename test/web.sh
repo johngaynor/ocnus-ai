@@ -2810,10 +2810,14 @@ case_web_server_runs_an_answer_and_a_resume_of_a_card_one_at_a_time() {
 # machines --json` gives it, and answer what mac-b answered, as it is: mac-b's
 # stand-in ocnus runs the route's command, and mac-a's runs none of it, only
 # the one web machines that finds mac-b, for every route. machine=mac-a runs
-# mac-a's own, as with no machine. A row each. A command that fails on mac-b gives its
-# 502 and what mac-b's ocnus said, as mac-b answered them.
+# mac-a's own, as with no machine. A row each. GET /api/card and /api/brief,
+# with and without refresh=1, pass their space, card and refresh on to
+# mac-b's server, whose ocnus runs what its own page's would, a row each, and
+# two briefs of two cards asked at once are each asked of mac-b. A command
+# that fails on mac-b gives its 502 and what mac-b's ocnus said, as mac-b
+# answered them.
 case_web_server_relays_a_read_to_another_machine() {
-  local row path cmd out
+  local row path cmd out body first
   web_repo || return
   two_servers || { web_cleanup; return; }
   for row in '/api/asks|task asks --all --json' '/api/cards|task ls --all --json' '/api/log|task log --all --json'; do
@@ -2837,6 +2841,35 @@ case_web_server_relays_a_read_to_another_machine() {
   done
   [ "$(grep -c '^web machines --json$' "$TMP/ocnus-calls.log")" = 1 ] ||
     fail "mac-a's ocnus did not run web machines once, for every route: $(ocnus_calls)"
+  printf '%s\n' '{"spaces":[{"name":"shop","folder":"/s/shop","repos":["api"]}],"dashboard":{"folder":"/s/dashboard"}}' \
+    > "$TMP/mac-b/ocnus-says.space-ls"
+  printf '{"from":"mac-b"}\n' > "$TMP/mac-b/ocnus-says"
+  : > "$TMP/ocnus-calls.log"
+  while IFS='|' read -r path cmd body; do
+    : > "$TMP/mac-b/ocnus-calls.log"
+    out=$(web_ask GET "$SERVER_PORT" "$path&machine=mac-b" 'X-Ocnus-Web: 1')
+    [ "$(answer_status "$out")" = 200 ] && [ "$(answer_body "$out")" = "$body" ] ||
+      fail "$path with machine=mac-b did not give what mac-b's server gives for it: $out"
+    [ "$(answer_headers "$out" | jq -r '[."x-ocnus-relay", ."x-ocnus-shares"] | map(. // "none") | join(" ")')" = 'mac-b 2' ] || fail "$path from mac-b does not carry the relay's mark for mac-b: $out"
+    [ "$(grep -v '^space ls' "$TMP/mac-b/ocnus-calls.log" | sort | paste -sd ';' -)" = "$cmd" ] ||
+      fail "mac-b's ocnus did not run $cmd for $path: $(cat "$TMP/mac-b/ocnus-calls.log")"
+  done <<'ROWS'
+/api/card?space=shop&card=ABC-3|linear read ABC-3 --json;task events shop ABC-3 --json;task log shop ABC-3 --json|{"log":{"from":"mac-b"},"events":{"from":"mac-b"},"linear":{"from":"mac-b"}}
+/api/brief?space=shop&card=ABC-3|task brief shop ABC-3 --json|{"from":"mac-b"}
+/api/brief?space=shop&card=ABC-3&refresh=1|task brief shop ABC-3 --json --refresh|{"from":"mac-b"}
+ROWS
+  [ -z "$(ocnus_calls)" ] || fail "a relayed card's view or brief ran ocnus on mac-a: $(ocnus_calls)"
+  : > "$TMP/mac-b/ocnus-calls.log"
+  printf '1\n' > "$TMP/mac-b/ocnus-sleeps.task-brief"
+  web_ask GET "$SERVER_PORT" '/api/brief?space=shop&card=ABC-3&machine=mac-b' 'X-Ocnus-Web: 1' > "$TMP/first.out" &
+  first=$!
+  out=$(web_ask GET "$SERVER_PORT" '/api/brief?space=shop&card=ABC-4&machine=mac-b' 'X-Ocnus-Web: 1')
+  wait "$first"
+  [ "$(answer_status "$out")" = 200 ] && [ "$(answer_status "$(cat "$TMP/first.out")")" = 200 ] ||
+    fail "two briefs asked of mac-b at once did not both end well: $out $(cat "$TMP/first.out")"
+  [ "$(grep '^task brief' "$TMP/mac-b/ocnus-calls.log" | sort | paste -sd ';' -)" = 'task brief shop ABC-3 --json;task brief shop ABC-4 --json' ] ||
+    fail "two briefs of two cards asked at once were not each asked of mac-b: $(cat "$TMP/mac-b/ocnus-calls.log")"
+  rm -f "$TMP/mac-b/ocnus-sleeps.task-brief"
   printf 'ocnus: no space could be read\n' > "$TMP/mac-b/ocnus-fails"
   : > "$TMP/ocnus-calls.log"
   out=$(web_ask GET "$SERVER_PORT" '/api/asks?machine=mac-b' 'X-Ocnus-Web: 1')
@@ -2961,18 +2994,18 @@ case_web_server_says_a_machine_is_out_of_reach() {
   web_cleanup
 }
 
-# mac-a's server relays only a read of the questions, the cards or the log,
-# and an answer, a start, a resume or a close, of a machine web machines
-# found, for a request that carries the page's header and, for a POST, that
-# passes every check a POST of the page's own does: a read naming a machine
-# web machines does not list, a name no machine may have, two machines, the
-# agent's terminal, the host's readings and a card's view naming mac-b, an
-# answer naming mac-b in its query, a message naming mac-b in its body, an
-# answer naming mac-b in its body from another site's page, not sent as
-# JSON, or of more than 64 KB, an answer naming a machine web machines does
-# not list, or a name no machine may have, in its body, and a read naming
-# mac-b without the page's header, are each refused with a 4xx and why, a
-# row each, and none runs anything on mac-b, nor on mac-a but the web
+# mac-a's server relays only a read of the questions, the cards, the log, a
+# card's view or its brief, and an answer, a start, a resume or a close, of
+# a machine web machines found, for a request that carries the page's header
+# and, for a POST, that passes every check a POST of the page's own does: a
+# read naming a machine web machines does not list, a name no machine may
+# have, two machines, the agent's terminal and the host's readings naming
+# mac-b, an answer naming mac-b in its query, a message naming mac-b in its
+# body, an answer naming mac-b in its body from another site's page, not
+# sent as JSON, or of more than 64 KB, an answer naming a machine web
+# machines does not list, or a name no machine may have, in its body, and a
+# read naming mac-b without the page's header, are each refused with a 4xx
+# and why, a row each, and none runs anything on mac-b, nor on mac-a but the web
 # machines that looks the machine up. The page's own requests, which name no
 # machine, are refused as before by the cases above.
 case_web_server_relays_nothing_it_would_refuse() {
@@ -3007,7 +3040,6 @@ GET|/api/asks?machine=two%20words||400|'two words' is not a machine's name
 GET|/api/asks?machine=mac-b&machine=mac-a||400|one machine at most
 GET|/api/screen?space=shop&card=ABC-3&machine=mac-b||400|GET /api/screen for mac-b is refused
 GET|/api/host?machine=mac-b||400|GET /api/host for mac-b is refused
-GET|/api/card?space=shop&card=ABC-3&machine=mac-b||400|GET /api/card for mac-b is refused
 POST|/api/answer?machine=mac-b|{"space":"shop","card":"ABC-3","question":"43","answer":"yes"}|400|POST /api/answer for mac-b is refused
 POST|/api/tell|{"space":"shop","card":"ABC-3","text":"go on","machine":"mac-b"}|400|runs a message on mac-a alone, and this one names mac-b
 SITE|/api/answer|{"space":"shop","card":"ABC-3","question":"43","answer":"yes","machine":"mac-b"}|403|from another site's page is refused
@@ -5982,11 +6014,12 @@ case_web_page_merges_every_machines_cards() {
 # step shows so once the 5-second timer runs, with no reload. Once
 # /api/machines finds mac-b not serving, then serving again, a tap on ABC-7,
 # which mac-a lists and no machine holds, reads its view at once, while
-# mac-b's first reads are under way again. A tap on a row
-# of mac-b opens the view that says mac-b holds the card, and a tap on
-# ABC-8, which no machine holds and mac-b alone lists, the view that says
-# so, and neither reads the card's view, its brief or its terminal from
-# mac-a's server. Once mac-a lists ABC-8 too, its open view is read. Once a
+# mac-b's first reads are under way again. A tap on ABC-5 that carries no
+# machine, as an address from before names none, where mac-b's row carries
+# mac-b (case_web_page_opens_another_machines_card), opens the view that
+# says mac-b holds the card, and a tap on ABC-8, which no machine holds and
+# mac-b alone lists, the view that says so, and neither reads the card's
+# view, its brief or its terminal from mac-a's server. Once mac-a lists ABC-8 too, its open view is read. Once a
 # read finds mac-b out of reach, a tap on ABC-7, which mac-a lists and no
 # machine holds, reads its view at once.
 case_web_page_reads_every_machines_cards_every_5_seconds() {
@@ -6285,6 +6318,127 @@ case_web_page_acts_on_another_machines_card() {
     fail "mac-b's row of a card of a space only mac-b has does not offer Start carrying mac-b: $out"
   [ "$(sed -n 12p <<< "$out")" = '/api/start {"space":"site","card":"WEB-7","machine":"mac-b"} | <p class="said away"><span class="id">WEB-7</span> WEB-7 is held by mac-c in Linear, so this machine leaves it alone.</p> 1 false' ] ||
     fail "what mac-b said of a start of a card mac-c took, in a space only mac-b has, does not stay under the space's name once the row is gone: $out"
+}
+
+# mac-a's page, reading mac-b, run in node: a tap on mac-b's row of ABC-5,
+# which carries mac-b, puts #card/mac-b/shop/ABC-5 in the page's history and
+# reads ABC-5's text, log and events and its brief with machine=mac-b, which
+# the page's server relays to mac-b, and never its terminal, from either
+# server. Its view shows what mac-b gave, its brief and its text from
+# Linear, names mac-b in its head, and says that its terminal and the box
+# that messages its agent show on mac-b's own page, with neither in it.
+# Refresh asks for a new brief with machine=mac-b, refresh=1 and the card
+# again, and the browser's back goes to the list. The page opened at
+# #card/mac-b/shop/ABC-5 reads and shows the same, and at the address of a
+# machine it does not read, mac-z, of ABC-7, which no machine holds, it says
+# so and reads nothing of the card. Under a page's server started before
+# ocnus update, which relays the questions, the cards and the log with the
+# same shares but refuses a card's view and its brief for mac-b with 400 and
+# no mark, the view says to restart ocnus web on mac-a, in place of what the
+# server said.
+case_web_page_opens_another_machines_card() {
+  local out code
+  [ -n "$NODE" ] || { fail "there is no node on the PATH the tests started with, and it takes one to run app.js"; return; }
+  page_code
+  code="$MERGE_CARDS_SAMPLE$CARD_SAMPLE"'
+    import { pathToFileURL } from "node:url";
+    const reads = [];
+    globalThis.fetch = async (path) => {
+      reads.push(path);
+      const fromB = /[?&]machine=mac-b(&|$)/.test(path);
+      const refused = process.argv[3] === "old" && fromB && /^\/api\/(card|brief)\?/.test(path);
+      const mark = { "x-ocnus-relay": "mac-b", "x-ocnus-shares": "2" };
+      const headers = { get: (h) => (fromB && !refused ? mark[h.toLowerCase()] ?? null : null) };
+      if (refused) {
+        return { ok: false, status: 400, headers,
+          json: async () => ({ error: "only GET /api/asks, /api/cards and /api/log are read for another machine, so GET /api/card for mac-b is refused." }) };
+      }
+      const body = path === "/api/machine" ? { machine: "mac-a", shares: 2 }
+        : path === "/api/machines" ? { machines: [{ machine: "mac-b", url: at("mac-b"), serving: true, shares: 2 }] }
+          : path === "/api/asks" ? A.asks : path === "/api/cards" ? A.cards : path === "/api/log" ? A.log
+            : path === "/api/asks?machine=mac-b" ? B.asks : path === "/api/cards?machine=mac-b" ? B.cards
+              : path === "/api/log?machine=mac-b" ? B.log
+                : fromB && path.startsWith("/api/card?") ? card : fromB && path.startsWith("/api/brief?") ? brief : {};
+      return { ok: true, status: 200, headers, json: async () => body };
+    };
+    const timers = [];
+    globalThis.setTimeout = (f, ms) => { timers.push([f, ms]); return timers.length; };
+    globalThis.clearTimeout = () => {};
+    globalThis.HTMLTextAreaElement = class {};
+    const on = {};
+    const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, scrollTop: 0, contains: () => false,
+      querySelectorAll: () => [], addEventListener: (type, f) => { on[`${id} ${type}`] = f; } });
+    const els = Object.fromEntries(["machine", "machines", "host", "heading", "status", "list", "cards", "cards-status", "card-list", "card"]
+      .map((id) => [id, el(id)]));
+    els.card.hidden = true;
+    globalThis.document = { title: "ocnus: Needs you", getElementById: (id) => els[id], activeElement: null, visibilityState: "visible",
+      addEventListener: (type, f) => { on[`document ${type}`] = f; } };
+    const winOn = {};
+    globalThis.window = { addEventListener: (type, f) => { winOn[type] = f; }, scrollTo: () => {} };
+    globalThis.location = { hash: process.argv[2], pathname: "/", search: "" };
+    const pushed = [];
+    globalThis.history = { state: null,
+      pushState: (s, _t, url) => { pushed.push(url); history.state = s; location.hash = url; },
+      replaceState: (s, _t, url) => { history.state = s; location.hash = String(url).startsWith("#") ? url : ""; },
+      back: () => { history.state = null; location.hash = ""; winOn.popstate({}); } };
+    const settle = async () => { for (let i = 0; i < 40; i++) await new Promise((r) => setImmediate(r)); };
+    const click = async (id, data) => {
+      const b = { dataset: data };
+      b.closest = () => b;
+      on[`${id} click`]({ target: b });
+      await settle();
+    };
+    let from = 0;
+    let timed = 0;
+    const mark = () => { [from, timed] = [reads.length, timers.length]; };
+    const viewed = () => [reads.slice(from).filter((p) => /^\/api\/(card|brief|screen)\?/.test(p)).sort().join(" ") || "none",
+      timers.slice(timed).some(([f]) => f.name === "readScreen")].join(" ");
+    const view = () => els.card.innerHTML;
+    const shows = () => [view().includes("<span class=\"machine\">mac-b</span> <span class=\"space\">shop</span>"),
+      ["Running the tests.", "Line one", "Looks &#60;good&#62;", "Fetch origin"].every((t) => view().includes(t)),
+      (view().match(/<p class="note elsewhere">(.*?)<\/p>/) ?? [])[1] ?? "none",
+      view().includes("screen-text") || view().includes("tell-text")].join(" | ");
+    const note = () => (view().match(/<p class="note away">(.*?)<\/p>/) ?? [])[1] ?? "none";
+    await import(pathToFileURL(process.argv[1]).href);
+    await settle();
+    if (process.argv[2] === "") {
+      mark();
+      await click("card-list", { space: "shop", card: "ABC-5", machine: "mac-b" });
+      console.log(pushed.join(" "), els.card.hidden, "|", viewed());
+      console.log(shows());
+      mark();
+      await click("card", { refresh: "" });
+      console.log(viewed());
+      mark();
+      await click("card", { back: "" });
+      console.log(els.card.hidden, els.list.hidden, location.hash === "", viewed());
+    } else if (process.argv[3] === "old") {
+      const said = [...view().matchAll(/restart ocnus web on mac-a to see it here\./g)].length;
+      console.log(viewed(), "|", said, view().includes("only GET /api/asks"));
+    } else {
+      console.log(els.card.hidden, "|", viewed());
+      console.log(shows(), "|", note());
+    }'
+  out=$("$NODE" --input-type=module -e "$code" "$TMP/page/app.js" "" 2>&1) || { fail "app.js did not run: $out"; return; }
+  [ "$(sed -n 1p <<< "$out")" = '#card/mac-b/shop/ABC-5 false | /api/brief?space=shop&card=ABC-5&machine=mac-b /api/card?space=shop&card=ABC-5&machine=mac-b false' ] ||
+    fail "a tap on mac-b's row does not open its view at its address with mac-b, read from mac-b, or reads its terminal: $out"
+  [ "$(sed -n 2p <<< "$out")" = "true | true | Its terminal, and the box that messages its agent, show on mac-b's own page. | false" ] ||
+    fail "the view of mac-b's card does not name mac-b and show what mac-b gave, or does not say its terminal and box are on mac-b's page: $out"
+  [ "$(sed -n 3p <<< "$out")" = '/api/brief?space=shop&card=ABC-5&machine=mac-b&refresh=1 /api/card?space=shop&card=ABC-5&machine=mac-b false' ] ||
+    fail "Refresh does not ask mac-b for a new brief and the card again: $out"
+  [ "$(sed -n 4p <<< "$out")" = 'true false true none false' ] || fail "the browser's back does not go to the list from mac-b's card: $out"
+  out=$("$NODE" --input-type=module -e "$code" "$TMP/page/app.js" '#card/mac-b/shop/ABC-5' 2>&1) || { fail "app.js did not run: $out"; return; }
+  [ "$(sed -n 1p <<< "$out")" = 'false | /api/brief?space=shop&card=ABC-5&machine=mac-b /api/card?space=shop&card=ABC-5&machine=mac-b false' ] ||
+    fail "the page opened at #card/mac-b/shop/ABC-5 does not read its view from mac-b, or reads its terminal: $out"
+  [ "$(sed -n 2p <<< "$out")" = "true | true | Its terminal, and the box that messages its agent, show on mac-b's own page. | false | none" ] ||
+    fail "the page opened at #card/mac-b/shop/ABC-5 does not show mac-b's view of it: $out"
+  out=$("$NODE" --input-type=module -e "$code" "$TMP/page/app.js" '#card/mac-z/shop/ABC-7' 2>&1) || { fail "app.js did not run: $out"; return; }
+  [ "$(sed -n 1p <<< "$out")" = 'false | none false' ] || fail "the page opened at the address of a machine it does not read reads the card: $out"
+  [ "$(sed -n 2p <<< "$out")" = "false | false | none | false | This page does not read mac-z, so ABC-7&#39;s view shows on mac-z&#39;s own page." ] ||
+    fail "the page opened at the address of a machine it does not read does not say so: $out"
+  out=$("$NODE" --input-type=module -e "$code" "$TMP/page/app.js" '#card/mac-b/shop/ABC-5' old 2>&1) || { fail "app.js did not run: $out"; return; }
+  [ "$out" = '/api/brief?space=shop&card=ABC-5&machine=mac-b /api/card?space=shop&card=ABC-5&machine=mac-b false | 3 false' ] ||
+    fail "under a server from before ocnus update that refuses mac-b's card, the view does not say to restart ocnus web on mac-a: $out"
 }
 
 # The npm package has web/, which ocnus web serves from on an install from

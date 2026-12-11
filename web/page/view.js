@@ -58,9 +58,15 @@
 // page's own machine lists it. Another machine's row offers what the card
 // list would offer it, each button carrying the machine it runs on, which
 // app.js sends, so that the page's server passes it on to that machine's
-// own server, which runs it there (actsOf). A card's view of another
-// machine's card says only which machine holds it. The lines of the
-// machines not read show at the top of the cards too.
+// own server, which runs it there (actsOf). A tap on it opens the
+// card's view as that machine has it, read from there through the page's
+// server, at an address that names the machine, whose terminal's part says
+// that the card's terminal, and the box that messages its agent, show on
+// that machine's own page (cardParts). A card's view of another machine's
+// card opened without its machine, as at an address from before, says only
+// which machine holds it, and so does the view of a card at an address that
+// names a machine the page does not read. The lines of the machines not
+// read show at the top of the cards too.
 
 // How often app.js reads the questions again, so that one asked or answered
 // anywhere shows within 10 seconds, and the cards' titles and the open cards;
@@ -1019,14 +1025,20 @@ export function noCard() {
 }
 
 // A card's address in the page, which the browser's back and forward go
-// through, as #card/<space>/<card>, and the card an address names,
-// {space, card}, or null.
-export const hashOf = (at) => `#card/${encodeURIComponent(at.space)}/${encodeURIComponent(at.card)}`;
+// through, as #card/<space>/<card> for the page's own machine's, or
+// #card/<machine>/<space>/<card> for one another machine has, whose view is
+// read from that machine, and the card an address names, {space, card}, with
+// its machine, {machine, space, card}, when it names one, or null.
+export const hashOf = (at) => `#card/${has(at.machine) ? `${encodeURIComponent(at.machine)}/` : ""}` +
+  `${encodeURIComponent(at.space)}/${encodeURIComponent(at.card)}`;
 export function targetOf(hash) {
-  const m = /^#card\/([^/]+)\/([^/]+)$/.exec(String(hash ?? ""));
+  const m = /^#card\/(?:([^/]+)\/)?([^/]+)\/([^/]+)$/.exec(String(hash ?? ""));
   if (!m) return null;
   try {
-    return { space: decodeURIComponent(m[1]), card: decodeURIComponent(m[2]) };
+    const at = { space: decodeURIComponent(m[2]), card: decodeURIComponent(m[3]) };
+    if (m[1] === undefined) return at;
+    const machine = decodeURIComponent(m[1]);
+    return has(machine) ? { machine, ...at } : null;
   } catch {
     return null;
   }
@@ -1197,6 +1209,13 @@ const TELL_FORM = '<form class="words tell" id="tell" hidden>' +
 const SCREEN_BOX = '<section class="box terminal"><h3>Its terminal</h3><div id="screen-said"></div>' +
   `<pre class="screen" id="screen-text" hidden></pre>${TELL_FORM}</section>`;
 
+// The terminal's part of the view of a card another machine has, `machine`,
+// in place of SCREEN_BOX: the page's server never passes on a read of its
+// terminal, or a message to its agent, which answer the Mac's own login
+// alone (server.mjs), so they show on that machine's own page.
+const elsewhereBox = (machine) => '<section class="box terminal"><h3>Its terminal</h3>' +
+  `<p class="note elsewhere">Its terminal, and the box that messages its agent, show on ${escape(machine)}'s own page.</p></section>`;
+
 // What the open card's agent's terminal shows, as /api/screen gives it from
 // `task screen --json`, `screen` as app.js keeps it, {state: "read" |
 // "failed" | "refused", data, at, error}, or null until the first read has
@@ -1241,28 +1260,38 @@ export function tellOf(told) {
 // The parts of a card's view, `at` {space, card}, in order, each [name,
 // HTML]: back, Cards, which goes back to the list; head, the card, with where
 // it stands as its row in the list says, `row`, or null; screen, the box of
-// its agent's terminal (SCREEN_BOX), which app.js fills; brief, its brief;
+// its agent's terminal (SCREEN_BOX), which app.js fills, or for a card
+// another machine has that the page reads, `at` {machine, space, card}, that
+// its terminal and the box that messages its agent show on that machine's
+// own page (elsewhereBox), the head naming the machine; brief, its brief;
 // did, what its agent did; and linear, its text from Linear. `detail` is what
 // /api/card gave, and `brief` what /api/brief gave, each as app.js keeps it,
 // {state: "reading" | "read" | "failed", data, error}, or null before it is
-// asked for, and `now` the time the brief's age is told from. A card another
-// machine holds (awayOf, or merged's held), `away`, has back, head, with its
-// space and ID alone, and away, which machine holds it, and nothing more,
-// and so does an open card no machine holds that only other machines list
-// (merged's held), whose away says which machines list it. app.js puts in
+// asked for, and `now` the time the brief's age is told from, each read from
+// that machine for a card another machine has (app.js). Opened without its
+// machine, a card another machine holds (awayOf, or merged's held), `away`,
+// has back, head, with its space and ID alone, and away, which machine holds
+// it, and nothing more, and so does an open card no machine holds that only
+// other machines list (merged's held), whose away says which machines list
+// it, and a card opened with a machine the page does not read, {machine,
+// unread: true}, whose away says so. app.js puts in
 // the page again only the parts that changed, so that the head, whose time
 // changes at each read of the log while an agent works, or the brief, whose
 // age changes each minute, is drawn again alone, and the terminal's box, and
 // what is tapped or selected in another part, are left as they are.
 export function cardParts(at, row, detail, brief, now = Date.now(), away = new Map()) {
   const back = ["back", '<button type="button" class="answer back" data-back="">← Cards</button>'];
-  const where = `<p class="where"><span class="space">${escape(at.space)}</span> <span class="id">${escape(at.card)}</span></p>`;
-  const held = away?.get(`${at.space}/${up(at.card)}`);
+  const from = has(at.machine) ? at.machine : null;
+  const where = `<p class="where">${from ? `<span class="machine">${escape(from)}</span> ` : ""}` +
+    `<span class="space">${escape(at.space)}</span> <span class="id">${escape(at.card)}</span></p>`;
+  const held = from ? null : away?.get(`${at.space}/${up(at.card)}`);
   if (held) {
     const on = Array.isArray(held.listed) ? held.listed.map(String) : [];
     const says = held.machine === null
       ? `No machine holds ${up(at.card)}, and only ${on.join(" and ")} ${on.length === 1 ? "lists" : "list"} it, so this machine leaves it alone.`
-      : held.released
+      : held.unread
+        ? `This page does not read ${held.machine}, so ${up(at.card)}'s view shows on ${held.machine}'s own page.`
+        : held.released
         ? `${held.machine} has released ${up(at.card)} in Linear, and it has not been picked up here, so this machine leaves it alone.`
         : `${held.machine} holds ${up(at.card)} in Linear, so this machine leaves it alone.`;
     return [back, ["head", `<header class="card-head">${where}</header>`], ["away", `<p class="note away">${escape(says)}</p>`]];
@@ -1273,7 +1302,7 @@ export function cardParts(at, row, detail, brief, now = Date.now(), away = new M
     back,
     ["head", `<header class="card-head">${where}${title ? `<h2 class="card-title">${escape(title)}</h2>` : ""}` +
       `${row ? `<p class="line">${lineOf(row)}</p>` : ""}</header>`],
-    ["screen", SCREEN_BOX],
+    ["screen", from ? elsewhereBox(from) : SCREEN_BOX],
     ["brief", briefOf(brief, now)],
     ["did", didOf(detail)],
     ["linear", linearOf(detail)],

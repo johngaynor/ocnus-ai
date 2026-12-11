@@ -155,9 +155,9 @@ An open card that no machine holds, such as one in Backlog that no machine has w
 It has Start when the page's own machine lists it, as it has on that machine's page alone, and none when only other machines list it.
 Another machine's row has the Start, Resume or Close the card list would give it there, and each runs on that machine.
 A card no machine holds that only other machines list has no Start, since which machine would start it is not known: start it on the page of a machine that lists it.
-A tap on another machine's row opens a view that says which machine holds the card, and nothing more.
+A tap on another machine's row opens the card's full view as that machine has it, read from that machine, as [A card's view](#a-cards-view) says.
 A tap on a card no machine holds that only other machines list opens a view that says which machines list it, and nothing more.
-Neither view reads anything of the card on the page's own machine, so a tap on one runs no ocnus for it there.
+That view reads nothing of the card on the page's own machine, so a tap on it runs no ocnus for it there.
 A space on another machine whose hand-offs or cards could not be read shows what that machine's ocnus said, with the machine's name.
 Until the page has read which machine holds each card, which takes a read of Linear, it leaves nothing out.
 On a machine with no name, no card is another machine's, as ocnus there asks Linear nothing of who holds a card.
@@ -237,10 +237,20 @@ Cards, once the window is narrower, goes back to the list, past each card you op
 - **Its text from Linear:** its status, type and parent, its description and its comments, as `ocnus linear read` gives them, with Open, which opens the card in Linear.
 
 A part that could not be read shows what ocnus said, and the rest of the view still shows.
-The view of a card another machine holds, opened at its address, shows Cards, its space and ID, and which machine holds it, or has released it, and nothing more.
+
+A tap on another machine's row opens the card's view as that machine has it, with that machine's name before its space and ID: where it stands, its brief, what its agent did and its text from Linear, each read from that machine's own server, which the page's server passes the read on to.
+Refresh makes a new brief on that machine.
+Its address names the machine, as `#card/<machine>/<space>/<card>`, so the address opens the card again, read from that machine, and the browser's back goes to the list.
+Its terminal, and the box that messages its agent, show on that machine's own page alone, which its button at the top of the page goes to, and the view says so in the terminal's place.
+The page never reads its terminal, since only the Mac's own login sees it, and a read passed on through this machine would carry this machine's login in place of the device's.
+An address that names a machine the page does not read, such as one out of reach, shows Cards, the card's space and ID, and that its view shows on that machine's own page, and reads nothing of the card.
+While this machine's `ocnus web` still runs a server started before `ocnus update`, which passes on the questions, the cards and where they stand but not a card's view, each part of the view says to restart `ocnus web` on this machine.
+
+The view of a card another machine holds, opened at an address that names no machine, as from before, shows Cards, its space and ID, and which machine holds it, or has released it, and nothing more.
 It reads nothing of the card: not its text, its brief or its agent's terminal.
 The view is read as it opens and on Refresh, so Refresh shows what the agent has done since.
 A view opened before the page has first read which machine holds each card, as at its address as the page loads, waits to be read until it has: at once when this machine's own cards say this machine holds it, and otherwise once each other machine's cards and where they stand have been read once, or could not be.
+A view whose address names another machine waits instead until the page reads that machine, as soon as it has found it on the tailnet.
 From then on a view waits for no read, as for a machine that has come to be out of reach, or one the page has come to read anew.
 The terminal keeps up by itself.
 
@@ -437,8 +447,8 @@ Only an agent's terminal, and a message to its agent, have a gate of their own: 
   | `/api/cards` | What `ocnus task ls --all --json` prints, as it is, for the cards' titles and the open cards, or with `?machine=<name>`, what another machine's server answers for it |
   | `/api/log` | What `ocnus task log --all --json` prints, as it is, for where each card stands, or with `?machine=<name>`, what another machine's server answers for it |
   | `/api/machines` | What `ocnus web machines --json` prints, as it is, for the buttons to the other machines' pages beside the machine's name |
-  | `/api/card?space=<space>&card=<card>` | `{"log", "events", "linear"}`, what `ocnus task log <space> <card> --json`, `ocnus task events <space> <card> --json` and `ocnus linear read <card> --json` print |
-  | `/api/brief?space=<space>&card=<card>` | What `ocnus task brief <space> <card> --json` prints, with `--refresh` only for `refresh=1` |
+  | `/api/card?space=<space>&card=<card>` | `{"log", "events", "linear"}`, what `ocnus task log <space> <card> --json`, `ocnus task events <space> <card> --json` and `ocnus linear read <card> --json` print, or with `&machine=<name>`, what another machine's server answers for it |
+  | `/api/brief?space=<space>&card=<card>` | What `ocnus task brief <space> <card> --json` prints, with `--refresh` only for `refresh=1`, or with `&machine=<name>`, what another machine's server answers for it |
   | `/api/screen?space=<space>&card=<card>` | What `ocnus task screen <space> <card> --json` prints, what the card's agent's terminal shows, for the Mac's own login or the Mac itself alone |
   | `/api/answer` | A `POST` of `{"space", "card", "question", "answer"}`, with `"confirmed": true` for `merge` and `allow from now on`, which runs `ocnus task answer <space> <card> <question> <answer>` and answers `{"said": "<what ocnus said>"}`, or with `"machine": "<name>"`, what another machine's server answers for it |
   | `/api/tell` | A `POST` of `{"space", "card", "text"}`, which runs `ocnus task tell <space> <card> <text>` and answers `{"said": "<what ocnus said>"}`, for the Mac's own login or the Mac itself alone |
@@ -448,16 +458,17 @@ Only an agent's terminal, and a message to its agent, have a gate of their own: 
 
   - `/api/`: Each request has to carry the header `X-Ocnus-Web: 1`, and the server sends no CORS headers, so a page of another site cannot send it.
     A request without it gets 403, and so does one whose `Host` names another server, and neither runs anything.
-    A request whose query names another machine on any route but `GET /api/asks`, `/api/cards` and `/api/log`, and a `POST` to `/api/tell` whose body names another machine in `"machine"`, gets 400 and why, and runs nothing.
+    A request whose query names another machine on any route but `GET /api/asks`, `/api/cards`, `/api/log`, `/api/card` and `/api/brief`, and a `POST` to `/api/tell` whose body names another machine in `"machine"`, gets 400 and why, and runs nothing.
     When ocnus fails, the answer is 502, with what it said as `{"error": "<what it said>"}`.
     A command that exits non-zero with its answer on stdout as JSON all the same, as `task brief --json` does with why there is no brief, gave that answer, which the server passes through as it is.
     Requests that come while ocnus runs for a path, or for a card, share that run.
-  - `/api/asks`, `/api/cards` and `/api/log` with `?machine=<name>`: For the machine's own name, or none, it answers as above.
+  - `/api/asks`, `/api/cards`, `/api/log`, `/api/card` and `/api/brief` with `machine=<name>`: For the machine's own name, or none, it answers as above.
     For another machine, it looks the machine up in what `ocnus web machines --json` gave last, or runs it again when that does not name the machine, and refuses one it does not list with 400 and why.
-    It asks the same route, with no query, of the address `web machines` gives the machine, with the page's header, and answers what that machine answered, its status and its body, as they are.
+    It asks the same route of the address `web machines` gives the machine, with the page's header, and answers what that machine answered, its status and its body, as they are.
+    It asks with no query, but for `/api/card` and `/api/brief`, whose space and card it passes on, and `refresh=1` for a new brief, so that the machine's own server checks them as it checks its own page's.
     Each answer it gives for another machine, its refusals among them, carries the header `X-Ocnus-Relay: <machine>`, which a server from before the relay never sends, so that the page can tell the two apart, and `X-Ocnus-Shares` with the shares `/api/machine` gives.
-    When it cannot connect within 3 seconds, the answer is 504 with `{"error": "<machine> is out of reach: <why>.", "reach": false}`, and when the machine has not answered 40 seconds after it connected, 504 and that it did not answer in time.
-    Requests that come while it asks a machine for a route share that request.
+    When it cannot connect within 3 seconds, the answer is 504 with `{"error": "<machine> is out of reach: <why>.", "reach": false}`, and when the machine has not answered 40 seconds after it connected, or 190 seconds for `/api/brief`, which may make a new brief, 504 and that it did not answer in time.
+    Requests that come while it asks a machine for a route, with the same query, share that request.
   - `/api/answer`, `/api/start`, `/api/resume` and `/api/close` with `"machine": "<name>"` in the body: For the machine's own name, or none, it answers as below.
     For another machine, it first checks the request as below, its `Origin`, its JSON, its size and its fields, then looks the machine up as for a read, and refuses a name no machine may have, or one `web machines` does not list, with 400 and why, sending nothing.
     It `POST`s the body, as it came, to the same route at the address `web machines` gives the machine, with the page's header and `X-Ocnus-Relayed-By: <this machine>`, and answers what that machine answered, its status and its body, as they are, with `X-Ocnus-Relay` and `X-Ocnus-Shares`.
