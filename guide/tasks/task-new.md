@@ -55,6 +55,13 @@ Run anywhere else, as in a terminal of your own, in a card's agent's tab or by S
   As `research`, the label picks the research step, but for a card its build step handed back for the full write-up, and for one whose write-up has gone past where its label starts it, whose label is set aside (see [Tasks: research before the write-up](research-cards.md)).
   A researched card whose research task is still there, before its approval, is refused whatever its label or options, since its write-up keeps the task: go on in its tab or with `ocnus task resume`.
   With `--quick` or `--research` and no label there, `task new` puts the `quick` or the `research` label on the card once every check has passed, just before it opens the tab, and a label it cannot write stops nothing.
+- **A card whose write-up has been approved is not written up again.**
+  `task new` refuses it, whatever its options or its `Flow` label, and starts no agent and changes nothing.
+  When its build phase has not started, the refusal names `ocnus task start <space> <card>`, which starts it.
+  That is a card whose latest hand-off here is its approval, at breakdown or at the quick step, or the question the chain asks you about its start, or your answer to it (see [Tasks: the chain](the-chain.md)).
+  It is also a slice with no hand-off here yet, which this machine holds in Linear from the approval of the card it was sliced from.
+  When its build phase has started, the refusal says to go on in its task's tab or with `ocnus task resume <space> <card>`.
+  A quick card that its build step handed back for the full write-up is still written up in full, and so is a card whose run has ended, merged or closed.
 
 ## The tab and its terminal
 

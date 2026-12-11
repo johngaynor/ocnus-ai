@@ -468,6 +468,22 @@ research_ran() {
 # It makes no branch, worktree or task folder; `task start` does that once the
 # card has a type.
 #
+# A card whose write-up has been approved is not written up again, which
+# would start that write-up over from define: it is refused, whatever its
+# options or its Flow label, before anything is opened, made or recorded.
+# One whose build phase has not started is refused naming task start,
+# which starts it: its latest row here is its approval, at breakdown or at
+# the quick step, or the chain's question at its start or its answer
+# (approved_unstarted, in handover.sh), or, with no row here, as a slice
+# has none until it starts, Linear has it held by this machine from its
+# approval (holder_unstarted, in linear-holder.sh). One in its build phase,
+# whose latest row is at a step from start on (write_up_step, in
+# agents.sh), is refused naming task resume, which brings its session
+# back. A quick card its build step handed back for the full write-up
+# (handed_back) is written up in full, as below. A card whose latest row is
+# its handover, which holder_check judges, or whose run has ended, merged
+# or closed, which this begins again, is not refused (handover_state).
+#
 # With --research, for a card with the research label of the Flow group, or
 # for a card Linear says is still typed research, the write-up starts at the
 # research step: the same agent, in the same tab, on
@@ -624,6 +640,21 @@ task_new() {
   # taken from here is recorded as handed over here first, and a run of it
   # that has ended there holds it for no machine (linear-holder.sh).
   holder_check "$name" "$card" --new || die "$HOLDER_WHY Nothing was started."
+  # Nor is a card written up again once its write-up has been approved:
+  # one whose build phase has not started, by its latest row or, with no
+  # row here, by the attachment holder_check read, goes on with task start,
+  # and one in its build phase in its task's tab. A quick card handed back,
+  # one handed over and one that has ended are left to what follows, as
+  # handover_state leaves the last two.
+  if handover_state "$name" "$card"; then
+    if approved_unstarted "$HANDOVER_STEP" "$HANDOVER_STATUS" "$HANDOVER_NEXT"; then
+      die "$card's write-up has been approved, so it is not written up again, and no agent was started. Its build phase has not started: start it with: ocnus task start $name $card. Nothing was changed."
+    elif [ "$back" = 0 ] && ! write_up_step "$HANDOVER_STEP"; then
+      die "$card's write-up has been approved and its build phase has started, so it is not written up again, and no agent was started. Go on in its task's tab, or bring its session back with: ocnus task resume $name $card. Nothing was changed."
+    fi
+  elif [ -z "$HANDOVER_STEP" ] && [ -n "$HOLDER_META" ] && holder_unstarted "$HOLDER_META"; then
+    die "$card's write-up has been approved, as Linear has it held by this machine from its approval, so it is not written up again, and no agent was started. Its build phase has not started: start it with: ocnus task start $name $card. Nothing was changed."
+  fi
   # The label or the research type set aside decides nothing, once the
   # write-up has gone past where either starts the card: aside says which
   # path took it there.

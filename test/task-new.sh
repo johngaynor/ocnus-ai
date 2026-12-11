@@ -84,6 +84,41 @@ case_task_new_stops_at_a_card_another_machine_holds() {
   [ "$(store_q "select count(*) from handoffs where card = 'ABC-122'")" = 1 ] || fail "recorded more of ABC-122"
 }
 
+# task new writes no card up again once its write-up has been approved, and
+# changes nothing: it opens no tab, starts no agent, records no row and
+# writes nothing in Linear. A card approved whose build phase has not
+# started is refused, naming task start: its latest row is its approval, at
+# breakdown or at the quick step, or the chain's question at its start. So
+# is a slice with no row here, which this machine holds in Linear from the
+# approval of the card it was sliced from (holder_approve). A card in its
+# build phase, from its start on, is refused, naming task resume.
+case_task_new_refuses_a_card_already_approved() {
+  card_demo
+  local row card step status next out want
+  for row in 'ABC-1 breakdown done start' 'ABC-2 quick done start' 'ABC-3 start needs-human -' \
+      'ABC-4 start done refresh' 'ABC-5 - - -'; do
+    read -r card step status next <<< "$row"
+    [ "$next" != - ] || next=''
+    if [ "$card" = ABC-5 ]; then
+      machine_named mac-a
+      export LINEAR_API_KEY=$KEY
+      stub_linear_holder
+      linear_answers "$(card_answer ABC-5 X feat)"
+      b_approval | jq -c '.machine = "mac-a"' > "$TMP/linear/attachment-ABC-5.json"
+    else
+      records_row "$card" demo "$step" "$status" "$next"
+    fi
+    out=$("$E" task new demo "$card" 2>&1) && fail "task new exited zero for $card, which is approved: $out"
+    want="ocnus task start demo $card"
+    [ "$card" != ABC-4 ] || want="ocnus task resume demo $card"
+    case $out in *"$want"*'Nothing was changed.') ;; *) fail "the refusal of $card does not name $want: $out" ;; esac
+    [ "$(tab_calls)" = 0 ] && [ "$(hc_runs)" = 0 ] || fail "opened a tab or started an agent for $card: $(cat "$TMP/herdr-calls.log")"
+  done
+  [ "$(store_q "select count(*) from handoffs where card like 'ABC-%'")" = 4 ] ||
+    fail "recorded a row: $(store_q "select card || ' ' || step from handoffs")"
+  [ -z "$(attachments_sent)" ] || fail "wrote in Linear: $(attachments_sent)"
+}
+
 # With --no-focus, as the card list and the Cards panel run it while the
 # Dashboard shows, Herdr keeps showing what it shows: nothing is selected,
 # and the card's tab opens in the space's own Herdr space, named by its id,
@@ -873,7 +908,8 @@ last_task() { last_call | sed 's/^do tab\.new //' | jq -r '.task'; }
 # handed the card on to the full write-up. So is it by each task new run
 # again before the card is approved, though the write-up's own rows come
 # between. --quick still takes the quick path, and the start of the task the
-# approval makes ends it: the label picks the quick path again.
+# approval makes ends it: once that run has ended, as task new refuses a
+# card in its build phase, the label picks the quick path again.
 case_task_new_writes_up_in_full_a_card_the_quick_path_was_taken_for() {
   card_demo
   local card want="Took the full write-up, since the quick path was taken for it already, and only --quick takes it again."
@@ -900,6 +936,7 @@ case_task_new_writes_up_in_full_a_card_the_quick_path_was_taken_for() {
   [ "$(last_task)" = "$(quick_message ABC-4)" ] || fail "--quick did not take the quick path: $(last_call)"
   records_row ABC-4 demo quick done start
   start_recorded ABC-4
+  merged_in_store ABC-4
   "$E" task new demo ABC-4 >/dev/null 2>"$TMP/err" || fail "task new exited non-zero: $(cat "$TMP/err")"
   [ "$(last_task)" = "$(quick_message ABC-4)" ] ||
     fail "the label did not pick the quick path once the card's task had started: $(log_of ABC-4)"
@@ -1023,17 +1060,19 @@ discard_run() { grep -F "\"ocnus-close-task-$(printf '%s' "$1" | tr '[:upper:]' 
 # with no labels, and says the task is thrown away once the build agent's
 # turn ends. It removes nothing itself, and asks no agent anything: the
 # task, with a commit that is not merged and a file that is not committed,
-# is still there. A card whose build step has not handed it back gets no
-# such thing started. The card's quick label in the Flow group does not
-# change that: a card handed back is written up in full whatever its label,
-# and its new row says the hand-back decided it. So is it by a task new run
+# is still there. A card whose build step has not handed it back, being
+# built, is refused, naming task resume, and gets no such thing started.
+# The card's quick label in the Flow group does not change that: a card
+# handed back is written up in full whatever its label, and its new row
+# says the hand-back decided it. So is it by a task new run
 # again before that write-up is approved, as when its tab was closed, though
 # the latest row is then the first write-up's new row: only the task its
 # approval starts ends the hand-back.
 case_task_new_writes_up_in_full_a_card_its_build_step_handed_back() {
   quick_task_demo api
   local out call run want
-  "$E" task new demo ABC-1 >/dev/null 2>"$TMP/err" || fail "task new exited non-zero for a card being built: $(cat "$TMP/err")"
+  "$E" task new demo ABC-1 >/dev/null 2>"$TMP/err" && fail "task new exited zero for a card being built"
+  grep -qF 'ocnus task resume demo ABC-1' "$TMP/err" || fail "did not refuse a card being built, naming task resume: $(cat "$TMP/err")"
   [ -z "$(discard_run ABC-1)" ] || fail "started task close --task for a card its build step has not handed back: $(cat "$TMP/hc-runs.jsonl")"
   : > "$TMP/herdr-calls.log"; : > "$TMP/hc-calls.log"; rm -f "$TMP/hc-runs.jsonl"
   commit_in "$BT/api" f.txt 'feat: half of it'
