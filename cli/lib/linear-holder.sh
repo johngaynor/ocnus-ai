@@ -165,29 +165,34 @@ log_export() {
 # it has not seen. It prints several tables, a comma between them, for the
 # with of the statement that uses them:
 #   - lacking, the rows of the log that the card's log here does not have;
-#   - extra, the card's rows here that the log does not have, by the same
-#     rule, recorded after this machine's latest handover row of the card,
-#     if it has one: a row before it is one this machine recorded before it
-#     saw the card taken (holder_moved, which records the handover row once
-#     task_handoff has stored the row), not one it carried the card on with;
+#   - extra, the card's rows here, but a handover row, that the log does
+#     not have, by the same rule;
 #   - missing, the rows to add: none when this machine is ahead of the log,
 #     and lacking otherwise.
-# This machine is ahead when the log has rows it lacks and it has a row the
-# log lacks that was recorded after the newest of them, as when it carried
-# the card on while the log's machine still held it in Linear (LAB-645):
-# those rows would put the card back where that machine left it, so they
-# are left out (log_ahead). Times are compared only where the two logs have
-# split, so a machine whose rows are all in the log is never ahead,
-# whatever its clock says, and a card that comes back to a machine it was
-# on still gets the rows recorded since. With --part, the log is a part of
-# the card's, such as the merge of a slice below that a stack carries
-# (stack_merged_sql, in stack.sh), and missing is lacking.
+# This machine is ahead when the log has rows it lacks, holds no row first
+# recorded here, and this machine has a row the log lacks that was recorded
+# after the newest of them, as when it carried the card on while the log's
+# machine, which never had it from here, still held it in Linear
+# (LAB-645): those rows would put the card back where that machine left
+# it, so they are left out (log_ahead). A log that holds a row first
+# recorded here comes from a machine that carried the card on from this
+# one's rows, as a take carries the whole log of the machine it took the
+# card from (holder_took): the rows this machine recorded after it, as
+# before it saw the card taken, whether or not it could record its
+# handover then (holder_moved), never make it ahead. Times are compared
+# only where the two logs have split, so a machine whose rows are all in
+# the log is never ahead, whatever its clock says, and a card that comes
+# back to a machine it was on still gets the rows recorded since. With
+# --part, the log is a part of the card's, such as the merge of a slice
+# below that a stack carries (stack_merged_sql, in stack.sh), and missing
+# is lacking.
 #   log_missing_sql <space> <card ID, in upper case> <the log> <this machine's name> [--part]
 log_missing_sql() {
   local s c ahead='0'
   s=$(sql_str "$1") c=$(sql_str "$2")
   [ "${5:-}" = --part ] ||
-    ahead="exists (select 1 from extra where extra.at > (select max(json_extract(r, '\$.at')) from lacking))"
+    ahead="not exists (select 1 from json_each($(sql_str "$3")) as o where json_extract(o.value, '\$.origin') = $(sql_str "$4"))
+      and exists (select 1 from extra where extra.at > (select max(json_extract(r, '\$.at')) from lacking))"
   printf "lacking as (
       select j.key as nth, j.value as r, json_extract(j.value, '\$.origin') as origin,
         cast(json_extract(j.value, '\$.id') as text) as origin_id
@@ -200,8 +205,6 @@ log_missing_sql() {
     extra as (
       select h.id, h.at from handoffs h
       where h.space = %s and h.card = %s and h.step <> 'handover'
-        and h.id > coalesce((select max(id) from handoffs
-          where space = h.space and card = h.card and step = 'handover'), 0)
         and not exists (select 1 from json_each(%s) as j
           where (json_extract(j.value, '\$.origin') = %s and h.origin is null
               and cast(h.id as text) = cast(json_extract(j.value, '\$.id') as text))

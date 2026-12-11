@@ -1502,10 +1502,12 @@ case_the_watch_records_the_merge_of_a_card_a_take_kept() {
 ABC-122 pr done merged" ] || fail "the watch did not record the answer, then the merge, alone: $(tr '\n' ';' <<< "$out")"
 }
 
-# A row A records before it sees the card taken, which its handover row
-# follows (holder_moved), is no row it carried the card on with: once B,
-# which took the card, hands it back, A gets B's row, though A's stray row
-# was recorded after it, and A is not ahead of B's log.
+# A row A records before it sees the card taken is no row it carried the
+# card on with, even when A could not reach Linear then, so that no
+# handover row follows it (holder_moved): B's log, which took A's rows with
+# the card, comes from a machine that carried the card on from A, so once
+# B hands it back, A gets B's row, though A's stray row was recorded after
+# it, and A is not ahead of B's log.
 case_a_row_recorded_before_a_take_was_seen_does_not_keep_the_card() {
   handover_demo
   local out
@@ -1516,12 +1518,10 @@ next: breakdown
 summary: Revised the Plan.'
   as_b task pickup demo ABC-122 --take >/dev/null 2>&1 || fail "task pickup --take on B exited non-zero"
   handover_row "$TMP/b" breakdown needs-human '' '' 'Approve ABC-122?' 'approve | change'
-  a_hands 'step: breakdown
-status: needs-human
-question: Approve it?
-options: approve | change'
-  [ "$(a_q "select step || ' ' || status from handoffs where card = 'ABC-122' order by id desc limit 2")" = "handover done
-breakdown needs-human" ] || fail "A did not record its row, then the card as handed over: $(a_q "select step, status from handoffs where card = 'ABC-122'")"
+  printf 'step: breakdown\nstatus: needs-human\nquestion: Approve it?\noptions: approve | change\n' |
+    LINEAR_API_KEY='' "$E" task handoff demo ABC-122 >/dev/null 2>&1 || fail "A's hand-off with no key exited non-zero"
+  [ "$(a_q "select step || ' ' || status from handoffs where card = 'ABC-122' order by id desc limit 1")" = 'breakdown needs-human' ] ||
+    fail "A did not record its row alone, with no handover after it: $(a_q "select step, status from handoffs where card = 'ABC-122'")"
   # A's stray row was recorded after B's.
   a_q "update handoffs set at = '2099-01-01T00:00:00Z' where card = 'ABC-122' and step = 'breakdown'" >/dev/null
   out=$(as_b task handover demo ABC-122 2>&1) || fail "task handover on B exited non-zero: $out"
