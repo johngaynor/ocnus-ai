@@ -234,6 +234,16 @@ web_tailscale() {
   printf '%s\n' "$app"
 }
 
+# web_ts_state <status>: Tailscale's state, its BackendState in what
+# `tailscale status --json` printed, such as Running, or nothing when it
+# gives none, as when its daemon is not running at all. web_name reads it for
+# its messages, and the run at login waits on it (web-login.sh).
+web_ts_state() {
+  local state=''
+  state=$(jq -r 'if type == "object" then .BackendState // "" else "" end' <<< "$1" 2>/dev/null) || state=''
+  printf '%s\n' "$state"
+}
+
 # web_name <tailscale> <status>: this machine's name on the tailnet, without
 # the dot that ends it, as the page's address needs it, or stop, saying which
 # of Tailscale's states keeps it from serving: not running, not signed in, or
@@ -243,7 +253,7 @@ web_tailscale() {
 # running at all.
 web_name() {
   local ts=$1 status=$2 state='' name=''
-  state=$(jq -r 'if type == "object" then .BackendState // "" else "" end' <<< "$status" 2>/dev/null) || state=''
+  state=$(web_ts_state "$status")
   case $state in
     Running) ;;
     NeedsLogin)
@@ -382,11 +392,14 @@ web_start_failed() {
 # web` does, in the background, with no terminal held, and return once it
 # serves. With a page serving already, however it was started, say so and
 # start none. With --at-login, as launchd runs it at login, it writes a
-# dated line first, and a line with its exit code last (web-login.sh).
+# dated line first, and a line with its exit code last, and waits for
+# Tailscale to connect before it starts the page, unless a page serves by
+# then (web-login.sh).
 web_start() {
   local log pid n now started
   web_args start "$@"
   [ "$WEB_ARG_AT_LOGIN" = 0 ] || web_at_login_began
+  [ "$WEB_ARG_AT_LOGIN" = 0 ] || web_serving || web_at_login_wait
   if web_serving; then
     say "ocnus web is serving the page already, at $WEB_ON_URL, from 127.0.0.1:$WEB_ON_PORT, so it started no second page. To stop it, run: ocnus web stop"
     return 0

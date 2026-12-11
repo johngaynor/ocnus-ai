@@ -28,6 +28,7 @@ The slice's refresh step checks its Plan against the slice below's branch, and i
 `task restack` brings its branches up to date by a rebase, never a merge: the slice's own commits go on top of the newest commit of its base, the branch on GitHub of the slice the repo sits on, or the default branch once that slice has merged.
 It pushes a branch GitHub has with `--force-with-lease`, against the commit this machine last saw there, so GitHub refuses the push when the branch has moved there since: the only push ocnus ever forces.
 A rebase that conflicts stops there, under way, for the slice's agent to settle, and once it has, `task restack` again pushes the branch and records where it sits.
+When what the agent changed to settle it alters what a step of Try it tells you to do or see, the pr step rewrites that step in every open pull request of the card, though `task restack` pushed the branch already (see [Tasks: the pr step](pr-step.md)).
 A change pushed to the branch a repo sits on after the slice started, such as one you asked for in that slice's tab, reaches the slice at the watch's next pass, whatever step the slice is in, and every slice above it the same way, from the bottom of the stack up.
 So does a change in a repo the slice started on the default branch: once a slice below commits there, the slice below or one further down, the watch, or `task restack`, stacks the repo on the branch of the nearest slice down that has, rebasing the slice's own commits onto it, pushes it with lease once GitHub has that branch, moves its open pull request there, and `task stack` names that branch as its base from then on.
 A repo on the branch of a slice further down than the slice below moves the same way onto the branch of a nearer slice, once that slice commits there, so that it always sits on the nearest slice down that has.
@@ -92,6 +93,7 @@ Once no repo is left on a slice, it drops its stack record, so that `task stack`
 GitHub takes every pull request that has not merged off a stack at once, so the others leave that stack too, and the watch puts those still stacked in a new stack at a later pass.
 A rebase that conflicts stops there, under way, for the agent to settle, and `task restack` then takes it up, pushes the branch and moves its pull request.
 The agent then goes back to the refresh step, since the slice's Plan was written for work built on the closed slice's.
+Once the slice is built and reviewed again, the pr step rewrites each step of Try it the new work alters, in every open pull request of the card, though `task restack` pushed the branch already.
 When you answer rebuild for a slice further up, it stays on the slice below it, and the watch brings it onto that slice's rebuilt branch, as it does any change pushed below, so that it loses the closed slice's work then.
 When you answer cancel, the agent closes the slice's pull request with `ocnus pr close`, keeping its branch, moves the card to Canceled in Linear with `ocnus linear move <card> canceled`, and ends its run, and the slice's task stays.
 The cancelled slice's pull request is closed then, so the watch asks the slice above it in turn.
