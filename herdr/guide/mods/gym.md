@@ -34,5 +34,6 @@ Who lifts and where each lifter stands is worked out in `lifters.js`, which impo
   It has none of agent-gym's Coach panel, quick replies, `+` buttons, folder picker, sample toggle, loop controls, 2D view, or CPU and Usage cards.
 - **It reads `agents()` alone**, runs no command and writes nothing.
   Nothing outside ocnus is installed or written for it: no Claude Code hooks, status line, launch agent, `gym-toast`, control files or Entourage `state.json`.
-- **It redraws five times a second while the window shows**, for the lifters' frames and the arrivals, and not while the window is hidden.
+- **It redraws only when the floor changes**: when a working lifter's lift turns to its other frame, five times a second while an agent arrives, and when Herdr's list of agents changes.
+  A floor where nobody lifts or arrives is not redrawn by the clock, and nothing is redrawn by it while the window is hidden.
 - **Under `herdr-app check` it draws a sample**: lifters working and standing, every machine taken, every lobby seat taken, and three more waiting outside.

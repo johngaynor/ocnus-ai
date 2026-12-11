@@ -42,9 +42,10 @@ export function liftersOf(list) {
   return out;
 }
 
-/** Where each lifter stands, kept from one draw to the next. */
+/** Where each lifter stands, kept from one draw to the next, and when the
+ *  floor next changes by itself, as nextChange gives it. */
 export function newState() {
-  return { slots: new Map(), seen: new Map(), ready: false };
+  return { slots: new Map(), seen: new Map(), ready: false, next: Infinity };
 }
 
 /** Gives every lifter a spot, keeping the one it has: a machine (i, its index in
@@ -93,6 +94,32 @@ export const shirtOf = (station) => (isTurf(station) ? "r" : "n");
 
 /** The look of a lifter, one of the six faces the art has. */
 export const lookOf = (address) => hash(address) % 6;
+
+// A lift is two frames, each LIFT_MS long, and each lifter is a little out of
+// step with the others, by one of seven offsets its address picks.
+const LIFT_MS = 600;
+const liftStep = (address) => (hash(address) % 7) * 0.13;
+
+/** The frame of the lift, 0 or 1, that a working lifter shows at `now`, in ms. */
+export function liftFrame(address, now) {
+  return Math.floor(now / LIFT_MS + liftStep(address)) % 2;
+}
+
+/** When the floor next changes by itself, in ms, for the lifters drawn at
+ *  `now`: `now` itself while one arrives, since the car and the walk move on
+ *  every tick; else the soonest time a working lifter's lift frame turns; and
+ *  Infinity when none works and none arrives, so that nothing is redrawn until
+ *  agents() changes. Each is { address, working, arriving }. */
+export function nextChange(drawn, now) {
+  let next = Infinity;
+  for (const d of drawn) {
+    if (d.arriving) return now;
+    if (!d.working) continue;
+    const c = liftStep(d.address);
+    next = Math.min(next, (Math.floor(now / LIFT_MS + c) + 1 - c) * LIFT_MS);
+  }
+  return next;
+}
 
 const LOOKS = [0, 1, 2, 3, 4, 5];
 const POSES = ["w0", "w1", "i"];

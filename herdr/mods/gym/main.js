@@ -13,8 +13,12 @@ import { liftersOf } from "./lifters.js";
 import { floor3d, CORE, newGym3dState } from "./floor.js";
 import { META } from "./gym3d-data.js";
 
-// How often the lifters move: each lift is two frames, on a pace of its own.
-const ANIM_MS = 200;
+// How often the clock looks whether the floor has changed by itself: a lift
+// frame turning, or a car or a lifter moving on as it arrives. It redraws
+// only then, since every redraw of a mod redraws the whole window: a floor
+// where nobody lifts or arrives is redrawn only when agents() changes, which
+// Herdr redraws a mod for by itself.
+const TICK_MS = 200;
 
 // What `herdr-app check` draws, so that the mod-check skill's spec diff shows
 // the floor: lifters working and standing, every machine taken, every lobby
@@ -28,13 +32,11 @@ export default class Gym extends View {
   init(_p, cx) {
     this.g3 = newGym3dState();
     this.size = { width: 1280, height: 800 };
-    this.now = checking() ? 0 : Date.now();
     if (checking()) return;
-    // The lifters' frames, and arrivals: only while the window is shown.
-    cx.timer.every(ANIM_MS, (cx) => {
+    // Only while the window is shown, and only once the floor has changed.
+    cx.timer.every(TICK_MS, (cx) => {
       if (appWindow()?.visible === false) return;
-      this.now = Date.now();
-      cx.notify();
+      if (Date.now() >= this.g3.next) cx.notify();
     });
   }
 
@@ -54,6 +56,6 @@ export default class Gym extends View {
         this.size = size;
         cx.notify();
       })
-      .child(floor3d(S, lifters, { now: this.now, g3: this.g3, sample }, fw, fh));
+      .child(floor3d(S, lifters, { now: sample ? 0 : Date.now(), g3: this.g3, sample }, fw, fh));
   }
 }

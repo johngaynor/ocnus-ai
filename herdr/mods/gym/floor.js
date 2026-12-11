@@ -13,7 +13,7 @@
 import { div, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { C, t, ASSETS } from "./kit.js";
-import { seat, shirtOf, lookOf, hash, newState, artNames } from "./lifters.js";
+import { seat, shirtOf, lookOf, liftFrame, nextChange, newState, artNames } from "./lifters.js";
 import { META, SPR } from "./gym3d-data.js";
 
 export const W3 = META.frame.W;
@@ -86,6 +86,7 @@ export function floor3d(S, lifters, o, fw, fh) {
   const outside = seat(st, lifters, META.stations.length, META.seats.length);
 
   const items = []; // [depth, element]
+  const drawn = []; // what nextChange reads: each lifter with a spot, working and arriving or not
   let car = null;
   let doorOpen = false;
 
@@ -95,13 +96,14 @@ export function floor3d(S, lifters, o, fw, fh) {
     const spot = s.lobby ? META.seats[s.i] : META.stations[s.i];
     const lookN = lookOf(l.address);
     const sk = s.lobby ? "n" : shirtOf(spot);
-    const frame = Math.floor(now / 600 + (hash(l.address) % 7) * 0.13) % 2;
 
     // Arriving: drive in, walk from the car to the spot.
     const path = pathTo(spot.x, spot.y, s.lobby ? "lobby" : spot.loop);
     const walkS = lengthOf(path) / SPEED;
     const since = (now - st.seen.get(l.address)) / 1000;
-    if (since < DRIVE + PARK + walkS) {
+    const arriving = since < DRIVE + PARK + walkS;
+    drawn.push({ address: l.address, working: l.working, arriving });
+    if (arriving) {
       const stopY = META.door.y - 1.5;
       let carY = stopY;
       if (since < DRIVE) carY = stopY + 18 * (1 - since / DRIVE) ** 2;
@@ -124,7 +126,7 @@ export function floor3d(S, lifters, o, fw, fh) {
     }
 
     // At the spot: lifting while working, standing otherwise.
-    const pose = l.working ? `w${frame}` : "i";
+    const pose = l.working ? `w${liftFrame(l.address, now)}` : "i";
     const name = s.lobby ? `seat-${lookN}${sk}-${pose}` : `st-${spot.t}${spot.face}-${lookN}${sk}-${pose}`;
     const [ax, ay] = spot.a;
     items.push([spot.x + spot.y + (s.lobby ? 0.5 : 0), sprite(S, name, ax, ay)]);
@@ -145,6 +147,8 @@ export function floor3d(S, lifters, o, fw, fh) {
   const door = doorOpen ? "door-open" : "door-closed";
   items.push([META.door.x + META.door.y + 0.5, sprite(S, door, 0, 0)]);
   items.sort((a, b) => a[0] - b[0]);
+  // When main.js redraws next: nothing is redrawn by the clock on a floor where nobody lifts or arrives.
+  st.next = o.sample ? Infinity : nextChange(drawn, now);
 
   const left = Math.round(fw / 2 - (CORE.x + CORE.w / 2) * S);
   const top = Math.round(fh / 2 - (CORE.y + CORE.h / 2) * S);

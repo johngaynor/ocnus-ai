@@ -99,7 +99,7 @@ machine 0, machine 1, machine 2, machine 3, machine 4 outside 0
   [ -f "$GYM/main.js" ] && [ -f "$GYM/floor.js" ] || { fail "there is no herdr/mods/gym/main.js or floor.js"; return; }
   code=$(grep -v '^ *//' "$GYM/main.js")
   grep -qF 'liftersOf(agents())' <<<"$code" || fail "main.js does not take its lifters from agents() through liftersOf"
-  grep -qF 'const pose = l.working ? `w${frame}` : "i";' "$GYM/floor.js" ||
+  grep -qF 'const pose = l.working ? `w${liftFrame(l.address, now)}` : "i";' "$GYM/floor.js" ||
     fail "floor.js does not lift while working and stand otherwise"
 }
 
@@ -160,6 +160,43 @@ hand-d=m1 ocnus-a=m0 brainstorm-c=m2 late-e=m3 | outside 0
 n1=m0 n32=m31 n33=l0 n40=l7 n41=out n45=out | outside 5
 n4=m3 n6=m5 n33=m4 n34=l1 n41=l0 n42=out | outside 4'
   gym_wants "$want" "$out" "lifters.js does not seat the lifters on one open floor"
+}
+
+# --- redraws ----------------------------------------------------------------
+
+# The floor is redrawn by the clock only when it changes by itself, since
+# every redraw of a mod redraws the whole window. A row each, of what is
+# drawn: nobody, or lifters who all stand, are never redrawn by it (never);
+# a lifter arriving is redrawn at once (now); a working lifter is redrawn
+# when its lift turns to its other frame, and not before; and of two working
+# lifters, at the sooner turn. main.js notifies only once that time has come,
+# which floor.js sets from nextChange as it draws.
+case_gym_redraws_only_when_the_floor_changes() {
+  local out want code
+  out=$(gym_js '
+    const now = 1000000;
+    const at = (drawn) => { const t = nextChange(drawn, now); return t === Infinity ? "never" : t === now ? "now" : "later"; };
+    const turns = (a) => { const t = nextChange([{ address: a, working: true }], now);
+      return t > now && liftFrame(a, t) !== liftFrame(a, now) && liftFrame(a, t - 1) === liftFrame(a, now) ? "turns then" : "wrong turn at " + t; };
+    console.log(at([]));
+    console.log(at([{ address: "a", working: false }, { address: "b", working: false }]));
+    console.log(at([{ address: "a", working: false, arriving: true }]));
+    console.log(at([{ address: "a", working: true }]), turns("a"), turns("w1:p1:t1"), turns("w2:p3:t1"));
+    const two = nextChange([{ address: "a", working: true }, { address: "w2:p3:t1", working: true }], now);
+    console.log(two === Math.min(nextChange([{ address: "a", working: true }], now), nextChange([{ address: "w2:p3:t1", working: true }], now)) ? "the sooner" : "not the sooner");') ||
+    { fail "$out"; return; }
+  want='never
+never
+now
+later turns then turns then turns then
+the sooner'
+  gym_wants "$want" "$out" "lifters.js does not say the floor changes by itself only while a lifter works or arrives"
+  [ -f "$GYM/main.js" ] && [ -f "$GYM/floor.js" ] || { fail "there is no herdr/mods/gym/main.js or floor.js"; return; }
+  code=$(grep -v '^ *//' "$GYM/main.js")
+  [ "$(grep -c 'notify()' <<<"$code")" = 2 ] && grep -qF 'if (Date.now() >= this.g3.next) cx.notify();' <<<"$code" ||
+    fail "main.js's clock does not notify only once the floor's next change has come"
+  grep -qF 'st.next = o.sample ? Infinity : nextChange(drawn, now);' "$GYM/floor.js" ||
+    fail "floor.js does not set when the floor next changes from nextChange"
 }
 
 # --- look only --------------------------------------------------------------
