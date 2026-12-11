@@ -1,64 +1,15 @@
 # Tests for what is the Admin chats' alone: `ocnus admin`, which keeps a
 # space's Admin chats with the code that keeps its Brainstorm and
 # Orchestrate chats (cli/lib/brainstorm.sh), each of the third kind: what
-# its claude is started with, every tool and no permission prompts, and
-# what it is told (prompts/admin.md), and with --dashboard the Dashboard's
-# own Admin chats, told prompts/admin-dashboard.md. Their name, labels,
-# record, restart and close are checked beside the Orchestrate chats', in
-# test/orchestrate.sh, which loops over both kinds, and what the brainstorm
-# mod draws of every kind is in test/brainstorm.sh. chat_core stands in for
-# hc, and no case starts a real claude. Sourced by test/run.sh.
-
-. "${BASH_SOURCE[0]%/*}/shared/chats.sh"
+# its prompts say, prompts/admin.md and, for the Dashboard's own Admin
+# chats, prompts/admin-dashboard.md. Their name, labels, record, restart,
+# close, and the prompt and flags their claude starts with, every tool and
+# no permission prompts, are checked beside the Orchestrate chats', in
+# test/orchestrate.sh, whose cases loop over both kinds, and the flags of
+# every kind in test/brainstorm.sh, which also has what the brainstorm mod
+# draws of every kind. No case here starts a chat. Sourced by test/run.sh.
 
 # --- what the chat is told --------------------------------------------------
-
-# claude is told prompts/admin.md, with the space's name, its repos and its
-# teams filled in, may work in each repo that is on this machine, and runs
-# on the account billing names, as an Orchestrate chat does. Unlike the other
-# kinds, it is denied no tool, and starts with
-# --permission-mode=bypassPermissions, so that no permission prompt shows.
-# The Dashboard's Admin chat is told prompts/admin-dashboard.md, with every
-# space filled in, and may work in every space's repos, each once.
-case_admin_tells_the_chat_its_space() {
-  chat_demo
-  SHELL=/bin/zsh "$E" admin demo --json >/dev/null 2>"$TMP/err" || fail "admin exited non-zero: $(cat "$TMP/err")"
-  local prompt want set
-  set="--settings={\"statusLine\":{\"type\":\"command\",\"command\":\"$(CHAT_LINE | sed 's/"/\\"/g')\"}}"
-  prompt=$(chat_prompt)
-  [ -n "$prompt" ] || { fail "claude was given no --append-system-prompt=: $(hc_run_argv)"; return; }
-  for want in "Admin chat of the ocnus space \`demo\`" "- api: $HOME/Dev/api" "- gone: $HOME/Dev/gone (not on this machine)" \
-      "The space's Linear teams: ABC."; do
-    case $prompt in *"$want"*) ;; *) fail "the prompt does not have '$want': $prompt" ;; esac
-  done
-  case $prompt in *'{space}'* | *'{repos}'* | *'{teams}'*) fail "the prompt has a mark not filled in: $prompt" ;; esac
-  want=$(jq -cn --arg prompt "--append-system-prompt=$prompt" --arg api "--add-dir=$HOME/Dev/api" \
-    --arg web "--add-dir=$HOME/Dev/web" --arg set "$set" '
-    ["/bin/zsh", "-lic", "exec \"$@\"", "/bin/zsh", "env", "-u", "ANTHROPIC_API_KEY", "-u", "ANTHROPIC_AUTH_TOKEN",
-     "-u", "CLAUDE_CODE_AGENT", "-u", "OCNUS_CARD", "-u", "OCNUS_SPACE", "claude", $prompt, $api, $web,
-     "--permission-mode=bypassPermissions", $set]')
-  [ "$(hc_run_argv)" = "$want" ] || fail "the Admin chat's command is not as wanted: $(hc_run_argv)"
-  # The Dashboard's: every space, and every space's repos.
-  mkdir -p "$HOME/Dev/ops/.git"
-  space_made other "$HOME/Dev/ops" "$HOME/Dev/api"
-  space_team_made other OPS
-  rm -f "$TMP/hc-run.json"
-  SHELL=/bin/zsh "$E" admin --dashboard --json >/dev/null 2>"$TMP/err" || fail "admin --dashboard exited non-zero: $(cat "$TMP/err")"
-  prompt=$(chat_prompt)
-  [ -n "$prompt" ] || { fail "the Dashboard's claude was given no --append-system-prompt=: $(hc_run_argv)"; return; }
-  for want in "You are the Dashboard's Admin chat" "The space \`demo\`." "The space \`other\`." "- ops: $HOME/Dev/ops" \
-      'Its Linear teams: OPS.'; do
-    case $prompt in *"$want"*) ;; *) fail "the Dashboard's prompt does not have '$want': $prompt" ;; esac
-  done
-  case $prompt in *'{spaces}'* | *'{space}'* | *'{repos}'* | *'{teams}'*) fail "the Dashboard's prompt has a mark not filled in: $prompt" ;; esac
-  [ "$(run_opt --cwd)" = "$HOME/.config/ocnus/dashboard" ] || fail "the chat is not in the Dashboard's folder: $(hc_run_opts)"
-  want=$(jq -cn --arg prompt "--append-system-prompt=$prompt" --arg api "--add-dir=$HOME/Dev/api" \
-    --arg web "--add-dir=$HOME/Dev/web" --arg ops "--add-dir=$HOME/Dev/ops" --arg set "$set" '
-    ["/bin/zsh", "-lic", "exec \"$@\"", "/bin/zsh", "env", "-u", "ANTHROPIC_API_KEY", "-u", "ANTHROPIC_AUTH_TOKEN",
-     "-u", "CLAUDE_CODE_AGENT", "-u", "OCNUS_CARD", "-u", "OCNUS_SPACE", "claude", $prompt, $api, $web, $ops,
-     "--permission-mode=bypassPermissions", $set]')
-  [ "$(hc_run_argv)" = "$want" ] || fail "the Dashboard's Admin chat's command is not as wanted: $(hc_run_argv)"
-}
 
 # Each Admin prompt, a space's and the Dashboard's, says what the chat is:
 # the Admin chat, with every tool and no permission prompts, which may edit

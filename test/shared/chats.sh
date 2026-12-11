@@ -1,8 +1,8 @@
 # The helpers that more than one chats area uses: test/brainstorm.sh, the
-# tests for the Brainstorm chats, test/orchestrate.sh, those for the
-# Orchestrate chats, and test/admin.sh, those for the Admin chats, which
-# `ocnus brainstorm`, `ocnus orchestrate` and `ocnus admin` keep with the
-# same code (cli/lib/brainstorm.sh). Each of them sources this file
+# tests for the Brainstorm chats, and test/orchestrate.sh, those for the
+# Orchestrate chats and the Admin chats, which `ocnus brainstorm`,
+# `ocnus orchestrate` and `ocnus admin` keep with the same code
+# (cli/lib/brainstorm.sh). Each of them sources this file
 # as it loads, after the helpers every case has, in test/helpers/, which
 # test/run.sh sources first. This file is not an area: test/run.sh takes no
 # file in a folder for one. A helper that only one chats area uses is in

@@ -387,22 +387,39 @@ case_orchestrate_brings_back_each_chat_after_a_restart() {
 # of its tools that change files, and runs on the account billing names, as
 # a Brainstorm chat does. Unlike a Brainstorm chat, it may run the commands
 # that manage a card's session: only the tools that change files are denied.
+# An Admin chat is told prompts/admin.md, filled in the same way, may work
+# in the same repos, and is denied no tool: it starts with
+# --permission-mode=bypassPermissions in --disallowedTools' place, so that
+# no permission prompt shows.
 case_orchestrate_tells_the_chat_its_space() {
   chat_demo
-  SHELL=/bin/zsh "$E" orchestrate demo --json >/dev/null 2>"$TMP/err" || fail "orchestrate exited non-zero: $(cat "$TMP/err")"
-  local prompt want
-  prompt=$(chat_prompt)
-  [ -n "$prompt" ] || { fail "claude was given no --append-system-prompt=: $(hc_run_argv)"; return; }
-  for want in "Orchestrate chat of the ocnus space \`demo\`" "- api: $HOME/Dev/api" "- gone: $HOME/Dev/gone (not on this machine)" \
-      "The space's Linear teams: ABC." 'ocnus task log demo' 'ocnus task asks demo' "ocnus linear new demo 'Export orders as CSV'"; do
-    case $prompt in *"$want"*) ;; *) fail "the prompt does not have '$want': $prompt" ;; esac
+  local kind word flag prompt want
+  local -a wants=()
+  for kind in orchestrate admin; do
+    rm -f "$TMP/hc-run.json"
+    word=$(kind_word "$kind")
+    SHELL=/bin/zsh "$E" "$kind" demo --json >/dev/null 2>"$TMP/err" ||
+      { fail "$kind exited non-zero: $(cat "$TMP/err")"; continue; }
+    prompt=$(chat_prompt)
+    [ -n "$prompt" ] || { fail "the $word chat's claude was given no --append-system-prompt=: $(hc_run_argv)"; continue; }
+    wants=("$word chat of the ocnus space \`demo\`" "- api: $HOME/Dev/api" "- gone: $HOME/Dev/gone (not on this machine)" \
+      "The space's Linear teams: ABC.")
+    flag=--permission-mode=bypassPermissions
+    if [ "$kind" = orchestrate ]; then
+      wants+=('ocnus task log demo' 'ocnus task asks demo' "ocnus linear new demo 'Export orders as CSV'")
+      flag=--disallowedTools=Edit,Write,NotebookEdit
+    fi
+    for want in "${wants[@]}"; do
+      case $prompt in *"$want"*) ;; *) fail "the $word chat's prompt does not have '$want': $prompt" ;; esac
+    done
+    case $prompt in *'{space}'* | *'{repos}'* | *'{teams}'*) fail "the $word chat's prompt has a mark not filled in: $prompt" ;; esac
+    want=$(jq -cn --arg prompt "--append-system-prompt=$prompt" --arg api "--add-dir=$HOME/Dev/api" \
+      --arg web "--add-dir=$HOME/Dev/web" --arg flag "$flag" \
+      --arg set "--settings={\"statusLine\":{\"type\":\"command\",\"command\":\"$(CHAT_LINE | sed 's/"/\\"/g')\"}}" '
+      ["/bin/zsh", "-lic", "exec \"$@\"", "/bin/zsh", "env", "-u", "ANTHROPIC_API_KEY", "-u", "ANTHROPIC_AUTH_TOKEN",
+       "-u", "CLAUDE_CODE_AGENT", "-u", "OCNUS_CARD", "-u", "OCNUS_SPACE", "claude", $prompt, $api, $web, $flag, $set]')
+    [ "$(hc_run_argv)" = "$want" ] || fail "the $word chat's command is not as wanted: $(hc_run_argv)"
   done
-  case $prompt in *'{space}'* | *'{repos}'* | *'{teams}'*) fail "the prompt has a mark not filled in: $prompt" ;; esac
-  want=$(jq -cn --arg prompt "--append-system-prompt=$prompt" --arg api "--add-dir=$HOME/Dev/api" \
-    --arg web "--add-dir=$HOME/Dev/web" --arg set "--settings={\"statusLine\":{\"type\":\"command\",\"command\":\"$(CHAT_LINE | sed 's/"/\\"/g')\"}}" '
-    ["/bin/zsh", "-lic", "exec \"$@\"", "/bin/zsh", "env", "-u", "ANTHROPIC_API_KEY", "-u", "ANTHROPIC_AUTH_TOKEN",
-     "-u", "CLAUDE_CODE_AGENT", "-u", "OCNUS_CARD", "-u", "OCNUS_SPACE", "claude", $prompt, $api, $web, "--disallowedTools=Edit,Write,NotebookEdit", $set]')
-  [ "$(hc_run_argv)" = "$want" ] || fail "the chat's command is not as wanted: $(hc_run_argv)"
 }
 
 # The prompt says what the chat is: the space's Orchestrate chat, which says
@@ -609,31 +626,45 @@ case_orchestrate_brings_back_the_dashboards_chats_after_a_restart() {
 # left. It may read each repo of every space that is on this machine, once,
 # though two spaces share one, has none of claude's tools that change files,
 # runs on the account billing names, and starts in the Dashboard's folder.
+# Each of the Dashboard's Admin chats is told prompts/admin-dashboard.md,
+# filled in the same way, may work in the same repos, and is denied no
+# tool, starting with --permission-mode=bypassPermissions instead.
 case_orchestrate_tells_the_dashboards_chat_every_space() {
   chat_demo
   mkdir -p "$HOME/Dev/ops/.git"
   space_made other "$HOME/Dev/ops" "$HOME/Dev/api"
   space_team_made other OPS
-  SHELL=/bin/zsh "$E" orchestrate --dashboard --json >/dev/null 2>"$TMP/err" ||
-    fail "orchestrate --dashboard exited non-zero: $(cat "$TMP/err")"
-  local prompt want demo other
-  prompt=$(chat_prompt)
-  [ -n "$prompt" ] || { fail "claude was given no --append-system-prompt=: $(hc_run_argv)"; return; }
+  local kind word flag prompt want demo other
+  local -a wants=()
   demo="The space \`demo\`."$'\n'"Its repos:"$'\n'"- api: $HOME/Dev/api"$'\n'"- web: $HOME/Dev/web"$'\n'"- gone: $HOME/Dev/gone (not on this machine)"$'\n'"Its Linear teams: ABC."
   other="The space \`other\`."$'\n'"Its repos:"$'\n'"- ops: $HOME/Dev/ops"$'\n'"- api: $HOME/Dev/api"$'\n'"Its Linear teams: OPS."
-  case $prompt in *"$demo"$'\n\n'"$other"*) ;; *) fail "the prompt does not name demo, then other, each with its repos and teams: $prompt" ;; esac
-  for want in "You are the Dashboard's Orchestrate chat" 'ocnus task log --all' 'ocnus task asks --all' \
-      'ocnus linear new <space>' 'ocnus space team <space>'; do
-    case $prompt in *"$want"*) ;; *) fail "the prompt does not have '$want': $prompt" ;; esac
+  for kind in orchestrate admin; do
+    rm -f "$TMP/hc-run.json"
+    word=$(kind_word "$kind")
+    SHELL=/bin/zsh "$E" "$kind" --dashboard --json >/dev/null 2>"$TMP/err" ||
+      { fail "$kind --dashboard exited non-zero: $(cat "$TMP/err")"; continue; }
+    prompt=$(chat_prompt)
+    [ -n "$prompt" ] || { fail "the Dashboard's $word chat's claude was given no --append-system-prompt=: $(hc_run_argv)"; continue; }
+    case $prompt in *"$demo"$'\n\n'"$other"*) ;;
+      *) fail "the $word prompt does not name demo, then other, each with its repos and teams: $prompt" ;; esac
+    wants=("You are the Dashboard's $word chat" 'ocnus task log --all' 'ocnus task asks --all')
+    flag=--permission-mode=bypassPermissions
+    if [ "$kind" = orchestrate ]; then
+      wants+=('ocnus linear new <space>' 'ocnus space team <space>')
+      flag=--disallowedTools=Edit,Write,NotebookEdit
+    fi
+    for want in "${wants[@]}"; do
+      case $prompt in *"$want"*) ;; *) fail "the Dashboard's $word prompt does not have '$want': $prompt" ;; esac
+    done
+    case $prompt in *'{spaces}'* | *'{space}'* | *'{repos}'* | *'{teams}'*) fail "the Dashboard's $word prompt has a mark not filled in: $prompt" ;; esac
+    [ "$(run_opt --cwd)" = "$HOME/.config/ocnus/dashboard" ] || fail "the $word chat is not in the Dashboard's folder: $(hc_run_opts)"
+    want=$(jq -cn --arg prompt "--append-system-prompt=$prompt" --arg api "--add-dir=$HOME/Dev/api" \
+      --arg web "--add-dir=$HOME/Dev/web" --arg ops "--add-dir=$HOME/Dev/ops" --arg flag "$flag" \
+      --arg set "--settings={\"statusLine\":{\"type\":\"command\",\"command\":\"$(CHAT_LINE | sed 's/"/\\"/g')\"}}" '
+      ["/bin/zsh", "-lic", "exec \"$@\"", "/bin/zsh", "env", "-u", "ANTHROPIC_API_KEY", "-u", "ANTHROPIC_AUTH_TOKEN",
+       "-u", "CLAUDE_CODE_AGENT", "-u", "OCNUS_CARD", "-u", "OCNUS_SPACE", "claude", $prompt, $api, $web, $ops, $flag, $set]')
+    [ "$(hc_run_argv)" = "$want" ] || fail "the Dashboard's $word chat's command is not as wanted: $(hc_run_argv)"
   done
-  case $prompt in *'{spaces}'* | *'{space}'* | *'{repos}'* | *'{teams}'*) fail "the prompt has a mark not filled in: $prompt" ;; esac
-  [ "$(run_opt --cwd)" = "$HOME/.config/ocnus/dashboard" ] || fail "the chat is not in the Dashboard's folder: $(hc_run_opts)"
-  want=$(jq -cn --arg prompt "--append-system-prompt=$prompt" --arg api "--add-dir=$HOME/Dev/api" \
-    --arg web "--add-dir=$HOME/Dev/web" --arg ops "--add-dir=$HOME/Dev/ops" \
-    --arg set "--settings={\"statusLine\":{\"type\":\"command\",\"command\":\"$(CHAT_LINE | sed 's/"/\\"/g')\"}}" '
-    ["/bin/zsh", "-lic", "exec \"$@\"", "/bin/zsh", "env", "-u", "ANTHROPIC_API_KEY", "-u", "ANTHROPIC_AUTH_TOKEN",
-     "-u", "CLAUDE_CODE_AGENT", "-u", "OCNUS_CARD", "-u", "OCNUS_SPACE", "claude", $prompt, $api, $web, $ops, "--disallowedTools=Edit,Write,NotebookEdit", $set]')
-  [ "$(hc_run_argv)" = "$want" ] || fail "the chat's command is not as wanted: $(hc_run_argv)"
 }
 
 # The Dashboard's Orchestrate prompt says what the chat is: the Dashboard's
