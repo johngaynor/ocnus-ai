@@ -14,7 +14,7 @@ The page starts at each login, with the output of each start in /Users/you/.conf
 ```
 
 It starts the page now too, and prints its address, as `ocnus web start` does.
-From then on, each time you log in to the Mac, the page starts by itself, with no terminal and no Herdr app opened.
+From then on, each time you log in to the Mac, the page starts by itself, and herdr-core with it, with no terminal and no Herdr app opened.
 
 To turn it off again:
 
@@ -24,6 +24,19 @@ ocnus web login off
 
 That leaves a page that serves now as it is, until `ocnus web stop`, and the page no longer starts at the next login.
 `ocnus uninstall` turns it off too, as [Setting up a machine: uninstalling](../setting-up/uninstall.md) says.
+
+## herdr-core at login
+
+The start at login starts herdr-core first, when it is not running, with `hc server start`, as [`task new`](task-new.md) does.
+herdr-core runs every card's tab, with the Herdr app's window open or not, and the start at login never opens the app.
+So once the Mac is back after a restart, with no one at it:
+
+- **Start and Resume on the page** open the card's tab in herdr-core.
+- **ocnus's watch on the merges** is back within a minute for a card that waits on its merge, since its launchd agent starts the watch once herdr-core runs, and never starts herdr-core itself (see [Tasks: ocnus's watch on the merges](merge-watch.md)).
+
+herdr-core needs no network, so it starts before anything else the start at login does.
+When Herdr is not installed, or herdr-core does not start, the start says why in `web-login.log`, and starts the page all the same.
+Start and Resume on the page then try to start herdr-core themselves, and the watch waits until it runs.
 
 ## What the Mac itself needs
 
@@ -85,7 +98,7 @@ A page started at login is an ordinary page in the background, the one `ocnus we
   - With `AbandonProcessGroup`, launchd ends nothing the run started once the run exits.
   - It runs through `/bin/sh`, which checks that the `ocnus` it names is still there: once it is gone, as after `npm uninstall` alone, the agent removes its plist and boots itself out of launchd.
 - **`ocnus web start --at-login`** is what launchd runs.
-  It writes a dated line in `web-login.log`, such as `2026-12-11 07:02:14 -0500  ocnus web start --at-login: starting the page at login`, then does what `ocnus web start` does, then writes a dated line with its exit code, such as `ocnus web start --at-login: ended, exit 0`, which `web login on` waits for.
+  It writes a dated line in `web-login.log`, such as `2026-12-11 07:02:14 -0500  ocnus web start --at-login: starting the page at login`, then starts herdr-core when it is not running, as [herdr-core at login](#herdr-core-at-login) says, then does what `ocnus web start` does, then writes a dated line with its exit code, such as `ocnus web start --at-login: ended, exit 0`, which `web login on` waits for.
 - **`ocnus web login off`** boots the agent out with `launchctl bootout` and removes its plist.
 
   ```sh
