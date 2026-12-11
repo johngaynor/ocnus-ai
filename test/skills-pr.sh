@@ -110,6 +110,13 @@ case_pr_opens_each_description_with_try_it() {
     *"**Back from the review step.**"*"**Try it, back from the review step.**"*"whether or not any branch moved now"*"rewrite that step in the Try it of every open pull request of the card"*) ;;
     *) fail "sdlc-pr's Back from the review step leaves Try it as it was after a change that alters a step" ;;
   esac
+  # One write for each pull request: a description this step writes anyway,
+  # as for a branch that moved, takes the rewritten step in that same body,
+  # so that a body read before the rewrite never writes it back as it was.
+  case $(pr_section 4) in
+    *"**Try it, back from the review step.**"*"Make it one write for each pull request"*"put the rewritten step into that same body"*) ;;
+    *) fail "sdlc-pr's Back from the review step may write a description twice, the second from a body read before the Try it rewrite" ;;
+  esac
   case $(pr_section 9) in
     *'**A rebase that conflicts.**'*'its Try it is rewritten in every open pull request of the card, as **Try it, back from the review step** in section 4 says'*) ;;
     *) fail "sdlc-pr's section 9 leaves Try it as it was after a rebase that conflicts" ;;
