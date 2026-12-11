@@ -16,14 +16,20 @@
 // cards, archiving, how the test runs use the processors, which account
 // the agents run on, whether a slice starts on the slice below's pull
 // request, whether the host is recorded and what `ocnus update`
-// installs. What the profiles are,
+// installs, then whether auto merge is on in each space. What the profiles are,
 // what each is set to, and which models and efforts there are to choose
 // from, are the ocnus command's to say: `ocnus profile ls --json`. A
 // change is made with `ocnus profile set <profile> <model|effort>
 // <value>`, which refuses a value it does not take. Each of the other eight
 // is read with its own command's --json and set with that command, as
-// SETTINGS lists. This mod draws what ocnus answers and holds no rules of its
-// own: it reads no file, so it and the command cannot disagree.
+// SETTINGS lists. Auto merge is set for each space, not for the machine: the
+// spaces are listed with `ocnus space ls --json`, and each one's is read with
+// `ocnus space automerge <name> --json` and set with that command, from the
+// entry spaces.js makes for it in SETTINGS' shape. On a wide strip it is the
+// ninth chip, which toggles with one space, and with several shows how many
+// have it on and opens a popup with a row for each. This mod draws what ocnus
+// answers and holds no rules of its own: it reads no file, so it and the
+// command cannot disagree.
 //
 // Each change, made from any copy, adds one to the shared value STAMP. The
 // strip reads again when it sees a new one, and every 30 seconds while the
@@ -33,6 +39,7 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { exec, theme, props, openOverlay, closeOverlay, checking, appHome, settings, shared, setShared, window, notify } from "herdr";
 import { STRIP, ROWS, GRID, GRID_TALL, tall, need, face } from "./fit.js";
+import { automergeSetting, mergeChip, shownSpaces } from "./spaces.js";
 
 const TIMEOUT_MS = 10000;
 // How often the strip looks for a new STAMP, which costs no command, and
@@ -41,20 +48,29 @@ const LOOK_MS = 1000;
 const READ_MS = 30000;
 // The shared value each change adds one to.
 const STAMP = "agent-settings";
+// The shared value that holds how many spaces the last read listed, which
+// sizes the popup as it opens, since a popup cannot grow once it is open.
+const SPACES = "agent-settings-spaces";
 const ROW = 28;
 const DIVIDER = 9; // the line between the profiles and the settings, with its margins
 const ERROR_LINE = 36; // one line of what ocnus said, with its margin and padding
 const WIDTH = 330;
-// Tall enough to show the header, the four profiles, the divider and the
-// eight settings without scrolling, with one line of error below them:
-// thirteen rows, the 1px gap between each two of the body's fourteen
-// children, and the popup's padding, 4px at the top and at the bottom.
-const HEIGHT = 13 * ROW + DIVIDER + 13 * 1 + ERROR_LINE + 2 * 4;
+// Tall enough to show the header, the four profiles, the divider, the
+// eight settings and the rows of as many spaces as shownSpaces() makes room
+// for, `spaces`, without scrolling, with one line of error below them:
+// thirteen rows and the spaces', the 1px gap between each two of the body's
+// children, fourteen with no space, and the popup's padding, 4px at the top
+// and at the bottom. With more spaces than it has room for, the body scrolls.
+const HEIGHT = (spaces) => (13 + spaces) * ROW + DIVIDER + (13 + spaces) * 1 + ERROR_LINE + 2 * 4;
 // The popup with the choices for one of a profile's values, as a click on
 // its box in the strip opens it: the header and a row for each choice, the
 // gaps, one line of error and the padding. It is narrower, as its rows are.
 const PICK_WIDTH = 200;
 const pickHeight = (count) => (1 + count) * ROW + count * 1 + ERROR_LINE + 2 * 4;
+// The popup with each space's auto merge alone, as a click on the Auto merge
+// chip opens it with several spaces: the header and the rows of `spaces`
+// spaces, the gaps, one line of error and the padding.
+const MERGE_HEIGHT = (spaces) => (1 + spaces) * ROW + spaces * 1 + ERROR_LINE + 2 * 4;
 // The width of a setting's two values, which share it evenly: wide enough
 // for "subscription".
 const SWITCH = 168;
@@ -170,14 +186,14 @@ const SETTINGS = [
 ];
 
 // The popup with the settings alone, as the cog opens it on a strip that
-// shows the profiles: the header and a row for each setting, the 1px gap
-// between each two of the body's children, one line of error and the
-// popup's padding.
-const SETTINGS_HEIGHT = (1 + SETTINGS.length) * ROW + SETTINGS.length * 1 + ERROR_LINE + 2 * 4;
+// shows the profiles: the header, a row for each setting and one for each of
+// `spaces` spaces, the 1px gap between each two of the body's children, one
+// line of error and the popup's padding.
+const SETTINGS_HEIGHT = (spaces) => (1 + SETTINGS.length + spaces) * ROW + (SETTINGS.length + spaces) * 1 + ERROR_LINE + 2 * 4;
 
 // `herdr-app check` draws the mod once, with no ocnus to ask. It draws
-// the button, the popup's list, its choices and the settings from these
-// instead.
+// the button, the popup's list, its choices, the settings and the spaces'
+// auto merge from these instead.
 const SAMPLE = {
   profiles: [
     { name: "write-up", model: "opus", effort: "xhigh", for: "task new" },
@@ -187,7 +203,11 @@ const SAMPLE = {
   ],
   models: ["fable", "opus", "sonnet", "haiku"],
   efforts: ["low", "medium", "high", "xhigh", "max"],
-  values: { approval: true, chain: true, archive: false, tests: "share", billing: "subscription", stack: false, host: "off", channel: "release" },
+  spaces: ["ocnus", "shop", "web"],
+  values: {
+    approval: true, chain: true, archive: false, tests: "share", billing: "subscription", stack: false, host: "off", channel: "release",
+    "automerge:ocnus": true, "automerge:shop": false, "automerge:web": false,
+  },
 };
 
 function parse(text) {
@@ -222,7 +242,8 @@ export default class AgentSettings extends View {
     const given = props() ?? {};
     this.cmd = "ocnus"; // the one on PATH, until that cannot start
     this.list = null; // what `profile ls --json` answered
-    this.values = {}; // what each setting is set to, by its key; none when its read failed
+    this.values = {}; // what each setting is set to, by its key, each space's auto merge among them; none when its read failed
+    this.spaces = null; // an entry for each space `space ls --json` listed, as automergeSetting() makes it; null until then, or when it failed
     this.error = null; // what went wrong last, in ocnus's words
     this.unlisted = null; // what the last read of the profiles said, when it failed
     this.busy = false; // a read or a change is running
@@ -234,7 +255,7 @@ export default class AgentSettings extends View {
     const pick = given.menu && given.picking;
     this.picker = Boolean(pick?.profile);
     this.picking = this.picker ? { profile: String(pick.profile), field: pick.field === "effort" ? "effort" : "model" } : null; // { profile, field } whose choices are shown
-    this.only = given.menu && given.only === "settings" ? "settings" : null; // the popup the cog opens on a strip that shows the profiles
+    this.only = given.menu && (given.only === "settings" || given.only === "automerge") ? given.only : null; // the popup the cog opens on a strip that shows the profiles, or the Auto merge chip with several spaces
     this.overlay = given.overlay ?? null; // the popup this copy is, to close
     this.width = null; // the strip's width in the layout's px, as last laid out
     this.seen = null; // the STAMP the strip last read at
@@ -269,18 +290,31 @@ export default class AgentSettings extends View {
     }
   }
 
-  // Reads the profiles and the settings, all at the same time. Keeps what
-  // each answered; a setting whose read failed has no value until the next
-  // read. Returns what went wrong, each message once, or null.
+  // Reads the profiles, the settings and the spaces, all at the same time,
+  // then each space's auto merge, all at the same time. Keeps what each
+  // answered; a setting whose read failed has no value until the next read,
+  // and so has a space's auto merge, and the spaces are null when ocnus
+  // could not list them. Keeps how many spaces it listed in the shared
+  // value SPACES, for the next popup's height, setting it only when it
+  // changes, since that redraws every mod. Returns what went wrong, each
+  // message once, or null.
   async read() {
-    const [profiles, ...reads] = await Promise.all([
+    const [profiles, listed, ...reads] = await Promise.all([
       this.ask(["profile", "ls", "--json"], (got) => (Array.isArray(got?.profiles) ? got : undefined)),
+      this.ask(["space", "ls", "--json"], (got) => (Array.isArray(got?.spaces)
+        ? got.spaces.map((one) => one?.name).filter((name) => typeof name === "string" && name !== "") : undefined)),
       ...SETTINGS.map((setting) => this.ask(setting.read, setting.value)),
     ]);
     if (profiles.got !== undefined) this.list = profiles.got;
     this.unlisted = profiles.error ?? null;
     SETTINGS.forEach((setting, i) => { this.values[setting.key] = reads[i].got; });
-    const errors = [...new Set([profiles, ...reads].map((a) => a.error).filter(Boolean))];
+    const spaces = listed.got === undefined ? null : listed.got.map(automergeSetting);
+    const merges = await Promise.all((spaces ?? []).map((setting) => this.ask(setting.read, setting.value)));
+    for (const key of Object.keys(this.values)) if (key.startsWith("automerge:")) delete this.values[key];
+    (spaces ?? []).forEach((setting, i) => { this.values[setting.key] = merges[i].got; });
+    this.spaces = spaces;
+    if (spaces && shared(SPACES) !== spaces.length) setShared(SPACES, spaces.length);
+    const errors = [...new Set([profiles, listed, ...reads, ...merges].map((a) => a.error).filter(Boolean))];
     return errors.length ? errors.join("\n") : null;
   }
 
@@ -311,7 +345,7 @@ export default class AgentSettings extends View {
   // Draws again, unless what was read is what was drawn last: a redraw of a
   // mod redraws the whole window, and the strip reads every 30 seconds.
   redraw(cx) {
-    const drawn = JSON.stringify([this.list, this.values, this.error, this.unlisted]);
+    const drawn = JSON.stringify([this.list, this.values, this.error, this.unlisted, this.spaces?.map((one) => one.space) ?? null]);
     if (drawn === this.drawn) return;
     this.drawn = drawn;
     cx.notify();
@@ -401,19 +435,27 @@ export default class AgentSettings extends View {
   render() {
     if (checking()) {
       // Every face, so that a check draws each of them once: the tab bar's
-      // button; the strip with the profiles and the chips, with a setting
-      // unread, with the profiles, with the cog alone, and with what ocnus
-      // said when it could not read them; the popup, with a
-      // refusal, with a profile's choices and a read going on, with the
-      // tests setting unread, with the settings alone, and as the strip
-      // opens it for one value.
+      // button; the strip with the profiles and the chips, with no space,
+      // with one, with three, with one of three unread, and with a setting
+      // unread and the spaces unlisted, with the profiles, with the cog
+      // alone, and with what ocnus said when it could not read them; the
+      // popup, with a refusal, with a profile's choices and a read going on,
+      // with the tests setting unread, with three spaces, one unread, with
+      // the settings alone, as the strip opens it for one value, and with
+      // the spaces alone, as the Auto merge chip opens it.
       const { tests: _unread, ...some } = SAMPLE.values;
+      const { "automerge:web": _web, ...spaceUnread } = SAMPLE.values;
+      const one = SAMPLE.spaces.slice(0, 1).map(automergeSetting);
+      const three = SAMPLE.spaces.map(automergeSetting);
       const strip = (s, shown, key) => div().w(need(shown) + 40).h(121).flex_none().child(this.strip(s, shown, key));
-      const popup = (s, key) => div().w(WIDTH).h(HEIGHT).flex_none().child(this.menu(s, key));
+      const popup = (s, key, high = HEIGHT(shownSpaces(s.spaces?.length ?? 0))) => div().w(WIDTH).h(high).flex_none().child(this.menu(s, key));
       return v_flex().size_full()
         .child(div().h(42).child(this.bar()))
-        .child(strip({ list: SAMPLE, values: SAMPLE.values, busy: false, error: null }, "wide", "strip-wide"))
-        .child(strip({ list: SAMPLE, values: some, busy: false, error: null }, "wide", "strip-unread"))
+        .child(strip({ list: SAMPLE, values: SAMPLE.values, spaces: [], busy: false, error: null }, "wide", "strip-wide"))
+        .child(strip({ list: SAMPLE, values: SAMPLE.values, spaces: one, busy: false, error: null }, "wide", "strip-one"))
+        .child(strip({ list: SAMPLE, values: SAMPLE.values, spaces: three, busy: false, error: null }, "wide", "strip-spaces"))
+        .child(strip({ list: SAMPLE, values: spaceUnread, spaces: three, busy: false, error: null }, "wide", "strip-space-unread"))
+        .child(strip({ list: SAMPLE, values: some, spaces: null, busy: false, error: null }, "wide", "strip-unread"))
         .child(strip({ list: SAMPLE, error: null }, "medium", "strip"))
         .child(strip({ list: SAMPLE, error: null }, "narrow", "strip-narrow"))
         .child(strip({ list: null, error: "A sample of what ocnus says when it cannot read the profiles." }, "medium", "strip-error"))
@@ -421,12 +463,14 @@ export default class AgentSettings extends View {
         .child(popup({ list: SAMPLE, values: SAMPLE.values, error: "A sample of what ocnus says when it refuses.\nAnd a second thing it said.", picking: null, busy: false }, "rows"))
         .child(popup({ list: SAMPLE, values: SAMPLE.values, error: null, picking: { profile: "reviewer", field: "model" }, busy: true }, "pick"))
         .child(popup({ list: SAMPLE, values: some, error: null, picking: null, busy: true }, "busy"))
+        .child(popup({ list: SAMPLE, values: spaceUnread, spaces: three, error: null, picking: null, busy: false }, "spaces"))
         .child(popup({ list: SAMPLE, values: SAMPLE.values, error: null, picking: null, busy: false, only: "settings" }, "settings"))
-        .child(popup({ list: SAMPLE, values: SAMPLE.values, error: "A sample of a refusal.", picking: { profile: "build", field: "effort" }, busy: false, picker: true }, "picker"));
+        .child(popup({ list: SAMPLE, values: SAMPLE.values, error: "A sample of a refusal.", picking: { profile: "build", field: "effort" }, busy: false, picker: true }, "picker"))
+        .child(popup({ list: SAMPLE, values: SAMPLE.values, spaces: three, error: null, picking: null, busy: false, only: "automerge" }, "automerge", MERGE_HEIGHT(3)));
     }
     const given = props() ?? {};
     if (given.menu) return this.menu(this, "menu");
-    if (given.strip) return this.strip({ list: this.list, values: this.values, busy: this.changing, error: this.unlisted }, face(this.width), "strip");
+    if (given.strip) return this.strip({ list: this.list, values: this.values, busy: this.changing, error: this.unlisted, spaces: this.spaces }, face(this.width), "strip");
     return this.bar();
   }
 
@@ -456,12 +500,15 @@ export default class AgentSettings extends View {
 
   // The popup the cog opens: every row, or on a strip that shows the
   // profiles, the settings alone, since the profiles are in the strip. A
-  // strip that shows the chips too has no cog.
+  // strip that shows the chips too has no cog. Either has room for the rows
+  // of as many spaces as the last read of any copy listed, as SPACES holds,
+  // or of one before any has read.
   popup() {
+    const spaces = shownSpaces(shared(SPACES));
     if (props()?.strip && face(this.width) === "medium") {
-      return { mod: "agent-settings", kind: "popup", width: WIDTH, height: SETTINGS_HEIGHT, props: { menu: true, only: "settings" } };
+      return { mod: "agent-settings", kind: "popup", width: WIDTH, height: SETTINGS_HEIGHT(spaces), props: { menu: true, only: "settings" } };
     }
-    return { mod: "agent-settings", kind: "popup", width: WIDTH, height: HEIGHT, props: { menu: true } };
+    return { mod: "agent-settings", kind: "popup", width: WIDTH, height: HEIGHT(spaces), props: { menu: true } };
   }
 
   // The banner strip's face, on vibe: the rest of the strip, right of the
@@ -471,10 +518,12 @@ export default class AgentSettings extends View {
   // then a second line and a chip for each setting, and no cog; narrow is the
   // cog alone. The strip's width, which picks the face, is measured here:
   // Herdr gives it in window px, which the zoom turns into the layout's.
-  //   s      what to draw: { list, values, busy, error }, where values is
-  //          what each setting is set to, by its key, busy is true while a
-  //          change of one is running, and error is what ocnus said when it
-  //          could not read the profiles
+  //   s      what to draw: { list, values, busy, error, spaces }, where
+  //          values is what each setting is set to, by its key, busy is true
+  //          while a change of one is running, error is what ocnus said when
+  //          it could not read the profiles, and spaces is each space's entry,
+  //          as automergeSetting() makes it, or null when ocnus could not
+  //          list them
   //   shown  the face, as fit.js's face() gives it
   //   key    what the ids in it start with
   strip(s, shown, key) {
@@ -513,9 +562,12 @@ export default class AgentSettings extends View {
   }
 
   // The chips, on a wide strip: one for each setting, in SETTINGS' order,
-  // in rows of STRIP.columns.
+  // then the Auto merge chip, unless there is no space, in rows of
+  // STRIP.columns.
   grid(s, key, t) {
     const chips = SETTINGS.map((setting) => this.chip(setting, s.values?.[setting.key], s.busy, key, t));
+    const merge = mergeChip(Array.isArray(s.spaces) ? s.spaces.map((one) => ({ name: one.space, value: s.values?.[one.key] })) : null);
+    if (merge) chips.push(this.mergeChipOf(merge, s, key, t));
     const rows = Math.ceil(chips.length / STRIP.columns);
     return v_flex().w(GRID).h(GRID_TALL).flex_none().gap(STRIP.chipGap)
       .children(Array.from({ length: rows }, (_, i) => h_flex().flex_none().gap(STRIP.chipGap)
@@ -543,6 +595,40 @@ export default class AgentSettings extends View {
         .child(known ? now.short ?? now.label : "—"));
   }
 
+  // The Auto merge chip, drawn as a setting's chip is, from what mergeChip()
+  // made of the spaces: its name, then on or off for one space, how many have
+  // it on for several, or "—" when that cannot be told, which is dimmed, as
+  // is every chip while a change is going on. A click does what mergeChip()
+  // says, unless a change is going on.
+  mergeChipOf(merge, s, key, t) {
+    return h_flex().id(`${key}-chip-automerge`).w(STRIP.chip).h(STRIP.chipRow).flex_none().px(5).gap(4)
+      .items_center().rounded(5).border_1().border_color(t.input).bg(t.raised).text_size(11)
+      .tooltip(merge.hint)
+      .when(s.busy || !merge.known, (el) => el.opacity(0.5))
+      .when(Boolean(merge.click) && !s.busy, (el) => el.cursor_pointer().hover((h) => h.bg(t.hover))
+        .on_click((_e, cx) => this.mergeClick(merge, s.spaces, cx)))
+      .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(merge.chip))
+      .child(div().flex_none().px(3).rounded(3).text_color(t.foreground)
+        .when(merge.known, (el) => el.bg(t.selected))
+        .child(merge.shows));
+  }
+
+  // A click on the Auto merge chip: with one space, sets it to its other
+  // value, as a setting's chip does, and says what ocnus refuses in a
+  // notification; with several, opens the popup with a row for each space
+  // at the pointer, tall enough for their rows, up to shownSpaces()' cap.
+  mergeClick(merge, spaces, cx) {
+    if (merge.click === "toggle") {
+      this.toggle(spaces[0], spaces[0].values.find((v) => v.is === merge.to), cx);
+      return;
+    }
+    if (merge.click !== "popup") return;
+    openOverlay({
+      mod: "agent-settings", kind: "popup", width: WIDTH, height: MERGE_HEIGHT(shownSpaces(spaces.length)),
+      props: { menu: true, only: "automerge" },
+    });
+  }
+
   // A profile's row in the strip: its name, with what starts on it on
   // hover, then its model and its effort, each a box that opens the popup
   // with its choices.
@@ -564,18 +650,22 @@ export default class AgentSettings extends View {
     });
   }
 
-  // The popup: a row for each profile, then one for each setting, the
-  // settings alone, or the choices for one of a profile's values.
-  //   s     what to draw: { list, values, error, picking, busy, only, picker },
-  //         where only is "settings" for the settings alone, and picker is
-  //         true when the strip opened it for one value
+  // The popup: a row for each profile, then one for each setting and one
+  // for each space, the settings and the spaces alone, the spaces alone, or
+  // the choices for one of a profile's values.
+  //   s     what to draw: { list, values, spaces, error, picking, busy, only,
+  //         picker }, where spaces is each space's entry, as
+  //         automergeSetting() makes it, only is "settings" for the
+  //         settings and the spaces alone, and "automerge" for the spaces
+  //         alone, and picker is true when the strip opened it for one value
   //   key   what the ids in it start with
   menu(s, key) {
     const t = theme();
     const profiles = s.list?.profiles ?? [];
     const picked = s.picking && profiles.find((p) => p.name === s.picking.profile);
     const alone = s.only === "settings";
-    const title = picked ? `${picked.name}: ${s.picking.field}` : "Ocnus settings";
+    const merges = s.only === "automerge";
+    const title = picked ? `${picked.name}: ${s.picking.field}` : merges ? "Auto merge" : "Ocnus settings";
     const header = h_flex().h(ROW).flex_none().px(8).gap(8).items_center()
       .when(Boolean(picked) && !s.picker, (el) => el.child(div().id(`${key}-back`).flex_none().px(4).rounded(4)
         .text_color(t.muted).cursor_pointer().hover((h) => h.bg(t.hover).text_color(t.foreground))
@@ -583,7 +673,7 @@ export default class AgentSettings extends View {
         .child("‹")))
       .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).font_medium().child(title))
       .child(div().flex_none().text_size(11).text_color(t.dim)
-        .child(s.busy ? "Saving…" : picked || alone ? "" : "model · effort"));
+        .child(s.busy ? "Saving…" : picked || alone || merges ? "" : "model · effort"));
     const items = [];
     if (picked) {
       const current = picked[s.picking.field];
@@ -600,11 +690,12 @@ export default class AgentSettings extends View {
     } else if (s.picker) {
       // Opened for one value, which ocnus could not list: what it said, below.
     } else {
-      if (!alone) {
+      if (!alone && !merges) {
         for (const p of profiles) items.push(this.row(p, s.busy, key, t));
         items.push(div().h(1).flex_none().mx(8).my(4).bg(t.border));
       }
-      for (const setting of SETTINGS) items.push(this.settingRow(setting, s.values?.[setting.key], s.busy, key, t));
+      if (!merges) for (const setting of SETTINGS) items.push(this.settingRow(setting, s.values?.[setting.key], s.busy, key, t));
+      for (const setting of s.spaces ?? []) items.push(this.settingRow(setting, s.values?.[setting.key], s.busy, key, t));
     }
     if (s.error) {
       items.push(v_flex().id(`${key}-error`).mt(6).px(8).py(4).gap(4).text_size(11.5).text_color(t.blocked)

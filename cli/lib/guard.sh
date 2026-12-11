@@ -129,7 +129,8 @@ is_read() {
           fi
           ;;
         # A space and a card, alone or with --json: --end ends a process.
-        shells)
+        # screen takes nothing else.
+        screen | shells)
           [ -n "${3:-}" ] && [ -n "${4:-}" ] && [ "${3#-}" = "$3" ] && [ "${4#-}" = "$4" ] || return 1
           case $# in
             4) return 0 ;;

@@ -1957,11 +1957,28 @@ case_layouts_place_agent_settings() {
 # The mod holds no rules: it reads what ocnus lists, choices included,
 # and the breakdown approval, the chain, archiving, the tests setting, billing,
 # stacking, host recording and the update channel, each with its own --json,
-# and changes a value with ocnus. It reads no file: the settings file is
-# ocnus's to read and write.
+# and the spaces, with `space ls --json`, and each one's auto merge, with
+# `space automerge <name> --json`, whose entries spaces.js makes, and changes
+# a value with ocnus. It reads no file: the settings file is ocnus's to read
+# and write. The popup draws a row for each space ocnus listed, after the
+# settings.
 case_agent_settings_mod_asks_ocnus() {
-  local f=$ROOT/herdr/mods/agent-settings/main.js want
+  local f=$ROOT/herdr/mods/agent-settings/main.js want part
   [ -f "$f" ] || { fail "there is no herdr/mods/agent-settings/main.js"; return; }
+  for want in '["space", "automerge", space, "--json"]' '["space", "automerge", space, "on"]' '["space", "automerge", space, "off"]' \
+    'value: (got) => got?.automerge,'; do
+    grep -qF -- "$want" "$ROOT/herdr/mods/agent-settings/spaces.js" || fail "spaces.js does not use $want"
+  done
+  part=$(awk '/^  async read\(\) \{/{ on = 1 } on && !/^ *\/\// { print } on && /^  }$/{ exit }' "$f")
+  for want in 'this.ask(["space", "ls", "--json"], ' 'const spaces = listed.got === undefined ? null : listed.got.map(automergeSetting);' \
+    'await Promise.all((spaces ?? []).map((setting) => this.ask(setting.read, setting.value)));' \
+    '(spaces ?? []).forEach((setting, i) => { this.values[setting.key] = merges[i].got; });' 'this.spaces = spaces;' \
+    '[profiles, listed, ...reads, ...merges].map((a) => a.error)'; do
+    case $part in *"$want"*) ;; *) fail "read() does not have: $want" ;; esac
+  done
+  part=$(awk '/^  menu\(s, key\) \{/{ on = 1 } on && !/^ *\/\// { print } on && /^  }$/{ exit }' "$f")
+  case $part in *'for (const setting of s.spaces ?? []) items.push(this.settingRow(setting, s.values?.[setting.key], s.busy, key, t));'*) ;;
+    *) fail "menu() does not draw a settingRow() for each space: $part" ;; esac
   for want in '"profile", "ls", "--json"' '"profile", "set"' '.models' '.efforts' \
     '["approval", "--json"]' '["linear", "archive", "--json"]' '["tests", "--json"]' \
     '["approval", "--breakdown", "on"]' '["approval", "--breakdown", "off"]' \
@@ -2097,9 +2114,11 @@ case_agent_settings_host_row_warns_off_deletes_every_reading() {
 }
 
 # The popup is tall enough for every row without scrolling: HEIGHT counts
-# the header, a row for each profile in SAMPLE and one for each entry of
-# SETTINGS, and a 1px gap between each two of the body's children, which are
-# those rows but the header, the divider and the line of error.
+# the header, a row for each profile in SAMPLE, one for each entry of
+# SETTINGS and one for each of the spaces it is given room for, and a 1px
+# gap between each two of the body's children, which are those rows but the
+# header, the divider and the line of error (see
+# case_agent_settings_popup_fits_the_spaces).
 case_agent_settings_popup_fits_every_row() {
   local f=$ROOT/herdr/mods/agent-settings/main.js profiles settings rows want
   [ -f "$f" ] || { fail "there is no herdr/mods/agent-settings/main.js"; return; }
@@ -2107,7 +2126,7 @@ case_agent_settings_popup_fits_every_row() {
   settings=$(awk '/^const SETTINGS = \[/{ on = 1; next } on && /^\];/{ exit } on && /^    key: "/{ n++ } END { print n + 0 }' "$f")
   [ "$profiles" -gt 0 ] && [ "$settings" -gt 0 ] || { fail "could not count SAMPLE's profiles ($profiles) or SETTINGS ($settings)"; return; }
   rows=$((1 + profiles + settings))
-  want="const HEIGHT = $rows * ROW + DIVIDER + $rows * 1 + ERROR_LINE + 2 * 4;"
+  want="const HEIGHT = (spaces) => ($rows + spaces) * ROW + DIVIDER + ($rows + spaces) * 1 + ERROR_LINE + 2 * 4;"
   grep -qxF -- "$want" "$f" || fail "HEIGHT does not count $rows rows, $profiles profiles and $settings settings with the header, and their gaps: want '$want', have '$(grep '^const HEIGHT' "$f")'"
 }
 
@@ -2216,11 +2235,12 @@ $(diff <(printf '%s\n' "$want") <(printf '%s\n' "$out"))"
 # is 3 columns of 88px chips with 4px between, 272px, and 3 rows of 30px
 # with 4px between, 98px, which fits the strip's 121px less the line under
 # it. Its 9 places hold a chip for each of the settings main.js lists, eight
-# today. With vibe's 190px banner, the right column shows the chips from
-# 754px, which is about the 750px LAB-313 asks for.
+# today, and the Auto merge chip after them, nine. With vibe's 190px banner,
+# the right column shows the chips from 754px, which is about the 750px
+# LAB-313 asks for.
 case_agent_settings_strip_wide_fits_its_width() {
   local count out want
-  count=$(awk '/^const SETTINGS = \[/{ on = 1; next } on && /^\];/{ exit } on && /^    key: "/{ n++ } END { print n + 0 }' "$AGENT_SETTINGS/main.js")
+  count=$(awk '/^const SETTINGS = \[/{ on = 1; next } on && /^\];/{ exit } on && /^    key: "/{ n++ } END { print n + 1 }' "$AGENT_SETTINGS/main.js")
   out=$(strip_fit_js "
     const s = STRIP, count = $count;
     const grid = s.columns * s.chip + (s.columns - 1) * s.chipGap;
@@ -2237,7 +2257,7 @@ case_agent_settings_strip_wide_fits_its_width() {
   want='272 true 98 true true
 564 true true
 wide medium wide
-8 true true
+9 true true
 754'
   [ "$out" = "$want" ] || fail "fit.js does not fit the chips as it should (< is wanted, > is what it gave):
 $(diff <(printf '%s\n' "$want") <(printf '%s\n' "$out"))"
@@ -2248,16 +2268,17 @@ $(diff <(printf '%s\n' "$want") <(printf '%s\n' "$out"))"
 # in window px, which the zoom turns into the layout's. On medium, the cog
 # opens the popup with the settings alone, which has no profile rows and is
 # shorter; on narrow, as on default, it opens the whole popup, at its whole
-# height. The popup's header has no hint of a profile's columns over the
-# settings alone.
+# height. Both have room for the spaces' rows too (see
+# case_agent_settings_popup_fits_the_spaces). The popup's header has no hint
+# of a profile's columns over the settings alone, or over the spaces alone.
 case_agent_settings_strip_picks_its_face() {
   local f=$AGENT_SETTINGS/main.js part want from
   [ -f "$f" ] || { fail "there is no herdr/mods/agent-settings/main.js"; return; }
   from=$(grep -v '^ *//' "$f" | sed -n 's/^import .* from "\(.*\)";$/\1/p' | LC_ALL=C sort | tr '\n' ' ')
-  [ "$from" = './fit.js gpui-base gpui-kit herdr ' ] ||
-    fail "main.js imports from something other than Herdr's modules and fit.js: $from"
+  [ "$from" = './fit.js ./spaces.js gpui-base gpui-kit herdr ' ] ||
+    fail "main.js imports from something other than Herdr's modules, fit.js and spaces.js: $from"
   part=$(settings_function '  render() {')
-  case $part in *'if (given.menu) return this.menu(this, "menu");'*'if (given.strip) return this.strip({ list: this.list, values: this.values, busy: this.changing, error: this.unlisted }, face(this.width), "strip");'*'return this.bar();'*) ;;
+  case $part in *'if (given.menu) return this.menu(this, "menu");'*'if (given.strip) return this.strip({ list: this.list, values: this.values, busy: this.changing, error: this.unlisted, spaces: this.spaces }, face(this.width), "strip");'*'return this.bar();'*) ;;
     *) fail "render() does not draw the popup for props.menu, the strip at the face its width gives for props.strip, and the tab bar's button otherwise: $part" ;; esac
   part=$(settings_function '  strip(s, shown, key) {')
   [ -n "$part" ] || { fail "main.js has no strip(s, shown, key)"; return; }
@@ -2266,17 +2287,17 @@ case_agent_settings_strip_picks_its_face() {
     case $part in *"$want"*) ;; *) fail "strip() does not have: $want" ;; esac
   done
   part=$(settings_function '  popup() {')
-  case $part in *'if (props()?.strip && face(this.width) === "medium") {'*'height: SETTINGS_HEIGHT, props: { menu: true, only: "settings" } };'*'height: HEIGHT, props: { menu: true } };'*) ;;
+  case $part in *'if (props()?.strip && face(this.width) === "medium") {'*'height: SETTINGS_HEIGHT(spaces), props: { menu: true, only: "settings" } };'*'height: HEIGHT(spaces), props: { menu: true } };'*) ;;
     *) fail "popup() does not open the settings alone on a medium strip, and the whole popup at HEIGHT otherwise: $part" ;; esac
   grep -qF '.on_click(() => openOverlay(this.popup()))' <<<"$(settings_function '  button() {')" ||
     fail "the cog does not open the popup popup() gives"
-  grep -qF 'const SETTINGS_HEIGHT = (1 + SETTINGS.length) * ROW + SETTINGS.length * 1 + ERROR_LINE + 2 * 4;' "$f" ||
+  grep -qF 'const SETTINGS_HEIGHT = (spaces) => (1 + SETTINGS.length + spaces) * ROW + (SETTINGS.length + spaces) * 1 + ERROR_LINE + 2 * 4;' "$f" ||
     fail "the popup with the settings alone is not as tall as its header and its rows"
   part=$(settings_function '  menu(s, key) {')
-  case $part in *'const alone = s.only === "settings";'*'if (!alone) {'*'items.push(this.row(p, s.busy, key, t));'*'}'*'this.settingRow('*) ;;
+  case $part in *'const alone = s.only === "settings";'*'if (!alone && !merges) {'*'items.push(this.row(p, s.busy, key, t));'*'}'*'this.settingRow('*) ;;
     *) fail "menu() does not leave the profile rows out of the settings alone: $part" ;; esac
-  case $part in *'picked || alone ? "" : "model · effort"'*) ;; *) fail "menu()'s header hints at a profile's columns over the settings alone" ;; esac
-  grep -qF 'this.only = given.menu && given.only === "settings" ? "settings" : null;' "$f" ||
+  case $part in *'picked || alone || merges ? "" : "model · effort"'*) ;; *) fail "menu()'s header hints at a profile's columns over the settings alone" ;; esac
+  grep -qF 'this.only = given.menu && (given.only === "settings" || given.only === "automerge") ? given.only : null;' "$f" ||
     fail "init() does not take only from the popup's props"
 }
 
@@ -2389,7 +2410,8 @@ case_agent_settings_strip_chips_flip_a_setting() {
 # since the strip has no room for the popup's line of error: toggle() posts
 # what failure() made of it, or that ocnus could not run, on the strip. A
 # setting ocnus could not read shows "—", dimmed, with no click, and a
-# check draws it so, on a wide strip with the tests setting unread.
+# check draws it so, on a wide strip with the tests setting unread and the
+# spaces unlisted, and on a wide strip with no space, as it was before them.
 case_agent_settings_strip_chip_says_a_refusal() {
   local f=$AGENT_SETTINGS/main.js part want
   [ -f "$f" ] || { fail "there is no herdr/mods/agent-settings/main.js"; return; }
@@ -2406,22 +2428,216 @@ case_agent_settings_strip_chip_says_a_refusal() {
   done
   [ "$(grep -c 'on_click' <<<"$part")" = 1 ] || fail "chip() has a click outside the one it has when its value is known: $part"
   part=$(settings_function '  render() {')
-  for want in 'strip({ list: SAMPLE, values: SAMPLE.values, busy: false, error: null }, "wide", "strip-wide")' \
-    'strip({ list: SAMPLE, values: some, busy: false, error: null }, "wide", "strip-unread")'; do
+  for want in 'strip({ list: SAMPLE, values: SAMPLE.values, spaces: [], busy: false, error: null }, "wide", "strip-wide")' \
+    'strip({ list: SAMPLE, values: some, spaces: null, busy: false, error: null }, "wide", "strip-unread")'; do
     case $part in *"$want"*) ;; *) fail "render() does not draw for a check: $want" ;; esac
   done
 }
 
-# The strip, its rows and its chips take every colour from Herdr's theme, by
-# name, so they read in a light theme and a dark one: no colour is written
-# out.
+# The strip, its rows and its chips, Auto merge's among them, take every
+# colour from Herdr's theme, by name, so they read in a light theme and a
+# dark one: no colour is written out.
 case_agent_settings_strip_takes_theme_colours() {
   local part head bad
   for head in '  strip(s, shown, key) {' '  stripRow(p, key, t) {' '  box(p, field, width, height, busy, key, t, open) {' '  button() {' \
-    '  grid(s, key, t) {' '  chip(setting, current, busy, key, t) {'; do
+    '  grid(s, key, t) {' '  chip(setting, current, busy, key, t) {' '  mergeChipOf(merge, s, key, t) {'; do
     part=$(settings_function "$head")
     [ -n "$part" ] || { fail "main.js has no ${head#  }"; continue; }
     bad=$(grep -oE "#[0-9a-fA-F]{3,8}\\b|rgba?\\(|hsla?\\(|0x[0-9a-fA-F]+|\\.(bg|text_color|border_color)\\([^t][^)]*\\)" <<<"$part")
     [ -z "$bad" ] || fail "${head#  } writes out a colour, not one of the theme's: $bad"
+  done
+}
+
+# --- auto merge, in each space ----------------------------------------------
+
+# Auto merge is set for each space, where every other setting of the mod is
+# one for the whole machine, so the mod lists the spaces with `space ls
+# --json` and makes an entry for each in spaces.js, which imports nothing,
+# so node runs it here, as it does fit.js.
+
+# spaces_js <checks>: what node prints for the checks, which are JavaScript
+# run after the settings mod's spaces.js as one module, so they call what it
+# exports by name. Fails, saying why, when there is no node or no spaces.js.
+spaces_js() {
+  [ -n "$NODE" ] ||
+    { echo "there is no node on the PATH the tests started with, and it takes one to run spaces.js"; return 1; }
+  [ -f "$AGENT_SETTINGS/spaces.js" ] || { echo "there is no herdr/mods/agent-settings/spaces.js"; return 1; }
+  { cat "$AGENT_SETTINGS/spaces.js"; printf '\n%s\n' "$1"; } | "$NODE" --input-type=module 2>&1
+}
+
+# Each space ocnus lists has a row of its own, named by the space, from
+# automergeSetting() in spaces.js: it reads the space's auto merge with
+# `space automerge <name> --json`, marks the value its value() takes from
+# that JSON, and sets a value with `space automerge <name> on` or `off`, its
+# key the space's own. Run as the popup runs it, the row and the command
+# agree through off, on and off again, and the other space's is left as it
+# was. spaces.js imports nothing and reads no process, so node runs it as
+# Herdr does.
+case_agent_settings_automerge_rows_set_each_space() {
+  space_made alpha || return
+  space_made beta || return
+  local entry want step expect=off args out marked
+  entry=$(spaces_js 'const e = automergeSetting("alpha");
+    console.log(JSON.stringify({ key: e.key, name: e.name, chip: e.chip, read: e.read,
+      values: e.values.map((v) => ({ is: v.is, label: v.label, set: v.set })) }));') || { fail "$entry"; return; }
+  want='{"key":"automerge:alpha","name":"Auto merge · alpha","chip":"Merge","read":["space","automerge","alpha","--json"],"values":[{"is":true,"label":"on","set":["space","automerge","alpha","on"]},{"is":false,"label":"off","set":["space","automerge","alpha","off"]}]}'
+  [ "$entry" = "$want" ] || { fail "automergeSetting(\"alpha\") is not the row alpha needs:
+want $want
+have $entry"; return; }
+  out=$(spaces_js 'console.log(automergeSetting("alpha").hint)') || { fail "$out"; return; }
+  case $out in *alpha*[Oo]ff*) ;; *) fail "the row's hint does not name its space and say what off does: $out" ;; esac
+  for step in read on off; do
+    if [ "$step" != read ]; then
+      args=$(jq -r --arg l "$step" '.values[] | select(.label == $l) | .set | join(" ")' <<<"$entry")
+      # shellcheck disable=SC2086
+      out=$("$E" $args 2>&1) || { fail "$args exited non-zero: $out"; return; }
+      expect=$step
+    fi
+    args=$(jq -r '.read | join(" ")' <<<"$entry")
+    # shellcheck disable=SC2086
+    out=$("$E" $args 2>&1) || { fail "$args exited non-zero: $out"; return; }
+    marked=$(spaces_js "const e = automergeSetting(\"alpha\"), got = e.value($out);
+      console.log(e.values.filter((v) => v.is === got).map((v) => v.label).join(\" \") || \"none\");") ||
+      { fail "$marked"; return; }
+    [ "$marked" = "$expect" ] || fail "after $step, the row marks $marked, not $expect, from: $out"
+    out=$("$E" space automerge alpha 2>&1)
+    case $out in "Auto merge is $expect in 'alpha'"*) ;; *) fail "after $step, space automerge alpha does not say $expect, as the row marks: $out" ;; esac
+    out=$("$E" space automerge beta --json 2>&1)
+    [ "$(jq -r .automerge <<<"$out")" = false ] || fail "after $step in alpha, beta's auto merge is not off, as it was: $out"
+  done
+  ! grep -qE '^import |require\(|process\.' <<<"$(grep -v '^ *//' "$AGENT_SETTINGS/spaces.js")" ||
+    fail "spaces.js imports something, or reads the process it runs in, so node cannot run it as Herdr does"
+}
+
+# The popup has room for a row for each space, as it has for each profile
+# and setting, so that with one space every row shows without scrolling, as
+# before: HEIGHT, and SETTINGS_HEIGHT for the settings alone, take how many
+# spaces' rows there is room for, which shownSpaces() gives from how many
+# spaces the last read listed: each, up to six, and one before any read.
+# Each space adds a row and the 1px gap before it, and with no space they
+# are the heights they were before the spaces. Past six, the height stops,
+# and the popup's body, which scrolls, holds the rest. The Auto merge popup,
+# MERGE_HEIGHT, is the header and the spaces' rows. popup() sizes the popup
+# from the count every copy that reads keeps in a shared value, which it
+# sets only when the count changes, since a change redraws every mod.
+case_agent_settings_popup_fits_the_spaces() {
+  local f=$AGENT_SETTINGS/main.js consts settings profiles rows out want part
+  [ -f "$f" ] || { fail "there is no herdr/mods/agent-settings/main.js"; return; }
+  consts=$(grep -E '^const (ROW|DIVIDER|ERROR_LINE|HEIGHT|SETTINGS_HEIGHT|MERGE_HEIGHT) = ' "$f")
+  settings=$(awk '/^const SETTINGS = \[/{ on = 1; next } on && /^\];/{ exit } on && /^    key: "/{ n++ } END { print n + 0 }' "$f")
+  profiles=$(awk '/^const SAMPLE = /{ on = 1 } on && /^  profiles: \[/{ p = 1; next } p && /^  \],/{ exit } p && /^    \{ name: "/{ n++ } END { print n + 0 }' "$f")
+  rows=$((1 + profiles + settings))
+  out=$(spaces_js "const SETTINGS = { length: $settings };
+$consts
+    const before = $rows * ROW + DIVIDER + $rows * 1 + ERROR_LINE + 2 * 4;
+    const alone = (1 + SETTINGS.length) * ROW + SETTINGS.length * 1 + ERROR_LINE + 2 * 4;
+    console.log(HEIGHT(0) === before, SETTINGS_HEIGHT(0) === alone, ROW + 1);
+    for (const n of [0, 1, 3, 6, 20]) {
+      const shown = shownSpaces(n);
+      console.log(n, shown, HEIGHT(shown) - HEIGHT(0), SETTINGS_HEIGHT(shown) - SETTINGS_HEIGHT(0), MERGE_HEIGHT(shown) - MERGE_HEIGHT(0));
+    }
+    console.log(shownSpaces(undefined), shownSpaces(null), shownSpaces('x'), SHOWN_SPACES);") || { fail "$out"; return; }
+  want='true true 29
+0 0 0 0 0
+1 1 29 29 29
+3 3 87 87 87
+6 6 174 174 174
+20 6 174 174 174
+1 1 1 6'
+  [ "$out" = "$want" ] || fail "the popup's heights do not make room for the spaces' rows as they should (< is wanted, > is what it gave):
+$(diff <(printf '%s\n' "$want") <(printf '%s\n' "$out"))"
+  part=$(settings_function '  popup() {')
+  for want in 'const spaces = shownSpaces(shared(SPACES));' 'height: SETTINGS_HEIGHT(spaces), props: { menu: true, only: "settings" } };' \
+    'height: HEIGHT(spaces), props: { menu: true } };'; do
+    case $part in *"$want"*) ;; *) fail "popup() does not have: $want" ;; esac
+  done
+  part=$(settings_function '  async read() {')
+  for want in 'if (spaces && shared(SPACES) !== spaces.length) setShared(SPACES, spaces.length);'; do
+    case $part in *"$want"*) ;; *) fail "read() does not have: $want" ;; esac
+  done
+  grep -qF 'const SPACES = "agent-settings-spaces";' "$f" || fail "main.js does not keep the count of spaces in the shared value agent-settings-spaces"
+  grep -qF '.child(v_flex().id(`${key}-body`).flex_1().min_h(0).gap(1).overflow_y_scrollbar().children(items));' <<<"$(settings_function '  menu(s, key) {')" ||
+    fail "the popup's body does not scroll, so the rows of a seventh space and on cannot be reached"
+}
+
+# The ninth chip on a wide strip is Auto merge, named Merge, as short as the
+# other chips' names, after SETTINGS' eight, which mergeChip() in spaces.js
+# works out from each space's value, or from null
+# when ocnus could not list the spaces: with one space, on or off, and a
+# click sets it to the other, as the Stacking chip does; with several, how
+# many have it on, of how many, and a click opens a popup at the pointer
+# with a row for each space; with none, no chip, so the strip looks as it
+# did. A value ocnus could not read gives "—", not known, so the chip is
+# dimmed: with one space, or no list, a click does nothing, and with
+# several, it still opens the popup, where the rest can be set and what
+# ocnus said shows. A check draws the strip with one space, with three, with
+# one of three unread, and with the spaces unlisted, and the Auto merge
+# popup, and the whole popup with three spaces, one unread.
+case_agent_settings_merge_chip_shows_each_case() {
+  local f=$AGENT_SETTINGS/main.js out want part
+  [ -f "$f" ] || { fail "there is no herdr/mods/agent-settings/main.js"; return; }
+  out=$(spaces_js '
+    const cases = [
+      ["no space", []],
+      ["no list", null],
+      ["one on", [{ name: "a", value: true }]],
+      ["one off", [{ name: "a", value: false }]],
+      ["one unread", [{ name: "a" }]],
+      ["three, one on", [{ name: "a", value: true }, { name: "b", value: false }, { name: "c", value: false }]],
+      ["three, all on", [{ name: "a", value: true }, { name: "b", value: true }, { name: "c", value: true }]],
+      ["two, none on", [{ name: "a", value: false }, { name: "b", value: false }]],
+      ["three, one unread", [{ name: "a", value: true }, { name: "b" }, { name: "c", value: false }]],
+    ];
+    for (const [what, spaces] of cases) {
+      const chip = mergeChip(spaces);
+      console.log(`${what}: ${chip === null ? "no chip"
+        : [chip.chip, chip.shows, chip.known ? "known" : "unknown", chip.click ?? "no-click", chip.to ?? "-", chip.hint ? "hint" : "no-hint"].join(" ")}`);
+    }') || { fail "$out"; return; }
+  want='no space: no chip
+no list: Merge — unknown no-click - hint
+one on: Merge on known toggle false hint
+one off: Merge off known toggle true hint
+one unread: Merge — unknown no-click - hint
+three, one on: Merge 1/3 known popup - hint
+three, all on: Merge 3/3 known popup - hint
+two, none on: Merge 0/2 known popup - hint
+three, one unread: Merge — unknown popup - hint'
+  [ "$out" = "$want" ] || fail "mergeChip() does not give what the Auto merge chip shows and does (< is wanted, > is what it gave):
+$(diff <(printf '%s\n' "$want") <(printf '%s\n' "$out"))"
+  part=$(settings_function '  grid(s, key, t) {')
+  case $part in *'SETTINGS.map((setting) => this.chip('*'const merge = mergeChip('*'if (merge) chips.push(this.mergeChipOf(merge, s, key, t));'*'const rows = Math.ceil(chips.length / STRIP.columns);'*) ;;
+    *) fail "grid() does not put the Auto merge chip after SETTINGS' chips: $part" ;; esac
+  part=$(settings_function '  mergeChipOf(merge, s, key, t) {')
+  [ -n "$part" ] || { fail "main.js has no mergeChipOf(merge, s, key, t)"; return; }
+  for want in '.id(`${key}-chip-automerge`).w(STRIP.chip).h(STRIP.chipRow).flex_none()' '.tooltip(merge.hint)' \
+    '.when(s.busy || !merge.known, (el) => el.opacity(0.5))' '.when(Boolean(merge.click) && !s.busy, (el) => el.cursor_pointer()' \
+    '.on_click((_e, cx) => this.mergeClick(merge, s.spaces, cx))' '.child(merge.chip)' '.when(merge.known, (el) => el.bg(t.selected))' \
+    '.child(merge.shows)'; do
+    case $part in *"$want"*) ;; *) fail "mergeChipOf() does not have: $want" ;; esac
+  done
+  [ "$(grep -c 'on_click' <<<"$part")" = 1 ] || fail "mergeChipOf() has a click outside the one it has when a click can do something: $part"
+  part=$(settings_function '  mergeClick(merge, spaces, cx) {')
+  [ -n "$part" ] || { fail "main.js has no mergeClick(merge, spaces, cx)"; return; }
+  for want in 'if (merge.click === "toggle") {' 'this.toggle(spaces[0], spaces[0].values.find((v) => v.is === merge.to), cx);' \
+    'if (merge.click !== "popup") return;' 'mod: "agent-settings", kind: "popup", width: WIDTH, height: MERGE_HEIGHT(shownSpaces(spaces.length)),' \
+    'props: { menu: true, only: "automerge" },'; do
+    case $part in *"$want"*) ;; *) fail "mergeClick() does not have: $want" ;; esac
+  done
+  case $part in *'at:'*) fail "mergeClick() opens the popup somewhere other than at the pointer: $part" ;; esac
+  part=$(settings_function '  menu(s, key) {')
+  for want in 'const merges = s.only === "automerge";' ': merges ? "Auto merge" : "Ocnus settings";' \
+    'if (!alone && !merges) {' 'if (!merges) for (const setting of SETTINGS) items.push(this.settingRow(' \
+    'for (const setting of s.spaces ?? []) items.push(this.settingRow(setting, s.values?.[setting.key], s.busy, key, t));'; do
+    case $part in *"$want"*) ;; *) fail "menu() does not have: $want" ;; esac
+  done
+  grep -qF 'this.only = given.menu && (given.only === "settings" || given.only === "automerge") ? given.only : null;' "$f" ||
+    fail "init() does not take only: automerge from the popup's props"
+  part=$(settings_function '  render() {')
+  for want in '"wide", "strip-one")' '"wide", "strip-spaces")' '"wide", "strip-space-unread")' \
+    'spaces: null, busy: false, error: null }, "wide", "strip-unread")' \
+    'spaces: three, error: null, picking: null, busy: false }, "spaces")' \
+    'only: "automerge" }, "automerge", MERGE_HEIGHT(3))' \
+    'busy: this.changing, error: this.unlisted, spaces: this.spaces }, face(this.width), "strip");'; do
+    case $part in *"$want"*) ;; *) fail "render() does not have: $want" ;; esac
   done
 }

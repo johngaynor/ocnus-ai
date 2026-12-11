@@ -295,6 +295,19 @@ in_chat() {
   [ -n "$chat" ]
 }
 
+# Whether this runs in a card's agent's terminal, as in_chat asks of a chat's:
+# every agent's terminal carries the ocnus.card label (agent_labels),
+# whatever its phase, as a write-up agent's does when it runs `task start`
+# once its card is approved. It fails with no terminal, no answer from hc, or
+# no such label, as in a terminal of the human's own.
+in_agent() {
+  local card=''
+  [ -n "${HC_TERMINAL_ID:-}" ] || return 1
+  card=$(hc_cmd get "$HC_TERMINAL_ID" --json 2>/dev/null |
+    jq -r '.labels["ocnus.card"] // empty' 2>/dev/null) || return 1
+  [ -n "$card" ]
+}
+
 # Print the id of the Herdr space that a space's new agent terminal goes in,
 # for its herdr.space label: the one the space's terminals are already in, so
 # that the Herdr app shows them together. It is the herdr.space of a live
@@ -342,7 +355,13 @@ json_value() {
 # `task new --no-focus` sets it, Herdr keeps showing what it shows: the
 # space is found, or made with focus false (herdr_space_behind, in
 # space.sh), and tab.new opens the tab in it, named by its id, with focus
-# false too. While the app does not answer, herdr-core starts the terminal
+# false too. A tab nobody asked for at that moment opens so: `task start`
+# sets it with --no-focus, which the chain gives every start it runs
+# (chain_start, in chain.sh), and when run in a card's agent's terminal
+# (in_agent), as a write-up agent runs it once its card is approved, and
+# `task new` sets it in a chat's (in_chat).
+#
+# While the app does not answer, herdr-core starts the terminal
 # itself, with ocnus's labels and Herdr's own two, herdr.space and
 # herdr.tab, which make the app show it as a tab of that space once it is
 # opened (see Herdr's AGENTS.md). Its command is the
@@ -1221,8 +1240,18 @@ task_ready() {
 }
 
 # What `task start` takes after the card.
-START_ARGS='[--type <type> --title <title>] [<repo>[:<group>[,<group>...]] ...]'
+START_ARGS='[--type <type> --title <title>] [--no-focus] [<repo>[:<group>[,<group>...]] ...]'
 
+# With --no-focus, the build tab opens without Herdr showing it, nor the
+# space it is in, and Herdr keeps showing what it shows (open_agent_tab),
+# for a start nobody asked for at that moment: the chain gives it every
+# start it runs, at a merge, at the catch-up and above a slice past its
+# review step (chain_start, in chain.sh). Run in a card's agent's terminal
+# (in_agent), as a write-up agent runs it once its card is approved, from
+# the tab, the Dashboard, Needs you or the web page, or by itself with the
+# breakdown approval off, the tab opens so with or without --no-focus. Run
+# anywhere else, as in a terminal of the human's own, Herdr shows the space
+# and the tab as before.
 task_start() {
   local name=${1:-} card=${2:-} dir branch task usage given_type='' given_title='' typed=0 titled=0 note
   local targets=()
@@ -1253,6 +1282,7 @@ task_start() {
         fi
         shift 2
         ;;
+      --no-focus) AGENT_FOCUS=0; shift ;;
       --*) die "unknown option for task start: $1. Usage: $usage" ;;
       *) targets+=("$1"); shift ;;
     esac
@@ -1265,6 +1295,9 @@ task_start() {
   # The task's agent runs in a herdr-core terminal, with the Herdr app open
   # or not, so herdr-core has to be running before anything is made.
   core_ready
+  # A card's agent that starts the build phase keeps Herdr where it is,
+  # though it left --no-focus out. hc is asked once herdr-core runs.
+  if [ "$AGENT_FOCUS" = 1 ] && in_agent; then AGENT_FOCUS=0; fi
 
   # Check everything before making anything.
   local all=() repos=() repo i tdir
@@ -1740,9 +1773,11 @@ cmd_task() {
     take) shift; task_take "$@" ;;
     resume) shift; task_resume "$@" ;;
     restart) shift; task_restart "$@" ;;
+    screen) shift; task_screen "$@" ;;
     shells) shift; task_shells "$@" ;;
+    tell) shift; task_tell "$@" ;;
     handover) shift; task_handover "$@" ;;
     pickup) shift; task_pickup "$@" ;;
-    *) die "usage: ocnus task ls <space> [--json | --by-machine], or: ocnus task ls --all [--json | --by-machine], or: ocnus task new <space> <card> [--quick | --research] [--no-focus], or: ocnus task start <space> <card> $START_ARGS, or: ocnus task ready <space>, or: ocnus task build <space> <card> [--continue <message>], or: ocnus task close <space> <card> [--write-up] [--detach], or: ocnus task close <space> <card> --task, or: ocnus task close <space> <card> [--write-up] --asked <question>, or: ocnus task resume <space> <card> [--no-focus] [--] [<message>], or: ocnus task restart <space> <card>, or: ocnus task shells <space> <card> [--json], or: ocnus task shells <space> <card> --end <pid>, or: ocnus task handover <space> <card> [--tell-agent], or: ocnus task handover <space> <card> --check [--json], or: ocnus task handover <space> --check [--json], or: ocnus task handover --all --check [--json], or: ocnus task pickup <space> <card> [--take] [--no-focus], or: ocnus task finish <space> <card>, or: ocnus task merges [--once | --wake], or: ocnus task handoff <space> <card>, or: ocnus task log <space> [<card>] [--json], or: ocnus task log --all [--json], or: ocnus task report <space> [<period>] [--json], or: ocnus task report --all [<period>] [--json], or: ocnus task digest <space> [<day>] [--json], or: ocnus task digest --all [<day>] [--json], or: ocnus task findings <space> <repo>, or: ocnus task miss <space> <card> --at <repo>/<path>:<line> (--fix <card> | --revert <commit>), or: ocnus task replay <space> [<card>] [--json], or: ocnus task replay --all [<card>] [--json], or: ocnus task flags <space> [--json], or: ocnus task swept <space> <through>, or: ocnus task asks <space> [--json], or: ocnus task asks --all [--json], or: ocnus task answer <space> <card> <question> <answer>, or: ocnus task brief <space> <card> [--json] [--refresh], or: ocnus task events <space> <card> [--step <step>] [--json], or: ocnus task stack <space> <card> [--json], or: ocnus task restack <space> <card> [--onto-default], or: ocnus task take <space> <card> (see: ocnus help)" ;;
+    *) die "usage: ocnus task ls <space> [--json | --by-machine], or: ocnus task ls --all [--json | --by-machine], or: ocnus task new <space> <card> [--quick | --research] [--no-focus], or: ocnus task start <space> <card> $START_ARGS, or: ocnus task ready <space>, or: ocnus task build <space> <card> [--continue <message>], or: ocnus task close <space> <card> [--write-up] [--detach], or: ocnus task close <space> <card> --task, or: ocnus task close <space> <card> [--write-up] --asked <question>, or: ocnus task resume <space> <card> [--no-focus] [--] [<message>], or: ocnus task restart <space> <card>, or: ocnus task screen <space> <card> [--json], or: ocnus task shells <space> <card> [--json], or: ocnus task shells <space> <card> --end <pid>, or: ocnus task tell <space> <card> <text>, or: ocnus task handover <space> <card> [--tell-agent], or: ocnus task handover <space> <card> --check [--json], or: ocnus task handover <space> --check [--json], or: ocnus task handover --all --check [--json], or: ocnus task pickup <space> <card> [--take] [--no-focus], or: ocnus task finish <space> <card>, or: ocnus task merges [--once | --wake], or: ocnus task handoff <space> <card>, or: ocnus task log <space> [<card>] [--json], or: ocnus task log --all [--json], or: ocnus task report <space> [<period>] [--json], or: ocnus task report --all [<period>] [--json], or: ocnus task digest <space> [<day>] [--json], or: ocnus task digest --all [<day>] [--json], or: ocnus task findings <space> <repo>, or: ocnus task miss <space> <card> --at <repo>/<path>:<line> (--fix <card> | --revert <commit>), or: ocnus task replay <space> [<card>] [--json], or: ocnus task replay --all [<card>] [--json], or: ocnus task flags <space> [--json], or: ocnus task swept <space> <through>, or: ocnus task asks <space> [--json], or: ocnus task asks --all [--json], or: ocnus task answer <space> <card> <question> <answer>, or: ocnus task brief <space> <card> [--json] [--refresh], or: ocnus task events <space> <card> [--step <step>] [--json], or: ocnus task stack <space> <card> [--json], or: ocnus task restack <space> <card> [--onto-default], or: ocnus task take <space> <card> (see: ocnus help)" ;;
   esac
 }

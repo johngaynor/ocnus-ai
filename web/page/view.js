@@ -5,7 +5,8 @@
 // `ocnus task ls --all --json`, with what answers each question; every
 // space's open cards, from that and `ocnus task log --all --json`; and a
 // card's view, from `task log`, `task events` and `linear read` for the card
-// and its `task brief`; beside a card's row, what starts, resumes or closes
+// and its `task brief` and what its agent's terminal shows, from `task
+// screen`; beside a card's row, what starts, resumes or closes
 // it; the strip under the machine's name, its CPU and memory, as the
 // server reads them, and its test runs from `ocnus tests ls --json`; and the
 // buttons beside the name that go to the other machines' pages, from
@@ -576,9 +577,13 @@ function actsHtml(r, acting) {
 // A card's row, a button that opens its view, carrying its space and ID for
 // app.js, and beside it, under it, the buttons that start, resume or close
 // its card (actsHtml), since a button cannot hold another. A card built on
-// another's row is further in.
-function cardRow(r, acting) {
-  return `<li><button type="button" class="card-row${r.depth > 0 ? " under" : ""}" data-space="${escape(r.space)}" data-card="${escape(r.id)}">` +
+// another's row is further in. The row of the card whose view is open,
+// `open` {space, card}, is marked, for a wide window, where the view shows
+// beside the list (WIDE).
+function cardRow(r, acting, open = null) {
+  const opened = Boolean(open) && open.space === r.space && up(open.card) === up(r.id);
+  return `<li><button type="button" class="card-row${r.depth > 0 ? " under" : ""}${opened ? " open" : ""}"` +
+    `${opened ? ' aria-current="true"' : ""} data-space="${escape(r.space)}" data-card="${escape(r.id)}">` +
     `<span class="card-name"><span class="id">${escape(r.id)}</span>${r.title ? ` <span class="title">${escape(r.title)}</span>` : ""}</span>` +
     `<span class="line">${lineOf(r)}</span></button>${actsHtml(r, acting)}</li>`;
 }
@@ -590,20 +595,35 @@ function cardRow(r, acting) {
 // card another machine holds (awayOf), `away`, has no row; but where ocnus
 // refused a start, a resume or a close of one, as when that machine took
 // the card after the page last read it, what it said shows under the
-// space's name, with the card, so that it says which machine holds it.
-export function cardList(spaces, acting = new Map(), away = new Map()) {
+// space's name, with the card, so that it says which machine holds it. The
+// row of the card whose view is open, `open` {space, card}, or none, is
+// marked (cardRow).
+export function cardList(spaces, acting = new Map(), away = new Map(), open = null) {
   if (!spaces.length) return '<p class="nothing">No open cards.</p>';
   return spaces.map((s) => [
     `<section class="space-cards"><h3 class="space-name">${escape(s.space)}</h3>`,
     ...s.errors.map((e) => `<p class="error">${escape(e)}</p>`),
     ...[...acting].filter(([key, a]) => a?.state === "failed" && isAway(key, away) && key.startsWith(`${s.space}/`))
       .map(([key, a]) => `<p class="said away"><span class="id">${escape(key.slice(s.space.length + 1))}</span> ${escape(a.said)}</p>`),
-    s.rows.length ? `<ul class="cards">${s.rows.map((r) => cardRow(r, acting)).join("")}</ul>` : s.errors.length ? "" : '<p class="nothing">No open cards.</p>',
+    s.rows.length ? `<ul class="cards">${s.rows.map((r) => cardRow(r, acting, open)).join("")}</ul>` : s.errors.length ? "" : '<p class="nothing">No open cards.</p>',
     "</section>",
   ].join("")).join("\n");
 }
 
 // --- a card's view --------------------------------------------------------------
+
+// The window the page shows two sides in, from 1024 pixels wide, as on a
+// laptop: the questions and the cards on the left, and the open card's view
+// on the right, each scrolling on its own. style.css's @media block lays
+// them out with this query, and app.js reads it with matchMedia, to leave
+// the questions and the cards showing beside the view. Below it, as on a
+// phone, the page is one column, and a card's view takes their place.
+export const WIDE = "(min-width: 1024px)";
+
+// What the right side shows in a wide window while no card is open.
+export function noCard() {
+  return '<p class="note pick">Pick a card to see its view here.</p>';
+}
 
 // A card's address in the page, which the browser's back and forward go
 // through, as #card/<space>/<card>, and the card an address names,
@@ -748,42 +768,132 @@ function linearOf(detail) {
   return `<section class="box linear"><div class="box-head"><h3>In Linear</h3>${link}</div>${body}</section>`;
 }
 
-// A card's view, `at` {space, card}: Cards, which goes back to the list, the
-// card, with where it stands as its row in the list says, `row`, or null;
-// its brief; what its agent did; and its text from Linear. `detail` is what
+// How often app.js reads the open card's agent's terminal again, so that a
+// change in its tab shows within 10 seconds.
+export const SCREEN_MS = 5000;
+
+// What the agent is doing, after "Its agent is", as `task screen` gives it
+// in seen, the word card_seen gives (cli/lib/agents.sh).
+const SEEN = new Map([
+  ["idle", "idle"], ["done", "done with its turn"], ["working", "working"], ["blocked", "blocked, waiting on you"],
+  ["error", "stopped on an error"],
+]);
+
+// The form that types the human's message into the agent's tab, through
+// app.js's tell and /api/tell, built as a question's box for the human's
+// own words is: its textarea, #tell-text, Send, #tell-send, and what became
+// of the message sent last, #tell-said, which app.js fills (tellOf). It is
+// in the terminal's box, under the screen (SCREEN_BOX), drawn hidden, and
+// app.js's drawScreen shows it only while the box shows a screen: so not
+// while no agent runs in the card's tab, nor while the server refused the
+// screen, as it does for a device that is not the Mac's own, which it
+// refuses a message too.
+const TELL_FORM = '<form class="words tell" id="tell" hidden>' +
+  '<textarea name="message" id="tell-text" rows="2" aria-label="A message to its agent" placeholder="A message to its agent, as if typed in its tab"></textarea>' +
+  '<button type="submit" class="answer" id="tell-send">Send</button><div id="tell-said"></div></form>';
+
+// The box of the agent's terminal in a card's view, which cardView draws
+// empty, whatever the screen, so that the view's HTML does not change as the
+// screen does. app.js's drawScreen fills it, and fills it again at each
+// read: what is said of the terminal in #screen-said, and the screen in the
+// <pre> #screen-text, as text, which it shows once there is one, with the
+// form under it that sends the agent a message (TELL_FORM). So the <pre>
+// stays the same element from one read to the next, scrolled sideways as
+// far as it was, nothing else in the view is drawn again for a read, and
+// what is typed in the form is left as it was.
+const SCREEN_BOX = '<section class="box terminal"><h3>Its terminal</h3><div id="screen-said"></div>' +
+  `<pre class="screen" id="screen-text" hidden></pre>${TELL_FORM}</section>`;
+
+// What the open card's agent's terminal shows, as /api/screen gives it from
+// `task screen --json`, `screen` as app.js keeps it, {state: "read" |
+// "failed" | "refused", data, at, error}, or null until the first read has
+// ended, and `now` the time how long ago it was read is told from, as the
+// two parts of the terminal's box (SCREEN_BOX): {said, text}. `said` is the
+// HTML above the screen, and `text` the screen as text, for the <pre> that
+// scrolls sideways within itself, or null for none. It is the screen under
+// what the agent is doing and how long ago it was read; or that its agent is
+// not running, with no screen, when no agent runs in its tab; or, for a
+// request the server refused, as it does for a device that is not the Mac's
+// own, the server's why alone, with no screen. A read that failed says what
+// was said, over the screen read last, which says how long ago that was.
+export function screenOf(screen, now = Date.now()) {
+  if (!screen) return { said: '<p class="note">Reading its terminal…</p>', text: null };
+  if (screen.state === "refused") return { said: said(screen.error), text: null };
+  const s = isObject(screen.data) ? screen.data : null;
+  let head = screen.state === "failed" ? said(screen.error) : "";
+  if (s && typeof s.text === "string") {
+    const read = ago(screen.at, now);
+    head += `<p class="note">Its agent is ${escape(SEEN.get(s.seen) ?? "doing what Herdr cannot tell")}` +
+      `${read ? ` · read ${escape(read)}` : ""}</p>`;
+    return { said: head, text: s.text };
+  }
+  if (s) head += '<p class="note">Its agent is not running, so it has no terminal to show.</p>';
+  return { said: head, text: null };
+}
+
+// What became of the human's message to the open card's agent, `told` as
+// app.js keeps it, {state: "sending" | "sent" | "failed", text, error}, or
+// null before one is sent, as the form under its terminal shows it
+// (TELL_FORM): {said, sending}. `said` is the HTML under Send: that it is
+// being sent, that it was sent, with its text, or what ocnus or the server
+// said when it was not, the message being kept in the box then to send
+// again. `sending` is true while it is being sent, when Send takes no tap.
+export function tellOf(told) {
+  if (!told) return { said: "", sending: false };
+  if (told.state === "sending") return { said: '<p class="note">Sending…</p>', sending: true };
+  if (told.state === "sent") return { said: `<p class="note sent">✓ Sent: ${escape(told.text)}</p>`, sending: false };
+  return { said: said(told.error), sending: false };
+}
+
+// The parts of a card's view, `at` {space, card}, in order, each [name,
+// HTML]: back, Cards, which goes back to the list; head, the card, with where
+// it stands as its row in the list says, `row`, or null; screen, the box of
+// its agent's terminal (SCREEN_BOX), which app.js fills; brief, its brief;
+// did, what its agent did; and linear, its text from Linear. `detail` is what
 // /api/card gave, and `brief` what /api/brief gave, each as app.js keeps it,
 // {state: "reading" | "read" | "failed", data, error}, or null before it is
 // asked for, and `now` the time the brief's age is told from. A card another
-// machine holds (awayOf), `away`, shows Cards, its space and ID, and which
-// machine holds it, and nothing more.
-export function cardView(at, row, detail, brief, now = Date.now(), away = new Map()) {
+// machine holds (awayOf), `away`, has back, head, with its space and ID
+// alone, and away, which machine holds it, and nothing more. app.js puts in
+// the page again only the parts that changed, so that the head, whose time
+// changes at each read of the log while an agent works, or the brief, whose
+// age changes each minute, is drawn again alone, and the terminal's box, and
+// what is tapped or selected in another part, are left as they are.
+export function cardParts(at, row, detail, brief, now = Date.now(), away = new Map()) {
+  const back = ["back", '<button type="button" class="answer back" data-back="">← Cards</button>'];
+  const where = `<p class="where"><span class="space">${escape(at.space)}</span> <span class="id">${escape(at.card)}</span></p>`;
   const held = away?.get(`${at.space}/${up(at.card)}`);
   if (held) {
     const says = held.released
       ? `${held.machine} has released ${up(at.card)} in Linear, and it has not been picked up here, so this machine leaves it alone.`
       : `${held.machine} holds ${up(at.card)} in Linear, so this machine leaves it alone.`;
-    return [
-      '<div class="opened">',
-      '<button type="button" class="answer back" data-back="">← Cards</button>',
-      `<header class="card-head"><p class="where"><span class="space">${escape(at.space)}</span> <span class="id">${escape(at.card)}</span></p></header>`,
-      `<p class="note away">${escape(says)}</p>`,
-      "</div>",
-    ].join("");
+    return [back, ["head", `<header class="card-head">${where}</header>`], ["away", `<p class="note away">${escape(says)}</p>`]];
   }
   const linear = partOf(detail, "linear").data;
   const title = has(linear?.title) ? linear.title : row?.title ?? "";
   return [
-    '<div class="opened">',
-    '<button type="button" class="answer back" data-back="">← Cards</button>',
-    `<header class="card-head"><p class="where"><span class="space">${escape(at.space)}</span> <span class="id">${escape(at.card)}</span></p>`,
-    title ? `<h2 class="card-title">${escape(title)}</h2>` : "",
-    row ? `<p class="line">${lineOf(row)}</p>` : "",
-    "</header>",
-    briefOf(brief, now),
-    didOf(detail),
-    linearOf(detail),
-    "</div>",
-  ].join("");
+    back,
+    ["head", `<header class="card-head">${where}${title ? `<h2 class="card-title">${escape(title)}</h2>` : ""}` +
+      `${row ? `<p class="line">${lineOf(row)}</p>` : ""}</header>`],
+    ["screen", SCREEN_BOX],
+    ["brief", briefOf(brief, now)],
+    ["did", didOf(detail)],
+    ["linear", linearOf(detail)],
+  ];
+}
+
+// A card's view as HTML, from its parts as cardParts gives them: each part
+// in an element of its own, #view-<name>, which app.js puts the part in
+// again alone when it changes, and which lays out nothing (.view-part, in
+// style.css), so that the parts are laid out as if it were not there.
+export function partsView(parts) {
+  return `<div class="opened">${parts.map(([name, html]) => `<div class="view-part" id="view-${name}">${html}</div>`).join("")}</div>`;
+}
+
+// A card's view as HTML, as cardParts and partsView make it, from what
+// cardParts takes.
+export function cardView(at, row, detail, brief, now = Date.now(), away = new Map()) {
+  return partsView(cardParts(at, row, detail, brief, now, away));
 }
 
 // --- the other machines' pages -----------------------------------------------

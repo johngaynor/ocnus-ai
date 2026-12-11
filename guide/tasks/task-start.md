@@ -11,7 +11,7 @@ ocnus task start my-space ABC-122
 Its whole form, with the type and title and the targets that [Tasks: targets and branches](targets-and-branches.md) describes, is:
 
 ```sh
-ocnus task start <space> <card> [--type <type> --title <title>] [<repo>[:<group>[,<group>...]] ...]
+ocnus task start <space> <card> [--type <type> --title <title>] [--no-focus] [<repo>[:<group>[,<group>...]] ...]
 ```
 
 - **The card is its ID**, like `ABC-122`, as for `task new`.
@@ -70,6 +70,13 @@ ocnus task start <space> <card> [--type <type> --title <title>] [<repo>[:<group>
   - **herdr-core is started when it is not running**, and `task start` says so and goes on.
     When Herdr is not installed, or herdr-core does not start, it stops before it makes anything, as `task new` does.
   - **When no tab can be opened** once the task is made, because the app could not open one or herdr-core could not start the terminal, the task is kept: `task start` exits non-zero, saying where the task is, why, and the line to run in a terminal there to start its agent.
+- **A start nobody asked for at that moment opens the tab behind what Herdr shows.**
+  With `--no-focus`, the build tab opens in the space's Herdr space without Herdr showing it, nor the space, so Herdr keeps showing what it shows, as `task new --no-focus` opens a card's tab (see [Tasks: `task new`](task-new.md)).
+  When Herdr has no space open for the space, it makes one without showing it either.
+  ocnus's watch gives `--no-focus` to every start it runs, at a merge, at the catch-up and for a slice whose slice below has passed its review step, and so does `task ready` (see [Tasks: the chain](the-chain.md)).
+  Run in a card's agent's terminal, as the write-up agent runs it once you approve the card, from its tab, the Dashboard, Needs you or the web page, or by itself with the breakdown approval off, `task start` opens the tab behind what Herdr shows with the option or without it.
+  It knows an agent's terminal by its `ocnus.card` label, which herdr-core shows it for the terminal `HC_TERMINAL_ID` names.
+  Run anywhere else, as in a terminal of your own, `task start` without `--no-focus` has Herdr show the space and the build tab, as it always has.
 - **The agent starts in the tab.**
   The tab's command is `/bin/sh -c '<setup> && ocnus task build <space> <card>'`, with the setup part only when setup runs, so the agent starts on the card with no one typing there, nothing is typed into a shell, and the agent does not start before setup has finished.
   The tab is left with your shell once the agent ends.

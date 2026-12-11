@@ -81,8 +81,11 @@ setup() {
   # the profile Claude Code names to it: `task answer` refuses to run in the
   # session of an agent ocnus started, and a build agent running the tests
   # is not the agent in a case. Nor may a model the human has `task brief`
-  # make its briefs on.
-  unset OCNUS_LIVE OCNUS_SPACE OCNUS_CARD CLAUDE_CODE_AGENT OCNUS_BRIEF_MODEL
+  # make its briefs on. Nor may the terminal herdr-core names to whatever
+  # runs the tests in it (HC_TERMINAL_ID), which `task new` and `task start`
+  # ask hc about as their own (in_chat and in_agent, in task.sh): a case
+  # that runs a command in a terminal names it itself.
+  unset OCNUS_LIVE OCNUS_SPACE OCNUS_CARD CLAUDE_CODE_AGENT OCNUS_BRIEF_MODEL HC_TERMINAL_ID
   # Nor may what the banner reads: a case sets its own, for the terminal
   # in_terminal gives it.
   unset NO_COLOR TERM

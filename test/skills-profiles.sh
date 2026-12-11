@@ -266,6 +266,7 @@ leaves archived cards and their relations out of a list|includeArchived: true|BL
 more than 10,000 points|first:|question_cost|test/shared/linear.sh|only some|ae81dcb|4788730
 holds a send back while the human has a draft|hc|background|aa9fbff|f911e74|f380bd6
 marks text sent from an agent's terminal|HC_TERMINAL_ID|hc_send_command|task answer|ef9df1b|8b40605
+reads text that starts with a dash as its options|`--help`|answer_send|hc_send_command "$t" -- <words>|case_task_tell_types_the_words_as_typed|67bb8c0
 says a Claude Code agent is working for as long as a background shell|hc wait|close_doing|turn_over|cli/lib/turns.sh|card_seen|started|Background work is running|close_went|close_prompts|close_confirm_exit|eabaad5|0635178|d7027a0|c2c0fc2
 takes a terminal's name of 32 characters at most|hc run --name|brainstorm_name|start_close|ed79baf
 given to a command that reads a local day|`date -u`|TZ=ZZZ+24|TZ=ZZZ-24|noon_zone|decbf9d

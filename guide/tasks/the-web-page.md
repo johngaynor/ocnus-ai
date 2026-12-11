@@ -163,8 +163,32 @@ It reads the open cards, with their titles and each parent's count, every minute
 A tap on a card opens its view in place of the questions and the cards, at an address of its own, so the phone's back goes back to the list, and the address opens the card again.
 Cards, at its top, goes back too.
 
+That is the page below 1024 pixels wide, as on a phone, where it is one column.
+In a window 1024 pixels wide or wider, as on a laptop, the page has two sides instead: the questions and the cards on the left, and the view of the card you tap on the right, with that card's row marked in the list.
+With no card open, the right side says to pick a card to see its view there.
+Each side scrolls on its own, so scrolling a long list of cards leaves the view where it is, and scrolling the view leaves the list where it is.
+The questions and the cards keep up beside the view as they do without it, and you answer a question, or start, resume or close a card, from there as you do with no card open.
+Each card you tap has an address of its own, so the browser's back goes to the card that was open before, then to no card open, and Cards is hidden, since the list is beside the view.
+A card's address opened in such a window shows the list with that card's view beside it.
+Resizing the window across 1024 pixels switches between the two layouts with no reload, and the card that was open stays open.
+Cards, once the window is narrower, goes back to the list, past each card you opened beside it.
+
 - **Where it stands:** its space, ID and title, with its step, its status and how long it has been so, which keep up with the list.
   Where its agent is, for a card that waits on you, and how many of its slices are done, for a parent, show as on its row.
+- **What its agent's terminal shows:** the screen of the terminal its agent runs in, as text, as [`task screen`](task-screen.md) gives it, with what the agent is doing and how long ago the screen was read.
+  The page reads it as the card opens, every 5 seconds while the view is open, and at once when it shows again, so a change in the agent's tab shows within 10 seconds, with no reload.
+  A terminal wider than the phone, such as one about 110 columns wide, scrolls sideways within itself, and the page does not.
+  The terminal stays where you scrolled it while the view is open, since a read of it, or of anything else, puts in the page again only the part of the view that changed, never the terminal's box.
+  So a tap or a selection in a part that did not change is not lost to a read either.
+  A card with no agent running in its tab, such as a parked card, shows no terminal, and says its agent is not running.
+  Only the Mac's own Tailscale login, or the Mac itself, sees it: on any other device the view shows no terminal, and says why (see [Who can open it](#who-can-open-it)).
+- **A box to send its agent a message:** under the terminal, while the view shows one, a box with Send, like a question's box for your own words.
+  Send types what is in it into the agent's tab, as if you typed it there, line breaks and all, and presses Enter, as [`task tell`](task-tell.md) does, and the terminal is read again once it has ended.
+  The agent takes it as it takes what you type in its tab: as a message from you, queued until its turn ends when it is working.
+  The box says it is sending it, then that it was sent, with its text, and empties.
+  When it cannot be typed, as while the agent waits on a prompt or a dialog in its tab, has hit an error, or is not running, nothing is typed, the box says why, and the message stays in it to send again.
+  What you type in it is kept for its card until it is sent, and a read of the terminal leaves the box as it is.
+  It shows only where the terminal does: not for a card with no agent running in its tab, nor on a device signed in with another login, or a tagged device, which the server refuses a message too.
 - **Its brief:** the task, what has happened so far and what its agent is doing now, as [`task brief`](task-brief.md) gives it, with how long ago it was made.
   The page asks for it as the card opens, which gives the brief ocnus kept, when there is one.
   Refresh makes a new one, a model call that can take a minute, and reads the rest of the view again.
@@ -176,6 +200,7 @@ Cards, at its top, goes back too.
 A part that could not be read shows what ocnus said, and the rest of the view still shows.
 The view of a card another machine holds, opened at its address, shows Cards, its space and ID, and which machine holds it, or has released it, and nothing more.
 The view is read as it opens and on Refresh, so Refresh shows what the agent has done since.
+The terminal keeps up by itself.
 
 ## Starting, resuming and closing a card
 
@@ -224,7 +249,8 @@ No other command needs Tailscale.
 
 ## Who can open it
 
-The tailnet is the only gate: the page has no login of its own, so any device your tailnet lets reach the Mac can open it.
+The tailnet is the gate: the page has no login of its own, so any device your tailnet lets reach the Mac can open it.
+Only an agent's terminal, and a message to its agent, have a gate of their own: the Mac's own login.
 
 - **The Mac's local network cannot.**
   The page's server listens on 127.0.0.1 alone, so another machine on the Mac's network cannot open the page at the Mac's own address.
@@ -233,7 +259,17 @@ The tailnet is the only gate: the page has no login of its own, so any device yo
 - **Another site cannot have the server run anything.**
   A site open in a browser on a device of the tailnet can send it requests, but each request the page makes carries a header of its own, which another site's page cannot send, and the server answers no request without it and runs nothing for one.
   A request has to name the server, by the Mac's name on the tailnet or as 127.0.0.1 or localhost at its port, so a site whose own name is made to lead to 127.0.0.1 is refused too.
-  An answer, a start, a resume or a close has to come as JSON, which no form of another site can send, and from the page's own address, as the `Origin` a browser sends with it says, so no other site can answer a question, or start, resume or close a card, through the address.
+  An answer, a message, a start, a resume or a close has to come as JSON, which no form of another site can send, and from the page's own address, as the `Origin` a browser sends with it says, so no other site can answer a question, send an agent a message, or start, resume or close a card, through the address.
+- **Only the Mac's own login, or the Mac itself, sees an agent's terminal.**
+  A terminal can show what the rest of the page does not, such as a file's contents or a command's output.
+  So the server gives `/api/screen` only to a request that `tailscale serve` passed on from a device signed in to the tailnet with the login the Mac is signed in to Tailscale with, which serve names in the `Tailscale-User-Login` header, or to one made on the Mac itself, to 127.0.0.1 or localhost at its port.
+  Serve drops any copy of that header a device sends, sends none for a tagged device, and sets `X-Forwarded-For` on every request it passes on, so a request that came through it is never taken for one made on the Mac, whatever `Host` it names.
+  A device signed in with another login, or a tagged device, sees the card's view with no terminal, and the view says why, and so does every device but the Mac when Tailscale gave `ocnus web` no login for the Mac.
+- **Only the Mac's own login, or the Mac itself, sends an agent a message.**
+  A message can make an agent do anything it is allowed to.
+  So the server takes `/api/tell` only from the requests it gives `/api/screen` to, and refuses any other with 403 and why, having typed nothing.
+  A device signed in with another login, or a tagged device, sees no box to send one.
+  Answers, starts, resumes and closes keep the tailnet's gate alone.
 
 ## In detail
 
@@ -245,6 +281,8 @@ The tailnet is the only gate: the page has no login of its own, so any device yo
 
   - It checks first that the machine has the name `ocnus install` gives it, then that Tailscale is running and signed in, with a name for the Mac on the tailnet, as `tailscale status --json` says, and that `node` is on your `PATH`, and serves nothing when one is not.
   - It gives the server the machine's name, which the page shows.
+  - It gives the server the login the Mac is signed in to Tailscale with, as `--login`, from the same `tailscale status --json`: the `LoginName` of the user that `Self`'s `UserID` names.
+    It is empty when Tailscale gives none, and then only the Mac itself sees an agent's terminal.
   - It starts the page's server, `web/server.mjs`, on 127.0.0.1 at the port: 4317 when none is given, and any free one for 0.
   - Once the server listens, it runs `tailscale serve --https=443 http://127.0.0.1:<port>` in the foreground, as its child, and prints the address.
     Tailscale keeps what a serve in the foreground serves for as long as it runs, and drops it once it ends.
@@ -329,7 +367,9 @@ The tailnet is the only gate: the page has no login of its own, so any device yo
   | `/api/machines` | What `ocnus web machines --json` prints, as it is, for the buttons to the other machines' pages beside the machine's name |
   | `/api/card?space=<space>&card=<card>` | `{"log", "events", "linear"}`, what `ocnus task log <space> <card> --json`, `ocnus task events <space> <card> --json` and `ocnus linear read <card> --json` print |
   | `/api/brief?space=<space>&card=<card>` | What `ocnus task brief <space> <card> --json` prints, with `--refresh` only for `refresh=1` |
+  | `/api/screen?space=<space>&card=<card>` | What `ocnus task screen <space> <card> --json` prints, what the card's agent's terminal shows, for the Mac's own login or the Mac itself alone |
   | `/api/answer` | A `POST` of `{"space", "card", "question", "answer"}`, with `"confirmed": true` for `merge` and `allow from now on`, which runs `ocnus task answer <space> <card> <question> <answer>` and answers `{"said": "<what ocnus said>"}` |
+  | `/api/tell` | A `POST` of `{"space", "card", "text"}`, which runs `ocnus task tell <space> <card> <text>` and answers `{"said": "<what ocnus said>"}`, for the Mac's own login or the Mac itself alone |
   | `/api/start` | A `POST` of `{"space", "card"}`, which runs `ocnus task new <space> <card> --no-focus` and answers `{"said": "<what ocnus said>"}` |
   | `/api/resume` | A `POST` of `{"space", "card"}`, which runs `ocnus task resume <space> <card> --no-focus` and answers `{"said": "<what ocnus said>"}` |
   | `/api/close` | A `POST` of `{"space", "card"}`, which runs `ocnus task close <space> <card> --detach` and answers `{"said": "<what ocnus said>"}` |
@@ -339,9 +379,11 @@ The tailnet is the only gate: the page has no login of its own, so any device yo
     When ocnus fails, the answer is 502, with what it said as `{"error": "<what it said>"}`.
     A command that exits non-zero with its answer on stdout as JSON all the same, as `task brief --json` does with why there is no brief, gave that answer, which the server passes through as it is.
     Requests that come while ocnus runs for a path, or for a card, share that run.
-  - `/api/card` and `/api/brief`: Each takes a space only when `ocnus space ls --json` lists it, and a card only when it is a card's ID, and refuses anything else with 400 and why, having run nothing more.
+  - `/api/card`, `/api/brief` and `/api/screen`: Each takes a space only when `ocnus space ls --json` lists it, and a card only when it is a card's ID, and refuses anything else with 400 and why, having run nothing more.
     `/api/card` runs its three commands side by side, and gives `{"error": "<what it said>"}` in place of what one printed when it failed, so that the page shows the rest.
     `/api/brief` waits up to 3 minutes for a brief, as Needs you does, since a new one is a model call.
+  - `/api/screen`: It answers only a request whose `Tailscale-User-Login` header is the login `--login` gave, when that is not empty, or one to 127.0.0.1 or localhost at its port with neither that header nor `X-Forwarded-For`.
+    Any other gets 403 and why, before it checks the space or the card, and runs nothing.
   - `/api/host`: It reads the CPU and the memory with `web/host.mjs`, side by side with `tests ls`.
     `host.mjs` runs `top`, `sysctl`, `vm_stat`, `ps` and `perl` as the two mods run them, by their full paths and with the same arguments, with no shell, each for up to 10 seconds, and works the readings out with the mods' own `reading.js`.
     It imports the two files through a `data:` URL, so that every Node from 16 on loads them as modules, from a clone as from npm.
@@ -352,6 +394,12 @@ The tailnet is the only gate: the page has no login of its own, so any device yo
     It sends `merge` and `allow from now on` to `task answer` in those words, however they were spaced or capitalized.
     When `task answer` refuses the answer or cannot deliver it, the answer is 502, with what it said.
     It runs one at a time for a card with a start, a resume and a close, since an answer to a parked card resumes its session: while one of them or another answer runs for the card, from any page, it gets 409, and runs no `task answer`.
+  - `/api/tell`: It answers only the requests `/api/screen` answers, and any other gets 403 and why, before it reads the message, and runs nothing.
+    The text goes to `task tell` as one argument, without the spaces and line breaks around it, with no shell, and the server waits for it up to 2 minutes, as for an answer, since hc holds a message back for up to a minute while someone has a draft in the agent's tab.
+    It takes a space only when `ocnus space ls --json` lists it, and a card only when it is a card's ID.
+    It refuses, with 4xx and why, and runs no `task tell` for: a text that is empty or has a control character in it, a body that is not JSON, not `{"space", "card", "text"}` as text or over 64 KB, and an `Origin` that is not the page's own.
+    When `task tell` types nothing, as while the agent waits on a prompt in its tab, the answer is 502, with what it said.
+    It takes its card as an answer does: while a start, a resume, a close, an answer or another message runs for the card, from any page, it gets 409, and while it runs, they do.
   - `/api/start`, `/api/resume` and `/api/close`: Each runs its command with no shell.
     It takes a space only when `ocnus space ls --json` lists it, and a card only when it is a card's ID.
     It refuses, with 4xx and why, and runs none of them for: a body that is not JSON, not `{"space", "card"}` as text or over 64 KB, and an `Origin` that is not the page's own.
@@ -360,8 +408,9 @@ The tailnet is the only gate: the page has no login of its own, so any device yo
     When the command refuses or fails, the answer is 502, with what it said.
     It waits for the command as the card list does, up to 1 minute for `task new` and `task resume`, which open a tab, and up to 2 minutes for `task close`, then answers 504, saying that it may still be going.
     The command runs on for up to 10 minutes, and the card stays taken until it has ended.
-- **The page, in `web/page/`, is one column, for a phone first.**
+- **The page, in `web/page/`, is one column below 1024 pixels wide, for a phone first, and two sides from 1024 pixels.**
   It reads at 390 pixels wide without zooming or scrolling sideways, and follows the device's light or dark mode.
+  `view.js`'s `WIDE` is the media query for the two sides, which `style.css`'s `@media` block lays out and `app.js` reads with `matchMedia`, to leave the questions and the cards showing beside a card's view, and a window with no `matchMedia` counts as narrow.
   It needs nothing built and no framework: `view.js` makes the page's title and the HTML of the strip under the machine's name, the questions, the cards and a card's view from what ocnus prints, with what answers each question and each confirm, and what starts, resumes or closes each card, and `app.js` reads it, and the machine's name, from the server, draws it, opens and closes the confirms and a card's view and sends the answers, the starts, the resumes and the closes.
   `view.js`'s `machineLinks` makes the buttons to the other machines' pages, and makes a link only of an address of the form `https://<name on the tailnet>/`.
   `view.js`'s `awayOf` takes the cards another machine holds from `/api/cards`, each card whose `holder` names a machine other than the page's, as `/api/machine` gives it, and the questions, rows and view it makes leave them out.
