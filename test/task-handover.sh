@@ -1415,6 +1415,53 @@ case_take_holds_an_approved_card_and_opens_no_tab() {
   [ "$(tab_calls)" = 0 ] && [ "$(hc_runs)" = 0 ] || fail "opened a tab for the slice: $(hc_calls) $(tab_opened)"
 }
 
+# B approved ABC-122 and holds it from its approval, as b_approval has it,
+# and A started it while Linear could not say so, as LAB-645 was started:
+# A's first hand-off that can write Linear holds the card on mac-a, taken
+# from mac-b. B leaves it alone from then on: B's task start refuses it,
+# recording it as taken by mac-a, and makes no task, and B's watch, its
+# catch-up due, starts nothing of it. Before LAB-666, A's hand-offs left
+# the card held by mac-b, which would start it again.
+case_a_card_started_over_another_machines_approval_is_left_alone_there() {
+  handover_demo
+  local a=$HOME/.config/ocnus out
+  tab_closed
+  b_repo
+  typed_card_answer ABC-122 '{}' > "$TMP/linear/card.json"
+  handover_row "$TMP/b" breakdown done start 'Approved.'
+  b_approval > "$TMP/linear/attachment-ABC-122.json"
+  a_q "delete from handoffs where card = 'ABC-122'" >/dev/null
+  handover_row "$a" start done refresh
+  a_hands 'step: refresh
+status: done
+next: build
+summary: The Plan stands.'
+  [ "$(jq -c '[.machine, .released, .step, .taken]' <<< "$(kept)")" = '["mac-a",false,"refresh",["mac-b"]]' ] ||
+    fail "A's hand-off did not hold the card on mac-a, taken from mac-b: $(kept)"
+  out=$(as_b task start demo ABC-122 2>&1) && fail "B's task start exited zero for a card A started: $out"
+  case $out in
+    *'ABC-122 was not started: ABC-122 was taken by mac-a at '*', and Linear has it held by mac-a now, so this machine leaves it alone: it is recorded here as handed over'*'Nothing was made.') ;;
+    *) fail "B's task start did not say mac-a took the card: $out" ;;
+  esac
+  [ "$(b_q "select step || ' ' || status from handoffs where card = 'ABC-122' order by id desc limit 1")" = 'handover done' ] ||
+    fail "B did not record the card as taken by mac-a: $(rows_of b)"
+  [ -z "$(ls -A "$TMP/b/spaces/demo/tasks" 2>/dev/null)" ] || fail "B made a task: $(ls -A "$TMP/b/spaces/demo/tasks")"
+  stub_gh
+  OCNUS_HOME=$TMP/b space_team_made demo ABC
+  linear_afresh
+  waiting_page "[$(waiting_card ABC-122 Todo)]" > "$TMP/linear/1.json"
+  : > "$TMP/hc-calls.log"; : > "$TMP/herdr-calls.log"
+  out=$(HC_TERMINAL_ID=t9 as_b task merges --once 2>&1) || fail "B's watch exited non-zero: $out"
+  case $out in
+    *"Looking for the cards of 'demo' that are ready to start"*"ABC-122 was not started: it was handed over from 'demo' to another machine, which has it now"*) ;;
+    *) fail "B's watch did not leave the card as taken: $out" ;;
+  esac
+  [ "$(b_q "select count(*) from handoffs where card = 'ABC-122' and step = 'start'")" = 0 ] || fail "B's watch started the card: $(rows_of b)"
+  [ -z "$(ls -A "$TMP/b/spaces/demo/tasks" 2>/dev/null)" ] || fail "B's watch made a task: $(ls -A "$TMP/b/spaces/demo/tasks")"
+  [ "$(tab_calls)" = 0 ] && [ "$(hc_runs)" = 0 ] || fail "B's watch opened a tab: $(hc_calls) $(tab_opened)"
+  [ "$(jq -r .machine <<< "$(kept)")" = mac-a ] || fail "B changed the card's hold in Linear: $(kept)"
+}
+
 # --- an approved card, handed over with its sub-issues ----------------------
 
 # ABC-122 approved on A, mac-a, as handover_demo sets it up, with its

@@ -1275,6 +1275,50 @@ status: done
 next: review
 summary: Built it.'
 
+# A card mac-b approved and never started, which this machine started while
+# Linear could not be asked who held it, as LAB-645 was: mac-b's attachment
+# is still the approval's, breakdown or quick done with start next, or the
+# chain's question to start it, and the start is recorded here. A hand-off
+# here holds it in Linear on mac-a, with mac-a's log alone and mac-b in
+# taken, since mac-b gave nothing up, and puts mac-a's Machine label on it.
+# Before LAB-666, it noted that mac-b held the card and wrote nothing, at
+# this hand-off and every one after it.
+case_handoff_holds_a_card_it_started_that_another_machine_approved() {
+  holder_build_demo
+  local held_at out
+  for held_at in 'breakdown done start' 'quick done start' 'start needs-human'; do
+    rm -f "$TMP/linear/labels-ABC-122.json"
+    b_approval | jq -c --arg at "$held_at" '($at | split(" ")) as [$step, $status, $next]
+      | .step = $step | .status = $status | .next = $next' > "$TMP/linear/attachment-ABC-122.json"
+    out=$(hand "$BUILD_BLOCK" 2>&1) || fail "the hand-off over mac-b's $held_at exited non-zero: $out"
+    [ "$out" = "$BUILD_BLOCK" ] || fail "the hand-off over mac-b's $held_at said more than the block: $out"
+    [ "$(jq -c '[.machine, .released, .step, .status, .next, .taken, has("from")]' <<< "$(held)")" = \
+      '["mac-a",false,"build","done","review",["mac-b"],false]' ] ||
+      fail "Linear does not have the card held by mac-a, taken from mac-b, over mac-b's $held_at: $(held)"
+    [ "$(jq -r '.log | fromjson | map(.origin) | unique | join(",")' <<< "$(held)")" = mac-a ] ||
+      fail "the attachment does not carry mac-a's log alone, over mac-b's $held_at: $(held)"
+    [ "$(machine_label ABC-122)" = mac-a ] ||
+      fail "did not put mac-a's Machine label on, over mac-b's $held_at: $(label_changes)"
+  done
+}
+
+# A card mac-b has started stays mac-b's, though this machine has a start
+# of it too: a hand-off here writes nothing in Linear, and notes that mac-b
+# holds the card.
+case_handoff_leaves_a_card_another_machine_started() {
+  holder_build_demo
+  local out
+  b_approval | jq -c '.step = "start" | .next = "refresh"' > "$TMP/linear/attachment-ABC-122.json"
+  out=$(hand "$BUILD_BLOCK" 2>"$TMP/err") || fail "the hand-off exited non-zero: $out"
+  [ "$out" = "$BUILD_BLOCK" ] || fail "did not print the block alone: $out"
+  case $(cat "$TMP/err") in
+    *"note      $(held_says ABC-122)"*) ;;
+    *) fail "did not note that mac-b holds the card: $(cat "$TMP/err")" ;;
+  esac
+  [ -z "$(attachments_sent)" ] || fail "wrote the attachment of a card mac-b started: $(attachments_sent)"
+  [ "$(jq -c '[.machine, .step]' <<< "$(held)")" = '["mac-b","start"]' ] || fail "changed the attachment mac-b wrote: $(held)"
+}
+
 # In the build phase, each hand-off pushes the task's commits that origin
 # lacks to refs/ocnus/wip/<branch> on origin, never to the branch itself,
 # and names each repo in the attachment, with the commit pushed, as task
