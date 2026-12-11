@@ -1432,12 +1432,16 @@ task_log() {
         from main.sessions where space = $(sql_str "$name") and card = $(sql_str "$card") and session is not null
         order by id))"
     # The messages `task tell` recorded for the card (tell.sh), oldest first,
-    # each with its time, its clock as a row has it, and its text as it was
-    # sent. A store made before messages were recorded has no table for them,
-    # and the log never makes one: the card has none then.
-    local messages='json_array()'
+    # each with its time, its clock as a row has it, its text as it was sent,
+    # and who sent it: null for the human, or ocnus's watch and which retry
+    # it was (retry.sh). A store made before messages were recorded has no
+    # table for them, and the log never makes one: the card has none then.
+    # One made before the sender was kept has no column for it, and every
+    # message in it is the human's.
+    local messages='json_array()' sender=null
+    ! messages_have_sender || sender=sender
     ! store_has_messages || messages="(select json_group_array(json(entry)) from (
-        select json_object('at', at, 'clock', strftime('%H:%M', at, 'localtime'), 'text', text) as entry
+        select json_object('at', at, 'clock', strftime('%H:%M', at, 'localtime'), 'text', text, 'sender', $sender) as entry
         from main.messages where space = $(sql_str "$name") and card = $(sql_str "$card")
         order by id))"
     # SQLite builds the JSON, so no value is escaped by hand. A store that
@@ -1509,14 +1513,18 @@ task_log() {
     # The messages `task tell` recorded for the card (tell.sh) go among its
     # rows, each after the last hand-off recorded at or before its second,
     # or before the first hand-off when none was, as a row of its own whose
-    # text is made one line: a line break or a tab in it is a space. A store
-    # made before messages were recorded has no table for them, and the log
-    # never makes one, since it reads a store it cannot write too: the card
-    # has none then.
+    # text is made one line: a line break or a tab in it is a space. A
+    # message ocnus's watch sent says so, and which retry it was, as "sent
+    # to the agent by ocnus's watch, retry 1 of 3" (retry.sh). A store made
+    # before messages were recorded has no table for them, and the log never
+    # makes one, since it reads a store it cannot write too: the card has
+    # none then. One made before the sender was kept has no column for it.
+    local by="''"
+    ! messages_have_sender || by="coalesce(' by ' || m.sender, '')"
     ! store_has_messages || said="
         union all
         select 'message', coalesce((select max(id) from shown where shown.at <= m.at), 0), 1, m.id,
-          m.at, 'message', 'sent to the agent', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '',
+          m.at, 'message', 'sent to the agent' || $by, '', '', '', '', '', '', '', '', '', '', '', '', '', '', '',
           replace(replace(replace(m.text, char(13), ' '), char(10), ' '), char(9), ' ')
         from main.messages m where m.space = $(sql_str "$name") and m.card = $(sql_str "$card")"
     found=$(log_read "$name" "$view" ",

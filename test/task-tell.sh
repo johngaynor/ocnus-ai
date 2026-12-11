@@ -173,7 +173,9 @@ case_task_tell_types_nothing_it_cannot_deliver() {
 # it. A store with no messages table, as one made before messages were
 # recorded, gives an empty list, and reading the log makes none. A store
 # that cannot be written takes no message, and task tell says so, exiting 0,
-# since the message was typed all the same.
+# since the message was typed all the same. A message `task tell` sends is
+# the human's, with no sender, and a table made before the sender was kept
+# is read so, and given the column by the next message recorded.
 case_task_tell_records_the_message_in_the_log() {
   local out stood second flat want
   local store=$HOME/.config/ocnus/ocnus.db
@@ -220,7 +222,8 @@ case_task_tell_records_the_message_in_the_log() {
     fail "the log does not say the message was sent to the agent: $out"
   out=$(TZ=UTC "$E" task log demo ABC-122 --json) || fail "task log --json exited non-zero: $out"
   want=$(jq -cn --arg a "$TELL_LINES" --arg b "$second" \
-    '[{at: "2026-01-01T10:01:00Z", clock: "10:01", text: $a}, {at: "2026-01-01T10:03:00Z", clock: "10:03", text: $b}]')
+    '[{at: "2026-01-01T10:01:00Z", clock: "10:01", text: $a, sender: null},
+      {at: "2026-01-01T10:03:00Z", clock: "10:03", text: $b, sender: null}]')
   [ "$(jq -c .messages <<< "$out")" = "$want" ] || fail "--json does not give the messages as sent: $(jq -c .messages <<< "$out")"
   [ "$(jq -c '[.steps[].step]' <<< "$out")" = '["define","plan"]' ] || fail "a message is among the steps: $out"
 
@@ -231,4 +234,23 @@ case_task_tell_records_the_message_in_the_log() {
     fail "did not say the message was sent but not recorded: $out"
   chmod 644 "$store"
   [ "$(store_q 'select count(*) from messages')" = 2 ] || fail "recorded a message in a store it cannot write: $(told_kept)"
+
+  # A messages table made before the sender was kept: the log reads its
+  # message as the human's, with no sender, and leaves the table as it is,
+  # and the next message recorded gives the table the column.
+  store_q "drop table messages;
+    create table messages (id integer primary key, at text not null, space text not null,
+      card text not null, text text not null);
+    insert into messages (at, space, card, text) values ('2026-01-01T10:01:00Z', 'demo', 'ABC-122', 'Old one.');" >/dev/null
+  out=$(TZ=UTC "$E" task log demo ABC-122) || fail "task log exited non-zero on a table made before the sender: $out"
+  grep -qxF '2026-01-01T10:01:00Z  message    sent to the agent' <<< "$out" ||
+    fail "the log does not show a message of a table made before the sender: $out"
+  out=$(TZ=UTC "$E" task log demo ABC-122 --json) || fail "task log --json exited non-zero on a table made before the sender: $out"
+  [ "$(jq -c '.messages' <<< "$out")" = '[{"at":"2026-01-01T10:01:00Z","clock":"10:01","text":"Old one.","sender":null}]' ] ||
+    fail "--json does not give a message of a table made before the sender: $(jq -c .messages <<< "$out")"
+  [ "$(store_q "select count(*) from pragma_table_info('messages') where name = 'sender'")" = 0 ] ||
+    fail "reading the log gave the table the sender column"
+  out=$("$E" task tell demo ABC-122 'New one.' 2>&1) || fail "task tell exited non-zero on a table made before the sender: $out"
+  [ "$(store_q "select text || '|' || coalesce(sender, 'the human') from messages order by id")" = 'Old one.|the human
+New one.|the human' ] || fail "did not record the message in the table made before the sender: $(store_q 'select * from messages')"
 }

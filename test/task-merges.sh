@@ -435,8 +435,9 @@ summary: Merged.'; do
 
 # `task merges --wake`, which the launchd agent runs every minute, wakes the
 # watch as the other wakes do: it starts ocnus-merges while a card waits
-# on its merge, herdr-core runs and no watch runs. It starts nothing with no
-# card waiting, while a watch holds the name, which hc refuses a second
+# on its merge, or a retry of an agent that hit an error waiting can fix is
+# left, herdr-core runs and no watch runs. It starts nothing with no card
+# waiting and no retry left, while a watch holds the name, which hc refuses a second
 # terminal, or with herdr-core stopped, which it never starts. It says
 # nothing, and exits zero, whatever it found.
 case_task_merges_wake_starts_the_watch_only_when_needed() {
@@ -446,6 +447,23 @@ case_task_merges_wake_starts_the_watch_only_when_needed() {
   out=$("$E" task merges --wake 2>&1) || fail "exited non-zero with no card waiting: $out"
   [ -z "$out" ] || fail "said something with no card waiting: $out"
   [ -z "$(merges_runs)" ] || fail "started the watch with no card waiting: $(merges_runs)"
+
+  # With no card waiting, a retry of ABC-1's agent that is left, due or to
+  # come, starts it, and one spent or for an error waiting can't fix does not.
+  local row
+  for row in 'to come|1' 'due|1' 'spent|0' 'not retryable|0'; do
+    rm -rf "$HOME/.config/ocnus/turns"
+    case ${row%|*} in
+      'to come') turn_error ABC-1 build server_error t1 10 ;;
+      due) turn_error ABC-1 build server_error t1 61 ;;
+      spent) turn_error ABC-1 build server_error t1 61 && turn_retries ABC-1 build 3 0 ;;
+      'not retryable') turn_error ABC-1 build billing_error t1 61 ;;
+    esac
+    hc_forget
+    out=$("$E" task merges --wake 2>&1) || fail "exited non-zero with a retry ${row%|*}: $out"
+    [ "$(merges_runs | grep -c '')" = "${row#*|}" ] || fail "a retry ${row%|*} started the watch $(merges_runs | grep -c '') times: $(merges_runs)"
+  done
+  rm -rf "$HOME/.config/ocnus/turns"
 
   store_q "insert into handoffs (at, space, card, step, status, question, options)
     values (strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-10 minutes'), 'demo', 'ABC-1', 'pr', 'needs-human',
