@@ -36,7 +36,9 @@ key_given_to_curl() { sed -n 's/^header = "Authorization: \(.*\)"$/\1/p' "$TMP/c
 # Linear reads the filter, and keeps what it answered the Nth call in
 # $TMP/linear/judged-N.json (linear_reads_filters). With $TMP/linear/N.headers,
 # it writes those headers to the file --dump-header names, as the real one
-# writes Linear's (linear_headers_at).
+# writes Linear's (linear_headers_at). With $TMP/linear/N.wait, it waits
+# that many seconds before its Nth answer, with the real sleep
+# (linear_waits_at).
 stub_linear() {
   mkdir -p "$TMP/linear"
   stand_in "$TMP/bin/curl" <<EOF
@@ -53,6 +55,7 @@ done
 n=\$(( \$(cat "\$d/count" 2>/dev/null || echo 0) + 1 ))
 echo "\$n" > "\$d/count"
 [ -z "\$headers" ] || [ ! -f "\$d/\$n.headers" ] || cp "\$d/\$n.headers" "\$headers"
+[ ! -f "\$d/\$n.wait" ] || /bin/sleep "\$(cat "\$d/\$n.wait")"
 if [ -f "\$d/exit" ] || { [ -f "\$d/exit-from" ] && [ "\$n" -ge "\$(cat "\$d/exit-from")" ]; }; then
   echo "curl: (6) Could not resolve host: api.linear.app" >&2
   exit "\$(cat "\$d/exit" 2>/dev/null || echo 6)"
@@ -110,6 +113,9 @@ linear_team_answers() { printf '%s\n' "$2" > "$TMP/linear/team-$1.json"; }
 
 # Linear slow to answer: $1 seconds before each of the stand-in's answers.
 linear_waits() { echo "$1" > "$TMP/linear/wait"; }
+# Linear slow to give its Nth answer alone, to the stand-in that answers by
+# the number of the call: linear_waits_at <N> <seconds>.
+linear_waits_at() { echo "$2" > "$TMP/linear/$1.wait"; }
 
 # What Linear answers next: one argument for each call, in order.
 linear_answers() {

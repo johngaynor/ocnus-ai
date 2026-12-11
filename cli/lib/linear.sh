@@ -49,15 +49,19 @@ linear_tools() {
 # and until then it stops so before it asks, sending Linear nothing
 # (linear-limit.sh). Each request Linear answers adds a line to the request
 # log, which `linear usage` adds up (linear-usage.sh): one stopped before it
-# is sent adds none.
+# is sent adds none. A mutation empties the cache of Linear's answers before
+# it is sent and once it has been, answered or not, so that no answer from
+# before the change is served after it (linear-cache.sh).
 linear_post() {
-  local key=$1 query=$2 vars=${3:-} body out code=0 said reset headers status
+  local key=$1 query=$2 vars=${3:-} body out code=0 said reset headers status changes=0
   local -a dump=()
   reset=$(linear_limited_until)
   [ -z "$reset" ] || die "$(linear_limit_said "$reset")"
+  case ${query#"${query%%[![:space:]]*}"} in mutation*) changes=1 ;; esac
   [ -n "$vars" ] || vars='{}'
   body=$(jq -cn --arg q "$query" --argjson v "$vars" '{query: $q, variables: $v}') ||
     die "could not put a question to Linear together."
+  [ "$changes" = 0 ] || linear_cache_clear
   # Linear's headers, which say when its rate limit resets. With no file to
   # save them in, a limit is held for LINEAR_LIMIT_WAIT. The file goes however
   # this ends, a Ctrl-C while curl waits too: linear_post is only ever run in
@@ -81,6 +85,7 @@ linear_post() {
     curl --disable --silent --show-error --max-time "$LINEAR_WAIT" --config - \
       --header 'Content-Type: application/json' ${dump[@]+"${dump[@]}"} --data-binary "$body" \
       --write-out '\n%{http_code}' "$LINEAR_URL" 2>&1) || code=$?
+  [ "$changes" = 0 ] || linear_cache_clear
   if [ "$code" -ne 0 ]; then
     [ -z "$headers" ] || rm -f "$headers"
     said=$(printf '%s\n' "$out" | grep -m 1 '^curl: ') || said=
@@ -584,10 +589,12 @@ LIST_SHAPE=$LIST_DEFS'
 # apart by. The query takes $first and $after with the variables given, and
 # answers with issues { nodes pageInfo { hasNextPage endCursor } }. When the
 # pages cannot be read to the last one, it stops, as die does: what came so
-# far would pass a part for the whole.
-#   linear_pages <key> <name> <what the pages hold, for a message> <query> <its other variables, as JSON>
+# far would pass a part for the whole. Each page is asked with the ask
+# given, linear_ask or, for a question the views repeat, linear_ask_cached
+# (linear-cache.sh), or linear_ask when none is given.
+#   linear_pages <key> <name> <what the pages hold, for a message> <query> <its other variables, as JSON> [<the ask>]
 linear_pages() {
-  local key=$1 name=$2 what=$3 query=$4 base=$5 vars data after='' more asked=0
+  local key=$1 name=$2 what=$3 query=$4 base=$5 ask=${6:-linear_ask} vars data after='' more asked=0
   while :; do
     asked=$((asked + 1))
     [ "$asked" -le "$LINEAR_PAGES" ] ||
@@ -595,7 +602,7 @@ linear_pages() {
     vars=$(jq -cn --argjson base "$base" --argjson first "$LINEAR_PAGE" --arg after "$after" \
       '$base + {first: $first, after: (if $after == "" then null else $after end)}') ||
       die "could not put a question to Linear together."
-    data=$(linear_ask "$key" "$query" "$vars") || exit 1
+    data=$("$ask" "$key" "$query" "$vars") || exit 1
     printf '{"%s":%s}\n' "$name" "$data"
     more=$(printf '%s' "$data" | jq -r '.issues.pageInfo.hasNextPage == true' 2>/dev/null) ||
       die "Linear's answer was not one ocnus can read."
@@ -632,6 +639,9 @@ linear_pages() {
 # map wait to start, or have started, is told from the store (moves_records,
 # in moves.sh), which is read first, and only for the detail: when a map or
 # the store cannot be read, it stops and says why, before Linear is asked.
+# The views run `task ls` on their timers, so each of its questions is
+# asked through the cache, which serves them all one answer for a while
+# (linear_ask_cached, in linear-cache.sh).
 #   linear_open_cards <space> <true, for the detail, or false> <team key>...
 linear_open_cards() {
   local space=$1 detail=$2 key teams pages ask count at=0 vars data list missing past me='' machine=null
@@ -643,14 +653,15 @@ linear_open_cards() {
   teams=$(printf '%s\n' "$@" | jq -Rcn '[inputs]')
   pages=$(linear_pages "$key" list cards "$LIST_QUERY" \
     "$(jq -cn --argjson teams "$teams" --argjson types "$OPEN_TYPES" --arg holder "$HOLDER_URL" \
-      '{teams: $teams, types: $types, holder: $holder}')") || exit 1
+      '{teams: $teams, types: $types, holder: $holder}')" linear_ask_cached) || exit 1
   if [ "$detail" = true ]; then
     # The pages go to jq on stdin, here and below, not as an argument: a
     # long list of cards is more than a command's arguments may hold.
     ask=$(printf '%s\n' "$pages" | jq -cs --arg space "$space" --argjson records "$records" "$LIST_ASK" 2>/dev/null) ||
       die "Linear's answer was not one ocnus can read."
     if [ "$(printf '%s' "$ask" | jq -r '.parents | length')" != 0 ]; then
-      data=$(linear_pages "$key" subs sub-issues "$LIST_SUBS_QUERY" "$(printf '%s' "$ask" | jq -c '{parents}')") || exit 1
+      data=$(linear_pages "$key" subs sub-issues "$LIST_SUBS_QUERY" "$(printf '%s' "$ask" | jq -c '{parents}')" linear_ask_cached) ||
+        exit 1
       pages+=$'\n'$data
     fi
     count=$(printf '%s' "$ask" | jq -r '.ids | length')
@@ -658,7 +669,7 @@ linear_open_cards() {
       # As many cards are asked for as are named, and no more.
       vars=$(printf '%s' "$ask" |
         jq -c --argjson at "$at" --argjson n "$LIST_BLOCKED" '.ids[$at:($at + $n)] | {ids: ., first: length}')
-      data=$(linear_ask "$key" "$LIST_BLOCKERS_QUERY" "$vars") || exit 1
+      data=$(linear_ask_cached "$key" "$LIST_BLOCKERS_QUERY" "$vars") || exit 1
       pages+=$'\n'"{\"blockers\":$data}"
       at=$((at + LIST_BLOCKED))
     done

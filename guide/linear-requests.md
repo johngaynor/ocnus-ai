@@ -26,10 +26,23 @@ The first command after the reset asks Linear again, with no restart.
 The card list, the Dashboard and the web page read the cards again on their next refresh.
 ocnus's watch records the merges it sees on GitHub whatever Linear says, and its look for ready cards, which a limit stopped, is due again at the reset, so it starts then the cards it could not start before (see [Tasks: ocnus's watch on the merges](tasks/merge-watch.md)).
 
+## Sharing the answers
+
+The card list, the Dashboard, Needs you, the Shipped section and the web page each ask Linear the same questions on their own timers.
+So ocnus keeps Linear's answers to the questions they repeat on the machine for a short time, in `~/.config/ocnus/linear/cache`, and every command that asks the same question meanwhile gets the same answer, with no request of its own.
+Those questions are `task ls`'s, for the open cards, their sub-issues and their blockers, and the Shipped section's, for the titles of the day's cards.
+An answer is served for 40 seconds after its question was sent, or for as many seconds as `OCNUS_LINEAR_CACHE` says, and `0` asks Linear every time (see [ocnus's variables](../herdr/guide/ocnuss-variables.md)).
+While one command asks a question, another that asks the same waits for its answer, up to the 20 seconds ocnus waits for Linear, so `task ls --all` asks once for a team that two spaces share.
+
+A change made in Linear itself shows in the views within two minutes: the 40 seconds an answer is served, the views' longest refresh, which is a minute, and the 20 seconds a command may wait on another's answer.
+A change ocnus makes shows on the views' next refresh, since every change ocnus sends Linear empties the cache, before it is sent and once Linear has answered, and an answer to a question sent before the change is not kept.
+`linear read`, and the read-back `linear section` checks a write with, never use the cache, so they always show the card as Linear has it now.
+A worktree's copy of ocnus asks Linear every time, and leaves the cache as it is.
+
 ## Counting the requests
 
 ocnus notes each request it sends Linear with the key in `~/.config/ocnus/linear/requests`: when, who sent it, the command, Linear's HTTP status, and how many requests Linear's headers said were left and when they reset.
-A request ocnus does not send, since Linear's rate limit holds it, is not noted.
+A request ocnus does not send, since Linear's rate limit holds it, or since the cache has its answer, is not noted.
 A worktree's copy of ocnus notes the requests of the commands it may run too, since they spend the same key's requests.
 `ocnus linear usage` adds up the last hour of it, by caller and by command, each with the most first:
 

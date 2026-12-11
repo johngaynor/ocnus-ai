@@ -156,3 +156,138 @@ Linear said 2417 were left at the last request, until $clock." ] || fail "$want:
   out=$("$E" linear usage 2>&1) || fail "linear usage exited non-zero while limited: $out"
   case $out in *$'\n\n'"$said") ;; *) fail "linear usage does not end with the limit, '$said': $out" ;; esac
 }
+
+# --- the cache of Linear's answers ------------------------------------------
+
+# ONE_TEAM, with card ABC-1 moved to the started status named $1.
+one_team_moved() {
+  jq -c --arg now "$1" '(.data.issues.nodes[] | select(.identifier == "ABC-1") | .state) = {name: $now, type: "started"}' <<< "$ONE_TEAM"
+}
+# The status card ABC-1 is in, in the list `task ls --json` printed, $1.
+abc1_status() { jq -r '.statuses[] | select(any(.cards[]; .id == "ABC-1")) | .name' <<< "$1"; }
+# How many answers the cache of Linear's answers holds.
+cache_answers() { find "$HOME/.config/ocnus/linear/cache" -name '*.answer' 2>/dev/null | grep -c '' || true; }
+
+# The views each run `task ls` on their own timers, and `task ls --all`
+# lists two spaces of one team side by side. While the cache's answer is
+# served, 40 seconds by default, they share one request: `task ls --all
+# --json` over two spaces of team ABC, with Linear slow enough that both
+# spaces ask at once, then five `task ls --json`, ask Linear the list
+# question once between them. Before the cache, each asked on its own.
+case_task_ls_shares_one_answer_while_it_is_served() {
+  spaces_with_teams demo:ABC other:ABC
+  linear_team_answers ABC "$ONE_TEAM"
+  unset OCNUS_LINEAR_CACHE
+  linear_waits 1
+  local out n
+  out=$("$E" task ls --all --json) || fail "task ls --all --json exited non-zero: $out"
+  [ "$(jq -c '[.spaces[] | [.space, ([.statuses[]?.cards[]] | length)]]' <<< "$out")" = '[["demo",3],["other",3]]' ] ||
+    fail "did not list both spaces' cards: $out"
+  rm -f "$TMP/linear/wait"
+  for n in 1 2 3 4 5; do
+    out=$("$E" task ls demo --json) || fail "task ls demo --json exited non-zero, run $n: $out"
+    [ "$(jq '[.statuses[].cards[]] | length' <<< "$out")" = 3 ] || fail "run $n did not list the cards: $out"
+  done
+  [ "$(curl_count)" = 1 ] || fail "asked Linear $(curl_count) times, not once: $(curl_calls)"
+}
+
+# A change made in Linear itself shows once the answer is older than the
+# cache's life: with OCNUS_LINEAR_CACHE=1, `task ls` a second later asks
+# again, and shows the card in its new status.
+case_task_ls_asks_again_once_its_answer_is_older_than_its_life() {
+  listed_demo
+  export OCNUS_LINEAR_CACHE=1
+  linear_answers "$ONE_TEAM" "$(one_team_moved 'In Review')"
+  local out
+  out=$("$E" task ls demo --json) || fail "task ls exited non-zero: $out"
+  [ "$(abc1_status "$out")" = Backlog ] || fail "did not list ABC-1 in the Backlog: $out"
+  /bin/sleep 1.1
+  out=$("$E" task ls demo --json) || fail "task ls exited non-zero a second later: $out"
+  [ "$(abc1_status "$out")" = 'In Review' ] || fail "did not show the change once the answer was a second old: $out"
+  [ "$(curl_count)" = 2 ] || fail "asked Linear $(curl_count) times, not twice: $(curl_calls)"
+}
+
+# A change ocnus makes empties the cache, so `task ls` after `linear move`
+# asks again and shows the move, though the answer before it is still
+# within the cache's life.
+case_task_ls_asks_again_after_ocnus_changes_a_card() {
+  listed_demo
+  unset OCNUS_LINEAR_CACHE
+  linear_answers "$ONE_TEAM" "$(move_answer ABC-1 Backlog)" "$(moved_answer 'In Review')" "$(one_team_moved 'In Review')"
+  local out
+  out=$("$E" task ls demo --json) || fail "task ls exited non-zero: $out"
+  [ "$(abc1_status "$out")" = Backlog ] || fail "did not list ABC-1 in the Backlog: $out"
+  out=$("$E" linear move ABC-1 review 2>&1) || fail "linear move exited non-zero: $out"
+  out=$("$E" task ls demo --json) || fail "task ls exited non-zero after the move: $out"
+  [ "$(abc1_status "$out")" = 'In Review' ] || fail "did not show the move: $out"
+  [ "$(curl_count)" = 4 ] || fail "asked Linear $(curl_count) times, not 4: $(curl_calls)"
+}
+
+# A change made in Linear itself shows in the views within two minutes: the
+# cache's life by default, the longest of the views' refreshes, and
+# LINEAR_WAIT, which a process waits on another's answer at most, add up to
+# no more than 120 seconds. The views are the cards on the Dashboard, the
+# card list, the web page, Needs you and the Shipped section.
+case_a_change_in_linear_shows_in_the_views_within_two_minutes() {
+  local life wait most=0 spec file name ms
+  life=$(sed -n 's/^LINEAR_CACHE_LIFE=\([0-9][0-9]*\)$/\1/p' "$ROOT/cli/lib/linear-cache.sh")
+  wait=$(sed -n 's/^LINEAR_WAIT=\([0-9][0-9]*\)$/\1/p' "$ROOT/cli/lib/linear.sh")
+  [ -n "$life" ] || fail "found no LINEAR_CACHE_LIFE in cli/lib/linear-cache.sh"
+  [ -n "$wait" ] || fail "found no LINEAR_WAIT in cli/lib/linear.sh"
+  for spec in herdr/mods/cards/main.js:REFRESH_MS herdr/mods/card-list/main.js:CARDS_MS web/page/view.js:CARDS_MS \
+    herdr/mods/needs-you/main.js:TITLES_MS herdr/mods/digest/main.js:READ_MS; do
+    file=${spec%%:*} name=${spec#*:}
+    ms=$(sed -n -E "s/^(export )?const $name = ([0-9]+);.*/\\2/p" "$ROOT/$file")
+    [ -n "$ms" ] || fail "found no $name in $file"
+    ms=$(( (ms + 999) / 1000 ))
+    [ "$ms" -le "$most" ] || most=$ms
+  done
+  [ $((life + most + wait)) -le 120 ] ||
+    fail "a change could take $((life + most + wait))s to show: the cache's ${life}s, the views' ${most}s and LINEAR_WAIT's ${wait}s"
+}
+
+# Reading a card just after ocnus has changed it never gets an older copy:
+# `linear section`, after `task ls` has filled the cache, asks Linear for
+# the card and for its change, which Linear answers with the card as it is
+# now, its read-back, and `linear read` asks Linear each time.
+case_a_read_after_a_change_is_never_served_from_the_cache() {
+  listed_demo
+  unset OCNUS_LINEAR_CACHE
+  local read saved out
+  read='{"data":{"issues":{"nodes":[{"id":"uuid-122","identifier":"ABC-122","description":"Managers keep asking."}]}}}'
+  saved=$(jq -cn --arg d $'Managers keep asking.\n\n+++ ## Plan\nThe plan.\n+++' \
+    '{data: {issueUpdate: {success: true, issue: {description: $d}}}}')
+  linear_answers "$ONE_TEAM" "$read" "$saved" "$(read_answer)"
+  out=$("$E" task ls demo --json) || fail "task ls exited non-zero: $out"
+  out=$(printf 'The plan.\n' | "$E" linear section ABC-122 Plan 2>&1) || fail "linear section exited non-zero: $out"
+  [ "$(curl_count)" = 3 ] || fail "linear section did not ask Linear for the card and its change: $(curl_calls)"
+  out=$("$E" linear read ABC-122) || fail "linear read exited non-zero: $out"
+  out=$("$E" linear read ABC-122) || fail "linear read exited non-zero the second time: $out"
+  [ "$(curl_count)" = 5 ] || fail "linear read did not ask Linear each time: $(curl_calls)"
+}
+
+# An answer whose question was sent before ocnus changed a card is not kept:
+# `task ls` asks, Linear holds its answer back while `linear move` changes
+# a card, and once the answer comes, it is shown, but the cache holds
+# nothing, so the next `task ls` asks again and shows the move.
+case_an_answer_asked_before_a_change_is_not_kept() {
+  listed_demo
+  unset OCNUS_LINEAR_CACHE
+  linear_answers "$ONE_TEAM" "$(move_answer ABC-1 Backlog)" "$(moved_answer 'In Review')" "$(one_team_moved 'In Review')"
+  linear_waits_at 1 3
+  local out pid n=0
+  "$E" task ls demo --json > "$TMP/listed" 2>&1 &
+  pid=$!
+  until [ "$(curl_count)" -ge 1 ]; do
+    n=$((n + 1))
+    [ "$n" -lt 200 ] || fail "task ls never asked Linear"
+    /bin/sleep 0.05
+  done
+  out=$("$E" linear move ABC-1 review 2>&1) || fail "linear move exited non-zero: $out"
+  wait "$pid" || fail "task ls exited non-zero: $(cat "$TMP/listed")"
+  [ "$(abc1_status "$(cat "$TMP/listed")")" = Backlog ] || fail "task ls did not show what Linear answered: $(cat "$TMP/listed")"
+  [ "$(cache_answers)" = 0 ] || fail "kept an answer asked before the change: $(ls "$HOME/.config/ocnus/linear/cache")"
+  out=$("$E" task ls demo --json) || fail "task ls exited non-zero after the move: $out"
+  [ "$(abc1_status "$out")" = 'In Review' ] || fail "did not show the move: $out"
+  [ "$(curl_count)" = 4 ] || fail "asked Linear $(curl_count) times, not 4: $(curl_calls)"
+}
