@@ -120,24 +120,31 @@ case_task_merges_leaves_a_card_another_machine_took() {
   [ "$(curl_count)" = 0 ] && [ "$(gh_count)" = 0 ] || fail "the next pass asked about the card: $(curl_calls) $(gh_calls)"
 }
 
-# A card that mac-b holds in Linear, which it took nothing from here, as
-# once mac-b wrote it up, is left out of a pass, with a note, and nothing of
-# it is recorded here, so the next pass asks again. Once mac-b's run of it
-# has ended, it holds the card for no machine, and the pass watches it: its
-# merge is recorded here.
+# A card that mac-b holds in Linear, which it took nothing from here, is
+# left out of a pass, with a note, and nothing of it is recorded here or
+# written in Linear, so the next pass asks again, though this machine has a
+# start of it: as once mac-b wrote it up, at plan, or once mac-b started it,
+# past its approval, which no start here takes from mac-b. Once mac-b's run
+# of it has ended, it holds the card for no machine, and the pass watches
+# it: its merge is recorded here.
 case_task_merges_leaves_out_a_card_held_elsewhere_and_records_nothing() {
   merges_demo api web
+  local held
   # No canned answers: the stand-in answers from the attachments it keeps.
   rm -rf "$TMP/linear"
   held_by_b ABC-1
   both_merged
-  rm -f "$TMP/gh-calls.log"
-  merges --once
-  [ "$MERGES_CODE" = 0 ] || fail "the pass exited $MERGES_CODE: $MERGES_OUT"
-  [ "$(gh_count)" = 0 ] || fail "the pass asked GitHub about a card mac-b holds: $(gh_calls)"
-  case $MERGES_OUT in *"$(held_says ABC-1)"*) ;; *) fail "the pass did not say mac-b holds ABC-1: $MERGES_OUT" ;; esac
-  [ "$(abc1_rows | grep -c '^handover ')" = 0 ] || fail "recorded a card mac-b holds as handed over: $(abc1_rows)"
-  task_whole 'a card mac-b holds'
+  for held in "$(b_attachment)" "$(b_approval | jq -c '.step = "start" | .next = "refresh"')"; do
+    printf '%s\n' "$held" > "$TMP/linear/attachment-ABC-1.json"
+    rm -f "$TMP/gh-calls.log" "$TMP/curl-calls.log"
+    merges --once
+    [ "$MERGES_CODE" = 0 ] || fail "mac-b at $(jq -r .step <<< "$held"): the pass exited $MERGES_CODE: $MERGES_OUT"
+    [ "$(gh_count)" = 0 ] || fail "mac-b at $(jq -r .step <<< "$held"): the pass asked GitHub about a card mac-b holds: $(gh_calls)"
+    case $MERGES_OUT in *"$(held_says ABC-1)"*) ;; *) fail "mac-b at $(jq -r .step <<< "$held"): the pass did not say mac-b holds ABC-1: $MERGES_OUT" ;; esac
+    [ "$(abc1_rows | grep -c '^handover ')" = 0 ] || fail "mac-b at $(jq -r .step <<< "$held"): recorded a card mac-b holds as handed over: $(abc1_rows)"
+    [ -z "$(attachments_sent)" ] || fail "mac-b at $(jq -r .step <<< "$held"): wrote the attachment of a card mac-b holds: $(attachments_sent)"
+    task_whole "a card mac-b holds at $(jq -r .step <<< "$held")"
+  done
   b_attachment ended > "$TMP/linear/attachment-ABC-1.json"
   merges --once
   [ "$(abc1_rows | grep -c '^pr done merged$')" = 1 ] ||
@@ -147,45 +154,29 @@ case_task_merges_leaves_out_a_card_held_elsewhere_and_records_nothing() {
 # A card this machine started while mac-b held it approved and unstarted,
 # as LAB-645 was, is watched here: one pass holds it on mac-a, taken from
 # mac-b, records the answer and then the merge, moves the card to Done and
-# finishes its task. Once mac-b has started it, as its attachment past the
-# approval shows, the card is mac-b's: the pass leaves it out, with a note,
-# records nothing, writes nothing in Linear and leaves its task whole.
-# Before LAB-666, the pass left out the card mac-b approved too, and its
-# merge was never recorded.
-case_task_merges_watches_a_card_only_while_its_holder_never_started_it() {
+# finishes its task. Before LAB-666, the pass left the card out as mac-b's,
+# and its merge was never recorded.
+case_task_merges_watches_a_card_it_started_over_another_machines_approval() {
   merges_demo api web
-  local held_at before
-  for held_at in 'breakdown done start' 'start done refresh'; do
-    merges_reset
-    before=$(abc1_rows)
-    # No canned answers but the move's: the stand-in answers from the
-    # attachments it keeps. The pass asks who holds the cards that wait,
-    # then the hold's read, write and Machine label take four calls, so
-    # the move's three answers come from the sixth call on.
-    rm -rf "$TMP/linear"
-    held_by_b ABC-1
-    b_approval | jq -c --arg at "$held_at" '($at | split(" ")) as [$step, $status, $next]
-      | .step = $step | .status = $status | .next = $next' > "$TMP/linear/attachment-ABC-1.json"
-    move_answer ABC-1 'In Review' > "$TMP/linear/6.json"
-    moved_answer Done > "$TMP/linear/7.json"
-    blocks_answer ABC-1 Done > "$TMP/linear/8.json"
-    both_merged
-    merges --once
-    [ "$MERGES_CODE" = 0 ] || fail "mac-b at $held_at: the pass exited $MERGES_CODE: $MERGES_OUT"
-    if [ "$held_at" = 'breakdown done start' ]; then
-      merge_recorded_once "mac-b at $held_at"
-      grep -qx "pr needs-human  pr answered  pr done merged " <<<"$(abc1_rows | tail -n 3 | tr '\n' ' ')" ||
-        fail "mac-b at $held_at: did not record the answer, then the merge: $(abc1_rows)"
-      task_finished "mac-b at $held_at"
-      [ "$(jq -c '[.machine, .taken]' "$TMP/linear/attachment-ABC-1.json")" = '["mac-a",["mac-b"]]' ] ||
-        fail "mac-b at $held_at: Linear does not have the card held by mac-a, taken from mac-b: $(cat "$TMP/linear/attachment-ABC-1.json")"
-    else
-      case $MERGES_OUT in *"$(held_says ABC-1)"*) ;; *) fail "mac-b at $held_at: the pass did not say mac-b holds ABC-1: $MERGES_OUT" ;; esac
-      nothing_recorded "mac-b at $held_at" "$before"
-      [ -z "$(attachments_sent)" ] || fail "mac-b at $held_at: wrote the attachment of a card mac-b started: $(attachments_sent)"
-      task_whole "mac-b at $held_at"
-    fi
-  done
+  # No canned answers but the move's: the stand-in answers from the
+  # attachments it keeps. The pass asks who holds the cards that wait, then
+  # the hold's read, write and Machine label take four calls, so the move's
+  # three answers come from the sixth call on.
+  rm -rf "$TMP/linear"
+  held_by_b ABC-1
+  b_approval > "$TMP/linear/attachment-ABC-1.json"
+  move_answer ABC-1 'In Review' > "$TMP/linear/6.json"
+  moved_answer Done > "$TMP/linear/7.json"
+  blocks_answer ABC-1 Done > "$TMP/linear/8.json"
+  both_merged
+  merges --once
+  [ "$MERGES_CODE" = 0 ] || fail "the pass exited $MERGES_CODE: $MERGES_OUT"
+  merge_recorded_once "a card started over mac-b's approval"
+  grep -qx "pr needs-human  pr answered  pr done merged " <<<"$(abc1_rows | tail -n 3 | tr '\n' ' ')" ||
+    fail "did not record the answer, then the merge: $(abc1_rows)"
+  task_finished "a card started over mac-b's approval"
+  [ "$(jq -c '[.machine, .taken]' "$TMP/linear/attachment-ABC-1.json")" = '["mac-a",["mac-b"]]' ] ||
+    fail "Linear does not have the card held by mac-a, taken from mac-b: $(cat "$TMP/linear/attachment-ABC-1.json")"
 }
 
 # The question about who holds the cards that wait gets the attachments of

@@ -1199,24 +1199,32 @@ case_handoff_asks_linear_nothing_without_a_name_and_notes_a_failure() {
   [ "$(q "select count(*) from handoffs where card = 'ABC-122'")" = 4 ] || fail "did not record each hand-off: $(q 'select * from handoffs')"
 }
 
-# A hand-off of a card that mac-b holds in Linear, as once mac-b wrote it up,
-# and that this machine never held there: it is recorded here, but nothing
-# is written in Linear, nor is the card recorded as handed over, since mac-b
-# took nothing from here. A note says how to go on with it here.
+# A hand-off of a card that mac-b holds in Linear, and that this machine
+# never held there: it is recorded here, but nothing is written in Linear,
+# nor is the card recorded as handed over, since mac-b took nothing from
+# here. A note says how to go on with it here. So it is once mac-b wrote the
+# card up, and once mac-b started it, though this machine has a start of it
+# too: an attachment past its approval is no start of mac-b's to take over.
 case_handoff_leaves_a_card_held_elsewhere_alone() {
   holder_demo
-  local out
+  local out held rows
   held_by_b ABC-122
-  out=$(hand "$DONE_BLOCK" 2>"$TMP/err") || fail "the hand-off exited non-zero: $out"
-  [ "$out" = "$DONE_BLOCK" ] || fail "did not print the block alone: $out"
-  case $(cat "$TMP/err") in
-    *"note      $(held_says ABC-122)"*) ;;
-    *) fail "did not note that mac-b holds the card: $(cat "$TMP/err")" ;;
-  esac
-  [ -z "$(attachments_sent)" ] || fail "wrote the attachment of a card mac-b holds: $(attachments_sent)"
-  [ "$(held)" = "$(b_attachment)" ] || fail "changed the attachment mac-b wrote: $(held)"
-  [ "$(q "select group_concat(step, ' ') from handoffs where card = 'ABC-122'")" = define ] ||
-    fail "did not record the hand-off alone: $(q "select step, summary from handoffs where card = 'ABC-122'")"
+  for held in "$(b_attachment)" "$(b_approval | jq -c '.step = "start" | .next = "refresh"')"; do
+    if [ "$(jq -r .step <<< "$held")" = start ]; then put 2026-01-01T10:20:00Z start done refresh; fi
+    printf '%s\n' "$held" > "$TMP/linear/attachment-ABC-122.json"
+    rows=$(q "select group_concat(step, ' ') from handoffs where card = 'ABC-122'")
+    rm -f "$TMP/curl-calls.log"
+    out=$(hand "$DONE_BLOCK" 2>"$TMP/err") || fail "mac-b at $(jq -r .step <<< "$held"): the hand-off exited non-zero: $out"
+    [ "$out" = "$DONE_BLOCK" ] || fail "mac-b at $(jq -r .step <<< "$held"): did not print the block alone: $out"
+    case $(cat "$TMP/err") in
+      *"note      $(held_says ABC-122)"*) ;;
+      *) fail "mac-b at $(jq -r .step <<< "$held"): did not note that mac-b holds the card: $(cat "$TMP/err")" ;;
+    esac
+    [ -z "$(attachments_sent)" ] || fail "mac-b at $(jq -r .step <<< "$held"): wrote the attachment of a card mac-b holds: $(attachments_sent)"
+    [ "$(held)" = "$held" ] || fail "mac-b at $(jq -r .step <<< "$held"): changed the attachment mac-b wrote: $(held)"
+    [ "$(q "select group_concat(step, ' ') from handoffs where card = 'ABC-122'")" = "${rows:+$rows }define" ] ||
+      fail "mac-b at $(jq -r .step <<< "$held"): did not record the hand-off alone: $(q "select step, summary from handoffs where card = 'ABC-122'")"
+  done
 }
 
 # A run of a card that ended on mac-b, its merge recorded there, holds the
@@ -1300,23 +1308,6 @@ case_handoff_holds_a_card_it_started_that_another_machine_approved() {
     [ "$(machine_label ABC-122)" = mac-a ] ||
       fail "did not put mac-a's Machine label on, over mac-b's $held_at: $(label_changes)"
   done
-}
-
-# A card mac-b has started stays mac-b's, though this machine has a start
-# of it too: a hand-off here writes nothing in Linear, and notes that mac-b
-# holds the card.
-case_handoff_leaves_a_card_another_machine_started() {
-  holder_build_demo
-  local out
-  b_approval | jq -c '.step = "start" | .next = "refresh"' > "$TMP/linear/attachment-ABC-122.json"
-  out=$(hand "$BUILD_BLOCK" 2>"$TMP/err") || fail "the hand-off exited non-zero: $out"
-  [ "$out" = "$BUILD_BLOCK" ] || fail "did not print the block alone: $out"
-  case $(cat "$TMP/err") in
-    *"note      $(held_says ABC-122)"*) ;;
-    *) fail "did not note that mac-b holds the card: $(cat "$TMP/err")" ;;
-  esac
-  [ -z "$(attachments_sent)" ] || fail "wrote the attachment of a card mac-b started: $(attachments_sent)"
-  [ "$(jq -c '[.machine, .step]' <<< "$(held)")" = '["mac-b","start"]' ] || fail "changed the attachment mac-b wrote: $(held)"
 }
 
 # In the build phase, each hand-off pushes the task's commits that origin
