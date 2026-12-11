@@ -2996,14 +2996,22 @@ case_needs_you_mod_asks_ocnus() {
 # start, so that a change shows within a minute even when task ls waits its
 # full 20 seconds on Linear. redraw() compares the graph, so a change in the
 # cards redraws. When that read fails, it draws Nothing needs you. and then
-# what task ls said. Its sample, which `herdr-app check` draws, has the
-# graph and the face of a read that failed.
+# what task ls said. The graph draws an arrow from each blocker to each card
+# it blocks, its segments as 1px lines and its head as Herdr's chevron, and
+# each blocker it does not otherwise show as a stub, a faint node, all in a
+# layer that leaves the gutter on its right for the arrows' tracks. Its
+# sample, which `herdr-app check` draws, has the graph with arrows and stubs,
+# a graph with no arrows, and the face of a read that failed.
 case_needs_you_mod_draws_the_graph_when_nothing_waits() {
   local f=$ROOT/herdr/mods/needs-you/main.js body want sample
   [ -f "$f" ] || { fail "there is no herdr/mods/needs-you/main.js"; return; }
   NEEDS_YOU_CODE=$(awk '/^const SAMPLE = /{ skip = 1 } !skip && !/^ *\/\//{ print } skip && /^};/{ skip = 0 }' "$f")
-  grep -qxF 'import { graphOf, HEAD_PX } from "./graph.js";' "$f" || fail "main.js does not import graphOf from graph.js"
+  grep -qxF 'import { graphOf, HEAD_PX, PAD_PX } from "./graph.js";' "$f" || fail "main.js does not import graphOf from graph.js"
   grep -qE '^const GRAPH_MS = 40000;' "$f" || fail "main.js does not read the cards every 40 seconds while the graph shows"
+  grep -qxF 'const FAINT = 0.45;' "$f" || fail "main.js does not draw a stub at 0.45 opacity"
+  grep -qxF 'const ARROW_DOWN = "mods/workspace-chrome/chevron-down.svg";' "$f" &&
+    grep -qxF 'const ARROW_LEFT = "mods/workspace-chrome/chevron-left.svg";' "$f" ||
+    fail "main.js does not draw the arrows' heads with Herdr's own chevrons"
   # render(): the graph on the space's branch with no question, and nowhere
   # else but the sample.
   body=$(needs_you_method 'render(')
@@ -3016,9 +3024,10 @@ case_needs_you_mod_draws_the_graph_when_nothing_waits() {
     /^    else items = entries\(\);$/ { if (drawn && NR == drawn + 2) ok = 1 }
     END { exit !ok }' <<<"$body" ||
     fail "render() does not draw the graph on the space's branch with no question alone, after the Dashboard's: $body"
-  [ "$(grep -c 'this\.graph(' <<<"$NEEDS_YOU_CODE")" = 3 ] ||
+  [ "$(grep -c 'this\.graph(' <<<"$NEEDS_YOU_CODE")" = 4 ] ||
     fail "main.js draws the graph other than in render(): $(grep -F 'this.graph(' <<<"$NEEDS_YOU_CODE")"
   for want in '...this.graph(graphOf(SAMPLE.graph.listing, { me: SAMPLE.graph.listing.machine, backlog: true }), null, line, t,' \
+    '...this.graph(graphOf(SAMPLE.graph.quiet, { me: SAMPLE.graph.quiet.machine }), null, line, t, false, null, "quiet"),' \
     '...this.graph(null, SAMPLE.graph.error, line, t),'; do
     case $body in *"$want"*) ;; *) fail "render() does not draw the sample's graph: $want" ;; esac
   done
@@ -3029,9 +3038,11 @@ case_needs_you_mod_draws_the_graph_when_nothing_waits() {
   [ "$(sed -n 2p <<<"$body")" = '    if (why) return [line(NOTHING, t.dim), line(why, t.blocked)];' ] &&
     [ "$(sed -n 3p <<<"$body")" = '    if (!g) return [line(NOTHING, t.dim)];' ] ||
     fail "graph() does not draw Nothing needs you. and then what task ls said when the cards could not be read: $body"
-  for want in 'g.lanes.map(' 'g.nodes.map(' '.child(lane.title)' '.child(lane.word)' '.child(String(lane.count))' \
+  for want in 'g.lanes.map(' 'g.nodes.filter((n) => !n.stub).map(' '.child(lane.title)' '.child(lane.word)' '.child(String(lane.count))' \
     '.left(`${n.x.toFixed(3)}%`).w(`${n.w.toFixed(3)}%`).top(n.y).h(n.h)' '.child(n.id)' '.child(n.step ?? "")' \
-    '.when(n.started, ' '.child(n.title)' '.relative().h(g.h)'; do
+    '.when(n.started, ' '.child(n.title)' '.relative().h(g.h)' '.right(g.gutter).h(g.h)' 'g.nodes.filter((n) => n.stub)' \
+    '.px(PAD_PX).opacity(FAINT)' '.child(n.machine ?? "")' 'g.edges.flatMap((e) => e.segs.map(' '.right(-s.x2[1] - 1)' \
+    'svg(down ? ARROW_DOWN : ARROW_LEFT)'; do
     case $body in *"$want"*) ;; *) fail "graph() does not have: $want" ;; esac
   done
   # graphShows(): in a space whose questions were read, with none waiting.
@@ -3061,7 +3072,7 @@ case_needs_you_mod_draws_the_graph_when_nothing_waits() {
   sample=$(awk '/^const SAMPLE = /{ on = 1 } on { print } on && /^};/{ exit }' "$f")
   for want in '  graph: {' 'listing: { space: "demo", machine: "mac-mini", statuses: [' 'released: true' \
     'type: "backlog"' 'type: "unstarted"' 'type: "started"' 'machine: "mac-studio"' 'holder: null,' \
-    'error: "could not reach Linear'; do
+    '{ id: "ABC-61", status: { name: "Todo", type: "unstarted" } }' '{ id: "OPS-7", status:' '    quiet: {' 'error: "could not reach Linear'; do
     case $sample in *"$want"*) ;; *) fail "main.js's sample has no graph with: $want" ;; esac
   done
 }
@@ -3103,7 +3114,7 @@ case_needs_you_mod_keeps_the_backlog_choice_by_space() {
     *) fail "render() does not set the space's choice from a click on the Backlog control" ;; esac
   # The control, above the lanes, and the faint cards.
   body=$(needs_you_method 'graph(')
-  for want in 'return [this.backlogRow(backlog, pick, t),' '.when(n.faint, (el) => el.opacity(FAINT))'; do
+  for want in 'return [this.backlogRow(backlog, pick, t, name),' '.when(n.faint, (el) => el.opacity(FAINT))'; do
     case $body in *"$want"*) ;; *) fail "graph() does not have: $want" ;; esac
   done
   grep -qxF 'const FAINT = 0.45;' <<<"$NEEDS_YOU_CODE" || fail "main.js does not draw the added cards at 0.45 opacity"
