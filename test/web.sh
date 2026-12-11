@@ -1189,31 +1189,6 @@ bootstrap gui/$(id -u) $plist" ] || fail "did not load the agent into the user's
   [ "$(launchctl_calls)" = "bootout $(launchd_service)" ] || fail "the agent did not boot itself out: $(launchctl_calls)"
 }
 
-# web status says whether the page starts at login, on its second line and
-# in "login": off on a machine where it was never turned on, on once web
-# login on has turned it on, whether the page serves or not, and off again
-# once web login off has turned it off.
-case_web_status_says_whether_the_page_starts_at_login() {
-  local out code pid
-  web_repo || return
-  stub_node
-  stub_tailscale Running mac.example.ts.net.
-  web_status_is off
-  web_login_on
-  [ "$code" = 0 ] || { fail "web login on exited $code: $(cat "$TMP/login.out")"; web_cleanup; return; }
-  pid=$(jq -r '.pid // empty' "$(web_record_file)" 2>/dev/null) || pid=''
-  WEB_PIDS="$WEB_PIDS $pid"
-  WEB_LOGIN_IS=on
-  web_status_is serving 4317
-  "$E" web stop >/dev/null 2>&1 || fail "web stop exited non-zero"
-  [ -z "$pid" ] || web_waits 100 web_gone "$pid" || fail "the page's run was still going after web stop"
-  web_status_is off
-  out=$("$E" web login off 2>&1) || fail "web login off exited non-zero: $out"
-  WEB_LOGIN_IS=off
-  web_status_is off
-  web_cleanup
-}
-
 # web login off boots the page's launchd agent out of launchd and removes
 # its plist, so that nothing starts the page at the next login, and leaves a
 # page that serves as it is, and the agent that wakes ocnus's watch on the

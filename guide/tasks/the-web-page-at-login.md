@@ -36,8 +36,9 @@ ocnus changes neither of these macOS settings:
   Turn on automatic login for your user, under Users & Groups in System Settings.
   FileVault prevents it: with FileVault on, the Mac waits at the login window after a restart until someone types the password, and the page does not start until then.
 
-Tailscale has to be connected by the time you log in, or the page does not serve, and the start says why in `web-login.log`.
-Run `ocnus web start` once Tailscale is connected, or the page starts at the next login.
+The page does not wait for Tailscale at login yet.
+When Tailscale has not connected by the time launchd starts the page, as after a restart it may not have, the page does not serve, and the start says why in `web-login.log`.
+Run `ocnus web start` once Tailscale is connected, or the page starts again at the next login.
 
 ## Seeing it, and stopping the page
 

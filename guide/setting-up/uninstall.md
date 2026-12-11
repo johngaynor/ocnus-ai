@@ -1,6 +1,6 @@
 # Setting up a machine: uninstalling
 
-`ocnus uninstall` takes ocnus out of the tools on a machine and keeps its data, so that `ocnus install` brings everything back.
+`ocnus uninstall` takes ocnus out of the tools on a machine and keeps its data, so that `ocnus install` brings everything back but starting the web page at login, which `ocnus web login on` turns on again.
 `ocnus uninstall --purge` goes on to remove the data and the task worktrees too, as [Removing the data too](#removing-the-data-too) says.
 `ocnus uninstall --purge --transcripts` also removes Claude Code's transcripts of ocnus's tasks and Brainstorm chats, as [Removing the transcripts too](#removing-the-transcripts-too) says.
 
@@ -91,7 +91,8 @@ It never removes Claude Code's other files, such as the trust entries in `~/.cla
 
 ## Installing again
 
-After a plain `ocnus uninstall`, `ocnus install` brings back everything `uninstall` removed: the links, the dev profiles, the launchd agent and Herdr's panels.
+After a plain `ocnus uninstall`, `ocnus install` brings back everything `uninstall` removed but starting the web page at login: the links, the dev profiles, the launchd agent that wakes ocnus's watch on the merges and Herdr's panels.
+When `uninstall` turned starting the web page at login off, it says as it ends to run `ocnus web login on` after `ocnus install`, which turns it on again.
 On a machine installed through npm, `ocnus` is still on your `PATH`, so run `ocnus install`.
 On a clone, the `PATH` link is gone, so run the clone's own copy, `<clone>/cli/ocnus install`, which puts the link back.
 `uninstall` ends by naming the command to run.

@@ -117,8 +117,10 @@ case_uninstall_follows_herdr_app_home_and_claude_config_dir() {
 # --- what runs and what shows -----------------------------------------------
 
 # Each launchd agent, the one that wakes the watch on the merges and the one
-# that starts the web page at login, is booted out, then its plist removed;
-# the watch on the merges and the recorder are stopped in herdr-core; and
+# that starts the web page at login, is booted out, then its plist removed,
+# and since install does not write the page's again, the end says to run
+# web login on after install; the watch on the merges and the recorder are
+# stopped in herdr-core; and
 # the Herdr app, showing test, a layout ocnus linked, is switched to its own
 # main layout and left there.
 case_uninstall_stops_what_runs_and_shows() {
@@ -144,6 +146,8 @@ bootout $(web_login_service)" ] ||
     *) fail "did not say first that it removes the page's launchd agent: $out" ;; esac
   case $out in *"booted out $(web_login_service)"*"removed  $(web_login_plist_file)"*) ;;
     *) fail "did not say it booted out the page's agent and removed its plist: $out" ;; esac
+  case $(tail -n 1 <<< "$out") in *"To bring everything back, run: $REPO/cli/ocnus install, then, since the web page started at each login, which install does not turn on again, run: ocnus web login on") ;;
+    *) fail "did not end saying to run web login on after install: $out" ;; esac
   grep -qx 'kill ocnus-merges' <<<"$(hc_calls)" || fail "the watch on the merges was not stopped: $(hc_calls)"
   grep -qx 'kill ocnus-host' <<<"$(hc_calls)" || fail "the recorder was not stopped: $(hc_calls)"
   ! grep -q '^run ' <<<"$(hc_calls)" || fail "started a terminal: $(hc_calls)"
@@ -296,6 +300,7 @@ case_uninstall_keeps_the_data_and_install_brings_it_back() {
   same_snapshot "~/.config/ocnus changed" "$(data_lines "$before")" "$(data_lines "$(machine_snapshot)")"
   [ "$(data_lines "$before" out)" != "$(data_lines "$(machine_snapshot)" out)" ] || fail "uninstall removed nothing"
   case $out in *"To bring everything back, run: $REPO/cli/ocnus install"*) ;; *) fail "did not say how to bring it back: $out" ;; esac
+  case $out in *'web login on'*) fail "said to turn on starting the web page at login, which was not on: $out" ;; esac
 
   out=$("$E" uninstall --yes 2>&1) || fail "a second uninstall exited non-zero: $out"
   case $out in *"  nothing: no link, dev profile or launchd agent of this ocnus is left"*) ;;

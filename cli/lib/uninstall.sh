@@ -1,5 +1,7 @@
 # uninstall: take ocnus out of the tools on this machine and keep its data,
-# so that `ocnus install` brings everything back. Sourced by cli/ocnus.
+# so that `ocnus install` brings everything back but starting the web page
+# at login, which `ocnus web login on` turns on again, as uninstall says
+# when it turned it off. Sourced by cli/ocnus.
 #
 # It undoes what install does (cmd_install, in commands.sh), a step each,
 # each next to the code it undoes: the launchd agent (merges_unload) and
@@ -407,7 +409,7 @@ uninstall_transcripts() {
 # worktrees, the transcripts with --transcripts, $ENT_HOME and on an npm
 # install the package.
 cmd_uninstall() {
-  local yes=0 purge='' force='' transcripts='' a cmd again was dirty
+  local yes=0 purge='' force='' transcripts='' a cmd again was dirty login=''
   for a in "$@"; do
     case $a in
       --yes) yes=1 ;;
@@ -447,6 +449,8 @@ Commit them or move them out first, then run this again. To remove them anyway, 
   # launchd first, so that it cannot wake the watch again once it stops.
   say "Booting out the launchd agent that wakes ocnus's watch on the merges"
   merges_unload
+  # Install does not write it again, so the end says to turn it on again.
+  ! web_login_is_on || login=on
   say "Booting out the launchd agent that starts the web page at login"
   web_login_unload || true
   if [ "$UNINSTALL_CORE" = up ]; then
@@ -480,7 +484,11 @@ Commit them or move them out first, then run this again. To remove them anyway, 
   again='ocnus install'
   ! is_clone || again="$REPO/cli/ocnus install"
   if [ -z "$purge" ]; then
-    say "Done. ocnus is out of the tools on this machine, and $ENT_HOME is kept. To bring everything back, run: $again"
+    if [ -n "$login" ]; then
+      say "Done. ocnus is out of the tools on this machine, and $ENT_HOME is kept. To bring everything back, run: $again, then, since the web page started at each login, which install does not turn on again, run: ocnus web login on"
+    else
+      say "Done. ocnus is out of the tools on this machine, and $ENT_HOME is kept. To bring everything back, run: $again"
+    fi
     return 0
   fi
 

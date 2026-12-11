@@ -26,10 +26,11 @@ Usage:
                            whether it can change cards, and say which account the agents
                            run on and whether an Anthropic API key is saved
   ocnus uninstall [--yes]  take ocnus out of the tools on this machine: its links, the dev
-                           profiles it wrote, its launchd agent, its watch on the merges
+                           profiles it wrote, its launchd agents, its watch on the merges
                            and the host recorder, once no agent runs in its tabs, keeping
-                           ~/.config/ocnus, so that install brings everything back; it
-                           asks first (--yes: do not ask)
+                           ~/.config/ocnus, so that install brings everything back but
+                           starting the web page at login, which web login on turns on
+                           again; it asks first (--yes: do not ask)
   ocnus uninstall --purge [--transcripts] [--force] [--yes]
                                        the same, then remove each task's worktree, keeping its
                                        branch, and ~/.config/ocnus, and on an npm install the
