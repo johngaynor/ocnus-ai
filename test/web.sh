@@ -3581,8 +3581,11 @@ case_web_page_posts_an_answer_and_reads_again() {
 # in it is given a width or a least width above nothing, and long words wrap.
 # What answers a question is 16 pixels, so that a phone does not zoom in on
 # the box for the human's own words, and at least 44 pixels high, to tap, and
-# so is a card's row, and a button to another machine's page, and those
-# buttons wrap onto more lines. The agent's terminal in a card's view keeps
+# so is a card's row, a card on the board, List and Board, a space's pill,
+# and a button to another machine's page, and those buttons wrap onto more
+# lines, as a card on the board wraps its long words. The board's six
+# columns are each at least so wide, and scroll sideways within the board,
+# so that the page does not. The agent's terminal in a card's view keeps
 # each of its lines, of 110 columns as of fewer, and scrolls sideways within
 # itself, in a box that grows no wider than the page, so that the page does
 # not scroll sideways. Under it, the box that sends the agent a message is a
@@ -3606,6 +3609,25 @@ case_web_page_fits_a_phone() {
   case $rule in
     *'font-size: 16px;'*'min-height: 44px;'*) ;;
     *) fail "a card's row is not 16 pixels, and 44 pixels high at least: $rule" ;;
+  esac
+  rule=$(awk '/^\.board-card \{/,/^\}/' "$WEB/page/style.css")
+  case $rule in
+    *'font-size: 16px;'*'min-height: 44px;'*'overflow-wrap: anywhere;'*) ;;
+    *) fail "a card on the board is not 16 pixels, 44 pixels high at least, and wrapping: $rule" ;;
+  esac
+  rule=$(awk '/^\.toggle,$/,/^\}/' "$WEB/page/style.css")
+  case $rule in
+    *'.pill {'*'font-size: 16px;'*'min-height: 44px;'*) ;;
+    *) fail "List, Board and a space's pill are not 16 pixels, and 44 pixels high at least: $rule" ;;
+  esac
+  case $(awk '/^\.view-toggle,$/,/^\}/' "$WEB/page/style.css") in
+    *'.pills {'*'flex-wrap: wrap;'*) ;;
+    *) fail "List and Board, and the space pills, do not wrap onto more lines" ;;
+  esac
+  rule=$(awk '/^\.board \{/,/^\}/' "$WEB/page/style.css")
+  case $rule in
+    *'grid-template-columns: repeat(6, minmax('*'overflow-x: auto;'*) ;;
+    *) fail "the board's six columns do not scroll sideways within it: $rule" ;;
   esac
   rule=$(awk '/^\.tests-line \{/,/^\}/' "$WEB/page/style.css")
   case $rule in
@@ -3693,7 +3715,9 @@ case_web_page_fits_a_phone() {
 # body is the window's height, under which the two sides are a grid of two
 # columns, 2 to 3, each scrolling on its own; the 640-pixel cap is lifted;
 # the view has a border on its left; and Cards, beside the list, is hidden.
-# The open card's row is marked.
+# While the card's view is hidden, as beside the board with no card open,
+# the panes are one column, so that the side takes the full width. The open
+# card's row is marked.
 case_web_page_lays_out_two_sides_when_wide() {
   local wide html block want rule
   wide=$(view_js 'console.log(WIDE);') || { fail "$wide"; return; }
@@ -3715,7 +3739,8 @@ case_web_page_lays_out_two_sides_when_wide() {
   for want in '  body {|display: flex;' '  body {|flex-direction: column;' '  body {|height: 100dvh;' \
     '  .panes {|display: grid;' '  .panes {|grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);' '  .panes {|min-height: 0;' \
     '  .side,|overflow-y: auto;' '  .side,|min-height: 0;' '  main,|max-width: none;' '  main,|margin: 0;' \
-    '  #card {|border-left: 1px solid var(--border);' '  #card .back {|display: none;'; do
+    '  #card {|border-left: 1px solid var(--border);' '  #card .back {|display: none;' \
+    '  .panes:has(> #card[hidden]) {|grid-template-columns: minmax(0, 1fr);'; do
     rule=$(awk -v s="${want%%|*}" '$0 == s { on = 1 } on { print } on && /^  \}/ { on = 0 }' <<< "$block")
     case $rule in
       *"${want#*|}"*) ;;
@@ -4434,27 +4459,28 @@ then stop.</p> false "" 1' ] ||
     fail "a message the server took does not say it was sent, with its text, empty the box and read the screen again: $out"
 }
 
-# wide_page_js <address> <checks>: what node prints for the checks,
+# page_js <wide|narrow> <address> <checks>: what node prints for the checks,
 # JavaScript run once the page's app.js has run and settled in node, on a
 # stand-in page and server, as in case_web_page_opens_a_card_and_goes_back,
-# in a window as wide as view.js's WIDE, opened at <address>, as
-# #card/shop/ABC-5, or none. The server gives the questions, the cards and
-# the log of CARDS_SAMPLE, CARD_SAMPLE's view for any card, and "Done." for
-# a post. The checks have: reads and posts, the paths read and the posts
-# made, each with its body; questions and shown, what /api/asks and
-# /api/log give from then on; timers, each [f, ms] app.js set; els, the
-# page's parts by ID; queries, the media queries app.js asked for;
-# resize(matches), which has the window cross WIDE, as its change event
-# says; history, which keeps a stack, with pushed, the addresses pushed;
-# click(id, data), a tap on a button of that part with that data; row(id),
-# the button of a card's row, and li(id), its whole item; settle(); and
-# view.js's WIDE and noCard. Fails, saying why, when there is no node.
-wide_page_js() {
+# in a window as wide as view.js's WIDE, or in a narrow one, with no
+# matchMedia, opened at <address>, as #card/shop/ABC-5, or none. The
+# server gives the questions, the cards and the log of CARDS_SAMPLE,
+# CARD_SAMPLE's view for any card, and "Done." for a post. The checks have:
+# reads and posts, the paths read and the posts made, each with its body;
+# questions and shown, what /api/asks and /api/log give from then on;
+# timers, each [f, ms] app.js set; els, the page's parts by ID; queries, the
+# media queries app.js asked for; resize(matches), which has a wide window
+# cross WIDE, as its change event says; history, which keeps a stack, with
+# pushed, the addresses pushed; click(id, data), a tap on a button of that
+# part with that data; row(id), the button of a card's row or of its card on
+# the board, and li(id), its whole item; settle(); and view.js's WIDE and
+# noCard. Fails, saying why, when there is no node.
+page_js() {
   [ -n "$NODE" ] || { echo "there is no node on the PATH the tests started with, and it takes one to run app.js"; return 1; }
   page_code
   "$NODE" --input-type=module -e "$CARDS_SAMPLE$CARD_SAMPLE"'
     import { pathToFileURL } from "node:url";
-    const [app, start] = process.argv.slice(1);
+    const [app, layout, start] = process.argv.slice(1);
     const { WIDE, noCard } = await import(pathToFileURL(app.replace(/app\.js$/, "view.js")).href);
     const reads = [];
     const posts = [];
@@ -4482,11 +4508,11 @@ wide_page_js() {
     const queries = [];
     const media = { matches: true, on: [] };
     globalThis.window = { addEventListener: (type, f) => { winOn[type] = f; }, scrollTo: () => {},
-      matchMedia: (q) => {
+      ...(layout === "wide" ? { matchMedia: (q) => {
         queries.push(q);
         return { media: q, get matches() { return q === WIDE && media.matches; },
           addEventListener: (type, f) => { if (type === "change") media.on.push(f); } };
-      } };
+      } } : {}) };
     globalThis.location = { hash: start, pathname: "/", search: "" };
     const pushed = [];
     const stack = [{ state: null, hash: start }];
@@ -4518,14 +4544,21 @@ wide_page_js() {
     const row = (id) => (li(id).match(/^<button[^>]*>/) ?? [""])[0];
     await import(pathToFileURL(app).href);
     await settle();
-'"$2" "$TMP/page/app.js" "$1" 2>&1
+'"$3" "$TMP/page/app.js" "$1" "$2" 2>&1
+}
+
+# wide_page_js <address> <checks>: what page_js prints for the checks, in a
+# window as wide as view.js's WIDE.
+wide_page_js() {
+  page_js wide "$@"
 }
 
 # The page's app.js, run in node in a window as wide as view.js's WIDE
-# (wide_page_js), which it asks matchMedia for: with no card open, the
-# questions and the cards show, and beside them the line that says to pick
-# a card. A tap on ABC-5 reads its view, its agent's terminal with it, and
-# shows it beside them, from its top, at its address, with its row marked; a
+# (wide_page_js), which it asks matchMedia for, its cards shown as a list,
+# tapped to from the board it opens on: with no card open, the questions and
+# the cards show, and beside them the line that says to pick a card. A tap
+# on ABC-5 reads its view, its agent's terminal with it, and shows it beside
+# them, from its top, at its address, with its row marked; a
 # second tap on it pushes no address and reads nothing. A tap on ABC-2 opens
 # its view there at its own address, marked in its place, the browser's back
 # opens ABC-5 again, reading its view and its terminal, and a second back
@@ -4534,6 +4567,7 @@ wide_page_js() {
 case_web_page_shows_a_card_beside_the_list_when_wide() {
   local out
   out=$(wide_page_js "" '
+    await click("card-list", { view: "list" });
     console.log(queries.join(" ") === WIDE, els.list.hidden, els.cards.hidden, els.card.hidden, els.card.innerHTML === noCard());
     reads.length = 0;
     els.card.scrollTop = 300;
@@ -4574,6 +4608,7 @@ case_web_page_shows_a_card_beside_the_list_when_wide() {
     fail "back does not open the card that was open before: $out"
   [ "$(sed -n 9p <<< "$out")" = ' false false false true false' ] || fail "back to no card does not show the line that says to pick a card: $out"
   out=$(wide_page_js "#card/shop/ABC-5" '
+    await click("card-list", { view: "list" });
     console.log(reads.filter((p) => /^\/api\/(card|brief)\?/.test(p)).sort().join(" "), els.list.hidden, els.cards.hidden, els.card.hidden,
       els.card.innerHTML.includes("Running the tests."), row("ABC-5").includes(" open"));') || { fail "app.js did not run: $out"; return; }
   [ "$out" = '/api/brief?space=shop&card=ABC-5 /api/card?space=shop&card=ABC-5 false false false true true' ] ||
@@ -4581,14 +4616,16 @@ case_web_page_shows_a_card_beside_the_list_when_wide() {
 }
 
 # The page's app.js, run in node in a window as wide as view.js's WIDE
-# (wide_page_js), opened at ABC-5's address: beside its view, the questions
-# and the log, each read again within 5 seconds, show a question asked since
-# and ABC-2 moved to another step, with the view left as it was. A tap on an
+# (wide_page_js), opened at ABC-5's address, its cards shown as a list,
+# tapped to from the board: beside its view, the questions and the log, each
+# read again within 5 seconds, show a question asked since and ABC-2 moved
+# to another step, with the view left as it was. A tap on an
 # answer posts it to /api/answer, and one on Start under WEB-7's row posts
 # that card to /api/start, as with no card open, and ABC-5 stays open.
 case_web_page_keeps_the_list_working_beside_a_card() {
   local out
   out=$(wide_page_js "#card/shop/ABC-5" '
+    await click("card-list", { view: "list" });
     const timer = (name) => timers.filter(([f]) => f.name === name).at(-1);
     console.log(timer("readAsks")[1] <= 5000, timer("readLog")[1] <= 5000, els.list.hidden, els.cards.hidden, els.card.hidden,
       li("ABC-2").includes("<span class=\"stand\">review</span>"));
@@ -5015,7 +5052,7 @@ case_web_page_keeps_what_ocnus_said_of_a_card_another_machine_took() {
     release("/api/cards");
     await settle();
     console.log(said("card-list"), said("list"), els["card-list"].innerHTML.includes("data-card=\"H-1\""), els.list.innerHTML.includes("data-question=\"1\""));
-    console.log(els["card-list"].innerHTML.split("<ul")[0]);
+    console.log(els["card-list"].innerHTML.split("<ul")[0].split("\n").at(-1));
     console.log(els.list.innerHTML.split("\n")[0]);' "$TMP/page/app.js" 2>&1) || { fail "app.js did not run: $out"; return; }
   [ "$(sed -n 1p <<< "$out")" = 'true true 2 questions wait on you' ] ||
     fail "the page does not show a card no machine holds, with its question: $out"
@@ -6595,6 +6632,233 @@ case_web_page_asks_which_machine_starts_a_card() {
   [ "$(sed -n 6p <<< "$out")" = 'false true' ] || fail "the pick is still open once its start has ended: $out"
   [ "$(sed -n 7p <<< "$out")" = 'true 1 false false' ] ||
     fail "once mac-b'\''s cards and log give ABC-6 as mac-b'\''s, the card does not show once, as mac-b'\''s, with no pick and no Start: $out"
+}
+
+# --- the board -----------------------------------------------------------------
+
+# The board (view.js's cardBoard), from the cards as cardsBySpace gives them:
+# six columns, in order, Not started, Write-up, Approved, waiting, Build,
+# Review and Pull request, each with how many cards it holds, and one with
+# none still shows. A card is in the column of the step it stands on, a row
+# each, and one with no hand-off is in Not started. On every machine's cards
+# (merged), the board holds the same cards as the list, each once: mac-b's
+# ABC-5 in Build and ABC-3 in Review, ABC-7, which no machine holds, once in
+# Not started, and ABC-9, which mac-c holds, nowhere; with the same lines
+# above it as the list, for the machines not read and for mac-b's space that
+# could not be read. A card shows its ID, title, space and status word, in
+# its mark's colour, with what is under it as in the list; its step only in
+# Write-up and Build; a parent's slices done; and the machine that holds it,
+# as its row does, which no card names with one machine alone. Nothing on
+# the board can be dragged, and it offers the same Start, Resume and Close
+# as the list, on mac-b's cards too, each carrying the machine the list's
+# does; and with the pick of the machine to start ABC-7 on open, which both
+# machines list, the board's card shows the same pick as its row.
+case_web_page_shows_the_cards_as_a_board() {
+  local out want
+  out=$(view_order_js "$CARDS_SAMPLE$MERGE_CARDS_SAMPLE"'
+    const columnsOf = (h) => h.split("<section class=\"board-column\">").slice(1);
+    const where = (h, id) => columnsOf(h).filter((c) => c.includes(`data-card="${id}"`))
+      .map((c) => c.match(/board-heading">([^<]*) </)[1]).join("+") || "none";
+    const card = (h, id) => (h.split("<li>").find((p) => p.includes(`data-card="${id}"`)) ?? "").split("</li>")[0];
+    const spaces = cardsBySpace(log, cards, order, new Map(), asks);
+    const html = cardBoard(spaces);
+    console.log(columnsOf(html).map((c) => c.match(/board-heading">([^<]*) <span class="count">(\d+)<\/span>/).slice(1).join(":")).join(" | "));
+    const one = (stand) => cardsBySpace({ spaces: [{ space: "s", cards: stand ? [{ card: "S-1", status: "done", stand, running: false,
+      parked: false, word: null, mark: null, need: null, for: "1m", agent: null, below: null }] : [] }] },
+    { spaces: [{ space: "s", statuses: [{ name: "In Progress", type: "started", cards: [{ space: "s", id: "S-1", title: "One" }] }] }] }, order);
+    console.log(["research", "define", "plan", "breakdown", "quick", "start", "refresh", "build", "review", "pr", null]
+      .map((stand) => `${stand ?? "none"}:${where(cardBoard(one(stand)), "S-1")}`).join(" "));
+    const r = readable(found, "mac-a");
+    const m = merged([{ machine: "mac-a", ...A }, { machine: "mac-b", ...B }], "mac-a");
+    const mine = cardsBySpace(m.log, m.cards, order, m.away, m.asks);
+    const off = [...r.off, ...m.off];
+    const board = cardBoard(mine, new Map(), m.away, new Set(), null, off);
+    const listed = cardList(mine, new Map(), m.away, null, off);
+    const ids = (h, cls) => [...h.matchAll(new RegExp(`class="${cls}[^"]*"[^>]*data-card="([^"]+)"`, "g"))].map((x) => x[1]).sort().join(" ");
+    console.log(ids(board, "board-card"), "|", ids(listed, "card-row"));
+    console.log(["ABC-5", "ABC-3", "ABC-7", "ABC-9"].map((id) => `${id}:${where(board, id)}`).join(" "));
+    console.log(board.split("<div class=\"board\">")[0] === listed.split("<section class=\"space-cards\">")[0] +
+      "<section class=\"space-cards\"><h3 class=\"space-name\">site</h3><p class=\"error\"><span class=\"machine\">mac-b</span> could not read the hand-offs</p></section>\n");
+    console.log(card(html, "ABC-2"));
+    console.log(card(html, "ABC-1").includes("<span class=\"stand\">plan</span>"), card(html, "ABC-4").includes("class=\"stand\""),
+      card(html, "ABC-3").includes("<span class=\"slices\">parent · 1 of 3 done</span>"), html.includes("class=\"machine\""));
+    console.log(card(board, "ABC-5").match(/^<button[^>]*>/)[0]);
+    console.log(card(board, "ABC-5").includes("<span class=\"card-name\"><span class=\"machine\">mac-b</span> <span class=\"id\">ABC-5</span>"),
+      card(board, "ABC-7").includes("class=\"machine\""));
+    const actsOn = (h) => [...h.matchAll(/data-act="([^"]+)" data-space="[^"]+" data-card="([^"]+)"(?: data-machine="([^"]+)")?/g)]
+      .map((x) => `${x[2]}:${x[1]}${x[3] ? `@${x[3]}` : ""}`).sort().join(" ");
+    console.log(actsOn(board) === actsOn(listed), actsOn(board));
+    const actsOf7 = (h) => (card(h, "ABC-7").match(/<div class="acts">.*<\/div>/) ?? ["none"])[0];
+    const pickBoard = actsOf7(cardBoard(mine, new Map(), m.away, new Set(), null, off, "shop/ABC-7"));
+    console.log(pickBoard === actsOf7(cardList(mine, new Map(), m.away, null, off, "shop/ABC-7")), pickBoard.includes("<p class=\"picking\">Start ABC-7 on:</p>"));') || { fail "$out"; return; }
+  [ "$(sed -n 1p <<< "$out")" = 'Not started:3 | Write-up:1 | Approved, waiting:0 | Build:2 | Review:2 | Pull request:1' ] ||
+    fail "the board does not have its six columns in order, each with its count, an empty one too: $(sed -n 1p <<< "$out")"
+  want='research:Write-up define:Write-up plan:Write-up breakdown:Write-up quick:Write-up start:Approved, waiting refresh:Build build:Build review:Review pr:Pull request none:Not started'
+  [ "$(sed -n 2p <<< "$out")" = "$want" ] || fail "a card is not in the column of the step it stands on: $(sed -n 2p <<< "$out")"
+  [ "$(sed -n 3p <<< "$out")" = 'ABC-1 ABC-3 ABC-5 ABC-7 ABC-8 | ABC-1 ABC-3 ABC-5 ABC-7 ABC-8' ] ||
+    fail "the board does not hold the same cards as the list, each once: $(sed -n 3p <<< "$out")"
+  [ "$(sed -n 4p <<< "$out")" = 'ABC-5:Build ABC-3:Review ABC-7:Not started ABC-9:none' ] ||
+    fail "every machine's cards are not each in their step's column, or a card another machine not read holds is on the board: $(sed -n 4p <<< "$out")"
+  [ "$(sed -n 5p <<< "$out")" = true ] ||
+    fail "the board does not show the lines of the machines not read, and of a space that could not be read, as the list does: $out"
+  want='<button type="button" class="board-card" data-space="shop" data-card="ABC-2"><span class="card-name"><span class="id">ABC-2</span> <span class="title">Two</span></span><span class="board-space">shop</span><span class="line"><span class="word needs-human">Asking</span> <span class="agent">parked</span> <span class="for">40s</span></span></button><div class="acts"><div class="buttons"><button type="button" class="answer" data-act="resume" data-space="shop" data-card="ABC-2">Resume</button></div></div>'
+  [ "$(sed -n 6p <<< "$out")" = "$want" ] ||
+    fail "a card on the board does not show its ID, title, space and status word in its colour, without its step in Review: $(sed -n 6p <<< "$out")"
+  [ "$(sed -n 7p <<< "$out")" = 'true false true false' ] ||
+    fail "a card in Write-up does not show its step, one in Pull request does, a parent does not show its slices done, or a card names a machine with one machine alone: $(sed -n 7p <<< "$out")"
+  [ "$(sed -n 8p <<< "$out")" = '<button type="button" class="board-card" data-space="shop" data-card="ABC-5" data-machine="mac-b">' ] ||
+    fail "mac-b's card on the board does not carry its machine: $(sed -n 8p <<< "$out")"
+  [ "$(sed -n 9p <<< "$out")" = 'true false' ] ||
+    fail "a card on the board does not name the machine that holds it as its row does, or one no machine holds names one: $(sed -n 9p <<< "$out")"
+  [ "$(sed -n 10p <<< "$out")" = 'true ABC-3:resume@mac-b ABC-7:start ABC-8:start' ] ||
+    fail "on every machine's cards, the board does not offer the Start, Resume and Close the list does, each carrying its machine: $(sed -n 10p <<< "$out")"
+  [ "$(sed -n 11p <<< "$out")" = 'true true' ] ||
+    fail "with the pick of the machine to start ABC-7 on open, the board's card does not show the pick its row does: $(sed -n 11p <<< "$out")"
+  out=$(view_order_js "$ACTS_SAMPLE"'
+    const spaces = cardsBySpace(log, cards, order);
+    const acts = (h) => [...h.matchAll(/data-act="([^"]+)" data-space="[^"]+" data-card="([^"]+)"/g)].map((x) => `${x[2]}:${x[1]}`).sort().join(" ");
+    const board = cardBoard(spaces);
+    console.log(board.includes("draggable"), acts(board) === acts(cardList(spaces)), acts(board));') || { fail "$out"; return; }
+  [ "$out" = 'false true A-1:close A-2:resume A-3:close A-6:start A-9:start' ] ||
+    fail "a card on the board can be dragged, or the board does not offer the Start, Resume and Close the list does: $out"
+}
+
+# Above the board, a pill for each space, in the spaces' order, each pressed
+# while it is picked (view.js's spacePills). With no pill picked, the board
+# shows every space's cards; with shop picked, only shop's, and not what is
+# said of another space; and with shop and site picked, both spaces' cards.
+# A picked space the page no longer has, as one only a machine out of reach
+# has, counts for nothing, with no pill pressed for it: picked alone, the
+# board shows every space's cards, as with none picked, and picked with
+# shop, shop's alone.
+case_web_page_filters_the_board_by_space() {
+  local out
+  out=$(view_order_js "$CARDS_SAMPLE"'
+    const spaces = cardsBySpace(log, cards, order, new Map(), asks);
+    const pills = (picked) => [...spacePills(spaces, picked).matchAll(/data-pill="([^"]+)" aria-pressed="(true|false)"/g)]
+      .map((x) => `${x[1]}:${x[2]}`).join(" ");
+    const shown = (picked) => [...cardBoard(spaces, new Map(), new Map(), picked).matchAll(/class="board-card[^"]*" data-space="([^"]+)" data-card="([^"]+)"/g)]
+      .map((x) => `${x[1]}/${x[2]}`).sort().join(" ");
+    for (const picked of [new Set(), new Set(["shop"]), new Set(["shop", "site"]), new Set(["lab"]), new Set(["shop", "lab"])]) {
+      console.log(`${pills(picked)} | ${shown(picked)}`);
+    }
+    console.log(cardBoard(spaces).includes("could not read the hand-offs"), cardBoard(spaces, new Map(), new Map(), new Set(["shop"])).includes("could not read the hand-offs"));') ||
+    { fail "$out"; return; }
+  [ "$(sed -n 1p <<< "$out")" = 'shop:false site:false notes:false | shop/ABC-1 shop/ABC-12 shop/ABC-2 shop/ABC-3 shop/ABC-4 shop/ABC-5 shop/ABC-6 shop/ABC-9 site/WEB-7' ] ||
+    fail "with no pill picked, there is not a pill for each space, or the board does not show every space's cards: $(sed -n 1p <<< "$out")"
+  [ "$(sed -n 2p <<< "$out")" = 'shop:true site:false notes:false | shop/ABC-1 shop/ABC-12 shop/ABC-2 shop/ABC-3 shop/ABC-4 shop/ABC-5 shop/ABC-6 shop/ABC-9' ] ||
+    fail "with shop picked, its pill is not pressed, or the board shows other spaces' cards: $(sed -n 2p <<< "$out")"
+  [ "$(sed -n 3p <<< "$out")" = 'shop:true site:true notes:false | shop/ABC-1 shop/ABC-12 shop/ABC-2 shop/ABC-3 shop/ABC-4 shop/ABC-5 shop/ABC-6 shop/ABC-9 site/WEB-7' ] ||
+    fail "with shop and site picked, their pills are not pressed, or the board does not show both spaces' cards: $(sed -n 3p <<< "$out")"
+  [ "$(sed -n 4p <<< "$out")" = "$(sed -n 1p <<< "$out")" ] ||
+    fail "with only a space the page no longer has picked, the board does not show every space's cards, with no pill pressed: $(sed -n 4p <<< "$out")"
+  [ "$(sed -n 5p <<< "$out")" = "$(sed -n 2p <<< "$out")" ] ||
+    fail "with shop and a space the page no longer has picked, the board does not show shop's cards alone: $(sed -n 5p <<< "$out")"
+  [ "$(sed -n 6p <<< "$out")" = 'true false' ] || fail "what is said of a space that is not picked shows on the board: $(sed -n 6p <<< "$out")"
+}
+
+# The page's app.js, run in node in a narrow window (page_js), opens on the
+# list, with List pressed, and asks no media query it would need for the
+# board. A tap on Board puts the board in the cards' place, with Board
+# pressed and the questions still showing above it, reading neither the log
+# nor the cards; and a tap on List puts the list back, reading neither. On
+# the board, the log's next read moves ABC-5 from Build to Review, and the
+# board it puts in, as a browser makes a new one, starts where the one it
+# replaces was scrolled sideways, so that the board stays where it was
+# scrolled as the cards keep up. Start on
+# WEB-7 posts it to /api/start, a tap on shop's pill shows shop's cards
+# alone, and a second tap shows every space's again, and a tap on a card
+# reads its view and pushes its address, as from the list.
+case_web_page_switches_the_cards_between_the_list_and_the_board() {
+  local out
+  out=$(page_js narrow "" '
+    const html = () => els["card-list"].innerHTML;
+    const board = () => html().includes("<div class=\"board\">");
+    const column = (id) => html().split("<section class=\"board-column\">").slice(1).filter((c) => c.includes(`data-card="${id}"`))
+      .map((c) => c.match(/board-heading">([^<]*) </)[1]).join("+") || "none";
+    const cardReads = () => reads.filter((p) => p === "/api/log" || p === "/api/cards").length;
+    let put = els["card-list"].innerHTML;
+    let boardEl = null;
+    Object.defineProperty(els["card-list"], "innerHTML", { get: () => put,
+      set: (v) => { put = v; boardEl = v.includes("<div class=\"board\">") ? { scrollLeft: 0 } : null; } });
+    els["card-list"].querySelector = (sel) => (sel === ".board" ? boardEl : null);
+    console.log(queries.length, board(), html().includes("class=\"card-row"), html().includes("data-view=\"list\" aria-pressed=\"true\""));
+    reads.length = 0;
+    await click("card-list", { view: "board" });
+    console.log(board(), html().includes("class=\"card-row"), html().includes("data-view=\"board\" aria-pressed=\"true\""), cardReads(),
+      els.list.hidden, els.cards.hidden, els.card.hidden, column("ABC-5"));
+    shown = { spaces: [{ ...log.spaces[0], cards: log.spaces[0].cards.map((c) => (c.card === "ABC-5" ? { ...c, stand: "review", for: "1s" } : c)) }] };
+    const before = boardEl;
+    before.scrollLeft = 300;
+    await timers.filter(([f]) => f.name === "readLog").at(-1)[0]();
+    await settle();
+    console.log(board(), column("ABC-5"), boardEl !== before, boardEl.scrollLeft);
+    await click("card-list", { act: "start", space: "site", card: "WEB-7" });
+    console.log(posts.join(" | "));
+    await click("card-list", { pill: "shop" });
+    console.log(column("WEB-7"), column("ABC-5"), html().includes("data-pill=\"shop\" aria-pressed=\"true\""));
+    await click("card-list", { pill: "shop" });
+    console.log(column("WEB-7"), html().includes("data-pill=\"shop\" aria-pressed=\"false\""));
+    reads.length = 0;
+    await click("card-list", { space: "shop", card: "ABC-5" });
+    console.log(reads.filter((p) => /^\/api\/(card|brief)\?/.test(p)).sort().join(" "), pushed.join(" "), els.card.hidden, els.list.hidden);
+    await click("card", { back: "" });
+    reads.length = 0;
+    await click("card-list", { view: "list" });
+    console.log(board(), html().includes("class=\"card-row"), cardReads(), els.list.hidden, els.card.hidden);') ||
+    { fail "app.js did not run: $out"; return; }
+  [ "$(sed -n 1p <<< "$out")" = '0 false true true' ] || fail "a narrow window does not open on the list, with List pressed: $out"
+  [ "$(sed -n 2p <<< "$out")" = 'true false true 0 false false true Build' ] ||
+    fail "a tap on Board does not show the board under the questions, with Board pressed, without a read: $out"
+  [ "$(sed -n 3p <<< "$out")" = 'true Review true 300' ] ||
+    fail "a card's move to another step does not move it to its column at the next read of the log, or the board put in does not stay where the last one was scrolled sideways: $out"
+  [ "$(sed -n 4p <<< "$out")" = '/api/start {"space":"site","card":"WEB-7"}' ] || fail "Start on the board does not post the card to /api/start: $out"
+  [ "$(sed -n 5p <<< "$out")" = 'none Review true' ] || fail "a tap on shop's pill does not show shop's cards alone, with the pill pressed: $out"
+  [ "$(sed -n 6p <<< "$out")" = 'Not started true' ] || fail "a second tap on shop's pill does not show every space's cards again: $out"
+  [ "$(sed -n 7p <<< "$out")" = '/api/brief?space=shop&card=ABC-5 /api/card?space=shop&card=ABC-5 #card/shop/ABC-5 false true' ] ||
+    fail "a tap on a card on the board does not read its view and show it at its address: $out"
+  [ "$(sed -n 8p <<< "$out")" = 'false true 0 false true' ] || fail "a tap on List does not put the list back without a read: $out"
+}
+
+# The page's app.js, run in node in a window as wide as view.js's WIDE
+# (wide_page_js), opens on the board, Board pressed, with the card's view
+# hidden, so that the board takes the full width. A tap on a card shows its
+# view beside the questions and the board, its card marked, and back to no
+# card hides the view again. Until List or Board is tapped, the cards follow
+# the window's width, a list once it narrows past WIDE and the board once it
+# widens again; once List is tapped, the list stays as the window crosses
+# WIDE both ways, with the line that says to pick a card beside it.
+case_web_page_opens_on_the_board_when_wide() {
+  local out
+  out=$(wide_page_js "" '
+    const board = () => els["card-list"].innerHTML.includes("<div class=\"board\">");
+    console.log(board(), els["card-list"].innerHTML.includes("data-view=\"board\" aria-pressed=\"true\""), els.card.hidden, els.list.hidden,
+      els.cards.hidden);
+    await click("card-list", { space: "shop", card: "ABC-5" });
+    console.log(board(), els.card.hidden, els.list.hidden, els.cards.hidden, els.card.innerHTML.includes("Running the tests."));
+    console.log(row("ABC-5"));
+    history.back();
+    await settle();
+    console.log(location.hash, els.card.hidden, board());
+    await resize(false);
+    console.log(board(), els.card.hidden);
+    await resize(true);
+    console.log(board(), els.card.hidden);
+    await click("card-list", { view: "list" });
+    await resize(false);
+    await resize(true);
+    console.log(board(), els.card.hidden, els.card.innerHTML === noCard());') || { fail "app.js did not run: $out"; return; }
+  [ "$(sed -n 1p <<< "$out")" = 'true true true false false' ] ||
+    fail "a wide window does not open on the board, Board pressed, with the card's view hidden: $out"
+  [ "$(sed -n 2p <<< "$out")" = 'true false false false true' ] ||
+    fail "a tap on a card on the board does not show its view beside the questions and the board: $out"
+  [ "$(sed -n 3p <<< "$out")" = '<button type="button" class="board-card open" aria-current="true" data-space="shop" data-card="ABC-5">' ] ||
+    fail "the open card is not marked on the board: $out"
+  [ "$(sed -n 4p <<< "$out")" = ' true true' ] || fail "back to no card does not hide the view beside the board: $out"
+  [ "$(sed -n 5p <<< "$out")" = 'false true' ] || fail "the cards do not show as a list once the window narrows past WIDE, before a tap: $out"
+  [ "$(sed -n 6p <<< "$out")" = 'true true' ] || fail "the cards do not show as a board again once the window widens past WIDE, before a tap: $out"
+  [ "$(sed -n 7p <<< "$out")" = 'false false true' ] ||
+    fail "once List is tapped, the list does not stay as the window crosses WIDE, beside the line that says to pick a card: $out"
 }
 
 # The npm package has web/, which ocnus web serves from on an install from

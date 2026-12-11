@@ -3,7 +3,9 @@
    from 1024 pixels, as on a laptop, which the @media block at the end lays
    out: the questions and the cards on the left, and the open card's view on
    the right, each scrolling on its own. Nothing has a fixed width, and long
-   words, such as a link in a question, wrap. */
+   words, such as a link in a question, wrap. The board of the cards scrolls
+   sideways within itself where its columns do not fit, while the page does
+   not. */
 
 :root {
   color-scheme: light dark;
@@ -748,6 +750,98 @@ main li,
   color: var(--working);
 }
 
+/* List and Board above the cards, and the space pills above the board: a
+   row of buttons that wraps, each 16 pixels and at least 44 pixels high, to
+   tap, as an answer is, the one pressed standing out. */
+.view-toggle,
+.pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.toggle,
+.pill {
+  font: inherit;
+  font-size: 16px;
+  min-height: 44px;
+  padding: 8px 16px;
+  font-weight: 600;
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.toggle[aria-pressed="true"],
+.pill[aria-pressed="true"] {
+  color: var(--bg);
+  background: var(--fg);
+  border-color: var(--fg);
+}
+
+/* The board: a column for each part of ocnus's flow, side by side, each at
+   least 13rem wide, so that the six fit across a window 1440 pixels wide,
+   and in a narrower one the board scrolls sideways within itself, while the
+   page does not. Each card is a card's row, as in the list. */
+.board {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(13rem, 1fr));
+  gap: 12px;
+  min-width: 0;
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+
+.board-column {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.board-heading {
+  margin: 0;
+  font-size: 15px;
+  color: var(--muted);
+}
+
+.board-heading .count {
+  font-weight: 400;
+}
+
+.board-card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font: inherit;
+  font-size: 16px;
+  min-height: 44px;
+  padding: 10px 12px;
+  color: var(--fg);
+  text-align: left;
+  background: var(--box);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+/* The card whose view is open, beside the board in a wide window. */
+.board-card.open {
+  border-color: var(--working);
+  box-shadow: inset 3px 0 0 var(--working);
+}
+
+.board-space {
+  font-size: 14px;
+  color: var(--muted);
+}
+
 /* A card's view, in place of the questions and the cards, or beside them
    in a wide window: Cards, which goes back, in a narrow window alone, the
    card and where it stands, then a box each for what its agent's terminal
@@ -913,8 +1007,10 @@ main li,
    the open card's view, or the line that says to pick a card, about 2 to 3.
    The body is the window's height, so that each side scrolls on its own and
    the top stays. The 640-pixel cap is lifted, and Cards, which goes back,
-   is hidden, since the list is beside the view. Below it, the side and the
-   panes lay nothing out, and the page is one column, as above. */
+   is hidden, since the list is beside the view. With no card open beside
+   the board, the card's view is hidden, and the side takes the full width,
+   so that the board's six columns show side by side. Below it, the side and
+   the panes lay nothing out, and the page is one column, as above. */
 @media (min-width: 1024px) {
   body {
     display: flex;
@@ -929,6 +1025,10 @@ main li,
     grid-template-rows: minmax(0, 1fr);
     flex: 1;
     min-height: 0;
+  }
+
+  .panes:has(> #card[hidden]) {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .side,
