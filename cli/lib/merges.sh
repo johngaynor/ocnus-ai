@@ -1822,12 +1822,13 @@ task_merges() {
 # pr checking, it has no task here or a worktree is not on a branch, a pull
 # request is open, merged only into the branch below, closed without merging
 # or in conflict, naming each, the forge could not be asked, no pull request
-# is found on any of its branches, or its agent is at work in its tab. With
+# is found on any of its branches, it runs in a terminal of the card's tab,
+# or its agent is at work in its tab. With
 # no tab to read, as with herdr-core and the app both down, no agent can be
 # at work in one, so the tab is taken for closed.
 #   task_merged <space> <card>
 task_merged() {
-  local name=${1:-} card=${2:-} dir tdir low scratch sep=$'\x1f' j state url urls='' bad='' nothing
+  local name=${1:-} card=${2:-} dir tdir low scratch sep=$'\x1f' j state url urls='' bad='' nothing latest='' tab='' terms='' t=''
   local usage='usage: ocnus task merged <space> <card>'
   nothing='Nothing was recorded or removed.'
   [ -n "$name" ] || die "$usage"
@@ -1842,13 +1843,18 @@ task_merged() {
     die "$FORGE_CLI is not installed, so $FORGE_NAME cannot be asked about the ${FORGE_PULL}s. Install it ($FORGE_CLI_URL), sign in with: $FORGE_LOGIN. $nothing"
   command -v jq >/dev/null 2>&1 || die "jq is not installed, so ${FORGE_NAME}'s answers cannot be read. Install it. $nothing"
 
-  # Only a card that waits on its merge, as the watch reads one.
-  merges_latest "$name" "$card"
-  case ${MERGES_LATEST#* } in
+  # Only a card that waits on its merge, as the watch reads one. With no
+  # store, nothing is asked of sqlite3, which would make an empty file in its
+  # place that task log could not read, as merges_waiting leaves it.
+  [ -e "$STORE" ] || die "$card has no hand-offs in '$name', so it does not wait on its merge. $nothing"
+  latest=$(store "$STORE" "select step || ' ' || status from handoffs
+    where space = $(sql_str "$name") and card = $(sql_str "$card") order by id desc limit 1;" 2>/dev/null) ||
+    die "could not read the hand-offs in $STORE. It may not be ocnus's store. $nothing"
+  case $latest in
     'pr needs-human' | 'pr checking') ;;
     '') die "$card has no hand-offs in '$name', so it does not wait on its merge. $nothing" ;;
     'pr done') die "$card's latest hand-off is pr done: its merge is recorded already. $nothing" ;;
-    *) die "$card's latest hand-off is ${MERGES_LATEST#* }, not the pr step's wait on its merge, pr needs-human or pr checking, so there is no merge to record. $nothing" ;;
+    *) die "$card's latest hand-off is $latest, not the pr step's wait on its merge, pr needs-human or pr checking, so there is no merge to record. $nothing" ;;
   esac
   tdir=$(task_folder "$dir" "$card") || exit 1
   task_worktrees "$dir" "$tdir" "$card" || die "$TASK_WHY $nothing"
@@ -1890,6 +1896,16 @@ task_merged() {
   agents_read "$name" "$dir"
   if [ "$AGENTS_ON" = 1 ]; then
     low=$(printf '%s' "$card" | tr '[:upper:]' '[:lower:]')
+    # Not from a terminal of the card's tabs, as card_seen and merge_finish
+    # find them: it would read itself as the card's agent, and finishing the
+    # task would end it, as `task close` refuses to.
+    while IFS=$sep read -r tab terms; do
+      case $tab in "$low" | "$low"-*) ;; *) continue ;; esac
+      for t in $terms; do
+        [ "$t" != "${HC_TERMINAL_ID:-}" ] ||
+          die "this runs in the tab of $card's task, $tab, in $t, so it would read itself as the card's agent and end itself with the task. Run it in another terminal. $nothing"
+      done
+    done <<< "$AGENT_TABS"
     card_seen "$card" "$low" pr
   else
     AGENT_SEEN=closed
