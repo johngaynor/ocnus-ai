@@ -178,6 +178,9 @@ Usage:
                                        it, as a mod does while the Dashboard shows)
   ocnus task finish <space> <card>     end a task whose work has merged: remove its worktrees,
                                        its branch in each repo and its folder, and close its tab
+  ocnus task merged <space> <card>     record the merge of a card whose pull requests have all
+                                       merged that ocnus's watch did not see, move it to Done and
+                                       finish its task, as the watch would have
   ocnus task merges [--once | --wake]  ocnus's watch on the merges: record the merge of each card
                                        whose pull requests have all merged, finish its task and
                                        start the cards it was blocking that are ready, and wake the
