@@ -38,9 +38,10 @@
 // that machine's own server (server.mjs), merged into one list (merged),
 // each naming its machine once there is more than one. Each machine's
 // questions of a card that another machine holds are left out, by that
-// machine's own cards (awayOf). Another machine's question shows what it
-// asks, and says to answer it on that machine's page, with nothing that
-// answers it here. A machine found that is not read, or whose read failed,
+// machine's own cards (awayOf). Another machine's question is answered here
+// as the page's own are, carrying its machine, which app.js sends with the
+// answer, so that the page's server passes it on to that machine's own
+// server, which runs it there. A machine found that is not read, or whose read failed,
 // has a line at the top of the list (offLines): out of reach, or which
 // machine's ocnus to update.
 //
@@ -54,9 +55,11 @@
 // holds comes from that machine alone, and one that a machine not read
 // holds is not listed. An open card no machine holds, such as one in
 // Backlog, is listed once, named by no machine, with Start only where the
-// page's own machine lists it. Another machine's row offers no start, resume
-// or close, which are run on that machine's own page, and a card's view of
-// another machine's card says only which machine holds it. The lines of the
+// page's own machine lists it. Another machine's row offers what the card
+// list would offer it, each button carrying the machine it runs on, which
+// app.js sends, so that the page's server passes it on to that machine's
+// own server, which runs it there (actsOf). A card's view of another
+// machine's card says only which machine holds it. The lines of the
 // machines not read show at the top of the cards too.
 
 // How often app.js reads the questions again, so that one asked or answered
@@ -354,35 +357,27 @@ function askAgent(q) {
   return "";
 }
 
-// Where another machine's question is answered, in place of what answers
-// it: on that machine's own page, which its button at the top of this page
-// opens (machineLinks).
-const elsewhereLine = (q) =>
-  `<p class="later elsewhere">Answer it on ${escape(q.machine)}'s page, which its button at the top of this page goes to.</p>`;
-
 // One question: its machine, when merged named one, its space, its card's ID
 // and title, its kind, its step, how long it has waited, where its card's
 // agent is, its text, its summary when it has one, then what answers it.
 // Its article carries its space, card and id, for app.js to send an answer
-// with, and its machine, when it has one. `st` is what became of its answer,
+// with, and its machine, when it has one, which app.js sends too, so that
+// another machine's question is answered on that machine. `st` is what became of its answer,
 // as app.js keeps it, or null: while one is sent, and once ocnus has taken
 // it, that shows in place of what answers it, which takes no second answer;
 // when ocnus refused it, or it could not be sent, what was said shows above
 // what answers it, so that it can be answered again. `confirming` is the
 // option of CONFIRM whose confirm is open, as app.js keeps it, or null:
 // while it is, and the question has that confirm, the confirm shows in place
-// of what answers it. Another machine's question (merged's elsewhere) takes
-// no answer here: it says to answer it on its machine's page in place of
-// what answers it, whatever `st` and `confirming` are.
+// of what answers it. Another machine's question (merged's elsewhere) is
+// answered as the page's own are.
 export function entry(q, title, st = null, confirming = null) {
   const kind = WORDS.has(q.kind) ? q.kind : "other";
-  const elsewhere = q.elsewhere === true;
-  const taken = !elsewhere && (st?.state === "sending" || st?.state === "sent");
-  const open = !elsewhere && !taken && controls(q).confirms.some(([, o]) => o === confirming);
+  const taken = st?.state === "sending" || st?.state === "sent";
+  const open = !taken && controls(q).confirms.some(([, o]) => o === confirming);
   const agent = askAgent(q);
   const machine = has(q.machine) ? q.machine : null;
-  let answering = taken ? "" : open ? confirmOf(q, confirming) : answers(q);
-  if (elsewhere) answering = elsewhereLine(q);
+  const answering = taken ? "" : open ? confirmOf(q, confirming) : answers(q);
   return [
     `<article class="ask ${kind}" data-space="${escape(q.space)}" data-card="${escape(q.card)}" data-question="${escape(q.id)}"` +
       `${machine ? ` data-machine="${escape(machine)}"` : ""}>`,
@@ -398,7 +393,7 @@ export function entry(q, title, st = null, confirming = null) {
     `<p class="text">${escape(q.text)}</p>`,
     q.summary ? `<p class="summary">${escape(q.summary)}</p>` : "",
     taken ? status(st) : "",
-    !elsewhere && !taken && st?.state === "failed" ? `<p class="said">${escape(st.said)}</p>` : "",
+    !taken && st?.state === "failed" ? `<p class="said">${escape(st.said)}</p>` : "",
     answering,
     "</article>",
   ].join("");
@@ -414,8 +409,8 @@ export function entry(q, title, st = null, confirming = null) {
 // answer to one, as when that machine took the card after the page last
 // read it, what it said shows in their place, with the card, so that it
 // says which machine holds the card. Another machine's questions (merged's
-// elsewhere) are left as merged gave them, and take nothing of `given` or
-// `confirming`, since they are answered on their own machine's page.
+// elsewhere) are left as merged gave them, and take what became of their
+// answers as the page's own do.
 export function list(asks, titles, given = new Map(), confirming = new Map(), away = new Map(), off = []) {
   const offs = offLines(off);
   const failed = failedOf(asks).map((p) =>
@@ -425,9 +420,8 @@ export function list(asks, titles, given = new Map(), confirming = new Map(), aw
     const [space, card] = key.split("/");
     return `<p class="said away"><span class="space">${escape(space)}</span> <span class="card">${escape(card)}</span> ${escape(st.said)}</p>`;
   });
-  const entries = ordered(questionsOf(asks).filter((q) => inList(q, away))).map((q) => (q.elsewhere === true
-    ? entry(q, titleOf(titles, q))
-    : entry(q, titleOf(titles, q), given?.get(keyOf(q)) ?? null, confirming?.get(keyOf(q)) ?? null)));
+  const entries = ordered(questionsOf(asks).filter((q) => inList(q, away)))
+    .map((q) => entry(q, titleOf(titles, q), given?.get(keyOf(q)) ?? null, confirming?.get(keyOf(q)) ?? null));
   if (!offs.length && !failed.length && !refused.length && !entries.length) return '<p class="nothing">Nothing needs you.</p>';
   return [...offs, ...failed, ...refused, ...entries].join("\n");
 }
@@ -515,8 +509,9 @@ export function readable(machines, me, own = SHARES) {
 //   app.js reads nothing of from this machine's server.
 // With more than one machine, each question, each card, and each space that
 // could not be listed or read, carries its machine, and another machine's
-// question is marked elsewhere, so that the list says to answer it on that
-// machine's page (entry). With the page's own machine alone, the list is as
+// question is marked elsewhere, so that the list leaves it as its machine
+// gave it (inList), and each question carries its machine, which its answer
+// is sent with (entry). With the page's own machine alone, the list is as
 // before, and so are the cards: log and cards are its own, and away is
 // awayOf its cards. The page's own reads that failed are the page's to say,
 // not off's.
@@ -561,8 +556,8 @@ export function merged(parts, me) {
 // before the cards are read again. Its card and its log row come from that
 // machine alone, or its card, when that machine does not list it, from the
 // first machine that does, each with that machine as its machine, and
-// elsewhere when that is not the page's own, so that its row offers nothing
-// (actsOf); and it is held, for its view, when it is another machine's. Each
+// elsewhere when that is not the page's own, so that its row's buttons
+// run there (actsOf); and it is held, for its view, when it is another machine's. Each
 // machine's cards that another machine holds, by its own cards (awayOf), are
 // left to that machine; one that a machine not read holds is kept once, for
 // its parent's count of its slices, and is away, so that it has no row. An
@@ -571,8 +566,8 @@ export function merged(parts, me) {
 // lists it, {machine, space}, in the same order, and elsewhere when the
 // page's own machine is not among them, so that it offers no Start, and its
 // view says which machines list it (held); its log
-// row is that of the first of them whose log has it, elsewhere when that is
-// another machine's, so that its row offers no resume or close. The spaces
+// row is that of the first of them whose log has it, with that machine, so
+// that its row's Resume and Close run there. The spaces
 // of one name are one, the page's own first, and each that could not be
 // listed or read has errors, each {machine, error}, in place of error.
 function cardsOf(read, me) {
@@ -750,9 +745,10 @@ function slicesOf(p) {
 // status's type in Linear, and whether `task ls` says it is approved (waits)
 // or held. With more than one machine (merged), it carries too the machine
 // that holds the card, or null for a card no machine holds, with listed, the
-// machines that list it; whether it is elsewhere, another machine's, or
-// listed by none but others, which offers nothing; and logElsewhere, whether
-// its log row is another machine's, which offers no resume or close.
+// machines that list it, which a Start runs on; whether it is elsewhere,
+// another machine's, or listed by none but others, which offers no Start;
+// and logMachine, the machine its log row is from, which a Resume and a
+// Close run on.
 function rowOf(space, id, k, c, depth, on, slices, qs) {
   const card = k?.card ?? c;
   return {
@@ -763,7 +759,8 @@ function rowOf(space, id, k, c, depth, on, slices, qs) {
     running: c?.running === true, parked: c?.parked === true, close: c?.close === true, closing: c?.closing === true,
     type: k?.type ?? "", waits: k?.card?.waits === true, held: k?.card?.held === true,
     machine: has(card?.machine) ? card.machine : null, listed: Array.isArray(card?.listed) ? card.listed : null,
-    elsewhere: card?.elsewhere === true, logElsewhere: c?.elsewhere === true,
+    elsewhere: card?.elsewhere === true,
+    logMachine: has(c?.machine) ? c.machine : null,
   };
 }
 
@@ -863,16 +860,27 @@ export const ACTS = new Map([["start", ["Start", "Starting…"]], ["resume", ["R
 // started yet and that its waits does not say is approved, since Start
 // would write an approved card up again; resume, for a parked card, which a
 // click on its row resumes in the card list; and close, where the log says
-// the card can be closed. Nothing for another machine's row, elsewhere
-// (rowOf), whose card is run on that machine's own page, and no resume or
-// close for a row whose log row is another machine's, logElsewhere.
+// the card can be closed. Another machine's row is offered the same, each
+// run on that machine (machineOf). Only a row of a card no machine holds
+// that the page's own machine does not list, elsewhere with no machine
+// (rowOf), has no Start, since which machine starts it is not known.
 export function actsOf(r) {
-  const here = !r.elsewhere && !r.logElsewhere;
+  const unheld = r.elsewhere && !has(r.machine);
   return [
-    !r.running && !r.parked && !r.held && NOT_STARTED.has(r.type) && !r.waits && !r.elsewhere ? "start" : null,
-    r.parked && here ? "resume" : null,
-    r.close && here ? "close" : null,
+    !r.running && !r.parked && !r.held && NOT_STARTED.has(r.type) && !r.waits && !unheld ? "start" : null,
+    r.parked ? "resume" : null,
+    r.close ? "close" : null,
   ].filter(Boolean);
+}
+
+// The machine a row's act, `act`, runs on, as its button carries it for
+// app.js to send: for a start, the machine that holds the card; for a
+// resume or a close, the machine its log row is from, which has its session,
+// or the one that holds it when there is no log row; or null with one
+// machine alone, where it runs on the page's own.
+export function machineOf(r, act) {
+  const m = act === "start" ? r.machine : r.logMachine ?? r.machine;
+  return has(m) ? m : null;
 }
 
 // The key by which app.js keeps what became of a start, a resume or a close
@@ -891,7 +899,8 @@ export function goneActs(spaces, acting, away = new Map()) {
 }
 
 // The buttons beside a card's row, a button each for what the card list
-// offers it, carrying the act, the card's space and its ID for app.js, with
+// offers it, carrying the act, the card's space and its ID for app.js, and
+// the machine it runs on, when there is more than one (machineOf), with
 // what ocnus said above them when the last of them tapped failed. `acting`
 // is what app.js keeps of each card's last start, resume or close, by its
 // key (actKey): {act, state: "running" | "failed", said}. One runs at a
@@ -906,7 +915,9 @@ function actsHtml(r, acting) {
   const buttons = acts.map((act) => {
     const [label, going] = ACTS.get(act);
     const under = (mine?.state === "running" && mine.act === act) || (act === "close" && r.closing);
+    const on = machineOf(r, act);
     return `<button type="button" class="answer${under ? " going" : ""}" data-act="${act}" data-space="${escape(r.space)}" data-card="${escape(r.id)}"` +
+      `${on ? ` data-machine="${escape(on)}"` : ""}` +
       `${busy || under ? " disabled" : ""}>${under ? going : label}</button>`;
   }).join("");
   const said = mine?.state === "failed" && acts.includes(mine.act) ? `<p class="said">${escape(mine.said)}</p>` : "";

@@ -89,7 +89,9 @@
 //     card's question resumes its session, as a resume does, so an answer
 //     takes its card as a start, a resume and a close do, below: while one of
 //     them or another answer runs for the card, it is refused with 409, and
-//     while it runs, they are.
+//     while it runs, they are. With "machine": "<name>" naming another
+//     machine, it is passed on to that machine's server, which runs it
+//     there (the relay, below).
 //   - POST /api/tell, with the JSON {space, card, text}: runs `ocnus task
 //     tell <space> <card> <text>` on the same copy, with no shell and the
 //     text as one argument, line breaks and all, which types the human's
@@ -133,7 +135,9 @@
 //     once ocnus has ended, or after 60 seconds for a start or a resume and 2
 //     minutes for a close, as the card list waits, with 504 and that it may
 //     still be going; ocnus is left to end, for up to 10 minutes, and the
-//     card stays taken until it has.
+//     card stays taken until it has. With "machine": "<name>" naming another
+//     machine, each is passed on to that machine's server, which runs it
+//     there by these same rules (the relay, below).
 //   - GET /api/asks?machine=<name>, /api/cards?machine=<name> and
 //     /api/log?machine=<name>: another machine's questions, cards or log, for
 //     the page's one list of every machine's questions and its one list of
@@ -158,13 +162,31 @@
 //     route here, as though there were no query, and X-Ocnus-Shares: <the
 //     shares /api/machine gives>, so that a page open while ocnus web was
 //     restarted onto a server that shares another way finds it at once.
+//   - POST /api/answer, /api/start, /api/resume and /api/close with
+//     "machine": "<name>" in the body naming another machine, once the POST
+//     has passed every check above that is not the card's: its Origin, its
+//     JSON, its size and its fields. The machine is looked up as a read's
+//     is, and the body is POSTed, as it came, to the same route at that
+//     machine's address, with the page's header, as JSON, and with
+//     X-Ocnus-Relayed-By: <this machine>, so that the answer, the start, the
+//     resume or the close runs on the machine that holds the card, whose
+//     server takes its own name as its own and whose ocnus refuses a card
+//     another machine has taken since. What that machine answered is
+//     answered as it is, its status and its body, with the relay's mark. It
+//     waits for it as long as that machine's server waits for its ocnus, and
+//     10s more. A machine web machines does not list gets 400 and why, and
+//     one that cannot be connected to within 3s gets 504 and {"error":
+//     "<machine> is out of reach: <why>. Nothing was sent.", "reach": false},
+//     with nothing sent to anyone. A POST that came with X-Ocnus-Relayed-By
+//     and names yet another machine gets 400 and why, so that a POST is
+//     passed on once at most. Each POST is passed on by itself, never joined
+//     to another as reads are.
 //     No other route takes another machine: /api/screen and /api/tell answer
 //     the Mac's own login alone (macOwn), and a relay would carry this Mac's
-//     login in place of the device's; and an answer, a message, a start, a
-//     resume or a close is run on its card's own machine, from that
-//     machine's page. So a request whose query names another machine on any
-//     other route, and a POST whose body does, gets 400 and why, with nothing
-//     run or asked of anyone.
+//     login in place of the device's, so a message is typed only from the
+//     card's own machine's page. So a request whose query names another
+//     machine on any other route, a POST whose query does, and a message
+//     whose body does, gets 400 and why, with nothing run or asked of anyone.
 //   - GET /, and /<name>.html, .js or .css: that file of web/page/, and no
 //     file anywhere else, but for /order.js: the card list's order.js, in
 //     herdr/mods/card-list/, so that the page orders the running and parked
@@ -252,6 +274,11 @@ const RELAYED = new Set(["/api/asks", "/api/cards", "/api/log"]);
 // which a server from before the relay never sends, and SHARES.
 const RELAY_HEADER = "X-Ocnus-Relay";
 const SHARES_HEADER = "X-Ocnus-Shares";
+// The header an answer, a start, a resume or a close the relay passes on to
+// another machine carries, naming this machine, as Node names it: a server
+// that gets one naming yet another machine in its body refuses it, so that
+// a POST is passed on once at most (relayPost).
+const RELAYED_BY = "x-ocnus-relayed-by";
 // The addresses the relay asks another machine at, as `ocnus web machines`
 // gives them: https at its name on the tailnet, and nothing after the slash,
 // or a server on this Mac, at 127.0.0.1 and a port, as the tests give one.
@@ -454,9 +481,9 @@ async function handle(req, res, port, running) {
       }
       return relayRoute(res, path, other, running);
     }
-    if (path === ANSWER) return answerRoute(req, res, host);
+    if (path === ANSWER) return answerRoute(req, res, host, running);
     if (path === TELL) return tellRoute(req, res, host, port);
-    if (ACTIONS.has(path)) return actionRoute(req, res, host, path);
+    if (ACTIONS.has(path)) return actionRoute(req, res, host, path, running);
     if (!ROUTES.has(path) && ![CARD_ROUTE, BRIEF, SCREEN, MACHINE_ROUTE, HOST_ROUTE].includes(path)) return json(res, 404, { error: `there is no ${path}.` });
     if (req.method !== "GET") return json(res, 405, { error: `${path} answers GET alone.` }, { Allow: "GET" });
     if (path === MACHINE_ROUTE) return json(res, 200, { machine: MACHINE, shares: SHARES });
@@ -550,11 +577,13 @@ function objectOf(text) {
 
 // The body of a POST to `path`, as text, once it has passed the checks every
 // POST has: that it is a POST, from this server's own page, as its Origin
-// says, sent as JSON, no bigger than MAX_BODY, and naming no other machine
-// (bodyMachine), since what it runs is run on this machine alone. Else null,
-// once it has answered with why not, calling the request `what`, and ending
-// with `nothing`, which says that nothing was done.
-async function posted(req, res, host, path, what, nothing) {
+// says, sent as JSON and no bigger than MAX_BODY; and, unless the route
+// `relays` it to the machine it names, as an answer, a start, a resume and a
+// close are (relayPost), naming no other machine (bodyMachine), since what
+// it runs is run on this machine alone, as a message is. Else null, once it
+// has answered with why not, calling the request `what`, and ending with
+// `nothing`, which says that nothing was done.
+async function posted(req, res, host, path, what, nothing, relays = false) {
   let refused = null;
   if (req.method !== "POST") refused = [405, `${path} answers POST alone.`, { Allow: "POST" }];
   else if (!sameSite(req.headers.origin, host)) refused = [403, `${what} from another site's page is refused. ${nothing}`];
@@ -570,7 +599,7 @@ async function posted(req, res, host, path, what, nothing) {
     json(res, 413, { error: `${what} holds ${MAX_BODY / 1024} KB at most. ${nothing}` });
     return null;
   }
-  const other = bodyMachine(text);
+  const other = relays ? null : bodyMachine(text);
   if (other !== null) {
     json(res, 400, { error: `this page's server runs ${what} on ${MACHINE} alone, and this one names ${other}: make it on that machine's own page. ${nothing}` });
     return null;
@@ -651,12 +680,47 @@ async function machinesKnown(name, running) {
 // status and its body, through once, keyed by the route and the machine.
 async function relayRoute(res, path, name, running) {
   const mark = { [RELAY_HEADER]: name, [SHARES_HEADER]: String(SHARES) };
-  const found = await machinesKnown(name, running);
+  const found = await addressOf(name, running);
   if (found.error !== undefined) return json(res, found.status, { error: found.error }, mark);
-  if (!TAILNET_PAGE.test(found.url) && !MAC_PAGE.test(found.url)) {
-    return json(res, 502, { error: `ocnus web machines gave ${name} an address the page's server does not take, ${found.url}, so nothing was asked of it.` }, mark);
-  }
   const { status, body } = await once(`${path} ${name}`, running, () => relay(found.url, path, name));
+  res.writeHead(status, { ...SAFE, ...mark, "Content-Type": "application/json; charset=utf-8" });
+  return res.end(body);
+}
+
+// Where the other machine `name` is, {machine, url}, as machinesKnown finds
+// it, at an address the relay takes, TAILNET_PAGE or MAC_PAGE, or else
+// {status, error}, which ends with what was asked of it: nothing.
+async function addressOf(name, running) {
+  const found = await machinesKnown(name, running);
+  if (found.error !== undefined) return found;
+  if (!TAILNET_PAGE.test(found.url) && !MAC_PAGE.test(found.url)) {
+    return { status: 502, error: `ocnus web machines gave ${name} an address the page's server does not take, ${found.url}, so nothing was asked of it.` };
+  }
+  return found;
+}
+
+// POST `path`, an answer, a start, a resume or a close, whose body, `text`,
+// names another machine, `other`, as bodyMachine gives it: the body passed
+// on, as it came, to that machine's own server, at the address web machines
+// gives it (addressOf), with the page's header and RELAYED_BY, and what that
+// machine answered answered as it is, its status and its body, so that what
+// it runs is run on that machine, which holds the card, and its ocnus
+// refuses a card another machine has taken. It waits for that machine as
+// long as that machine's server waits for its ocnus, `wait`, and 10s more.
+// A name no machine may have, a machine web machines does not list, and a
+// POST passed on here already, which names a machine this one is not, are
+// refused with 400 and why, with nothing sent to anyone. Each is a request
+// of its own, never one run once (once) for several, as a read is.
+async function relayPost(req, res, path, other, text, wait, running) {
+  const mark = { [RELAY_HEADER]: other, [SHARES_HEADER]: String(SHARES) };
+  if (!MACHINE_NAME.test(other)) return json(res, 400, { error: `'${other}' is not a machine's name. Nothing was sent.` }, mark);
+  if (req.headers[RELAYED_BY] !== undefined) {
+    const by = String(req.headers[RELAYED_BY]);
+    return json(res, 400, { error: `${by}'s page passed this on to ${MACHINE} for ${other}, which ${MACHINE} is not, and it is passed on once at most. Nothing was sent.` }, mark);
+  }
+  const found = await addressOf(other, running);
+  if (found.error !== undefined) return json(res, found.status, { error: found.error }, mark);
+  const { status, body } = await relay(found.url, path, other, { body: text, wait: wait + 10000 });
   res.writeHead(status, { ...SAFE, ...mark, "Content-Type": "application/json; charset=utf-8" });
   return res.end(body);
 }
@@ -677,8 +741,13 @@ function unreached(e) {
 // one left open from before is never taken for one made now. 504 and
 // "reach": false when it does not connect within CONNECT_MS, or cannot; 504
 // when it has connected but not answered within RELAY_MS, or the connection
-// ends before its answer has; 502 for an answer over MAX_BYTES.
-function relay(base, path, name) {
+// ends before its answer has; 502 for an answer over MAX_BYTES. With `post`,
+// {body, wait}, it is a POST of that body, as JSON, with RELAYED_BY naming
+// this machine, which waits `wait` in place of RELAY_MS; "reach": false then
+// says that nothing was sent, and an answer that does not come, that what
+// was sent may have been done all the same.
+function relay(base, path, name, post = null) {
+  const wait = post ? post.wait : RELAY_MS;
   return new Promise((resolve) => {
     let ended = false;
     let connected = false;
@@ -691,12 +760,17 @@ function relay(base, path, name) {
       req?.destroy();
       resolve({ status, body: typeof value === "string" ? value : `${JSON.stringify(value)}\n` });
     };
-    const out = (why) => end(504, { error: `${name} is out of reach: ${why}.`, reach: false });
-    const late = (why) => end(504, { error: `${name} did not answer${why ? `: ${why}` : ` within ${RELAY_MS / 1000}s`}.` });
+    const out = (why) => end(504, { error: `${name} is out of reach: ${why}.${post ? " Nothing was sent." : ""}`, reach: false });
+    const late = (why) => end(504, {
+      error: `${name} did not answer${why ? `: ${why}` : ` within ${wait / 1000}s`}.${post ? " What was sent may have been done there all the same." : ""}`,
+    });
     try {
       const target = new URL(path, base);
       const client = target.protocol === "https:" ? https : http;
-      req = client.request(target, { method: "GET", headers: { "X-Ocnus-Web": "1" }, agent: false }, (r) => {
+      const headers = post
+        ? { "X-Ocnus-Web": "1", "Content-Type": "application/json", "Content-Length": Buffer.byteLength(post.body), [RELAYED_BY]: MACHINE }
+        : { "X-Ocnus-Web": "1" };
+      req = client.request(target, { method: post ? "POST" : "GET", headers, agent: false }, (r) => {
         const chunks = [];
         let size = 0;
         r.on("data", (chunk) => {
@@ -719,8 +793,8 @@ function relay(base, path, name) {
       timers.push(setTimeout(() => {
         if (!connected) out(`it did not connect within ${CONNECT_MS / 1000}s`);
       }, CONNECT_MS));
-      timers.push(setTimeout(() => late(""), RELAY_MS));
-      req.end();
+      timers.push(setTimeout(() => late(""), wait));
+      req.end(post ? post.body : undefined);
     } catch (e) {
       out(String(e?.message ?? e));
     }
@@ -732,12 +806,15 @@ function relay(base, path, name) {
 // say what ocnus said. The card is taken as soon as the request is read, as
 // actionRoute takes it, since an answer may resume the card's session, and
 // let go once task answer has ended, which run() sees to within
-// ANSWER_TIMEOUT_MS.
-async function answerRoute(req, res, host) {
-  const text = await posted(req, res, host, ANSWER, "an answer", "Nothing was sent.");
+// ANSWER_TIMEOUT_MS. An answer whose body names another machine is passed on
+// to that machine's server (relayPost), which runs it there.
+async function answerRoute(req, res, host, running) {
+  const text = await posted(req, res, host, ANSWER, "an answer", "Nothing was sent.", true);
   if (text === null) return;
   const asked = questionOf(text);
   if (typeof asked === "string") return json(res, 400, { error: asked });
+  const other = bodyMachine(text);
+  if (other !== null) return relayPost(req, res, ANSWER, other, text, ANSWER_TIMEOUT_MS, running);
   const key = take(asked.space, asked.card, "an answer");
   if (typeof key !== "string") return json(res, 409, { error: `${key.error} Nothing was sent.` });
   try {
@@ -792,13 +869,17 @@ function take(space, card, what) {
 // for the card, an answer among them, and once the log says the card list offers it, and say what
 // ocnus said. The card is taken as soon as its request is read, before
 // anything is waited for, so that two requests for it cannot both pass, and
-// let go once what runs for it has ended.
-async function actionRoute(req, res, host, path) {
+// let go once what runs for it has ended. One whose body names another
+// machine is passed on to that machine's server (relayPost), which runs it
+// there, by these same rules.
+async function actionRoute(req, res, host, path, running) {
   const action = ACTIONS.get(path);
-  const text = await posted(req, res, host, path, action.what, "Nothing was run.");
+  const text = await posted(req, res, host, path, action.what, "Nothing was run.", true);
   if (text === null) return;
   const target = targetOf(text);
   if (typeof target === "string") return json(res, 400, { error: target });
+  const other = bodyMachine(text);
+  if (other !== null) return relayPost(req, res, path, other, text, action.timeout, running);
   const key = take(target.space, target.card, action.what);
   if (typeof key !== "string") return json(res, 409, { error: `${key.error} Nothing was run.` });
   let ended = Promise.resolve();

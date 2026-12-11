@@ -47,10 +47,12 @@
 // server is restarted, the next read of /api/machines finds it relays, and
 // reads them, with no reload. It draws
 // them merged with its own (view.js's merged) into one list of questions,
-// each naming its machine, another machine's saying to answer it on that
-// machine's page, and one list of cards under each space's name, each row
-// naming the machine that holds its card, another machine's offering no
-// start, resume or close, and a card no machine holds listed once. Each
+// each naming its machine, and one list of cards under each space's name,
+// each row naming the machine that holds its card, and a card no machine
+// holds listed once. Another machine's question is answered, and its row
+// started, resumed or closed, as the page's own are, each sent with its
+// machine, which the page's server passes on to that machine's own server,
+// so that it runs on the machine that holds the card. Each
 // machine's questions and cards of a card another machine holds, by that
 // machine's own cards, are left out, so a card comes from the machine that
 // holds it alone. A machine found that is not read, as one whose page does
@@ -88,8 +90,10 @@
 // from the click it shows the choice as sending and takes no second answer;
 // once ocnus has taken it, ✓ Sent and the choice, until ocnus no longer
 // lists the question; and when ocnus refused it, or it could not be sent,
-// what was said, with its buttons, rows or box back. The questions are read
-// again as soon as an answer has ended.
+// as to a machine that has gone out of reach since, what was said, with its
+// buttons, rows or box back. Each answer is sent with the question's
+// machine, when it has one, so that another machine's runs on that machine.
+// Every machine's questions are read again as soon as an answer has ended.
 //
 // Merge and allow from now on are hard to take back, so their buttons send
 // nothing: each opens a confirm in place of the question's buttons, which
@@ -151,12 +155,15 @@
 // Beside a card's row, Start, Resume and Close, where the card list offers
 // them (view.js's actsOf), post the card to /api/start, /api/resume or
 // /api/close, which run `ocnus task new`, `task resume` and `task close` as
-// the card list does on the Dashboard (server.mjs). One runs at a time: from
-// the tap, its button says it is under way, and no button takes a tap, until
-// a read of the log that began after it ended has ended, so that its button
-// does not come back before the log shows what it did. When ocnus refused it
-// or could not do it, the row shows what it said, with its button back. The
-// log and the cards are read again as soon as one has ended.
+// the card list does on the Dashboard (server.mjs), with the machine its
+// button carries, when it has one, so that another machine's runs on that
+// machine. One runs at a time: from the tap, its button says it is under
+// way, and no button takes a tap, until a read of that machine's log that
+// began after it ended has ended, so that its button does not come back
+// before the log shows what it did. When ocnus refused it or could not do
+// it, as on a machine that has gone out of reach since, the row shows what
+// was said, with its button back. Every machine's log and cards are read
+// again as soon as one has ended.
 import * as order from "./order.js";
 import { ASKS_MS, CARDS_MS, SHARES, gone, heading, list, merged, readable } from "./view.js";
 import { LOG_MS, cardList, cardParts, cardsBySpace, hashOf, partsView, targetOf } from "./view.js";
@@ -227,9 +234,10 @@ let logsBegun = 0;
 let logsEnded = 0;
 // What became of the last start, resume or close tapped of each card, by
 // view.js's actKey: {act, state: "running" | "failed", said, after,
-// cardsAfter}. One that ocnus has done stays running, with after the number
-// of the reads of the log begun as it ended, until a read that began after
-// it has ended. One ocnus refused has cardsAfter, the number of the reads of
+// cardsAfter, machine}. One that ocnus has done stays running, with after
+// the number of the reads of the log begun as it ended, of the page's own
+// machine, or of another machine's, `machine`, as others keeps them, until
+// a read of that log that began after it has ended. One ocnus refused has cardsAfter, the number of the reads of
 // the cards begun as it ended, and is kept until a later one has ended.
 const acting = new Map();
 // The machine's strip: what /api/host gave last, or null until it is read,
@@ -271,8 +279,9 @@ let reading = { read: [], off: [] };
 // Each other machine the page reads, by its name: what its last reads of
 // /api/asks, /api/cards and /api/log gave, each null until it is read, or
 // once a read found the machine out of reach; what the last read of each met
-// when it failed, {error, reach}, or null; and which of the three are under
-// way.
+// when it failed, {error, reach}, or null; which of the three are under
+// way; and how many reads of its log have begun and ended, as logsBegun and
+// logsEnded count the page's own.
 const others = new Map();
 
 // The card whose view is open, {space, card}, or null, and what was read for
@@ -439,7 +448,7 @@ function follow() {
   for (const name of reading.read) {
     if (others.has(name)) continue;
     others.set(name, { asks: null, cards: null, log: null, failed: { asks: null, cards: null, log: null },
-      busy: { asks: false, cards: false, log: false }, tried: { asks: false, cards: false, log: false } });
+      busy: { asks: false, cards: false, log: false }, tried: { asks: false, cards: false, log: false }, logsBegun: 0, logsEnded: 0 });
     readOther(name, "asks");
     readOther(name, "cards");
     readOther(name, "log");
@@ -566,6 +575,18 @@ async function readHost() {
   }
 }
 
+// The machine a start, a resume or a close was sent to, `on`, as the
+// counts of reads of its log are kept by: null for the page's own, as one
+// with no machine, or one naming the page's own, is.
+const otherOf = (on) => (on && on !== machine && others.has(on) ? on : null);
+
+// Let go each start, resume or close that ocnus has done on `on`, the
+// page's own machine, null, or another, once a read of that machine's log
+// that began after it ended has ended, `ended` being how many have.
+function settled(on, ended) {
+  for (const [key, a] of acting) if (a.after !== undefined && otherOf(a.machine) === on && ended > a.after) acting.delete(key);
+}
+
 // The cards another machine holds, as the last read of /api/cards gives
 // them, for this page's machine (view.js's awayOf).
 const away = () => awayOf(cards, machine);
@@ -619,20 +640,22 @@ function draw() {
   if (all) drawList(all);
 }
 
-// A question ocnus no longer lists, in a space whose questions it read, takes
-// what became of its answer, and its own words, with it (view.js's gone). One
+// A question ocnus no longer lists, in a space whose questions it read, on
+// any machine read, takes what became of its answer, and its own words,
+// with it (view.js's gone). One
 // still being sent keeps it until its answer has ended, and so does each
 // question of a space ocnus could not list this time, which may still wait,
 // and an answer ocnus refused for a card another machine holds, since what
 // it said shows in the card's place.
 function forget() {
   const far = away();
-  for (const key of gone(asks, given.keys())) {
+  const all = merged(parts(), machine).asks;
+  for (const key of gone(all, given.keys())) {
     const st = given.get(key);
     if (st.state !== "sending" && !(st.state === "failed" && (isAway(key, far) || cardsRead <= st.cardsAfter))) given.delete(key);
   }
-  for (const key of gone(asks, drafts.keys())) drafts.delete(key);
-  for (const key of gone(asks, confirming.keys())) confirming.delete(key);
+  for (const key of gone(all, drafts.keys())) drafts.delete(key);
+  for (const key of gone(all, confirming.keys())) confirming.delete(key);
 }
 
 // Another machine's questions, cards or log, `what`, "asks", "cards" or
@@ -653,6 +676,7 @@ async function readOther(name, what) {
   const o = others.get(name);
   if (!o || o.busy[what]) return;
   o.busy[what] = true;
+  if (what === "log") o.logsBegun += 1;
   let theirs;
   try {
     o[what] = await read(`/api/${what}?machine=${encodeURIComponent(name)}`, {}, name);
@@ -668,8 +692,10 @@ async function readOther(name, what) {
   } finally {
     o.busy[what] = false;
     o.tried[what] = true;
+    if (what === "log") o.logsEnded += 1;
   }
   if (others.get(name) !== o) return;
+  if (what === "log") settled(name, o.logsEnded);
   if (theirs !== undefined) {
     shares = theirs;
     follow();
@@ -934,7 +960,7 @@ async function readLog() {
     logBusy = false;
     logsEnded += 1;
   }
-  for (const [key, a] of acting) if (a.after !== undefined && logsEnded > a.after) acting.delete(key);
+  settled(null, logsEnded);
   drawCards();
   if (logAgain) {
     logAgain = false;
@@ -945,25 +971,28 @@ async function readLog() {
 }
 
 // Start, resume or close the card, `act`, by posting its space and ID to
-// the route of that name, while none is under way. Its button says it is
-// under way from the tap. Once ocnus has done it, it stays so until a read
-// of the log that begins now has ended; when ocnus refused it or could not
-// do it, the row shows what it said, with its button back. Either way the
-// log and the cards are read again at once.
-async function act(kind, space, card) {
+// the route of that name, with the machine it runs on, `on`, when its
+// button carries one, while none is under way. Its button says it is under
+// way from the tap. Once ocnus has done it, it stays so until a read of
+// that machine's log that begins now has ended; when ocnus refused it or
+// could not do it, as when that machine has gone out of reach since, the row
+// shows what was said, with its button back. Either way every machine's log
+// and cards are read again at once.
+async function act(kind, space, card, on = null) {
   if (!ACTS.has(kind) || [...acting.values()].some((a) => a.state === "running")) return;
   const key = actKey(space, card);
-  acting.set(key, { act: kind, state: "running" });
+  acting.set(key, { act: kind, state: "running", machine: on });
   drawCards();
   try {
     await read(`/api/${kind}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ space, card }),
+      body: JSON.stringify({ space, card, ...(on ? { machine: on } : {}) }),
     });
-    acting.set(key, { act: kind, state: "running", after: logsBegun });
+    const other = otherOf(on);
+    acting.set(key, { act: kind, state: "running", machine: on, after: other ? others.get(other).logsBegun : logsBegun });
   } catch (e) {
-    acting.set(key, { act: kind, state: "failed", said: e?.message ?? String(e), cardsAfter: cardsBegun });
+    acting.set(key, { act: kind, state: "failed", machine: on, said: e?.message ?? String(e), cardsAfter: cardsBegun });
   }
   drawCards();
   readLog();
@@ -1113,7 +1142,9 @@ function back() {
 
 // Answer the question of the article with the answer, shown as label, by
 // posting it to /api/answer, with "confirmed": true when it comes from a
-// confirm. A question being sent, or sent, takes no second answer.
+// confirm, and with its machine, when the article carries one, so that
+// another machine's question is answered on that machine. A question being
+// sent, or sent, takes no second answer.
 async function answer(article, value, label, confirmed = false) {
   const key = keyOfArticle(article);
   const was = given.get(key)?.state;
@@ -1127,7 +1158,7 @@ async function answer(article, value, label, confirmed = false) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         space: article.dataset.space, card: article.dataset.card, question: article.dataset.question, answer: value,
-        ...(confirmed ? { confirmed: true } : {}),
+        ...(confirmed ? { confirmed: true } : {}), ...(article.dataset.machine ? { machine: article.dataset.machine } : {}),
       }),
     });
     given.set(key, { state: "sent", label });
@@ -1179,7 +1210,7 @@ byId("card-list").addEventListener("click", (e) => {
   const button = e.target.closest("button[data-act], button[data-card]");
   if (!button) return;
   if (button.dataset.act !== undefined) {
-    act(button.dataset.act, button.dataset.space, button.dataset.card);
+    act(button.dataset.act, button.dataset.space, button.dataset.card, button.dataset.machine ?? null);
     return;
   }
   const at = { space: button.dataset.space, card: button.dataset.card };
