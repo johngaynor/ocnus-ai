@@ -154,3 +154,47 @@ $want"
   ! grep -qE '^import |require\(|process\.' <<<"$(grep -v '^ *//' "$ROOT/herdr/mods/needs-you/graph.js")" ||
     fail "graph.js imports something, or reads the process it runs in, so node cannot run it as Herdr does"
 }
+
+# --- the Backlog control ------------------------------------------------------
+
+# The Backlog control is off by default: graphOf() given no backlog, or
+# backlog false, shows no card in a status of type backlog or triage unless
+# it is in flight. With backlog on it adds each such card, marked faint. A
+# faint card goes in the lane of the machine that holds its first open
+# blocker, this machine's first; with no open blocker, in Incoming, a lane
+# that comes after No machine; and when no machine holds an open blocker of
+# it, in No machine. Its layer follows the same rule as any card's, so it
+# sits below what it waits on in its lane. A Backlog card a machine holds is
+# in flight, so it shows either way, and is not faint.
+case_graph_backlog() {
+  local out want
+  out=$(graph_js '
+const show = (g) => g.lanes.map((l, i) => `${l.title}:${l.count}[` + g.nodes.filter((n) => n.lane === i)
+  .map((n) => `${n.id}${n.faint ? "*" : ""}/${n.layer}`).join(" ") + "]").join(" ") || "none";
+const few = [card("A-1", "started", "mac-m"), card("A-2", "backlog"), card("A-3", "triage", null, ["A-1"]),
+  card("A-4", "backlog", "mac-b"), card("A-5", "unstarted")];
+const many = [card("A-1", "started", "mac-m"), card("A-2", "started", "mac-b"), card("A-3", "started"),
+  card("A-6", "backlog", null, ["A-1"]), card("A-7", "backlog", null, ["A-2"]), card("A-8", "triage"),
+  card("A-9", "backlog", null, ["A-3"]), card("A-10", "backlog", null, ["A-2", "A-1"]),
+  card("A-11", "triage", null, ["A-1:completed"]), card("A-12", "backlog", null, ["A-8:triage"])];
+const rows = [
+  ["by default", few, { me: "mac-m" }],
+  ["off", few, { me: "mac-m", backlog: false }],
+  ["on", few, { me: "mac-m", backlog: true }],
+  ["lanes off", many, { me: "mac-m", backlog: false }],
+  ["lanes on", many, { me: "mac-m", backlog: true }],
+];
+for (const [name, cards, opts] of rows) {
+  const g = graphOf(listing("mac-m", cards), opts);
+  console.log(`${name}: ${show(g)}${g.nodes.every((n) => typeof n.faint === "boolean") ? "" : " (faint not a boolean)"}`);
+}') || { fail "$out"; return; }
+  want='by default: mac-m:1[A-1/0] mac-b:1[A-4/0]
+off: mac-m:1[A-1/0] mac-b:1[A-4/0]
+on: mac-m:2[A-1/0 A-3*/1] mac-b:1[A-4/0] Incoming:1[A-2*/0]
+lanes off: mac-m:1[A-1/0] mac-b:1[A-2/0] No machine:1[A-3/0]
+lanes on: mac-m:3[A-1/0 A-10*/1 A-6*/1] mac-b:2[A-2/0 A-7*/1] No machine:3[A-3/0 A-12*/0 A-9*/1] Incoming:2[A-11*/0 A-8*/0]'
+  [ "$out" = "$want" ] || fail "graph.js did not add the Backlog and Triage cards, or place them, as it should. It gave:
+$out
+and not:
+$want"
+}

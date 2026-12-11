@@ -88,10 +88,17 @@ The Dashboard keeps its one line.
 
 - **A card is in flight** when a machine has taken it up, whether it still holds it or has released it, or when its status in Linear has started.
   A Todo card shows too when it waits on a card in flight: a blocker of it that is not done or canceled is in flight.
-  A Backlog card, and a Todo card that waits on nothing in flight, do not show.
+  A Todo card that waits on nothing in flight does not show, and neither does a Backlog or Triage card, unless the Backlog control is on.
+- **The Backlog control**, above the lanes, reads `Backlog` with `Off` and `On` side by side, the one it is set to marked, and a click on the other sets it.
+  It is off until you turn it on.
+  On, it adds the space's cards in Backlog and Triage that are not in flight, drawn fainter, so that the work coming in does not compete with what is running.
+  A Backlog or Triage card that waits on a card a machine holds goes in that machine's lane, this machine's first, below what it waits on.
+  One that waits on nothing open goes in Incoming, a lane of its own after No machine.
+  One that waits only on cards no machine holds goes in No machine.
+  The choice is kept for each space, and across a restart of Herdr.
 - **Each machine that holds a card has a lane**, a band with the machine's name and how many of its cards show.
   This machine's lane comes first, marked `this machine`, even when it holds no card.
-  The other machines' lanes come next, by name, and last comes No machine, when it has a card.
+  The other machines' lanes come next, by name, then No machine, when it has a card, and last Incoming, when the Backlog control has put a card there.
 - **A card goes in the lane of the machine that holds it.**
   A Todo card no machine holds goes in the lane of the machine that holds its first open blocker, this machine's first, so that it sits below what it waits on.
   Every other card goes in No machine: a card a machine has released, and a card that has started in Linear with no machine holding it.

@@ -3010,15 +3010,15 @@ case_needs_you_mod_draws_the_graph_when_nothing_waits() {
   awk '
     /^    else if \(board\) items = this\.boardItems\(board, / { board = NR }
     /^    else if \(!space\) items = \[line\(NOT_A_SPACE, t\.dim\)\];$/ { if (board) none = NR }
-    $0 == "    else if (!questions?.length) items = this.graph(this.cardsGraph(space), this.listingWhyOf(space), line, t);" {
+    $0 == "    else if (!questions?.length) items = this.graph(this.cardsGraph(space), this.listingWhyOf(space), line, t," {
       if (none && NR == none + 1) drawn = NR
     }
-    /^    else items = entries\(\);$/ { if (drawn && NR == drawn + 1) ok = 1 }
+    /^    else items = entries\(\);$/ { if (drawn && NR == drawn + 2) ok = 1 }
     END { exit !ok }' <<<"$body" ||
     fail "render() does not draw the graph on the space's branch with no question alone, after the Dashboard's: $body"
   [ "$(grep -c 'this\.graph(' <<<"$NEEDS_YOU_CODE")" = 3 ] ||
     fail "main.js draws the graph other than in render(): $(grep -F 'this.graph(' <<<"$NEEDS_YOU_CODE")"
-  for want in '...this.graph(graphOf(SAMPLE.graph.listing, { me: SAMPLE.graph.listing.machine }), null, line, t),' \
+  for want in '...this.graph(graphOf(SAMPLE.graph.listing, { me: SAMPLE.graph.listing.machine, backlog: true }), null, line, t,' \
     '...this.graph(null, SAMPLE.graph.error, line, t),'; do
     case $body in *"$want"*) ;; *) fail "render() does not draw the sample's graph: $want" ;; esac
   done
@@ -3055,7 +3055,7 @@ case_needs_you_mod_draws_the_graph_when_nothing_waits() {
     'why: `Could not run ocnus: '; do
     case $body in *"$want"*) ;; *) fail "readTitles() does not have: $want" ;; esac
   done
-  case $(needs_you_method 'redraw(') in *'this.listingWhyOf(this.space), this.cardsGraph(this.space)'*) ;;
+  case $(needs_you_method 'redraw(') in *'this.listingWhyOf(this.space), this.backlogOf(this.space),'*'this.cardsGraph(this.space)]);'*) ;;
     *) fail "redraw() does not compare the graph, so a change in the cards would not redraw" ;; esac
   # The sample.
   sample=$(awk '/^const SAMPLE = /{ on = 1 } on { print } on && /^};/{ exit }' "$f")
@@ -3063,6 +3063,57 @@ case_needs_you_mod_draws_the_graph_when_nothing_waits() {
     'type: "backlog"' 'type: "unstarted"' 'type: "started"' 'machine: "mac-studio"' 'holder: null,' \
     'error: "could not reach Linear'; do
     case $sample in *"$want"*) ;; *) fail "main.js's sample has no graph with: $want" ;; esac
+  done
+}
+
+# The graph's Backlog control, above its lanes, is off for a space until it
+# is turned on there: Backlog, then Off · On, the side it is set to marked,
+# and a click on the other side sets the space's choice, keeps it in
+# localStorage under "graph", as { <space>: { backlog } }, so that it holds
+# across a restart of Herdr, and draws the graph again, which graphOf() is
+# given the space's choice for. The mod reads the choice back as it starts,
+# keeps nothing else in localStorage, and draws a card the control added at
+# 0.45 opacity. The sample draws the graph with the control on.
+case_needs_you_mod_keeps_the_backlog_choice_by_space() {
+  local f=$ROOT/herdr/mods/needs-you/main.js body want
+  [ -f "$f" ] || { fail "there is no herdr/mods/needs-you/main.js"; return; }
+  NEEDS_YOU_CODE=$(awk '/^const SAMPLE = /{ skip = 1 } !skip && !/^ *\/\//{ print } skip && /^};/{ skip = 0 }' "$f")
+  # loadGraph() and saveGraph(): localStorage "graph", keyed by the space.
+  body=$(awk '/^function loadGraph\(/{ on = 1 } on { print } on && /^}/{ exit }' <<<"$NEEDS_YOU_CODE")
+  for want in 'JSON.parse(localStorage.getItem("graph") ?? "{}")' 'return {};'; do
+    case $body in *"$want"*) ;; *) fail "loadGraph() does not have: $want" ;; esac
+  done
+  body=$(awk '/^function saveGraph\(/{ on = 1 } on { print } on && /^}/{ exit }' <<<"$NEEDS_YOU_CODE")
+  case $body in *'localStorage.setItem("graph", JSON.stringify(all));'*) ;;
+    *) fail "saveGraph() does not write localStorage \"graph\": $body" ;; esac
+  [ "$(grep -c 'localStorage' <<<"$NEEDS_YOU_CODE")" = 2 ] ||
+    fail "main.js keeps something in localStorage other than the graph's controls: $(grep -F localStorage <<<"$NEEDS_YOU_CODE")"
+  grep -qxF '    this.graphs = loadGraph();' <<<"$NEEDS_YOU_CODE" || fail "init() does not read the kept choices back"
+  # Off until it is turned on, for each space; a click sets the space's alone.
+  case $(needs_you_method 'backlogOf(') in *'return this.graphs[space]?.backlog === true;'*) ;;
+    *) fail "backlogOf() is not off for a space with no choice kept" ;; esac
+  body=$(needs_you_method 'setBacklog(')
+  for want in 'this.graphs = { ...this.graphs, [space]: { ...this.graphs[space], backlog: on === true } };' \
+    'saveGraph(this.graphs);' 'this.redraw(cx);'; do
+    case $body in *"$want"*) ;; *) fail "setBacklog() does not have: $want" ;; esac
+  done
+  case $(needs_you_method 'cardsGraph(') in *'backlog: this.backlogOf(space),'*) ;;
+    *) fail "cardsGraph() does not give graphOf() the space's Backlog choice" ;; esac
+  case $(needs_you_method 'render(') in *'(on, cx) => this.setBacklog(space, on, cx));'*) ;;
+    *) fail "render() does not set the space's choice from a click on the Backlog control" ;; esac
+  # The control, above the lanes, and the faint cards.
+  body=$(needs_you_method 'graph(')
+  for want in 'return [this.backlogRow(backlog, pick, t),' '.when(n.faint, (el) => el.opacity(FAINT))'; do
+    case $body in *"$want"*) ;; *) fail "graph() does not have: $want" ;; esac
+  done
+  grep -qxF 'const FAINT = 0.45;' <<<"$NEEDS_YOU_CODE" || fail "main.js does not draw the added cards at 0.45 opacity"
+  body=$(needs_you_method 'backlogRow(')
+  for want in '.child("Backlog")' '.child(side(false, "Off")).child(side(true, "On"))' \
+    'on !== backlog && pick !== null' '.on_click((_e, cx) => pick(on, cx))'; do
+    case $body in *"$want"*) ;; *) fail "backlogRow() does not have: $want" ;; esac
+  done
+  for want in 'type: "triage"' 'type: "backlog"'; do
+    grep -qF "$want" "$f" || fail "main.js's sample has no card with: $want"
   done
 }
 
