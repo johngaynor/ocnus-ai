@@ -16,6 +16,10 @@ The pr step never runs the whole suite: where the build step's rule would pick i
 It asks you, as `needs-human` naming the repo, the branch and the files in conflict, only when it cannot get the tests to pass or when a resolution would change what a Done when item says, and pushes nothing in any repo until you answer.
 Then it pushes the task's branch, never forced, and opens a pull request into the default branch with `ocnus pr open`, by the repo's own rules and pull request template, and reads it back with `ocnus pr view` (see [Tasks: `ocnus pr`](pr-commands.md)).
 Each one links the card and says, for each Done when item, how the review step showed it and what is left to you, and, after a merge with conflicts, which files conflicted and what the fix changed.
+Each one opens, straight after the card link and above the Done when items, with a **Try it:** walkthrough of the whole card, end to end in one pass, the same in every repo's pull request, which the agent writes from the diff and the Review.
+It gives a start state first, saying how to get onto the change after the merge and on the task's branch before it, and anything to set up, then numbered steps, each with the exact command or click and what you should see after it.
+Each step is marked **Ran.**, when the agent ran that step in its build step or its review step and saw that result, or **From the code.**, so that a step no one ran never reads as checked: a test that covers the step does not make it **Ran.**
+A change with nothing to see, such as a refactor or a chore, has one line in its place, which says so and names what should behave the same.
 Each one has a **Risk:** line, with the tier the review step set and the paths that set it, which on a high-tier change names the sensitive files and asks you to read their diff in full (see [Tasks: a repo's `REVIEW.md`](review-md.md)).
 Each one has a **How to revert:** line too, with the revert of its merge and anything a revert alone does not undo, such as a release published, a file written on machines or a change made in Linear, or that the revert undoes it all.
 When the refresh step rewrote the Plan, each one says so, and what changed in it, under **Plan refreshed:**, so that you never review the code against a Plan you have not seen.
@@ -26,6 +30,7 @@ When the card cannot be moved, it says so, and why, and goes on.
 Then it waits for the checks on them, as `checking`, with a summary alone, which asks you nothing, and runs no watch of its own.
 ocnus's watch asks you to merge them only once every check on each of them has passed, on its newest commit, so you are never asked to merge work whose check may yet fail.
 It records the question itself, `needs-human` with their links and the agent's summary, while the agent is not at work in the tab, and your answer resumes the agent, as any answer does.
+The agent ends each such summary with Try it in short form, on one line, so you see the walkthrough where you approve the merge, and not only on GitHub, and each merge question the agent asks itself carries it too.
 While a check still runs, you are not asked.
 The pr step waits for the checks the same way after each push it makes: after a change you asked for, after a stacked slice is brought up to date with no conflict, and after the fix for a check that failed, so the merge is asked for again only once the checks on the new commit have passed.
 In a repo whose pull requests run no checks, the whole suite never runs on the work, since the pr step runs only the test areas the card's files map to.
@@ -57,6 +62,7 @@ It asks you, as `needs-human` naming the pull request and the files in conflict,
 
 To have something changed instead of merging, say what in the tab, or with `task answer` in your own words.
 The agent makes the change on the task's branch, with its test, runs the test areas the files it changed map to, then commits and pushes it, never forced, so the pull request shows it, and adds it to the pull request's description.
+When the change alters what a step of Try it tells you to do or see, it rewrites that step in the description too, so that the description and the next merge question walk through the work as it is after the change.
 Then it waits for the checks on the change, and once they have passed ocnus's watch asks you again, so `task log` shows `pr` `checking`, then another `pr` `needs-human`, after your answer.
 A change that would alter what you approved on the card, such as a Done when item or a new dependency, it asks you about before it makes it.
 It takes changes only from what you say in the tab, not from GitHub review comments or CI.

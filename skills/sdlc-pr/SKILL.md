@@ -1,13 +1,13 @@
 ---
 name: sdlc-pr
-description: Put a reviewed Linear card up as pull requests, by merging the default branch into the task's branch before its first push and settling any conflict, so that each pull request opens clean, running only the test areas the card's files map to and never the whole suite, which the pull request's checks run, pushing the task's branch in each repo the work changed, opening a pull request into that repo's default branch, or a stacked slice's into the slice below's branch, that names the card and says how the review step showed each Done when item, moving the card to In Review once they are all open, waiting for the checks on them, after which ocnus's watch asks the human to merge them, or, where no check runs, saying so in each description and asking itself, waiting for the human to merge them, which ocnus's watch sees on GitHub and records before it finishes the task, making in the same pull requests any change they ask for in the tab, bringing one that comes to conflict with its default branch up to date when ocnus's watch wakes it, and, when ocnus's watch wakes it for a check that failed on one, reading the failed job, then fixing a failure the card's change caused in the same pull request, or telling the human about one it did not cause. Use this once sdlc-review has handed off done with pr next, whenever asked to push, open the pull request for, or put up a reviewed card in its task, even if the request only says "pr ABC-123". It never merges a pull request.
+description: Put a reviewed Linear card up as pull requests, by merging the default branch into the task's branch before its first push and settling any conflict, so that each pull request opens clean, running only the test areas the card's files map to and never the whole suite, which the pull request's checks run, pushing the task's branch in each repo the work changed, opening a pull request into that repo's default branch, or a stacked slice's into the slice below's branch, that names the card, opens with a Try it walkthrough of the whole card, which says how to try it by hand and what to expect, and says how the review step showed each Done when item, moving the card to In Review once they are all open, waiting for the checks on them, after which ocnus's watch asks the human to merge them, or, where no check runs, saying so in each description and asking itself, waiting for the human to merge them, which ocnus's watch sees on GitHub and records before it finishes the task, making in the same pull requests any change they ask for in the tab, bringing one that comes to conflict with its default branch up to date when ocnus's watch wakes it, and, when ocnus's watch wakes it for a check that failed on one, reading the failed job, then fixing a failure the card's change caused in the same pull request, or telling the human about one it did not cause. Use this once sdlc-review has handed off done with pr next, whenever asked to push, open the pull request for, or put up a reviewed card in its task, even if the request only says "pr ABC-123". It never merges a pull request.
 ---
 
 # Open the pull request
 
 Pull request is the step after the review step. The build step made the change the Plan describes and committed it on the task's branch, and the review step checked that work against the card's Done when and wrote what it found on the card as its Review. Before it first pushes the branch, this step merges the default branch into it, so that each pull request opens with no conflict, runs on a merge only the test areas the card's files map to, never the whole suite, which the pull request's checks run on GitHub, and has the review step check a merge that had conflicts, or a fix its run needed. Then it pushes the branch, opens a pull request in each repo the work changed, moves the card to In Review once they are all open, waits for the checks on them, which ocnus's watch waits on too before it asks the human to merge them, waits while the human merges them, makes in the same pull requests any change they ask for in the tab while they wait, and brings a pull request up to date when it comes to conflict with its default branch. A slice stacked on the slice below's branch opens its pull requests into that branch instead, which ocnus's watch puts in a stack on GitHub with the slice below's where the repo lets it, and is brought up to date by a rebase, as section 9 says. It runs no watch of its own. ocnus's watch on the merges sees what happens to the pull requests on GitHub: it asks the human to merge them once every check on them has passed, wakes this session for a conflict, a pull request closed without merging, a check that failed or a pull request on which no check runs, and once they have all merged it records the merge, without the human having to say so, and finishes the task, which removes its worktrees and closes its tab.
 
-The human reads the pull request, not this session. So each pull request has to name the card and say, for each Done when item, how the review step showed that it is met and what is left to the human to check.
+The human reads the pull request, not this session. So each pull request has to name the card, open with a Try it walkthrough that says how to try the whole card by hand, end to end, and what to expect once it merges, and say, for each Done when item, how the review step showed that it is met and what is left to the human to check.
 
 The human merges. Never merge a pull request yourself, by any command, and never turn on auto-merge, by any command or in the repo's settings on GitHub. Never run a failed check again to get past it, by any command, by an edit made for it, by an empty commit, or by closing and reopening its pull request: a failure the card's change caused is fixed in the pull request, and a flaky test is fixed on a card of its own, so tell the human which check failed and why. Push the task's branch and nothing else, and never forced. The one forced push is `ocnus task restack`'s, of a stacked slice's own branch once it is rebased, with lease, as section 9 says: never force a push yourself.
 
@@ -40,11 +40,12 @@ Check everything that could stop the push or the pull request before you push an
 
 ## 3. Read how the repo takes a pull request
 
-Read the guidance in each worktree with commits: its `CLAUDE.md`, `AGENTS.md`, `README` and any `CONTRIBUTING` file, and its pull request template, `.github/pull_request_template.md`. GitHub also takes the template at the repo's root, in `docs/`, or as a file in `.github/PULL_REQUEST_TEMPLATE/`. Look for three things:
+Read the guidance in each worktree with commits: its `CLAUDE.md`, `AGENTS.md`, `README` and any `CONTRIBUTING` file, and its pull request template, `.github/pull_request_template.md`. GitHub also takes the template at the repo's root, in `docs/`, or as a file in `.github/PULL_REQUEST_TEMPLATE/`. Look for four things:
 
 - **How a pull request is written.** The form of its title, the sections its description must have, and a line or a checklist it must hold.
 - **How commits are written.** The review step checked the commits, and its Review says so in its **Commits:** line. If that line names a commit that breaks one of the repo's rules, push nothing and ask the human whether to open the pull request anyway, in a handoff block with `status: needs-human`. Rewriting commits is not for this step.
 - **Rules for a change like this one.** A version that only a release changes, or a file that must not be in a commit. Check the commits against a rule the Review does not mention, and ask the human the same way if one breaks it.
+- **How a person gets a merged change and runs it.** Such as pulling the default branch, an update command or a release, and how to run what the card changed, for the start state of the description's Try it, as section 4 says.
 
 ## 4. Push the branch and open the pull request
 
@@ -113,7 +114,7 @@ For each worktree with commits, and no other:
 
 1. Push the task's branch: `git push -u origin <branch>`. It is never forced: no `--force` and no `--force-with-lease`. If the push is refused, for example because the branch on GitHub has commits this one doesn't, don't force it, pull or rebase: run `ocnus task take <space> <card ID>` once, as ocnus's watch may have had GitHub bring the pull request up to date, and push again only when it took a commit. Otherwise hand off as `failed`, with what git said, and name any repo already pushed.
 2. Write the title by the repo's rules. Where it has none, write it as the build step's commits are written, such as `feat: export orders as CSV`.
-3. Write the description, by the repo's template where it has one. It links the card, with its ID and its Linear URL. It lists each Done when item, in the card's words, with how the review step showed it, taken from the Review. An item for the human says what is left to the human: what to run, and what they should see. Every description has two lines more, after the Done when items, so that the human sees how much care the change calls for and how to undo it. **Risk:** gives the tier and the paths that set it, from the Review's **Risk:** line. On a high-tier change, it names each sensitive file and asks the human to read their diff in full, not only the rest of the description. **How to revert:** gives the revert, reverting the pull request's merge, and anything a revert alone does not undo, worked out from the diff, such as a release published, a file written on machines, a column added to a store or a change made in Linear, and what undoes each; or that the revert undoes it all. When the card has pull requests in several repos, each one links the others. When the refresh step rewrote the Plan before the build step, the description says so, and what changed in it, so that the human does not review the code against a Plan they never saw: `ocnus task log <space> <card ID>` shows it as a `refresh` hand-off that is `done`, whose `flags` start with `Rewrote the Plan:`. Put what those flags say after that under **Plan refreshed:**, a line for each such hand-off. When this step merged the default branch into the branch with conflicts before the first push, the description ends with a line under **Brought up to date:** for each such merge in that repo. The line says what this step's `done` hand-off for the merge said in its summary, which `ocnus task log <space> <card ID>` shows: the merge commit, the files that conflicted and what the fix changed.
+3. Write the description, by the repo's template where it has one. It links the card, with its ID and its Linear URL. Straight after the card link, and above the Done when items, it has a **Try it:** section, which walks the human through the whole card, end to end in one pass, so that they know what to expect once it merges and can try it by hand. Where the repo has a template, it goes inside the template's description, straight after the card link. Write it from the diff and the Review, and give every repo's pull request the same whole walkthrough, not only the part in its own repo. It opens with a start state, on a line that starts `Start:`: how to get onto the change after the merge, as section 3 found, such as pulling the default branch or running an update command, and on the task's branch before it, then anything to set up first. Then come numbered steps, each with the exact command or click and what the human should see after it. Each step starts with its mark: **Ran.** when this session, in its build step or its review step, ran that exact command or click on the card's work and saw that result, or the Review records that it was run and seen, and **From the code.** otherwise. A test that covers the step never makes it **Ran.**, and this step runs nothing new for the walkthrough, so a step no one ran never reads as checked. A change with nothing to see, such as a refactor or a chore, has one line in place of the start state and the steps, `**Try it:** nothing to see; <what should behave the same as before>.`, and no invented steps. It lists each Done when item, in the card's words, with how the review step showed it, taken from the Review. An item for the human says what is left to the human: what to run, and what they should see. Every description has two lines more, after the Done when items, so that the human sees how much care the change calls for and how to undo it. **Risk:** gives the tier and the paths that set it, from the Review's **Risk:** line. On a high-tier change, it names each sensitive file and asks the human to read their diff in full, not only the rest of the description. **How to revert:** gives the revert, reverting the pull request's merge, and anything a revert alone does not undo, worked out from the diff, such as a release published, a file written on machines, a column added to a store or a change made in Linear, and what undoes each; or that the revert undoes it all. When the card has pull requests in several repos, each one links the others. When the refresh step rewrote the Plan before the build step, the description says so, and what changed in it, so that the human does not review the code against a Plan they never saw: `ocnus task log <space> <card ID>` shows it as a `refresh` hand-off that is `done`, whose `flags` start with `Rewrote the Plan:`. Put what those flags say after that under **Plan refreshed:**, a line for each such hand-off. When this step merged the default branch into the branch with conflicts before the first push, the description ends with a line under **Brought up to date:** for each such merge in that repo. The line says what this step's `done` hand-off for the merge said in its summary, which `ocnus task log <space> <card ID>` shows: the merge commit, the files that conflicted and what the fix changed.
 4. Write the description to a file, and give it with `--body-file`. On the command line, the shell would run what is between backticks in it.
 5. Open the pull request into the default branch with `ocnus pr open <space> <card ID> <repo> --base <default branch> --title <title> --body-file <file>`, where `<repo>` is the worktree's folder in the task. It opens one from the worktree's branch, never as a draft, and prints its link. If the branch already has an open pull request, it updates that one's title, description and base instead of opening another. A stacked repo's goes into its base instead, never as a draft, as section 9 says. If it fails, hand off as `failed`, with what it said and which branches are already pushed.
 6. With several repos, open them all first, then edit each description to link the others.
@@ -137,11 +138,13 @@ The human is asked to merge only once every check on each pull request has passe
 ocnus task handoff <space> <card ID> <<'EOF'
 step: pr
 status: checking
-summary: <the pull requests opened, one for each repo the work changed, each merge of the default branch made before the push and the areas and the tree its tests passed on, or that no tests ran on it, and in each repo with no merge that the review step's run on its tree stands, what is left to the human in them, and why the card was not moved to In Review, if it was not>
+summary: <the pull requests opened, one for each repo the work changed, each merge of the default branch made before the push and the areas and the tree its tests passed on, or that no tests ran on it, and in each repo with no merge that the review step's run on its tree stands, what is left to the human in them, and why the card was not moved to In Review, if it was not, then Try it in short form, as `Try it: <start state>. 1. <command or click>: <what you see> (ran). 2. <command or click>: <what you see> (from the code).`>
 EOF
 ```
 
 Only the pr step records `checking`, with a `summary` and no other line but its step and its status, each time it has pushed: here, after a change asked for in the tab, as section 6 says, after `ocnus task restack` has brought a stacked slice up to date with no conflict, as section 9 says, and when the human says to wait for a check that failed to pass, as section 10 says. Then end your turn, asking nothing. Your session is put away as a parked card's is, and the task stays as it is. Write the summary for the human: ocnus's watch puts it on the merge question.
+
+Every `checking` summary, here and in sections 6, 9 and 10, ends with Try it in short form, on one line, as the description has it now: the start state, then each step's command or click, what the human should see, and `(ran)` or `(from the code)` for its mark, or `Try it: nothing to see; <what behaves the same>.` for a change with nothing to see. ocnus's watch puts the summary on the merge question, and keeps it when it withdraws the question and asks again, so the human sees the walkthrough where they approve the merge, and not only on GitHub. Each merge question you ask yourself, as below, has that summary too, Try it and all.
 
 Once every check on each open pull request has passed, on its newest commit, ocnus's watch asks the human to merge them itself. It records the merge question, with your summary, while you are not at work in the tab:
 
@@ -161,7 +164,7 @@ While a check still runs, nothing is asked. A check that failed wakes you, as be
 ocnus task handoff <space> <card ID> <<'EOF'
 step: pr
 status: needs-human
-summary: <the summary of your checking hand-off, and that no check ran on <the pull requests it named>, so each description says that the whole suite was not run on its work>
+summary: <that no check ran on <the pull requests it named>, so each description says that the whole suite was not run on its work, then the summary of your checking hand-off, ending with Try it in short form>
 question: Merge <the link of each pull request>. ocnus's watch sees the merge on <forge> and records it; tell me here if you want a change instead.
 options: merged | a change you want made | stop here
 EOF
@@ -171,7 +174,7 @@ Then wait, and run nothing in the background: no watch of your own, and nothing 
 
 When the human answers in the tab, record the answer first, as the handoff block section says. Then:
 
-- **They say it has merged.** Hand off as `needs-human` again, with the same question, saying in the summary that ocnus's watch records the merge within a minute. Then do nothing more: check nothing on GitHub, record no merge and run no `task finish`. The hand-off keeps the card waiting on its merge, and wakes ocnus's watch if it is not running. A pull request that has not merged yet is still waited on.
+- **They say it has merged.** Hand off as `needs-human` again, with the same question, saying in the summary that ocnus's watch records the merge within a minute, and ending it with Try it in short form, as before. Then do nothing more: check nothing on GitHub, record no merge and run no `task finish`. The hand-off keeps the card waiting on its merge, and wakes ocnus's watch if it is not running. A pull request that has not merged yet is still waited on.
 - **They ask for a change.** Make it as section 6 says, then wait for the checks on it again.
 - **They say to stop.** Hand off as `failed`, with the pull requests that are still open in `reason`. Leave them open, as they are.
 
@@ -213,7 +216,7 @@ Then, for each change asked for:
 2. Run the test areas the files it changed map to, once, through `ocnus tests run` as the build step does, keeping what it prints, in a file if it is long: list them with `git add -A && git diff --cached --name-only HEAD`, and map them as section 4's **Which areas to run** says, which runs nothing where the build step's rule picks the whole suite, since the pull request's checks run it once the change is pushed. If a test fails, other than one the human let stand, find out why and fix it. Change a test only when the change asked for changes what that test checks. A test that fails that neither the change asked for nor the card's work explains, as one that a rebase ocnus's watch made below brought in, since that rebase runs no tests, is checked on the default branch first, or on a stacked repo's base, and the human asked whether to let it stand, as section 4's **A test that fails that the card did not cause** says. If the tests can't be made to pass, commit and push nothing, leave the change in the worktree as it is, and hand off as `failed`, with the failing tests and what you tried in `reason`. The pull requests stay open as they are.
 3. Commit on the task's branch with `git commit`, by the repo's rules for commits. Don't skip its commit hooks. `git status` shows no changes after.
 4. Push it with `git push`, never forced. If the push is refused, don't force it, pull or rebase: run `ocnus task take <space> <card ID>` once, and push again only when it took a commit. Otherwise hand off as `failed`, with what git said.
-5. Add what changed to the pull request's description, so whoever reads it sees what was asked for and which commit made it. Read the pull request with `ocnus pr view <url> --json`, add a line for the change under **Changes asked for:** at the end of its `body`, putting that heading in the first time, and write it to a file. Give it with `ocnus pr open <space> <card ID> <repo> --base <its base> --title <its title> --body-file <file>`, with the `base` and the `title` it read back, so that only the description changes.
+5. Add what changed to the pull request's description, so whoever reads it sees what was asked for and which commit made it. When the change alters what a step of Try it tells the human to do or see, rewrite that step in the description's Try it too, add a step the change needs and drop one it makes wrong, each marked by the same rule as section 4's item 3, so that Try it walks through the work as it is after the change. Read the pull request with `ocnus pr view <url> --json`, add a line for the change under **Changes asked for:** at the end of its `body`, putting that heading in the first time, and write it to a file. Give it with `ocnus pr open <space> <card ID> <repo> --base <its base> --title <its title> --body-file <file>`, with the `base` and the `title` it read back, so that only the description changes.
 6. Read the pull request back with `ocnus pr view <url> --json`, and check that its `body` says what you wrote and that the new commit is in its `commits`.
 
 Then hand off as `checking` again, and wait as section 5 says: the change is a new commit, so ocnus's watch asks the human to merge only once every check on it has passed. It asks GitHub about a pull request just opened for the change at its next pass:
@@ -222,7 +225,7 @@ Then hand off as `checking` again, and wait as section 5 says: the change is a n
 ocnus task handoff <space> <card ID> <<'EOF'
 step: pr
 status: checking
-summary: <the change made, the commit in each pull request that makes it, and that the tests pass>
+summary: <the change made, the commit in each pull request that makes it, and that the tests pass, then Try it in short form, as the description has it now>
 EOF
 ```
 
@@ -460,6 +463,15 @@ Round 1, on api 3f2a91c and web 8d04e17. The tests pass in both.
 ```
 Builds [ABC-122](https://linear.app/acme/issue/ABC-122/export-orders-as-csv): Export orders as CSV. The web side is in acme/web#88.
 
+**Try it:**
+
+Start: after the merge, pull `main` in api and web and restart both; before it, check out `feat/abc-122-export-orders-as-csv` in each. Have a manager's login and a clerk's.
+
+1. **From the code.** Sign in as the manager and open Orders: a Download CSV button shows above the list.
+2. **Ran.** In api, run `python -m app.orders.export --out orders.csv`: it writes `orders.csv`, with a header row of the order's columns and one row for each order.
+3. **From the code.** On the Orders page, set a date range, then click Download CSV: the browser saves a file of the orders the page shows.
+4. **From the code.** Sign in as the clerk and open Orders: there is no Download CSV button.
+
 **Done when:**
 
 - **Met.** A manager sees a Download CSV button: `OrdersPage.test.tsx` renders the page as a manager and as a clerk, and finds the button only for the manager.
@@ -477,7 +489,7 @@ Builds [ABC-122](https://linear.app/acme/issue/ABC-122/export-orders-as-csv): Ex
 ocnus task handoff shop ABC-122 <<'EOF'
 step: pr
 status: checking
-summary: Opened acme/api#141 and acme/web#88 into main, each linking the card and the other, and moved ABC-122 to In Review. One item is left to you: open the file in a spreadsheet.
+summary: Opened acme/api#141 and acme/web#88 into main, each linking the card and the other, and moved ABC-122 to In Review. One item is left to you: open the file in a spreadsheet. Try it: pull main in api and web and restart both, or check out feat/abc-122-export-orders-as-csv in each. 1. Open Orders as a manager: a Download CSV button (from the code). 2. python -m app.orders.export --out orders.csv in api: a header row and one row for each order (ran). 3. Click Download CSV: a file of the orders the page shows (from the code). 4. Open Orders as a clerk: no button (from the code).
 EOF
 ```
 
@@ -486,7 +498,7 @@ Once every check on both has passed, ocnus's watch records the merge question, w
 ```
 step: pr
 status: needs-human
-summary: Opened acme/api#141 and acme/web#88 into main, each linking the card and the other, and moved ABC-122 to In Review. One item is left to you: open the file in a spreadsheet.
+summary: Opened acme/api#141 and acme/web#88 into main, each linking the card and the other, and moved ABC-122 to In Review. One item is left to you: open the file in a spreadsheet. Try it: pull main in api and web and restart both, or check out feat/abc-122-export-orders-as-csv in each. 1. Open Orders as a manager: a Download CSV button (from the code). 2. python -m app.orders.export --out orders.csv in api: a header row and one row for each order (ran). 3. Click Download CSV: a file of the orders the page shows (from the code). 4. Open Orders as a clerk: no button (from the code).
 question: Merge https://github.com/acme/api/pull/141 and https://github.com/acme/web/pull/88. ocnus's watch sees the merge on GitHub and records it; tell me here if you want a change instead.
 options: merged | a change you want made | stop here
 ```
@@ -505,7 +517,7 @@ EOF
 ocnus task handoff shop ABC-122 <<'EOF'
 step: pr
 status: checking
-summary: The file is named orders-YYYY-MM-DD.csv now, with its test, in commit 5c1e0d2 on acme/api#141, and its description lists the change. Both test suites pass.
+summary: The file is named orders-YYYY-MM-DD.csv now, with its test, in commit 5c1e0d2 on acme/api#141, and its description lists the change and has step 3 of Try it as it is now. Both test suites pass. Try it: pull main in api and web and restart both, or check out feat/abc-122-export-orders-as-csv in each. 1. Open Orders as a manager: a Download CSV button (from the code). 2. python -m app.orders.export --out orders.csv in api: a header row and one row for each order (ran). 3. Click Download CSV: orders-YYYY-MM-DD.csv, of the orders the page shows (from the code). 4. Open Orders as a clerk: no button (from the code).
 EOF
 ```
 
@@ -523,7 +535,7 @@ EOF
 ocnus task handoff shop ABC-122 <<'EOF'
 step: pr
 status: needs-human
-summary: You say both have merged. ocnus's watch records the merge within a minute, then finishes the task and closes this tab.
+summary: You say both have merged. ocnus's watch records the merge within a minute, then finishes the task and closes this tab. Try it: pull main in api and web and restart both, or check out feat/abc-122-export-orders-as-csv in each. 1. Open Orders as a manager: a Download CSV button (from the code). 2. python -m app.orders.export --out orders.csv in api: a header row and one row for each order (ran). 3. Click Download CSV: orders-YYYY-MM-DD.csv, of the orders the page shows (from the code). 4. Open Orders as a clerk: no button (from the code).
 question: Merge https://github.com/acme/api/pull/141 and https://github.com/acme/web/pull/88. ocnus's watch sees the merge on GitHub and records it; tell me here if you want a change instead.
 options: merged | a change you want made | stop here
 EOF
