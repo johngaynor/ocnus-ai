@@ -26,7 +26,10 @@ ocnus task tell <space> <card> <text>
   - the message is empty, or holds a control character other than a tab or a line break;
   - it runs inside an agent's session, since a message is yours alone to send.
 - **It exits 0 once the agent's terminal took the message**, saying so.
-  It does not wait for the agent to start on it, and it records nothing.
+  It does not wait for the agent to start on it.
+- **It records each message the agent's terminal took**, with its text and when it was sent, and [`task log`](task-log.md) shows it at its time among the card's hand-offs.
+  A message it typed nothing for is not recorded.
+  When the store cannot be written, it says so in a note, and still exits 0, since the message was typed all the same.
 
 A message can make the agent do anything it is allowed to, so the web page's server sends one only from the Mac's own Tailscale login, or from the Mac itself (see [Tasks: the web page](the-web-page.md)).
 

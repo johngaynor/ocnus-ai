@@ -61,6 +61,19 @@ At the end it says what the step the card is in has used so far, and what the ca
 - **What is not in it.**
   Claude Code sessions you start yourself, and, for a card that was sliced, its slices' figures: each slice has its own.
 
+Each message you sent the card's agent, from its view on the web page or with [`task tell`](task-tell.md), shows at its time among the rows, with its text under it.
+A line break or a tab in the text shows as a space:
+
+```
+2026-11-30T11:20:05Z  message    sent to the agent
+    text: Stop after this test run, and say what failed.
+```
+
+A message is no step: it has no time or tokens of its own, and it does not change where the card stands.
+A message sent in the same second as a hand-off shows after it.
+`--json` gives the card's messages as `messages`, oldest first, each with its `at`, its `clock` as a row has it, and its `text` as it was sent, line breaks and all, or `[]` for a card with none.
+The list of the space's cards and `task log --all` do not show them.
+
 Leave the card out to see every card in the space that has hand-offs, newest first by its latest one, with where each stands and for how long, and what it has used in all, or `tokens not recorded`.
 `--json` gives every card's total in one call:
 

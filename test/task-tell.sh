@@ -28,6 +28,14 @@ EOF
 # What hc was asked to send, a JSON list of each send's arguments a line.
 sends_kept() { cat "$TMP/hc-sends.jsonl" 2>/dev/null || true; }
 
+# The messages `task tell` has recorded in the store, oldest first, each as
+# its card, a bar and its text, or nothing while the store has no messages
+# table.
+told_kept() {
+  [ "$(store_q "select count(*) from sqlite_master where type = 'table' and name = 'messages'")" = 1 ] || return 0
+  store_q "select card || '|' || text from messages order by id"
+}
+
 # A message of the human's with a line break in it, a list that starts with
 # a dash, as hc's options do, and characters a shell or a page would make
 # something else of.
@@ -89,8 +97,8 @@ case_task_tell_types_the_words_as_typed() {
 # the space's tabs, with a `task close` waiting to put its session away, or
 # with hc refusing the text. It is refused, too, with no message, for a card that is no card
 # ID, an empty message, one with a control character in it, and from inside
-# an agent's session. Each exits non-zero and says why, and hc is asked to
-# send nothing, but for the send it refuses.
+# an agent's session. Each exits non-zero and says why, hc is asked to send
+# nothing, but for the send it refuses, and no message is recorded.
 TELL_REFUSED="blocked|ABC-122|Go on.|ocnus: ABC-122's agent waits on a prompt or a dialog in its tab: answer that first. Nothing was typed.
 error|ABC-122|Go on.|ocnus: ABC-122's agent hit an error in its tab, so nothing was typed. Look in its tab.
 closed|ABC-122|Go on.|ocnus: ABC-122's agent is not running: no tab of ABC-122's is open in the space for 'demo'. Nothing was typed.
@@ -143,6 +151,7 @@ case_task_tell_types_nothing_it_cannot_deliver() {
     else
       [ "$sends" = 0 ] || fail "asked hc to send ($row): $(hc_calls)"
     fi
+    [ -z "$(told_kept)" ] || fail "recorded a message it did not type ($row): $(told_kept)"
   done <<< "$TELL_REFUSED"
 
   out=$("$E" task tell nowhere ABC-122 'Go on.' 2>&1) && fail "task tell exited zero for a space that is not there: $out"
@@ -152,4 +161,73 @@ case_task_tell_types_nothing_it_cannot_deliver() {
   out=$("$E" task tell demo ABC-122 'Go on.' 2>&1) && fail "task tell exited zero with no hc: $out"
   [ "$out" = "ocnus: Herdr's hc is not installed, so ABC-122's agent could not be found. Nothing was typed." ] ||
     fail "did not say hc is not installed: $out"
+  [ -z "$(told_kept)" ] || fail "recorded a message it did not type: $(told_kept)"
+}
+
+# Each message the agent's terminal took is recorded, and the card's own log
+# shows it at its time among the hand-offs, as a message row with its text
+# made one line, the text's line breaks and tabs as spaces, and --json gives
+# each as it was sent, oldest first, in messages. A message moves nothing:
+# where the card stands and the step it stands on are as they were before
+# it. A store with no messages table, as one made before messages were
+# recorded, gives an empty list, and reading the log makes none. A store
+# that cannot be written takes no message, and task tell says so, exiting 0,
+# since the message was typed all the same.
+case_task_tell_records_the_message_in_the_log() {
+  local out stood second flat want
+  local store=$HOME/.config/ocnus/ocnus.db
+  space_made demo
+  core_for_tell
+  core_terminals ABC-122:t1
+  hc_term t1 idle
+  printf 'step: define\nstatus: done\nnext: plan\nsummary: Did it.\n' |
+    "$E" task handoff demo ABC-122 >/dev/null 2>&1 || fail "could not record ABC-122's define"
+  out=$("$E" task log demo ABC-122 --json) || fail "task log --json exited non-zero before any message: $out"
+  [ "$(jq -c .messages <<< "$out")" = '[]' ] || fail "gave messages with no messages table: $out"
+  [ "$(store_q "select count(*) from sqlite_master where name = 'messages'")" = 0 ] ||
+    fail "reading the log made a messages table"
+  stood=$(jq -c '[.state, .stand]' <<< "$out")
+
+  out=$("$E" task tell demo ABC-122 "$TELL_LINES" 2>&1) || fail "task tell exited non-zero: $out"
+  out=$("$E" task log demo ABC-122 --json) || fail "task log --json exited non-zero: $out"
+  [ "$(jq -c '[.state, .stand]' <<< "$out")" = "$stood" ] ||
+    fail "a message moved the card from $stood: $(jq -c '[.state, .stand]' <<< "$out")"
+  printf 'step: plan\nstatus: done\nnext: breakdown\nsummary: Planned.\n' |
+    "$E" task handoff demo ABC-122 >/dev/null 2>&1 || fail "could not record ABC-122's plan"
+  stood=$("$E" task log demo ABC-122 --json | jq -c '[.state, .stand]')
+  second=$'Stop after\tthis test run.'
+  out=$("$E" task tell demo ABC-122 "$second" 2>&1) || fail "task tell exited non-zero the second time: $out"
+  out=$("$E" task log demo ABC-122 --json) || fail "task log --json exited non-zero: $out"
+  [ "$(jq -c '[.state, .stand]' <<< "$out")" = "$stood" ] ||
+    fail "the second message moved the card from $stood: $(jq -c '[.state, .stand]' <<< "$out")"
+
+  # A minute apart each, so that where each message goes is the time's alone.
+  store_q "update handoffs set at = case step when 'define' then '2026-01-01T10:00:00Z' else '2026-01-01T10:02:00Z' end;
+    update messages set at = case when id = (select min(id) from messages) then '2026-01-01T10:01:00Z'
+      else '2026-01-01T10:03:00Z' end;" >/dev/null
+  out=$(TZ=UTC "$E" task log demo ABC-122) || fail "task log exited non-zero: $out"
+  flat=${TELL_LINES//$'\n'/ }
+  want="2026-01-01T10:00:00Z define
+2026-01-01T10:01:00Z message
+    text: $flat
+2026-01-01T10:02:00Z plan
+2026-01-01T10:03:00Z message
+    text: Stop after this test run."
+  [ "$(awk '/^20[0-9][0-9]-/ { print $1 " " $2; next } /^    text: / { print }' <<< "$out")" = "$want" ] ||
+    fail "the log does not show each message at its time among the hand-offs: $out"
+  grep -qxF '2026-01-01T10:01:00Z  message    sent to the agent' <<< "$out" ||
+    fail "the log does not say the message was sent to the agent: $out"
+  out=$(TZ=UTC "$E" task log demo ABC-122 --json) || fail "task log --json exited non-zero: $out"
+  want=$(jq -cn --arg a "$TELL_LINES" --arg b "$second" \
+    '[{at: "2026-01-01T10:01:00Z", clock: "10:01", text: $a}, {at: "2026-01-01T10:03:00Z", clock: "10:03", text: $b}]')
+  [ "$(jq -c .messages <<< "$out")" = "$want" ] || fail "--json does not give the messages as sent: $(jq -c .messages <<< "$out")"
+  [ "$(jq -c '[.steps[].step]' <<< "$out")" = '["define","plan"]' ] || fail "a message is among the steps: $out"
+
+  chmod 444 "$store"
+  out=$("$E" task tell demo ABC-122 'Go on.' 2>&1) || fail "task tell exited non-zero on a store it cannot write: $out"
+  [ "$out" = "ABC-122's agent's terminal, t1 in the tab ABC-122, took the message.
+  note      the message was sent, but could not be recorded in $store, so task log does not show it" ] ||
+    fail "did not say the message was sent but not recorded: $out"
+  chmod 644 "$store"
+  [ "$(store_q 'select count(*) from messages')" = 2 ] || fail "recorded a message in a store it cannot write: $(told_kept)"
 }
