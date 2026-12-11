@@ -135,8 +135,10 @@ A machine found on the tailnet whose questions the page cannot read has a line a
   That server serves the new page from disk, but passes on no read to another machine, so the page reads no other machine's questions until it is restarted.
   While it does, the page asks its server again how it shares each time it reads the other machines, every 30 seconds and as it shows again, so once `ocnus web` is restarted, their questions show within 30 seconds, with no reload.
   The page takes another machine's questions only from an answer its server marks as passed on to that machine, so a server that stops passing them on while the page is open, as when `ocnus web` restarts onto an older ocnus, gives this line at once, never this machine's questions twice.
+  The mark gives how the server shares too, so a server that `ocnus web` restarts onto under the open page that shares in a newer way gives the line below at its next answer.
   When the page is the older one, each says to reload the page, as one left open while its server was updated and restarted needs, or to restart `ocnus web` on this machine if that does not do, as when ocnus was updated to an older one under a server still running.
 - **A machine whose questions could not be read for another reason** says what was said, and keeps the questions read last.
+  A read that failed with no mark, as one the tailnet's proxy answers while `ocnus web` restarts, is one of these.
 
 The rest of the page works as before while any of them is so.
 The strip under the machine's name, with its CPU, memory and test runs, shows the page's own machine alone.
@@ -408,7 +410,7 @@ Only an agent's terminal, and a message to its agent, have a gate of their own: 
   - `/api/asks` and `/api/cards` with `?machine=<name>`: For the machine's own name, or none, it answers as above.
     For another machine, it looks the machine up in what `ocnus web machines --json` gave last, or runs it again when that does not name the machine, and refuses one it does not list with 400 and why.
     It asks the same route, with no query, of the address `web machines` gives the machine, with the page's header, and answers what that machine answered, its status and its body, as they are.
-    Each answer it gives for another machine, its refusals among them, carries the header `X-Ocnus-Relay: <machine>`, which a server from before the relay never sends, so that the page can tell the two apart.
+    Each answer it gives for another machine, its refusals among them, carries the header `X-Ocnus-Relay: <machine>`, which a server from before the relay never sends, so that the page can tell the two apart, and `X-Ocnus-Shares` with the shares `/api/machine` gives.
     When it cannot connect within 3 seconds, the answer is 504 with `{"error": "<machine> is out of reach: <why>.", "reach": false}`, and when the machine has not answered 40 seconds after it connected, 504 and that it did not answer in time.
     Requests that come while it asks a machine for a route share that request.
   - `/api/card`, `/api/brief` and `/api/screen`: Each takes a space only when `ocnus space ls --json` lists it, and a card only when it is a card's ID, and refuses anything else with 400 and why, having run nothing more.

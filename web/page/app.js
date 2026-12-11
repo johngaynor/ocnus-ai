@@ -38,7 +38,9 @@
 // them only while its own server's /api/machine gives the shares this page
 // reads with, which it reads again with each read of /api/machines while it
 // does not, and it takes another machine's answer only when its server
-// marks it as relayed for that machine: a server started before ocnus update
+// marks it as relayed for that machine, with the shares this page reads
+// with, so that a server restarted under the open page that shares another
+// way is found at its next answer: a server started before ocnus update
 // serves this page from disk, but relays nothing, and would answer each read
 // with this machine's own, so each other machine has a line saying to
 // restart ocnus web, and once that server is restarted, the next read of
@@ -166,8 +168,9 @@ const HEADERS = { "X-Ocnus-Web": "1" };
 let asks = null;
 // The machine's name, once /api/machine gives it, or null, and how the
 // page's own server shares the machine's work, the shares it gave last with
-// the name (sharesOf), or null until then. It is 0 once an answer for another
-// machine came without the relay's mark, until /api/machine is read again.
+// the name (sharesOf), or null until then, or those an answer for another
+// machine gave since, with the relay's mark, or 0 for one without it, until
+// /api/machine is read again.
 let machine = null;
 let shares = null;
 // The shares a read of /api/machine gave, `said`, or 0 when it gave none, as
@@ -307,9 +310,13 @@ const isOpen = (at) => Boolean(open && at && open.space === at.space && open.car
 // What the server answers at path, as JSON, or an Error with what it said,
 // the status it answered with as its status, and its "reach" as its reach,
 // which is false for a machine the relay could not reach. For a read of
-// another machine, `from`, the answer has to carry the relay's mark naming
-// that machine, X-Ocnus-Relay, or it is an Error whose relayed is false: a
-// server from before the relay gives none, answering with its own machine's.
+// another machine, `from`, an answer that carries the relay's mark naming
+// that machine, X-Ocnus-Relay, has to give SHARES as its server's shares,
+// X-Ocnus-Shares, and one that ends well has to carry the mark: otherwise it
+// is an Error whose shares are the server's, or 0 for one with no mark, as a
+// server from before the relay answers, with its own machine's. An answer
+// that failed with no mark, as a proxy gives while the server restarts, is
+// a read that failed, as any other.
 async function read(path, init = {}, from = null) {
   let r;
   try {
@@ -317,10 +324,14 @@ async function read(path, init = {}, from = null) {
   } catch (e) {
     throw new Error(`could not reach the page's server: ${e?.message ?? e}`);
   }
-  if (from !== null && r.headers?.get?.("X-Ocnus-Relay") !== from) {
-    const e = new Error(`this page's server did not pass the read on to ${from}.`);
-    e.relayed = false;
-    throw e;
+  const marked = from !== null && r.headers?.get?.("X-Ocnus-Relay") === from;
+  if (from !== null && (marked || r.ok)) {
+    const theirs = marked ? Number(r.headers.get("X-Ocnus-Shares")) : 0;
+    if (theirs !== SHARES) {
+      const e = new Error(`this page's server does not pass the read on to ${from} as this page reads it.`);
+      e.shares = Number.isFinite(theirs) ? theirs : 0;
+      throw e;
+    }
   }
   const body = await r.json().catch(() => null);
   if (!r.ok) {
@@ -584,20 +595,22 @@ function forget() {
 // "reach": false, until a later read of it ends well. A read of its
 // questions that ends well while its cards are dropped reads them at once
 // too, so that its questions of a card another machine holds are left out.
-// An answer without the relay's mark, as a server started before ocnus
-// update gives, is taken as that server's own: the page reads no other
-// machine until /api/machine says its server relays (readMachines). The list
-// is drawn again as it ends, unless the machine is no longer read.
+// An answer that ends well without the relay's mark, as a server started
+// before ocnus update gives, is taken as that server's own, and one whose
+// mark gives other shares than this page's as that of a server that shares
+// another way: the page reads no other machine until /api/machine says its
+// server shares as this page reads (readMachines). The list is drawn again
+// as it ends, unless the machine is no longer read.
 async function readOther(name, what) {
   const o = others.get(name);
   if (!o || o.busy[what]) return;
   o.busy[what] = true;
-  let relayed = true;
+  let theirs;
   try {
     o[what] = await read(`/api/${what}?machine=${encodeURIComponent(name)}`, {}, name);
     o.failed[what] = null;
   } catch (e) {
-    relayed = e?.relayed !== false;
+    theirs = e?.shares;
     o.failed[what] = { error: e?.message ?? String(e), reach: e?.reach !== false };
     if (e?.reach === false) {
       o.asks = null;
@@ -607,8 +620,8 @@ async function readOther(name, what) {
     o.busy[what] = false;
   }
   if (others.get(name) !== o) return;
-  if (!relayed) {
-    shares = 0;
+  if (theirs !== undefined) {
+    shares = theirs;
     follow();
   } else if (what === "asks" && !o.failed.asks && o.cards === null) readOther(name, "cards");
   draw();

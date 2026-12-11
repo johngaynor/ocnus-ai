@@ -154,7 +154,9 @@
 //     every request for it that comes while it runs. Each of these answers
 //     carries the header X-Ocnus-Relay: <machine>, so that the page can tell
 //     it from what a server from before the relay gives, which reads the
-//     route here, as though there were no query.
+//     route here, as though there were no query, and X-Ocnus-Shares: <the
+//     shares /api/machine gives>, so that a page open while ocnus web was
+//     restarted onto a server that shares another way finds it at once.
 //     No other route takes another machine: /api/screen and /api/tell answer
 //     the Mac's own login alone (macOwn), and a relay would carry this Mac's
 //     login in place of the device's; and an answer, a message, a start, a
@@ -245,9 +247,10 @@ const SHARES = 1;
 // The routes the relay reads for another machine, which the request names in
 // its query's machine.
 const RELAYED = new Set(["/api/asks", "/api/cards"]);
-// The header each answer of the relay carries, naming the machine it was
-// for, which a server from before the relay never sends.
+// The headers each answer of the relay carries: the machine it was for,
+// which a server from before the relay never sends, and SHARES.
 const RELAY_HEADER = "X-Ocnus-Relay";
+const SHARES_HEADER = "X-Ocnus-Shares";
 // The addresses the relay asks another machine at, as `ocnus web machines`
 // gives them: https at its name on the tailnet, and nothing after the slash,
 // or a server on this Mac, at 127.0.0.1 and a port, as the tests give one.
@@ -646,7 +649,7 @@ async function machinesKnown(name, running) {
 // machine answered at the address web machines gives it, as it is, its
 // status and its body, through once, keyed by the route and the machine.
 async function relayRoute(res, path, name, running) {
-  const mark = { [RELAY_HEADER]: name };
+  const mark = { [RELAY_HEADER]: name, [SHARES_HEADER]: String(SHARES) };
   const found = await machinesKnown(name, running);
   if (found.error !== undefined) return json(res, found.status, { error: found.error }, mark);
   if (!TAILNET_PAGE.test(found.url) && !MAC_PAGE.test(found.url)) {
