@@ -49,7 +49,9 @@ web_repo() {
 # tailscale, at $TMP/bin/tailscale or the path given, whose files are in the
 # folder given, or $TMP, as another machine's would be. Its status --json
 # gives the state as BackendState and the name as Self's DNSName, which
-# Tailscale ends with a dot; with the state -, it fails as tailscale does
+# Tailscale ends with a dot, and the login the machine is signed in with,
+# owner@example.com, as the LoginName of the user that Self's UserID names in
+# User, as Tailscale gives them; with the state -, it fails as tailscale does
 # when its daemon is not running. Its serve writes its process to serve.pid
 # in its folder and runs until it is killed, or, while serve-fails in its
 # folder holds a message, prints it and exits 1, as Tailscale's serve does
@@ -62,7 +64,8 @@ stub_tailscale() {
     rm -f "$dir/tailscale-status.json"
   else
     jq -n --arg s "$1" --arg n "${2:-}" \
-      '{BackendState: $s, Self: (if $n == "" then {} else {DNSName: $n} end)}' > "$dir/tailscale-status.json"
+      '{BackendState: $s, Self: ((if $n == "" then {} else {DNSName: $n} end) + {UserID: 7001}),
+        User: {"7001": {ID: 7001, LoginName: "owner@example.com", DisplayName: "Owner"}}}' > "$dir/tailscale-status.json"
   fi
   mkdir -p "$(dirname "$at")"
   { printf '#!/usr/bin/env bash\nT=%q\n' "$dir"; cat <<'EOF'; } | stand_in "$at"
@@ -378,15 +381,16 @@ answer_spaces() {
   printf 'Sent your answer to the agent.\n' > "$TMP/ocnus-says.task-answer"
 }
 
-# start_server: web/server.mjs, started on its own on any free port, running the
-# stand-in ocnus, for the tailnet name mac.example.ts.net and the machine
-# mac-a. Its process is in $TMP/server.pid and its port in $SERVER_PORT.
-# Fails the case, saying why, when it does not say it listens within 10
-# seconds. Not in a subshell: the server ends once the process that started
-# it has, as it does once ocnus web has.
+# start_server [<login>]: web/server.mjs, started on its own on any free port,
+# running the stand-in ocnus, for the tailnet name mac.example.ts.net, the
+# machine mac-a and the Mac's Tailscale login, owner@example.com, or the one
+# given, which may be empty. Its process is in $TMP/server.pid and its port in
+# $SERVER_PORT. Fails the case, saying why, when it does not say it listens
+# within 10 seconds. Not in a subshell: the server ends once the process that
+# started it has, as it does once ocnus web has.
 start_server() {
   "$NODE" "$REPO/web/server.mjs" --port 0 --ocnus "$TMP/bin/ocnus-for-web" --host mac.example.ts.net --machine mac-a \
-    > "$TMP/server.out" 2> "$TMP/server.err" &
+    --login "${1-owner@example.com}" > "$TMP/server.out" 2> "$TMP/server.err" &
   echo "$!" > "$TMP/server.pid"
   web_waits 100 grep -q '^listening ' "$TMP/server.out" ||
     { fail "the server did not say it listens: $(cat "$TMP/server.out" "$TMP/server.err")"; return 1; }
@@ -599,10 +603,12 @@ case_web_serves_the_page_at_the_tailnet_address_until_stopped() {
 # and --port gives another. A port that is not a number from 0 to 65535, or
 # anything else on the line, is refused, and nothing is started. Each server
 # is given the path of the cli/ocnus that started it, to run for the page,
-# the tailnet name, which its requests have to name, and the machine's name,
-# which the page shows.
+# the tailnet name, which its requests have to name, the machine's name,
+# which the page shows, and the login the Mac is signed in to Tailscale with,
+# as its status gives it, the one login the server shows an agent's terminal,
+# which is empty when the status gives none.
 case_web_runs_the_server_on_the_port_it_is_given() {
-  local port args
+  local port args login
   web_repo || return
   stub_node
   stub_tailscale Running mac.example.ts.net.
@@ -610,12 +616,20 @@ case_web_runs_the_server_on_the_port_it_is_given() {
     : > "$TMP/node-calls.log"
     : > "$TMP/tailscale-calls.log"
     rm -f "$TMP/serve.pid"
-    if [ "$port" = 4317 ]; then start_web; else start_web --port "$port"; fi
+    login=owner@example.com
+    if [ "$port" = 4317 ]; then
+      start_web
+    else
+      jq 'del(.User)' "$TMP/tailscale-status.json" > "$TMP/status.new" && mv "$TMP/status.new" "$TMP/tailscale-status.json"
+      login=''
+      start_web --port "$port"
+    fi
     web_waits 100 web_said 'https://mac.example.ts.net/' ||
       { fail "did not print the address for $port: $(cat "$TMP/web.out")"; web_cleanup; return; }
     tailscale_serving || { fail "tailscale serve was not started for $port: $(tailscale_calls)"; web_cleanup; return; }
-    [ "$(node_calls)" = "$REPO/web/server.mjs --port $port --ocnus $REPO/cli/ocnus --host mac.example.ts.net --machine mac-a" ] ||
-      fail "did not start the server with port $port, its ocnus, the tailnet name and the machine's name: $(node_calls)"
+    [ "$(node_calls)" = "$REPO/web/server.mjs --port $port --ocnus $REPO/cli/ocnus --host mac.example.ts.net --machine mac-a --login $login" ] ||
+      fail "did not start the server with port $port, its ocnus, the tailnet name, the machine's name and the login '$login': $(node_calls)"
+    [ "$(grep -c '^status --json$' "$TMP/tailscale-calls.log")" = 1 ] || fail "did not read Tailscale's status once: $(tailscale_calls)"
     grep -qx "serve --https=443 http://127.0.0.1:$port" "$TMP/tailscale-calls.log" ||
       fail "tailscale serve was not given port $port: $(tailscale_calls)"
     stop_web
@@ -1696,11 +1710,12 @@ case_web_server_reads_the_cards_and_a_card() {
   web_cleanup
 }
 
-# GET /api/card and /api/brief refuse, with what was wrong, a card that is
-# not a card's ID, which runs nothing, and a space `space ls --json` does not
-# list, which runs nothing but that space ls. Without the page's header, or
-# as anything but a GET, they are refused and run nothing. When space ls
-# fails, they say what it said, and run nothing more.
+# GET /api/card, /api/brief and /api/screen refuse, with what was wrong, a
+# card that is not a card's ID, which runs nothing, and a space `space ls
+# --json` does not list, which runs nothing but that space ls. Without the
+# page's header, or as anything but a GET, they are refused and run nothing.
+# When space ls fails, they say what it said, and run nothing more. Each
+# request is made on the Mac itself, which /api/screen answers.
 case_web_server_refuses_a_card_it_cannot_read() {
   local out path q h
   web_repo || return
@@ -1708,7 +1723,7 @@ case_web_server_refuses_a_card_it_cannot_read() {
   answer_spaces
   start_server || { web_cleanup; return; }
 
-  for path in /api/card /api/brief; do
+  for path in /api/card /api/brief /api/screen; do
     for q in '?space=shop' '?space=shop&card=' '?space=shop&card=ABC' '?space=shop&card=ABC-3%3Brm' '?space=shop&card=-3' \
       '?space=shop&card=ABC-3x' '?space=shop&card=%C3%84BC-3'; do
       : > "$TMP/ocnus-args.log"
@@ -1738,6 +1753,86 @@ case_web_server_refuses_a_card_it_cannot_read() {
       fail "$path does not say what a failed space ls said: $out"
     [ "$(ocnus_args)" = '[space][ls][--json]' ] || fail "$path ran more than space ls once it failed: $(ocnus_args)"
     rm -f "$TMP/ocnus-fails.space-ls"
+  done
+  [ ! -s "$TMP/server.err" ] || fail "the server printed on stderr: $(cat "$TMP/server.err")"
+  web_cleanup
+}
+
+# What `task screen <space> <card> --json` gives for ABC-3's agent, which the
+# stand-in ocnus prints for it.
+SCREEN_JSON='{"space":"shop","card":"ABC-3","tab":"abc-3-notes","terminal":"t4","seen":"working","text":"✻ Running the tests…\n❯ "}'
+
+# GET /api/screen runs `task screen <space> <card> --json` once `space ls
+# --json` lists the space, and gives what it printed, for a request that is
+# the Mac's own: one tailscale serve passed on from a device signed in to the
+# tailnet with the Mac's own login, which the server was given, at the
+# tailnet's name, with the address serve forwards for, and one made on the
+# Mac itself, at 127.0.0.1 or localhost and the port, with neither the header
+# of a login nor X-Forwarded-For. When task screen fails, the answer is 502
+# with what it said.
+case_web_server_reads_a_cards_screen() {
+  local out row headers
+  web_repo || return
+  stub_ocnus_for_web
+  answer_spaces
+  printf '%s\n' "$SCREEN_JSON" > "$TMP/ocnus-says.task-screen"
+  start_server || { web_cleanup; return; }
+  for row in 'the tailnet, with the Mac'"'"'s login|Host: mac.example.ts.net|Tailscale-User-Login: owner@example.com|X-Forwarded-For: 100.64.0.7' \
+    'the Mac itself, at 127.0.0.1' "the Mac itself, at localhost|Host: localhost:$SERVER_PORT"; do
+    headers=()
+    [ "${row#*|}" = "$row" ] || IFS='|' read -ra headers <<< "${row#*|}"
+    : > "$TMP/ocnus-args.log"
+    out=$(web_ask GET "$SERVER_PORT" '/api/screen?space=shop&card=ABC-3' 'X-Ocnus-Web: 1' ${headers[@]+"${headers[@]}"})
+    [ "$(answer_status "$out")" = 200 ] && [ "$(answer_body "$out")" = "$SCREEN_JSON" ] ||
+      fail "/api/screen from ${row%%|*} did not give what task screen printed: $out"
+    case $(answer_headers "$out") in *'"application/json'*) ;; *) fail "/api/screen is not JSON: $out" ;; esac
+    [ "$(ocnus_args)" = '[space][ls][--json]
+[task][screen][shop][ABC-3][--json]' ] ||
+      fail "/api/screen from ${row%%|*} did not run task screen for the card once ocnus listed its space: $(ocnus_args)"
+  done
+  printf "ocnus: Herdr's hc could not read the screen of t4\n" > "$TMP/ocnus-fails.task-screen"
+  out=$(web_ask GET "$SERVER_PORT" '/api/screen?space=shop&card=ABC-3' 'X-Ocnus-Web: 1')
+  [ "$(answer_status "$out")" = 502 ] && [ "$(answer_body "$out" | jq -r .error)" = "Herdr's hc could not read the screen of t4" ] ||
+    fail "a screen ocnus could not read does not give 502 and what it said: $out"
+  [ ! -s "$TMP/server.err" ] || fail "the server printed on stderr: $(cat "$TMP/server.err")"
+  web_cleanup
+}
+
+# GET /api/screen gives the terminal to the Mac's own login alone: a request
+# from another login, with an empty one, through the tailnet with no login,
+# as tailscale serve sends one from a tagged device, at 127.0.0.1 as its
+# Host, at the tailnet's name with neither header, at 127.0.0.1 with another
+# login, and, from a server given no login, as when Tailscale gave ocnus web
+# none, at the tailnet's name with any login, gets 403 with why, and runs
+# no ocnus, not even space ls.
+case_web_server_gives_the_screen_to_the_macs_own_login_alone() {
+  local out row headers why started=-
+  web_repo || return
+  stub_ocnus_for_web
+  answer_spaces
+  printf '%s\n' "$SCREEN_JSON" > "$TMP/ocnus-says.task-screen"
+  for row in 'owner@example.com|another login|this device is signed in to the tailnet as someone@example.com|Host: mac.example.ts.net|Tailscale-User-Login: someone@example.com|X-Forwarded-For: 100.64.0.8' \
+    'owner@example.com|an empty login|this request came through the tailnet with no login, as from a tagged device|Host: mac.example.ts.net|Tailscale-User-Login: |X-Forwarded-For: 100.64.0.8' \
+    'owner@example.com|a tagged device, at 127.0.0.1|this request came through the tailnet with no login, as from a tagged device|X-Forwarded-For: 100.64.0.9' \
+    'owner@example.com|the tailnet name with neither header|this request came with no login|Host: mac.example.ts.net' \
+    'owner@example.com|127.0.0.1 with another login|this device is signed in to the tailnet as someone@example.com|Tailscale-User-Login: someone@example.com' \
+    '|no login given to the server|Tailscale gave ocnus web no login for the Mac, and this device is signed in as owner@example.com|Host: mac.example.ts.net|Tailscale-User-Login: owner@example.com|X-Forwarded-For: 100.64.0.7' \
+    '|no login given to the server, and an empty one|this request came with no login|Host: mac.example.ts.net|Tailscale-User-Login: '; do
+    IFS='|' read -ra headers <<< "$row"
+    why=${headers[2]}
+    # A server for each login, started as the rows come to it.
+    if [ "$started" != "${headers[0]}" ]; then
+      web_cleanup
+      started=${headers[0]}
+      start_server "$started" || { web_cleanup; return; }
+    fi
+    headers=("${headers[@]:3}")
+    : > "$TMP/ocnus-args.log"
+    out=$(web_ask GET "$SERVER_PORT" '/api/screen?space=shop&card=ABC-3' 'X-Ocnus-Web: 1' ${headers[@]+"${headers[@]}"})
+    [ "$(answer_status "$out")" = 403 ] || fail "/api/screen from $(cut -d'|' -f2 <<< "$row") was not refused: $out"
+    [ "$(answer_body "$out" | jq -r .error)" = "only the Mac, or a device signed in to the tailnet with the Mac's own Tailscale login, sees the agent's terminal, and $why." ] ||
+      fail "/api/screen from $(cut -d'|' -f2 <<< "$row") did not say why it was refused: $out"
+    [ -z "$(ocnus_args)" ] || fail "/api/screen from $(cut -d'|' -f2 <<< "$row") ran ocnus: $(ocnus_args)"
   done
   [ ! -s "$TMP/server.err" ] || fail "the server printed on stderr: $(cat "$TMP/server.err")"
   web_cleanup
@@ -2581,11 +2676,14 @@ case_web_page_posts_an_answer_and_reads_again() {
 # What answers a question is 16 pixels, so that a phone does not zoom in on
 # the box for the human's own words, and at least 44 pixels high, to tap, and
 # so is a card's row, and a button to another machine's page, and those
-# buttons wrap onto more lines. The cards and a card's view are columns of their own,
+# buttons wrap onto more lines. The agent's terminal in a card's view keeps
+# each of its lines, of 110 columns as of fewer, and scrolls sideways within
+# itself, in a box that grows no wider than the page, so that the page does
+# not scroll sideways. The cards and a card's view are columns of their own,
 # below the questions, and a part the page hides shows nothing, whatever its
 # rule says.
 case_web_page_fits_a_phone() {
-  local html css rule
+  local html css rule out
   html=$(cat "$WEB/page/index.html")
   case $html in
     *'<meta name="viewport" content="width=device-width, initial-scale=1">'*) ;;
@@ -2616,6 +2714,20 @@ case_web_page_fits_a_phone() {
       *) fail "$rule does not wrap the buttons to the other machines' pages onto more lines" ;;
     esac
   done
+  rule=$(awk '/^\.screen \{/,/^\}/' "$WEB/page/style.css")
+  case $rule in
+    *'overflow-x: auto;'*'white-space: pre;'*) ;;
+    *) fail "the agent's screen does not scroll sideways within itself, its lines as they are: $rule" ;;
+  esac
+  case $(awk '/^\.ask,$/,/^\}/' "$WEB/page/style.css") in
+    *'.box {'*'min-width: 0;'*) ;;
+    *) fail "a box, the agent's terminal's among them, may grow wider than the page" ;;
+  esac
+  out=$(view_js '
+    const line = "x".repeat(110);
+    const { text } = screenOf({ state: "read", data: { seen: "idle", text: `${line}\n${line}` }, at: null });
+    console.log(text === `${line}\n${line}`, cardView({ space: "shop", card: "ABC-5" }, null, null, null).includes("<pre class=\"screen\" id=\"screen-text\" hidden></pre>"));') || { fail "$out"; return; }
+  [ "$out" = 'true true' ] || fail "a terminal 110 columns wide is not drawn as it is, in the <pre> that scrolls sideways: $out"
   rule=$(awk '/^\.test-run \{/,/^\}/' "$WEB/page/style.css")
   case $rule in
     *'flex-wrap: wrap;'*'overflow-wrap: anywhere;'*) ;;
@@ -2928,15 +3040,15 @@ case_web_page_shows_a_cards_text_brief_and_what_its_agent_did() {
     console.log(none.includes("<p class=\"nothing\">No step has started.</p>"), none.includes("javascript"));
     console.log(targetOf(hashOf(at)).card, targetOf("#card/a%2Fb/X-1").space, targetOf("#x"), targetOf("#card/%E0%A4%A/X-1"), hashOf({ space: "a/b", card: "X-1" }));') ||
     { fail "$out"; return; }
-  [ "$(sed -n 1p <<< "$out")" = '<div class="opened"><button type="button" class="answer back" data-back="">← Cards</button><header class="card-head"><p class="where"><span class="space">shop</span> <span class="id">ABC-5</span></p><h2 class="card-title">Five &#60;b&#62;</h2><p class="line"><span class="stand">build</span> <span class="word working">Working</span> <span class="for">12m</span></p></header>' ] ||
+  [ "$(sed -n 1p <<< "$out")" = '<div class="opened"><div class="view-part" id="view-back"><button type="button" class="answer back" data-back="">← Cards</button></div><div class="view-part" id="view-head"><header class="card-head"><p class="where"><span class="space">shop</span> <span class="id">ABC-5</span></p><h2 class="card-title">Five &#60;b&#62;</h2><p class="line"><span class="stand">build</span> <span class="word working">Working</span> <span class="for">12m</span></p></header></div><div class="view-part" id="view-screen">' ] ||
     fail "a card's view does not open with Cards, the card and where it stands: $(sed -n 1p <<< "$out")"
   [ "$(sed -n 2p <<< "$out")" = '<section class="box brief"><div class="box-head"><h3>Brief</h3><button type="button" class="answer" data-refresh="">Refresh</button></div><p class="note">made 9m ago</p><p><span class="label">Task:</span> Build ABC-5 &#60;now&#62;.</p><p><span class="label">So far:</span> Built the server.</p><p><span class="label">Now:</span> Running the tests.</p></section>' ] ||
     fail "a card's brief does not show as it should: $(sed -n 2p <<< "$out")"
-  [ "$(sed -n 3p <<< "$out")" = '<section class="box did"><h3>What its agent did</h3><section class="step-group"><h4>plan</h4><p class="nothing">Not recorded.</p></section><section class="step-group"><h4>refresh</h4><ol class="events"><li><span class="clock">10:02</span> <span class="kind">command</span> <span class="what">Fetch origin</span></li><li class="handoff"><span class="clock">10:05</span> <span class="kind">refresh done</span> <span class="what">Nothing merged.</span></li></ol></section><section class="step-group"><h4>build <span class="under-way">under way</span></h4><ol class="events"><li><span class="clock">10:10</span> <span class="kind">edit</span> <span class="what">web/server.mjs</span></li><li class="handoff"><span class="clock">10:30</span> <span class="kind">build asked a question</span> <span class="what">Build on &#60;it&#62;?</span></li><li><span class="clock">10:35</span> <span class="kind">test run</span> <span class="what">npm test -- web: 40 passed</span></li><li class="handoff"><span class="clock">10:40</span> <span class="kind">answered</span> <span class="what">yes</span></li><li><span class="clock">10:45</span> <span class="kind">commit</span> <span class="what">abc1234 feat: &#60;x&#62;</span></li></ol></section></section>' ] ||
+  [ "$(sed -n 3p <<< "$out")" = '<section class="box did"><h3>What its agent did</h3><section class="step-group"><h4>plan</h4><p class="nothing">Not recorded.</p></section><section class="step-group"><h4>refresh</h4><ol class="events"><li><span class="clock">10:02</span> <span class="kind">command</span> <span class="what">Fetch origin</span></li><li class="handoff"><span class="clock">10:05</span> <span class="kind">refresh done</span> <span class="what">Nothing merged.</span></li></ol></section><section class="step-group"><h4>build <span class="under-way">under way</span></h4><ol class="events"><li><span class="clock">10:10</span> <span class="kind">edit</span> <span class="what">web/server.mjs</span></li><li class="handoff"><span class="clock">10:30</span> <span class="kind">build asked a question</span> <span class="what">Build on &#60;it&#62;?</span></li><li><span class="clock">10:35</span> <span class="kind">test run</span> <span class="what">npm test -- web: 40 passed</span></li><li class="handoff"><span class="clock">10:40</span> <span class="kind">answered</span> <span class="what">yes</span></li><li><span class="clock">10:45</span> <span class="kind">commit</span> <span class="what">abc1234 feat: &#60;x&#62;</span></li></ol></section></section></div><div class="view-part" id="view-linear">' ] ||
     fail "what a card's agent did is not grouped by step, oldest first, with its hand-offs: $(sed -n 3p <<< "$out")"
   [ "$(sed -n '4,$p' <<< "$out" | sed -n 1,3p)" = '<section class="box linear"><div class="box-head"><h3>In Linear</h3><a class="answer" href="https://linear.app/acme/issue/ABC-5" target="_blank" rel="noopener noreferrer">Open</a></div><p class="line">In Progress · feat · sub-issue of ABC-3 Three</p><div class="body">Line one
 
-**Done when:** &#60;x&#62; &#38; more</div><h4>Comments</h4><ol class="comments"><li><p class="by">Ann · 2026-12-08 09:00 UTC</p><div class="body">Looks &#60;good&#62;</div></li></ol></section></div>' ] ||
+**Done when:** &#60;x&#62; &#38; more</div><h4>Comments</h4><ol class="comments"><li><p class="by">Ann · 2026-12-08 09:00 UTC</p><div class="body">Looks &#60;good&#62;</div></li></ol></section></div></div>' ] ||
     fail "a card's text from Linear does not show as it should: $(sed -n '4,6p' <<< "$out")"
   [ "$(sed -n 7p <<< "$out")" = 'true 2 true false' ] || fail "a card still being read does not say so in each part: $out"
   [ "$(sed -n 8p <<< "$out")" = 'true false true true' ] || fail "a brief being made does not say so, in place of the last, or Refresh takes a tap: $out"
@@ -2980,7 +3092,7 @@ case_web_page_reads_the_cards_every_5_seconds() {
 # The page's app.js, run in node on a stand-in page and server: it lists the
 # cards from /api/log and /api/cards, and reads the log again within 5
 # seconds, so that a card's move to another step shows; a tap on a card reads
-# /api/card and /api/brief for it, puts its address in the page's history
+# /api/card, /api/brief and /api/screen for it, puts its address in the page's history
 # and shows its view in place of the questions and the cards; Refresh reads
 # the card again and asks for a new brief, with refresh=1; Cards goes back to
 # the list; and the browser's going forward to a card's address opens it.
@@ -3052,14 +3164,221 @@ case_web_page_opens_a_card_and_goes_back() {
   [ "$(sed -n 1p <<< "$out")" = '/api/cards /api/log' ] || fail "the page does not read the log and the cards: $out"
   [ "$(sed -n 2p <<< "$out")" = 'true true true false false' ] || fail "the page does not list the cards, or read the log again within 5 seconds: $out"
   [ "$(sed -n 3p <<< "$out")" = true ] || fail "a card's move to another step does not show at the next read of the log: $out"
-  [ "$(sed -n 4p <<< "$out")" = '/api/brief?space=shop&card=ABC-5 /api/card?space=shop&card=ABC-5' ] || fail "a tap on a card does not read its view: $out"
+  [ "$(sed -n 4p <<< "$out")" = '/api/brief?space=shop&card=ABC-5 /api/card?space=shop&card=ABC-5 /api/screen?space=shop&card=ABC-5' ] ||
+    fail "a tap on a card does not read its view: $out"
   [ "$(sed -n 5p <<< "$out")" = '#card/shop/ABC-5 false true true' ] || fail "a tap on a card does not show its view alone, at its address: $out"
   [ "$(sed -n 6p <<< "$out")" = true ] || fail "the card's view does not show its brief, events, text and where it stands: $out"
   [ "$(sed -n 7p <<< "$out")" = '/api/brief?space=shop&card=ABC-5&refresh=1 /api/card?space=shop&card=ABC-5' ] ||
     fail "Refresh does not read the card again and ask for a new brief: $out"
   [ "$(sed -n 8p <<< "$out")" = 'true false false true 0' ] || fail "Cards does not go back to the list: $out"
-  [ "$(sed -n 9p <<< "$out")" = '/api/brief?space=shop&card=ABC-2 /api/card?space=shop&card=ABC-2 false' ] ||
+  [ "$(sed -n 9p <<< "$out")" = '/api/brief?space=shop&card=ABC-2 /api/card?space=shop&card=ABC-2 /api/screen?space=shop&card=ABC-2 false' ] ||
     fail "going forward to a card's address does not open it: $out"
+}
+
+# What a card's view shows of its agent's terminal (view.js's screenOf), in a
+# box under the card's head and above its brief, which the card's view draws
+# empty, whatever the screen: the screen as `task screen` gives it, as text
+# for the box's <pre>, under what the agent is doing and how long ago it was
+# read; that its agent is not running, with no screen, for a card with no
+# agent in its tab; the server's why alone, with no screen, when it refused
+# the screen with 403; and what was said when a read failed, over the screen
+# read last. The page's app.js, run in node on a stand-in page and server,
+# whose card element makes the box anew each time the view is put in it, as
+# a browser does, reads /api/screen as the card opens, again SCREEN_MS later,
+# which is 5 seconds or less, and at once when the page shows again, and
+# puts each screen it reads in the box's <pre> as text, so that a change in
+# the agent's tab shows within 10 seconds with no reload. A read puts
+# nothing else in the page: the view is not put in it again, and the <pre>
+# stays the same element, scrolled sideways as far as it was. Nor does a
+# change to another part of the view put the terminal's box in again: a new
+# brief, on Refresh, puts in the brief's part alone, and a read of the log
+# whose time for the card has moved on, as it does every second while its
+# agent works, the head's alone. It passes a 403's why to the box, drops what
+# comes for a card no longer open, shows a new card's box filled, and reads
+# no screen once the view is closed.
+case_web_page_shows_the_agents_screen_and_reads_it_every_5_seconds() {
+  local out
+  [ -n "$NODE" ] || { fail "there is no node on the PATH the tests started with, and it takes one to run app.js"; return; }
+  out=$(view_js '
+    const now = Date.parse("2026-12-08T10:50:00Z");
+    const data = { space: "shop", card: "ABC-5", tab: "abc-5-five", terminal: "t4", seen: "working", text: "✻ <b>Running</b> & \"tests\"\n❯ " };
+    const shown = (screen) => console.log(JSON.stringify(screenOf(screen, now)));
+    console.log(SCREEN_MS <= 5000);
+    shown({ state: "read", data, at: "2026-12-08T10:49:58Z" });
+    shown({ state: "read", data: { ...data, tab: null, terminal: null, seen: "none", text: null }, at: "2026-12-08T10:49:58Z" });
+    shown({ state: "refused", data: null, error: "only the Mac sees <it>." });
+    shown({ state: "failed", data: { ...data, seen: "blocked" }, at: "2026-12-08T10:48:00Z", error: "could not <read>" });
+    shown({ state: "failed", data: null, at: null, error: "the server answered 502." });
+    shown(null);
+    const html = cardView({ space: "shop", card: "ABC-5" }, null, null, null, now);
+    const box = html.indexOf("<section class=\"box terminal\">");
+    console.log(html.indexOf("</header>") < box, box < html.indexOf("<section class=\"box brief\">"));
+    console.log(html.slice(box, html.indexOf("</section>", box) + 10));') || { fail "$out"; return; }
+  [ "$(sed -n 1p <<< "$out")" = true ] || fail "the screen is not read every 5 seconds or less: $out"
+  [ "$(sed -n 2p <<< "$out")" = '{"said":"<p class=\"note\">Its agent is working · read just now</p>","text":"✻ <b>Running</b> & \"tests\"\n❯ "}' ] ||
+    fail "the agent's screen does not show as it is, as text, with what it is doing: $(sed -n 2p <<< "$out")"
+  [ "$(sed -n 3p <<< "$out")" = '{"said":"<p class=\"note\">Its agent is not running, so it has no terminal to show.</p>","text":null}' ] ||
+    fail "a card with no agent running does not say so, with no terminal: $(sed -n 3p <<< "$out")"
+  [ "$(sed -n 4p <<< "$out")" = '{"said":"<p class=\"said\">only the Mac sees &#60;it&#62;.</p>","text":null}' ] ||
+    fail "a screen the server refused does not show why alone: $(sed -n 4p <<< "$out")"
+  [ "$(sed -n 5p <<< "$out")" = '{"said":"<p class=\"said\">could not &#60;read&#62;</p><p class=\"note\">Its agent is blocked, waiting on you · read 2m ago</p>","text":"✻ <b>Running</b> & \"tests\"\n❯ "}' ] ||
+    fail "a read that failed does not say so over the screen read last: $(sed -n 5p <<< "$out")"
+  [ "$(sed -n 6p <<< "$out")" = '{"said":"<p class=\"said\">the server answered 502.</p>","text":null}' ] ||
+    fail "a first read that failed does not say what was said: $(sed -n 6p <<< "$out")"
+  [ "$(sed -n 7p <<< "$out")" = '{"said":"<p class=\"note\">Reading its terminal…</p>","text":null}' ] ||
+    fail "a screen not read yet does not say it is being read: $(sed -n 7p <<< "$out")"
+  [ "$(sed -n 8p <<< "$out")" = 'true true' ] || fail "the terminal is not under the card's head and above its brief: $out"
+  [ "$(sed -n 9p <<< "$out")" = '<section class="box terminal"><h3>Its terminal</h3><div id="screen-said"></div><pre class="screen" id="screen-text" hidden></pre></section>' ] ||
+    fail "the card's view does not draw the terminal's box empty, for the page to fill: $(sed -n 9p <<< "$out")"
+
+  page_code
+  out=$("$NODE" --input-type=module -e "$CARDS_SAMPLE$CARD_SAMPLE"'
+    import { pathToFileURL } from "node:url";
+    const reads = [];
+    let text = "first screen";
+    let answer = null;
+    let held = null;
+    globalThis.fetch = async (path) => {
+      reads.push(path);
+      if (path.startsWith("/api/screen?")) {
+        if (held) await held;
+        if (answer) return answer;
+        const card = new URLSearchParams(path.split("?")[1]).get("card");
+        const body = { space: "shop", card, tab: "t", terminal: "t4", seen: "working", text: `${card}: ${text}` };
+        return { ok: true, status: 200, json: async () => body };
+      }
+      const body = path === "/api/asks" ? { spaces: [] } : path === "/api/cards" ? cards : path === "/api/log" ? log
+        : path.startsWith("/api/card?") ? card : path.startsWith("/api/brief?") ? brief : null;
+      return { ok: true, status: 200, json: async () => body };
+    };
+    const timers = [];
+    globalThis.setTimeout = (f, ms) => { timers.push([f, ms]); return timers.length; };
+    globalThis.clearTimeout = () => {};
+    globalThis.HTMLTextAreaElement = class {};
+    const on = {};
+    const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, contains: () => false, querySelectorAll: () => [],
+      addEventListener: (type, f) => { on[`${id} ${type}`] = f; } });
+    const els = Object.fromEntries(["machine", "machines", "host", "heading", "status", "list", "cards", "cards-status", "card-list", "card"].map((id) => [id, el(id)]));
+    els.card.hidden = true;
+    // The card element, and each element put in it, as a browser has them:
+    // each time HTML is put in one, each element the HTML gives an id is made
+    // anew, empty, hidden when the HTML says so and not scrolled, and the
+    // writes of each element are counted by its id.
+    const writes = new Map();
+    const count = (id) => writes.get(id) ?? 0;
+    const holds = (target, id) => {
+      let inner = "";
+      Object.defineProperty(target, "innerHTML", { get: () => inner, set: (v) => {
+        inner = v;
+        writes.set(id, count(id) + 1);
+        for (const [, inside] of v.matchAll(/id="([^"]+)"/g)) {
+          els[inside] = holds({ textContent: "", hidden: v.includes(`id="${inside}" hidden`), scrollLeft: 0 }, inside);
+        }
+      } });
+      return target;
+    };
+    holds(els.card, "card");
+    const docOn = {};
+    globalThis.document = { getElementById: (id) => els[id], activeElement: null, visibilityState: "visible",
+      addEventListener: (type, f) => { docOn[type] = f; } };
+    const winOn = {};
+    globalThis.window = { addEventListener: (type, f) => { winOn[type] = f; }, scrollTo: () => {} };
+    globalThis.location = { hash: "", pathname: "/", search: "" };
+    globalThis.history = { state: null,
+      pushState: (s, _t, url) => { history.state = s; location.hash = url; },
+      replaceState: (s, _t, url) => { history.state = s; location.hash = String(url).startsWith("#") ? url : ""; },
+      back: () => { history.state = null; location.hash = ""; winOn.popstate({}); } };
+    const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); };
+    const click = async (id, data) => {
+      const b = { dataset: data };
+      b.closest = () => b;
+      on[`${id} click`]({ target: b });
+      await settle();
+    };
+    const screens = () => reads.filter((p) => p.startsWith("/api/screen?"));
+    const shownScreen = () => !els["screen-text"] || els["screen-text"].hidden ? "none" : els["screen-text"].textContent;
+    const said = () => els["screen-said"]?.innerHTML ?? "";
+    const lastTimer = () => timers.filter(([f]) => f.name === "readScreen").pop();
+    const logTimer = () => timers.filter(([f]) => f.name === "readLog").pop();
+    await import(pathToFileURL(process.argv[1]).href);
+    await settle();
+    console.log(screens().length, lastTimer() === undefined);
+    await click("card-list", { space: "shop", card: "ABC-5" });
+    console.log(screens().join(" "), shownScreen(), els.card.innerHTML.indexOf("box terminal") < els.card.innerHTML.indexOf("box brief"));
+    const timer = lastTimer();
+    console.log(timer[1] > 0 && timer[1] <= 5000);
+    text = "<b>second</b> screen";
+    const pre = els["screen-text"];
+    pre.scrollLeft = 240;
+    const cardWrites = count("card");
+    await timer[0]();
+    await settle();
+    console.log(screens().length, shownScreen(), els["screen-text"] === pre, pre.scrollLeft, count("screen-text"), count("card") - cardWrites);
+    const briefWrites = count("view-brief");
+    await click("card", { refresh: "" });
+    console.log(count("card") - cardWrites, count("view-brief") > briefWrites, count("view-screen"), els["screen-text"] === pre, pre.scrollLeft,
+      shownScreen(), said());
+    const row = log.spaces[0].cards.find((c) => c.card === "ABC-5");
+    row.for = "12m 05s";
+    if (row.agent) row.agent.for = "12m 05s";
+    const headWrites = count("view-head");
+    await logTimer()[0]();
+    await settle();
+    console.log(count("card") - cardWrites, count("view-head") - headWrites, els["view-head"].innerHTML.includes(">12m 05s<"),
+      els["screen-text"] === pre, pre.scrollLeft);
+    text = "third screen";
+    docOn.visibilitychange();
+    await settle();
+    console.log(screens().length, shownScreen(), els["screen-text"] === pre, count("card") - cardWrites);
+    answer = { ok: false, status: 403, json: async () => ({ error: "only the Mac, or a device signed in to the tailnet with the Mac&#39;s own login, sees it." }) };
+    await lastTimer()[0]();
+    await settle();
+    console.log(shownScreen(), said() === "<p class=\"said\">only the Mac, or a device signed in to the tailnet with the Mac&#38;#39;s own login, sees it.</p>");
+    answer = { ok: true, status: 200, json: async () => ({ space: "shop", card: "ABC-5", tab: null, terminal: null, seen: "none", text: null }) };
+    await lastTimer()[0]();
+    await settle();
+    console.log(shownScreen(), said().includes("Its agent is not running"), count("card") - cardWrites);
+    answer = null;
+    let release;
+    held = new Promise((r) => { release = r; });
+    lastTimer()[0]();
+    await settle();
+    await click("card", { back: "" });
+    location.hash = "#card/shop/ABC-2";
+    winOn.popstate({});
+    await settle();
+    held = null;
+    release();
+    await settle();
+    const now = lastTimer();
+    console.log(shownScreen(), said(), now[1]);
+    await now[0]();
+    await settle();
+    console.log(screens().slice(-2).join(" "), shownScreen());
+    await click("card", { back: "" });
+    const before = screens().length;
+    await lastTimer()[0]();
+    docOn.visibilitychange();
+    await settle();
+    console.log(screens().length - before, els.card.hidden);' "$TMP/page/app.js" 2>&1) || { fail "app.js did not run: $out"; return; }
+  [ "$(sed -n 1p <<< "$out")" = '0 true' ] || fail "the page read a screen with no card open: $out"
+  [ "$(sed -n 2p <<< "$out")" = '/api/screen?space=shop&card=ABC-5 ABC-5: first screen true' ] ||
+    fail "a card's view does not read its agent's screen as it opens, and show it above its brief: $out"
+  [ "$(sed -n 3p <<< "$out")" = true ] || fail "the screen is not read again within 5 seconds: $out"
+  [ "$(sed -n 4p <<< "$out")" = '2 ABC-5: <b>second</b> screen true 240 0 0' ] ||
+    fail "a change in the agent's tab does not show at the next read, as text, in the same <pre>, scrolled as it was, with nothing else put in the page: $out"
+  [ "$(sed -n 5p <<< "$out")" = '0 true 0 true 240 ABC-5: <b>second</b> screen <p class="note">Its agent is working · read just now</p>' ] ||
+    fail "a new brief, on Refresh, put more of the view in the page than the brief, or moved the terminal: $out"
+  [ "$(sed -n 6p <<< "$out")" = '0 1 true true 240' ] ||
+    fail "a read of the log whose time for the card moved on put more of the view in the page than its head, or moved the terminal: $out"
+  [ "$(sed -n 7p <<< "$out")" = '3 ABC-5: third screen true 0' ] || fail "the screen is not read at once when the page shows again: $out"
+  [ "$(sed -n 8p <<< "$out")" = 'none true' ] || fail "a screen the server refused does not show why, with no terminal: $out"
+  [ "$(sed -n 9p <<< "$out")" = 'none true 0' ] || fail "a card with no agent running does not say so, with no terminal: $out"
+  [ "$(sed -n 10p <<< "$out")" = 'none <p class="note">Reading its terminal…</p> 0' ] ||
+    fail "what came for a card no longer open was not dropped, the new card's box not filled, or the open one not read at once: $out"
+  [ "$(sed -n 11p <<< "$out")" = '/api/screen?space=shop&card=ABC-5 /api/screen?space=shop&card=ABC-2 ABC-2: third screen' ] ||
+    fail "the card opened while a read for another ran does not show its own screen: $out"
+  [ "$(sed -n 12p <<< "$out")" = '0 true' ] || fail "the page read a screen once the card's view was closed: $out"
 }
 
 # wide_page_js <address> <checks>: what node prints for the checks,
@@ -3152,11 +3471,12 @@ wide_page_js() {
 # The page's app.js, run in node in a window as wide as view.js's WIDE
 # (wide_page_js), which it asks matchMedia for: with no card open, the
 # questions and the cards show, and beside them the line that says to pick
-# a card. A tap on ABC-5 reads its view and shows it beside them, from its
-# top, at its address, with its row marked; a second tap on it pushes no
-# address and reads nothing. A tap on ABC-2 opens its view there at its own
-# address, marked in its place, the browser's back opens ABC-5 again, and a
-# second back shows no card, marked nowhere, and the line. Opened at ABC-5's
+# a card. A tap on ABC-5 reads its view, its agent's terminal with it, and
+# shows it beside them, from its top, at its address, with its row marked; a
+# second tap on it pushes no address and reads nothing. A tap on ABC-2 opens
+# its view there at its own address, marked in its place, the browser's back
+# opens ABC-5 again, reading its view and its terminal, and a second back
+# shows no card, marked nowhere, and the line. Opened at ABC-5's
 # address, the page shows the list with ABC-5's view beside it.
 case_web_page_shows_a_card_beside_the_list_when_wide() {
   local out
@@ -3186,7 +3506,8 @@ case_web_page_shows_a_card_beside_the_list_when_wide() {
       els["card-list"].innerHTML.includes("aria-current"));') || { fail "app.js did not run: $out"; return; }
   [ "$(sed -n 1p <<< "$out")" = 'true false false false true' ] ||
     fail "a wide window with no card open does not show the list beside the line that says to pick a card: $out"
-  [ "$(sed -n 2p <<< "$out")" = '/api/brief?space=shop&card=ABC-5 /api/card?space=shop&card=ABC-5' ] || fail "a tap on a card does not read its view: $out"
+  [ "$(sed -n 2p <<< "$out")" = '/api/brief?space=shop&card=ABC-5 /api/card?space=shop&card=ABC-5 /api/screen?space=shop&card=ABC-5' ] ||
+    fail "a tap on a card does not read its view and its agent's terminal: $out"
   [ "$(sed -n 3p <<< "$out")" = '#card/shop/ABC-5 false false false 0 true' ] ||
     fail "a tap on a card does not show its view from its top beside the list, at its address: $out"
   [ "$(sed -n 4p <<< "$out")" = '<button type="button" class="card-row under open" aria-current="true" data-space="shop" data-card="ABC-5">' ] ||
@@ -3196,7 +3517,7 @@ case_web_page_shows_a_card_beside_the_list_when_wide() {
   [ "$(sed -n 6p <<< "$out")" = '1 0' ] || fail "a tap on the open card pushes its address again or reads it again: $out"
   [ "$(sed -n 7p <<< "$out")" = '#card/shop/ABC-5 #card/shop/ABC-2 true true false false' ] ||
     fail "a tap on another card does not open it beside the list at its address, marked in the first one's place: $out"
-  [ "$(sed -n 8p <<< "$out")" = '/api/brief?space=shop&card=ABC-5 /api/card?space=shop&card=ABC-5 #card/shop/ABC-5 true true false' ] ||
+  [ "$(sed -n 8p <<< "$out")" = '/api/brief?space=shop&card=ABC-5 /api/card?space=shop&card=ABC-5 /api/screen?space=shop&card=ABC-5 #card/shop/ABC-5 true true false' ] ||
     fail "back does not open the card that was open before: $out"
   [ "$(sed -n 9p <<< "$out")" = ' false false false true false' ] || fail "back to no card does not show the line that says to pick a card: $out"
   out=$(wide_page_js "#card/shop/ABC-5" '
@@ -3444,9 +3765,9 @@ case_web_page_leaves_out_the_cards_another_machine_holds() {
     fail "the rows are not this machine's cards and those no machine holds, with Start for the one in Backlog: $(sed -n 5p <<< "$out")"
   [ "$(sed -n 6p <<< "$out")" = false ] || fail "the card list has a row of a card another machine holds: $out"
   [ "$(sed -n 7p <<< "$out")" = 'H-1 H-2 H-3 H-6 H-5 H-4' ] || fail "with no card away, a card is left out: $(sed -n 7p <<< "$out")"
-  [ "$(sed -n 8p <<< "$out")" = '<div class="opened"><button type="button" class="answer back" data-back="">← Cards</button><header class="card-head"><p class="where"><span class="space">shop</span> <span class="id">H-1</span></p></header><p class="note away">mac-b holds H-1 in Linear, so this machine leaves it alone.</p></div>' ] ||
+  [ "$(sed -n 8p <<< "$out")" = '<div class="opened"><div class="view-part" id="view-back"><button type="button" class="answer back" data-back="">← Cards</button></div><div class="view-part" id="view-head"><header class="card-head"><p class="where"><span class="space">shop</span> <span class="id">H-1</span></p></header></div><div class="view-part" id="view-away"><p class="note away">mac-b holds H-1 in Linear, so this machine leaves it alone.</p></div></div>' ] ||
     fail "the view of a card mac-b holds does not say so alone: $(sed -n 8p <<< "$out")"
-  [ "$(sed -n 9p <<< "$out")" = '<div class="opened"><button type="button" class="answer back" data-back="">← Cards</button><header class="card-head"><p class="where"><span class="space">shop</span> <span class="id">h-2</span></p></header><p class="note away">mac-b has released H-2 in Linear, and it has not been picked up here, so this machine leaves it alone.</p></div>' ] ||
+  [ "$(sed -n 9p <<< "$out")" = '<div class="opened"><div class="view-part" id="view-back"><button type="button" class="answer back" data-back="">← Cards</button></div><div class="view-part" id="view-head"><header class="card-head"><p class="where"><span class="space">shop</span> <span class="id">h-2</span></p></header></div><div class="view-part" id="view-away"><p class="note away">mac-b has released H-2 in Linear, and it has not been picked up here, so this machine leaves it alone.</p></div></div>' ] ||
     fail "the view of a card mac-b released does not say so alone: $(sed -n 9p <<< "$out")"
   [ "$(sed -n 10p <<< "$out")" = 'true false' ] || fail "the view of this machine's card does not show it, or one held elsewhere does: $(sed -n 10p <<< "$out")"
 }
