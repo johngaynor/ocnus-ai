@@ -4642,13 +4642,17 @@ case_web_page_opens_and_folds_the_test_runs() {
 # reload. A read of mac-b the tailnet's proxy fails with no mark, as while
 # ocnus web restarts, keeps mac-b's question under what was said. When ocnus
 # web restarts under the open page onto a server that marks its answers
-# with shares 2, the next read of the questions shows the line to reload
-# the page in place of mac-b's question, and once the server shares 1 again,
+# with shares 2, while the read of the other machines failed as it
+# restarted, the next read of the questions shows the line to reload the
+# page in place of mac-b's question, and once the server shares 1 again,
 # the next read of the other machines shows it again. When it restarts onto
 # a server from before, the next read of the questions takes its unmarked
 # answer for mac-b as its own and shows the line to restart ocnus web at
 # once, with this machine's question once, and the page asks it nothing
-# more for mac-b.
+# more for mac-b. Once it shares 1 again while mac-b shares 2, mac-b's line
+# says to update ocnus on mac-a, and once that is done and mac-a's server
+# shares 2, the next read of the other machines shows the line to reload the
+# page.
 case_web_page_runs_on_a_server_from_before_the_update() {
   local out
   [ -n "$NODE" ] || { fail "there is no node on the PATH the tests started with, and it takes one to run app.js"; return; }
@@ -4664,19 +4668,23 @@ case_web_page_runs_on_a_server_from_before_the_update() {
     const asks = { spaces: [{ space: "shop", questions: [{ id: "1", card: "ABC-1", kind: "choice", seconds: 5, text: "Which?", options: ["a"] }] }] };
     const reads = [];
     // The server: one from before ("old"), one that relays and shares 1
-    // ("new") or 2 ("newer"), or the proxy failing a read of mac-b ("proxy").
+    // ("new") or 2 ("newer"), or the proxy failing a read of mac-b ("proxy"),
+    // or every read ("down"); and what mac-b shares, as web machines gives it.
     let server = "old";
+    let bShares = 1;
     const relays = { new: 1, newer: 2 };
     const bAsks = { spaces: [{ space: "shop", questions: [{ id: "7", card: "XYZ-7", kind: "choice", seconds: 600, text: "B?", options: ["a"] }] }] };
     globalThis.fetch = async (url) => {
       reads.push(url);
       const path = url.split("?")[0];
       const forB = url.endsWith("?machine=mac-b");
-      if (server === "proxy" && forB) return { ok: false, status: 502, headers: { get: () => null }, json: async () => { throw new Error("no JSON"); } };
+      if ((server === "proxy" && forB) || server === "down") {
+        return { ok: false, status: 502, headers: { get: () => null }, json: async () => { throw new Error("no JSON"); } };
+      }
       const shares = relays[server];
       const body = path === "/api/machine" ? { machine: "mac-a", ...(shares ? { shares } : {}) } : path === "/api/host" ? shown
         : path === "/api/asks" ? (shares && forB ? bAsks : asks)
-          : path === "/api/machines" ? { machines: [{ machine: "mac-b", url: "https://mac-b.example.ts.net/", serving: true, shares: 1 }] }
+          : path === "/api/machines" ? { machines: [{ machine: "mac-b", url: "https://mac-b.example.ts.net/", serving: true, shares: bShares }] }
             : { spaces: [] };
       const mark = shares && forB ? { "x-ocnus-relay": "mac-b", "x-ocnus-shares": String(shares) } : {};
       return { ok: true, status: 200, headers: { get: (h) => mark[h.toLowerCase()] ?? null }, json: async () => body };
@@ -4719,6 +4727,8 @@ case_web_page_runs_on_a_server_from_before_the_update() {
     await timer("readAsks")();
     await until(() => els.list.innerHTML.includes("unread"));
     console.log(order(), first());
+    server = "down";
+    await timer("readMachines")();
     server = "newer";
     await timer("readAsks")();
     await until(() => els.list.innerHTML.includes("reload"));
@@ -4734,7 +4744,16 @@ case_web_page_runs_on_a_server_from_before_the_update() {
     const asked = reads.filter((p) => p.includes("?machine=")).length;
     await timer("readAsks")();
     await until(() => false);
-    console.log(reads.filter((p) => p.includes("?machine=")).length === asked);' "$TMP/page/app.js" 2>&1) ||
+    console.log(reads.filter((p) => p.includes("?machine=")).length === asked);
+    server = "new";
+    bShares = 2;
+    await timer("readMachines")();
+    await until(() => els.list.innerHTML.includes("newer way"));
+    console.log(first());
+    server = "newer";
+    await timer("readMachines")();
+    await until(() => els.list.innerHTML.includes("reload"));
+    console.log(first());' "$TMP/page/app.js" 2>&1) ||
     { fail "app.js did not run without /cpu.js and /memory.js: $out"; return; }
   [ "$(sed -n 1p <<< "$out")" = '<p class="host-figures"><span class="figure-problem">Could not read the CPU or the memory: the page could not load the code that writes them, which a server started before ocnus update does not give: restart ocnus web.</span></p><button type="button" class="tests-line" data-tests="" aria-expanded="false">Tests: 1 going, 2 waiting · queue</button>' ] ||
     fail "on a server from before the update, the strip does not say the CPU and the memory could not be read, and to restart ocnus web, above the tests line: $(sed -n 1p <<< "$out")"
@@ -4754,6 +4773,10 @@ case_web_page_runs_on_a_server_from_before_the_update() {
   [ "$(sed -n 9p <<< "$out")" = '1 false <p class="unread" data-machine="mac-b">Could not read mac-b&#39;s questions: this page&#39;s server was started before ocnus update, so restart ocnus web on mac-a to see them here.</p>' ] ||
     fail "once ocnus web restarts onto a server from before under the open page, the next read of the questions does not take its answer for mac-b as its own and show the line: $(sed -n 9p <<< "$out")"
   [ "$(sed -n 10p <<< "$out")" = true ] || fail "the page goes on asking a server from before for mac-b's questions: $out"
+  [ "$(sed -n 11p <<< "$out")" = '<p class="unread" data-machine="mac-b">mac-b&#39;s ocnus shares its questions in a newer way than this page reads: update ocnus on mac-a and restart its ocnus web to see them here.</p>' ] ||
+    fail "once mac-a's server shares 1 again while mac-b shares 2, mac-b's line does not say to update ocnus on mac-a: $(sed -n 11p <<< "$out")"
+  [ "$(sed -n 12p <<< "$out")" = '<p class="unread" data-machine="mac-b">Could not read mac-b&#39;s questions: this page&#39;s server is newer than the page, so reload the page to see them here, or restart ocnus web on mac-a if it is still so.</p>' ] ||
+    fail "once mac-a's server shares 2 too, the next read of the other machines does not show the line to reload the page: $(sed -n 12p <<< "$out")"
 }
 
 # --- the other machines' pages -----------------------------------------------

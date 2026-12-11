@@ -134,6 +134,7 @@ A machine found on the tailnet whose questions the page cannot read has a line a
 - **Every machine serving, while this page's own server was started before `ocnus update`,** says to restart `ocnus web` on this machine.
   That server serves the new page from disk, but passes on no read to another machine, so the page reads no other machine's questions until it is restarted.
   While it does, the page asks its server again how it shares each time it reads the other machines, every 30 seconds and as it shows again, so once `ocnus web` is restarted, their questions show within 30 seconds, with no reload.
+  It asks so too while another machine's line says to update ocnus on this machine, so once that is done and `ocnus web` restarted, the page finds it within 30 seconds.
   The page takes another machine's questions only from an answer its server marks as passed on to that machine, so a server that stops passing them on while the page is open, as when `ocnus web` restarts onto an older ocnus, gives this line at once, never this machine's questions twice.
   The mark gives how the server shares too, so a server that `ocnus web` restarts onto under the open page that shares in a newer way gives the line below at its next answer.
   When the page is the older one, each says to reload the page, as one left open while its server was updated and restarted needs, or to restart `ocnus web` on this machine if that does not do, as when ocnus was updated to an older one under a server still running.

@@ -245,8 +245,10 @@ let figuresTries = 0;
 const NO_FIGURES = "the page could not load the code that writes them, which a server started before ocnus update does not give: restart ocnus web.";
 // The buttons to the other machines' pages: what /api/machines gave last, or
 // null until it is read or when the last read failed, and the buttons' HTML
-// as it was last put in the page.
+// as it was last put in the page. machinesRead is what the last read of it
+// that ended well gave, which the machines read follow (follow).
 let machines = null;
+let machinesRead = null;
 let machinesTimer = null;
 let machinesBusy = false;
 let machinesAgain = false; // read them again once the read under way ends
@@ -384,8 +386,10 @@ function drawMachines() {
   el.hidden = html === "";
 }
 
-// The other machines whose questions the page reads, from what /api/machines
-// gave last, once the machine's name and its server's shares are read too
+// The other machines whose questions the page reads, from what the last read
+// of /api/machines that ended well gave, even while a later one fails, as
+// while ocnus web restarts, once the machine's name and its server's shares
+// are read too
 // (view.js's readable): none while the page's own server does not relay the
 // reads as this page makes them, as one started before ocnus update does not,
 // which would answer each with this machine's own. One no longer read is
@@ -393,8 +397,8 @@ function drawMachines() {
 // once, whatever read of the page's own is under way, so that a machine whose
 // page serves again shows its questions with no wait.
 function follow() {
-  if (!machines || machine === null || shares === null) return;
-  reading = readable(machines, machine, shares);
+  if (!machinesRead || machine === null || shares === null) return;
+  reading = readable(machinesRead, machine, shares);
   for (const name of [...others.keys()]) if (!reading.read.includes(name)) others.delete(name);
   for (const name of reading.read) {
     if (others.has(name)) continue;
@@ -405,14 +409,15 @@ function follow() {
 }
 
 // The other machines, every MACHINES_MS from when the last read started, or
-// at once when it took longer, or when it was asked for while it ran. While
-// the page's own server does not share as this page reads, and a machine
-// found would be read if it did, its shares are read again after them, so
-// that once ocnus web is restarted onto a server that relays, the page finds
-// it with no reload; otherwise /api/machine is not read again. A read that
-// ends well gives the machines whose questions are read (follow). A read
-// that fails leaves the machines read as they were, as their own reads say
-// whether each is in reach.
+// at once when it took longer, or when it was asked for while it ran. While a
+// machine found serves but is not read because it, or the page's own
+// server, shares another way than this page reads, the page's server's
+// shares are read again after them, so that once ocnus web is restarted, or
+// ocnus updated and ocnus web restarted, as the machine's line says, the
+// page finds it with no reload; otherwise /api/machine is not read again. A
+// read that ends well gives the machines whose questions are read (follow).
+// A read that fails leaves the machines read as they were, as their own
+// reads say whether each is in reach.
 async function readMachines() {
   if (machinesBusy) {
     machinesAgain = true;
@@ -423,7 +428,8 @@ async function readMachines() {
   const start = Date.now();
   try {
     machines = (await read("/api/machines")) ?? null;
-    if (machines && machine !== null && shares !== SHARES && readable(machines, machine).read.length) {
+    if (machines) machinesRead = machines;
+    if (machines && machine !== null && shares !== null && readable(machines, machine, shares).off.some((o) => o.reach !== false)) {
       const said = await read("/api/machine").catch(() => null);
       if (said?.machine === machine) shares = sharesOf(said);
     }
