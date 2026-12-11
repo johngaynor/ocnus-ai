@@ -102,12 +102,17 @@ case_pr_opens_each_description_with_try_it() {
   done
   case $item in *'It links the card'*'**Try it:**'*'It lists each Done when item'*) ;;
     *) fail "sdlc-pr's section 4, item 3, does not put Try it between the card link and the Done when items" ;; esac
-  # Back from the review step, a merge or a fix that alters a step of Try it
-  # rewrites it in every open pull request of the card, not only the one
-  # whose branch moved.
+  # Back from the review step, a merge, a fix or a rebase that alters a step
+  # of Try it rewrites it in every open pull request of the card, whether or
+  # not a branch moved, as after a rebase `task restack` pushed already.
+  # Section 9's rebase that conflicts points there.
   case $(pr_section 4) in
-    *"**Back from the review step.**"*"When what that merge or fix changed alters what a step of Try it tells the human to do or see, rewrite that step in the Try it of every open pull request of the card"*) ;;
-    *) fail "sdlc-pr's Back from the review step leaves Try it as it was after a merge or a fix that alters a step" ;;
+    *"**Back from the review step.**"*"**Try it, back from the review step.**"*"whether or not any branch moved now"*"rewrite that step in the Try it of every open pull request of the card"*) ;;
+    *) fail "sdlc-pr's Back from the review step leaves Try it as it was after a change that alters a step" ;;
+  esac
+  case $(pr_section 9) in
+    *'**A rebase that conflicts.**'*'its Try it is rewritten in every open pull request of the card, as **Try it, back from the review step** in section 4 says'*) ;;
+    *) fail "sdlc-pr's section 9 leaves Try it as it was after a rebase that conflicts" ;;
   esac
   case $(pr_section 3) in *'**How a person gets a merged change and runs it.**'*'start state'*) ;;
     *) fail "sdlc-pr's section 3 does not look for how a person gets a merged change, for Try it's start state" ;; esac
