@@ -7,18 +7,23 @@
 # api/machine at once, with curl, the page's header and a limit of
 # WEB_MACHINES_S seconds each: a peer that answers with a name a machine may
 # have (machine_valid, in machine.sh) serves an ocnus page. A phone, or a Mac
-# without ocnus, answers no such name, or nothing, and is not listed.
+# without ocnus, answers no such name, or nothing, and is not listed. Each
+# serving machine carries the shares its /api/machine gave, how its page's
+# server shares its work with another machine's page (web/server.mjs), or 0
+# when it gave none, as an ocnus from before that does, so that a page can
+# tell a machine whose ocnus is too old to share its work.
 #
 # What it finds is remembered in web-machines.json in ocnus's folder, by each
 # machine's name with its address, so that a machine found before is listed
 # still, as not serving, while its page is not, and across a restart of
 # `ocnus web`. It is written only when what it remembers changes, in one
-# rename, as web_record_mine writes web.json. This machine, by its name, is
-# never listed, nor remembered.
+# rename, as web_record_mine writes web.json. Its shares is not remembered.
+# This machine, by its name, is never listed, nor remembered.
 #
-# It prints {"machines": [{"machine", "url", "serving"}]}, ordered by name,
-# with --json, and a line for each machine without. When Tailscale cannot be
-# read, it fails, saying why, and remembers nothing new.
+# It prints {"machines": [{"machine", "url", "serving", "shares"}]}, ordered
+# by name, with --json, shares 0 for a machine not serving, and a line for
+# each machine without. When Tailscale cannot be read, it fails, saying why,
+# and remembers nothing new.
 #
 # A worktree's copy refuses it, as it does any `ocnus web` but `web status`
 # (guard.sh), since it writes what it remembers.
@@ -99,7 +104,7 @@ web_machines_line() {
 # ocnus web machines [--json]: the other machines whose ocnus page has been
 # found on the tailnet, now or before, and whether each one's page serves.
 web_machines() {
-  local json=0 ts names='' me='' scratch name pids='' pid i=0 n said found='' list machines
+  local json=0 ts names='' me='' scratch name pids='' pid i=0 n said='' shares=0 found='' list machines
   case $# in
     0) ;;
     1) [ "$1" = --json ] || die "$WEB_MACHINES_USAGE"; json=1 ;;
@@ -131,31 +136,39 @@ web_machines() {
   for pid in $pids; do wait "$pid" 2>/dev/null || true; done
 
   # A peer serves an ocnus page when its curl ended well with an answer
-  # that names a machine, a name a machine may have, but this one's.
+  # that names a machine, a name a machine may have, but this one's. Its
+  # shares is the whole number the answer gives, or 0, after the name, which
+  # has no space in it.
   n=0
   while [ "$n" -lt "$i" ]; do
     n=$((n + 1))
     [ "$(cat "$scratch/$n.code" 2>/dev/null)" = 0 ] || continue
-    said=$(jq -r 'if type == "object" then .machine // "" | strings else "" end' "$scratch/$n.said" 2>/dev/null) || said=''
+    said=$(jq -r 'if type == "object" then
+        "\(.machine | if type == "string" then . else "" end) \(.shares | if type == "number" and . >= 0 and . < 1000000 and . == floor then . else 0 end)"
+      else "" end' "$scratch/$n.said" 2>/dev/null) || said=''
+    shares=${said##* }
+    said=${said% *}
     machine_valid "$said" || continue
     [ "$said" != "$me" ] || continue
     name=$(cat "$scratch/$n.name")
-    found="$found$(jq -cn --arg m "$said" --arg u "https://$name/" '{machine: $m, url: $u}')"$'\n'
+    found="$found$(jq -cn --arg m "$said" --arg u "https://$name/" --argjson s "$shares" '{machine: $m, url: $u, shares: $s}')"$'\n'
   done
   rm -rf "$scratch"
 
   # What it remembers, with what it found now in place of what it
   # remembered of the same machine, ordered by name, and whether each one's
-  # page serves now. A name two peers both gave is taken from the first.
+  # page serves now, with the shares it gave then. A name two peers both
+  # gave is taken from the first.
   found=$(jq -cs '.' <<< "$found")
   list=$(jq -cn --argjson found "$found" --argjson kept "$(web_machines_kept)" --arg me "$me" '
     ($found | map(.machine)) as $now
-    | ($found + [$kept[] | select(.machine as $m | $now | index($m) | not)])
+    | ([$found[] | {machine, url}] + [$kept[] | select(.machine as $m | $now | index($m) | not)])
     | map(select(.machine != $me))
     | unique_by(.machine)')
   web_machines_remember "$list"
   machines=$(jq -c --argjson found "$found" '
-    map(. as $m | $m + {serving: ($found | any(.machine == $m.machine and .url == $m.url))})' <<< "$list")
+    map(. as $m | ([$found[] | select(.machine == $m.machine and .url == $m.url)] | first) as $f
+      | $m + {serving: ($f != null), shares: (if $f == null then 0 else $f.shares end)})' <<< "$list")
 
   if [ "$json" = 1 ]; then
     jq -cn --argjson machines "$machines" '{machines: $machines}'

@@ -198,3 +198,168 @@ $out
 and not:
 $want"
 }
+
+# --- the arrows ---------------------------------------------------------------
+
+# Each open blocker of a shown card has an edge to it, within a lane and
+# across lanes, and a blocker that is done or canceled has none. An edge
+# from the row right above, in the same lane and column, drops straight
+# down; every other edge, past a layer, across lanes or to the other
+# column, runs through the gutter on the right, on a track of its own,
+# through the gap beside a card that has another on its right. With no
+# open blocker among the shown cards there is no edge and no gutter, and
+# the cards are where they were before there were arrows. A blocker the
+# graph does not otherwise show, a Backlog card with the Backlog control
+# off or a card of another team, is a stub, a faint node in a strip at the
+# top of the lane of the first card it blocks, with its edge from there, so
+# that no arrow points at nothing; with the control on, a Backlog blocker is
+# a card the control added, with its edge, and no stub.
+# Each edge's segments join end to end, from the blocker's border to its
+# head, at the border of the card it blocks, and none of them crosses a
+# card, at a width the cards could take. No two edges share a stretch of
+# line, across or down, unless they leave the same card or come into the
+# same one, so that no line reads as a blocker that is not one: each edge
+# through the gap between two rows has a line of its own there, the gap
+# widening for a second one, and no two heads fall on one place, however
+# many edges come into one card.
+case_graph_edges() {
+  local out want
+  out=$(graph_js '
+const show = (g) => g.nodes.map((n) => `${n.id}${n.stub ? "~" : n.faint ? "*" : ""}@${n.lane}/${n.row}/${n.col}`).join(" ") + " |" +
+  (g.edges.map((e) => ` ${e.from}>${e.to}:${e.drop ? "drop" : `t${e.track}`}`).join("") || " none") + ` | ${g.gutter}`;
+const rows = [
+  ["a drop", [card("A-1", "started", "mac-m"), card("A-2", "unstarted", "mac-m", ["A-1"])]],
+  ["past a layer and across lanes", [card("A-1", "started", "mac-m"), card("A-2", "unstarted", "mac-m", ["A-1"]),
+    card("A-3", "unstarted", "mac-m", ["A-2:unstarted", "A-1"]), card("B-1", "started", "mac-b", ["A-1"])]],
+  ["beside", [card("A-1", "started", "mac-m"), card("A-2", "started", "mac-m"), card("A-3", "unstarted", null, ["A-2"]),
+    card("A-4", "unstarted", null, ["A-2"]), card("B-2", "started", "mac-b", ["A-2"]), card("B-1", "started", "mac-b")]],
+  ["done or canceled", [card("A-1", "started", "mac-m"), card("A-3", "started", "mac-m"),
+    card("A-2", "unstarted", "mac-m", ["A-1:completed", "A-3:canceled"])]],
+  ["nothing blocks", [card("A-1", "started", "mac-m"), card("A-2", "started", "mac-m"), card("A-3", "started", "mac-m"),
+    card("B-1", "started", "mac-b")]],
+  ["unshown", [card("A-9", "backlog"), card("A-2", "unstarted", "mac-m", ["A-9:backlog"]),
+    card("B-1", "started", "mac-b", ["X-1:unstarted", "A-9:backlog"])]],
+  ["unshown, Backlog on", [card("A-9", "backlog"), card("A-2", "unstarted", "mac-m", ["A-9:backlog"]),
+    card("B-1", "started", "mac-b", ["X-1:unstarted", "A-9:backlog"])], { backlog: true }],
+  ["one gap, three edges", [card("A-1", "started", "mac-m"), card("A-2", "started", "mac-m"),
+    card("A-3", "unstarted", null, ["A-1"]), card("A-4", "unstarted", null, ["A-1", "B-1"]),
+    card("B-1", "started", "mac-b"), card("B-2", "started", "mac-b", ["A-2"])]],
+  ["five into one", [card("A-1", "started", "mac-m", ["B-1", "B-2", "B-3", "B-4", "B-5"]), card("B-1", "started", "mac-b"),
+    card("B-2", "started", "mac-b"), card("B-3", "started", "mac-b"), card("B-4", "started", "mac-b"),
+    card("B-5", "started", "mac-b")]],
+];
+// At a width of 300px for the cards, where an [p, d] place falls.
+const X = ([p, d]) => (p * 300) / 100 + d;
+const same = (a, b) => a[0] === b[0] && a[1] === b[1];
+let joined = true, crosses = [], tracks = true, shared = [], heads = [];
+// Whether two segments lie on one line and share a stretch of it.
+const overlap = (a, b) => {
+  const [al, ar, bl, br] = [X(a.x1), X(a.x2), X(b.x1), X(b.x2)];
+  if (a.y1 === a.y2 && b.y1 === b.y2 && a.y1 === b.y1) return Math.max(al, bl) < Math.min(ar, br);
+  if (al === ar && bl === br && al === bl) return Math.max(a.y1, b.y1) < Math.min(a.y2, b.y2);
+  return false;
+};
+for (const [name, cards, opts] of rows) {
+  const g = graphOf(listing("mac-m", cards), { me: "mac-m", ...opts });
+  console.log(`${name}: ${show(g)}`);
+  const at = new Map(g.nodes.map((n) => [n.id, n]));
+  const gx = new Set();
+  for (const e of g.edges) {
+    const f = at.get(e.from), n = at.get(e.to);
+    // The path, each end as [x px, y], from the blocker to the head.
+    const ends = e.segs.map((s) => [[X(s.x1), s.y1], [X(s.x2), s.y2]]);
+    const start = e.drop ? [X([f.x + f.w / 2, 0]), f.y + f.h] : [X([f.x + f.w, -PAD_PX]), null];
+    let here = ends[0].find((p) => p[0] === start[0] && (start[1] === null ? p[1] > f.y && p[1] < f.y + f.h : p[1] === start[1]));
+    for (const [a, b] of ends) {
+      if (!here) break;
+      here = same(a, here) ? b : same(b, here) ? a : null;
+    }
+    const tip = [X(e.head.x), e.head.y];
+    const border = e.head.dir === "down" ? tip[1] === n.y && same(e.head.x, [n.x + n.w / 2, 0])
+      : e.head.dir === "left" && same(e.head.x, [n.x + n.w, -PAD_PX]) && tip[1] > n.y && tip[1] < n.y + n.h;
+    if (!here || !same(here, tip) || !border) { joined = false; console.log(`not joined: ${name} ${e.from}>${e.to}`); }
+    for (const s of e.segs) {
+      const [l, r, t, b] = [X(s.x1), X(s.x2), s.y1, s.y2];
+      for (const m of g.nodes) {
+        const [L, R, T, B] = [X([m.x, PAD_PX]), X([m.x + m.w, -PAD_PX]), m.y, m.y + m.h];
+        if (Math.max(l, L) < Math.min(r, R) || (l === r && l > L && l < R)) {
+          if (Math.max(t, T) < Math.min(b, B) || (t === b && t > T && t < B)) crosses.push(`${name} ${e.from}>${e.to} ${m.id}`);
+        }
+      }
+    }
+    for (const o of g.edges) {
+      if (o === e || o.from === e.from || o.to === e.to || `${o.from}>${o.to}` < `${e.from}>${e.to}`) continue;
+      if (e.segs.some((s) => o.segs.some((t) => overlap(s, t)))) shared.push(`${name} ${e.from}>${e.to} ${o.from}>${o.to}`);
+    }
+    if (g.edges.some((o) => o !== e && X(o.head.x) === tip[0] && o.head.y === tip[1])) heads.push(`${name} ${e.from}>${e.to}`);
+    if (!e.drop) {
+      const x = X(e.segs.find((s) => same(s.x1, s.x2) && s.x1[0] === 100).x1);
+      if (gx.has(x) || x < 300 || x >= 300 + g.gutter) tracks = false;
+      gx.add(x);
+    }
+  }
+}
+console.log("joined:", joined, "crosses:", crosses.join(", ") || "none", "tracks:", tracks,
+  "shared:", shared.join(", ") || "none", "heads on one place:", heads.join(", ") || "none");
+const q = graphOf(listing("mac-m", rows[4][1]), { me: "mac-m" });
+console.log("places:", q.nodes.map((n) => `${n.x}%,${n.y},${n.h}`).join(" "), "h:", q.h);
+const w = graphOf(listing("mac-m", rows[7][1]), { me: "mac-m" });
+const [a2, a4] = ["A-2", "A-4"].map((id) => w.nodes.find((n) => n.id === id));
+console.log("gap for three:", a4.y - (a2.y + a2.h), "heads into A-1:",
+  graphOf(listing("mac-m", rows[8][1]), { me: "mac-m" }).edges.map((e) => e.head.y).join(" "));
+const u = graphOf(listing("mac-m", rows[5][1]), { me: "mac-m" });
+console.log("stubs:", u.nodes.filter((n) => n.stub).map((n) => `${n.id} "${n.title}" ${n.machine} ${n.y},${n.h}`).join("; "),
+  "counts:", u.lanes.map((l) => l.count).join(" "));') || { fail "$out"; return; }
+  want='a drop: A-1@0/0/0 A-2@0/1/0 | A-1>A-2:drop | 0
+past a layer and across lanes: A-1@0/0/0 A-2@0/1/0 A-3@0/2/0 B-1@1/0/0 | A-1>A-2:drop A-1>A-3:t0 A-2>A-3:drop A-1>B-1:t1 | 12
+beside: A-2@0/0/0 A-1@0/0/1 A-4@0/1/0 A-3@0/1/1 B-2@1/0/0 B-1@1/0/1 | A-2>A-4:drop A-2>A-3:t0 A-2>B-2:t1 | 12
+done or canceled: A-3@0/0/0 A-2@0/0/1 A-1@0/1/0 | none | 0
+nothing blocks: A-3@0/0/0 A-2@0/0/1 A-1@0/1/0 B-1@1/0/0 | none | 0
+unshown: A-9~@0/0/0 A-2@0/1/0 X-1~@1/0/0 B-1@1/1/0 | A-9>A-2:drop A-9>B-1:t0 X-1>B-1:drop | 6
+unshown, Backlog on: A-2@0/0/0 X-1~@1/0/0 B-1@1/1/0 A-9*@2/0/0 | A-9>A-2:t1 X-1>B-1:drop A-9>B-1:t0 | 12
+one gap, three edges: A-2@0/0/0 A-1@0/0/1 A-4@0/1/0 A-3@0/1/1 B-2@1/0/0 B-1@1/0/1 | A-1>A-4:t0 B-1>A-4:t1 A-1>A-3:drop A-2>B-2:t2 | 18
+five into one: A-1@0/0/0 B-5@1/0/0 B-4@1/0/1 B-3@1/1/0 B-2@1/1/1 B-1@1/2/0 | B-5>A-1:t0 B-4>A-1:t1 B-3>A-1:t2 B-2>A-1:t3 B-1>A-1:t4 | 30
+joined: true crosses: none tracks: true shared: none heads on one place: none
+places: 0%,26,48 50%,26,48 0%,80,48 0%,176,48 h: 236
+gap for three: 14 heads into A-1: 70 66.5 63 59.5 56
+stubs: A-9 "A-9 title" null 26,24; X-1 "" null 152,24 counts: 1 1'
+  [ "$out" = "$want" ] || fail "graph.js did not give the edges, or the stubs, as it should. It gave:
+$out
+and not:
+$want"
+}
+
+# --- the clicks ---------------------------------------------------------------
+
+# A click on a card opens its agent only for a card this machine holds:
+# open for one whose agent is running, as `task log <space> --json` says,
+# and resume for one that is parked, which a parked card gets even while
+# running is set. Every other card has no click: another machine's, though
+# its agent runs here, one this machine has released, one no machine holds,
+# one of this machine's with no agent here, any card when this machine has
+# no name, any card when the agents have not been read, and a stub, the
+# faint node of a blocker the graph does not otherwise show.
+case_graph_clicks() {
+  local out want
+  out=$(graph_js '
+const agents = [{ card: "A-1", running: true, parked: false }, { card: "a-2", running: false, parked: true },
+  { card: "A-3", running: true, parked: true }, { card: "A-4", running: true }, { card: "A-5", running: true },
+  { card: "A-6", running: true }, { card: "A-8", running: false, parked: false }];
+const g = graphOf(listing("mac-m", [card("A-1", "started", "mac-m"), card("A-2", "started", "mac-m"),
+  card("A-3", "started", "mac-m"), card("A-4", "started", "mac-b"), card("A-5", "started", "-mac-m"),
+  card("A-6", "started"), card("A-7", "started", "mac-m"), card("A-8", "started", "mac-m")]), { me: "mac-m" });
+const show = (a, me) => g.nodes.map((n) => `${n.id}:${clickOf(n, a, me) ?? "none"}`).sort().join(" ");
+console.log("mac-m:", show(agents, "mac-m"));
+console.log("no name:", show(agents, null));
+console.log("not read:", show(null, "mac-m"));
+console.log("stub:", clickOf({ id: "A-9", stub: true, machine: "mac-m" }, [{ card: "A-9", running: true }], "mac-m") ?? "none");') ||
+    { fail "$out"; return; }
+  want='mac-m: A-1:open A-2:resume A-3:resume A-4:none A-5:none A-6:none A-7:none A-8:none
+no name: A-1:none A-2:none A-3:none A-4:none A-5:none A-6:none A-7:none A-8:none
+not read: A-1:none A-2:none A-3:none A-4:none A-5:none A-6:none A-7:none A-8:none
+stub: none'
+  [ "$out" = "$want" ] || fail "clickOf() did not give each card the click it should. It gave:
+$out
+and not:
+$want"
+}

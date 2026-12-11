@@ -1511,25 +1511,35 @@ case_brainstorm_docs_say_the_chat_comments_relates_and_searches() {
 
 # --- sessions are the Orchestrate chat's ------------------------------------
 
-# Only an Orchestrate chat manages a card's session: a Brainstorm chat's
-# claude, a space's and the Dashboard's, is denied the commands that close,
-# resume or restart a card's session, answer its agent, send it a message
-# or end a shell it left running, as rules of its Bash tool beside the
-# tools that change files, and an Orchestrate chat's, a space's and the
-# Dashboard's, the tools that change files alone.
+# Only an Orchestrate or Admin chat manages a card's session: a Brainstorm
+# chat's claude, a space's and the Dashboard's, is denied the commands that
+# close, resume or restart a card's session, answer its agent, send it a
+# message or end a shell it left running, as rules of its Bash tool beside
+# the tools that change files, and an Orchestrate chat's, a space's and the
+# Dashboard's, the tools that change files alone. Neither runs with
+# permission prompts off. An Admin chat's, a space's and the Dashboard's, is
+# denied nothing, and runs with --permission-mode=bypassPermissions, so that
+# no permission prompt shows.
 case_brainstorm_denies_the_session_commands_to_brainstorm_alone() {
   chat_demo
-  local kind whose got want
-  for kind in brainstorm orchestrate; do
+  local kind whose got want mode
+  for kind in brainstorm orchestrate admin; do
     for whose in demo --dashboard; do
       rm -f "$TMP/hc-run.json"
       "$E" "$kind" "$whose" --new --json >/dev/null 2>"$TMP/err" ||
         { fail "$kind $whose --new exited non-zero: $(cat "$TMP/err")"; continue; }
       got=$(jq -r '.[(index("--") + 1):][] | select(startswith("--disallowedTools="))' "$TMP/hc-run.json" 2>&1)
-      want='--disallowedTools=Edit,Write,NotebookEdit'
-      [ "$kind" = orchestrate ] ||
-        want="$want,Bash(ocnus task close:*),Bash(ocnus task resume:*),Bash(ocnus task restart:*),Bash(ocnus task answer:*),Bash(ocnus task shells:*),Bash(ocnus task tell:*)"
+      mode=$(jq -r '.[(index("--") + 1):][] | select(startswith("--permission-mode") or startswith("--dangerously"))' \
+        "$TMP/hc-run.json" 2>&1)
+      case $kind in
+        admin) want='' ;;
+        orchestrate) want='--disallowedTools=Edit,Write,NotebookEdit' ;;
+        *) want='--disallowedTools=Edit,Write,NotebookEdit,Bash(ocnus task close:*),Bash(ocnus task resume:*),Bash(ocnus task restart:*),Bash(ocnus task answer:*),Bash(ocnus task shells:*),Bash(ocnus task tell:*)' ;;
+      esac
       [ "$got" = "$want" ] || fail "the $kind chat for $whose is denied '$got', not '$want'"
+      want=''
+      [ "$kind" != admin ] || want='--permission-mode=bypassPermissions'
+      [ "$mode" = "$want" ] || fail "the $kind chat for $whose runs with '$mode', not '$want'"
     done
   done
 }
@@ -1795,23 +1805,27 @@ pills_js() {
   { cat "$BRAINSTORM_MOD/pills.js"; printf '\n%s\n' "$1"; } | "$NODE" --input-type=module 2>&1
 }
 
-# The pills, as pills.js works them out. Which is picked, from the two
-# kinds' answers: the kind they say is picked, or the one that says one when
-# the other is missing or says none; when they say different kinds, as two
-# answers read a moment apart may, Orchestrate's, the one read last; and
-# when neither says one, as before any chat has shown, the one picked now,
-# or else Brainstorm, a kind it does not know being none. Each pill, Brainstorm
-# then Orchestrate, says its kind's name, counts its kind's open chats, with
-# no count, null, for a kind whose chats are not known, and is on when its
-# kind is picked. The line beside
-# them is the space's name, then what the picked kind may do: a Brainstorm
-# chat thinks out loud and makes, changes and starts cards, and an
-# Orchestrate chat says what is stuck and why, and makes and changes cards.
+# The pills, as pills.js works them out: three kinds, Brainstorm,
+# Orchestrate and Admin. Which is picked, from the kinds' answers: the kind
+# they say is picked, or the one that says one when the others are missing
+# or say none; when they say different kinds, as answers read a moment
+# apart may, that of the one read last, the last kind that says one, Admin's
+# when it says one; and when none says one, as before any chat has shown,
+# the one picked now, or else Brainstorm, a kind it does not know being
+# none. Each pill, Brainstorm, Orchestrate then Admin, says its kind's name,
+# counts its kind's open chats, with no count, null, for a kind whose chats
+# are not known, and is on when its kind is picked. The line beside them is
+# the space's name, then what the picked kind may do: a Brainstorm chat
+# thinks out loud and makes, changes and starts cards, an Orchestrate chat
+# says what is stuck and why, and makes and changes cards, and an Admin chat
+# has every tool and no permission prompts, and asks first before anything
+# it cannot undo.
 case_brainstorm_pills_pick_count_and_say() {
   local out want
   out=$(pills_js '
     const b = (p) => ({ kind: "brainstorm", picked: p, chats: [] });
     const o = (p) => ({ kind: "orchestrate", picked: p, chats: [] });
+    const a = (p) => ({ kind: "admin", picked: p, chats: [] });
     console.log(JSON.stringify(KINDS));
     for (const [answers, now] of [
       [{ brainstorm: b("orchestrate"), orchestrate: o("orchestrate") }, null],
@@ -1826,16 +1840,23 @@ case_brainstorm_pills_pick_count_and_say() {
       [{ brainstorm: b("nonsense"), orchestrate: o(null) }, "orchestrate"],
       [{}, "nonsense"],
       [null, null],
+      [{ brainstorm: b("admin"), orchestrate: o("admin"), admin: a("admin") }, null],
+      [{ brainstorm: b("brainstorm"), orchestrate: o("orchestrate"), admin: a("admin") }, "brainstorm"],
+      [{ brainstorm: b("orchestrate"), orchestrate: o("orchestrate"), admin: a("orchestrate") }, "admin"],
+      [{ brainstorm: b(null), orchestrate: o(null), admin: a(null) }, "admin"],
+      [{ brainstorm: b("brainstorm"), orchestrate: o(null), admin: null }, "admin"],
     ]) console.log(picked(answers, now));
     const two = [{ id: "ch1" }, { id: "ch2" }];
     console.log(JSON.stringify(pills({ brainstorm: two, orchestrate: [{ id: "ch3" }] }, "brainstorm")));
     console.log(JSON.stringify(pills({ brainstorm: two }, "orchestrate")));
+    console.log(JSON.stringify(pills({ brainstorm: two, orchestrate: [], admin: [{ id: "ch4" }, { id: "ch5" }, { id: "ch6" }] }, "admin")));
     console.log(JSON.stringify(pills({}, "brainstorm").map((p) => [p.count, p.on])));
     console.log(JSON.stringify(pills({ brainstorm: [], orchestrate: [] }, "brainstorm").map((p) => [p.count, p.on])));
     console.log(about("demo", "brainstorm"));
     console.log(about("demo", "orchestrate"));
+    console.log(about("demo", "admin"));
     console.log(about("demo", "nonsense"));') || { fail "$out"; return; }
-  want='["brainstorm","orchestrate"]
+  want='["brainstorm","orchestrate","admin"]
 orchestrate
 brainstorm
 brainstorm
@@ -1848,12 +1869,19 @@ brainstorm
 orchestrate
 brainstorm
 brainstorm
-[{"kind":"brainstorm","label":"Brainstorm","count":2,"on":true},{"kind":"orchestrate","label":"Orchestrate","count":1,"on":false}]
-[{"kind":"brainstorm","label":"Brainstorm","count":2,"on":false},{"kind":"orchestrate","label":"Orchestrate","count":null,"on":true}]
-[[null,true],[null,false]]
-[[0,true],[0,false]]
+admin
+admin
+orchestrate
+admin
+brainstorm
+[{"kind":"brainstorm","label":"Brainstorm","count":2,"on":true},{"kind":"orchestrate","label":"Orchestrate","count":1,"on":false},{"kind":"admin","label":"Admin","count":null,"on":false}]
+[{"kind":"brainstorm","label":"Brainstorm","count":2,"on":false},{"kind":"orchestrate","label":"Orchestrate","count":null,"on":true},{"kind":"admin","label":"Admin","count":null,"on":false}]
+[{"kind":"brainstorm","label":"Brainstorm","count":2,"on":false},{"kind":"orchestrate","label":"Orchestrate","count":0,"on":false},{"kind":"admin","label":"Admin","count":3,"on":true}]
+[[null,true],[null,false],[null,false]]
+[[0,true],[0,false],[null,false]]
 demo · Claude · thinks out loud, makes, changes and starts cards
 demo · Claude · says what is stuck and why, makes and changes cards
+demo · Claude · every tool, no permission prompts, asks first before anything it cannot undo
 demo · Claude · thinks out loud, makes, changes and starts cards'
   [ "$out" = "$want" ] || fail "pills.js did not pick, count and say as wanted (< wanted, > got):
 $(diff <(printf '%s\n' "$want") <(printf '%s\n' "$out"))"
@@ -1864,26 +1892,43 @@ $(diff <(printf '%s\n' "$want") <(printf '%s\n' "$out"))"
 
 # The line the header draws on a layout with no block for the chat, as
 # pills.js works it out from the names of Herdr's layouts, as layouts()
-# gives them: that the chat shows on the vibe layout where vibe is one of
-# them, and that this layout has no place for the chat where it is not, as
-# on a machine whose install left vibe out, so that it never names a layout
-# the machine does not have. A name that only looks like vibe's is not
-# vibe, and anything that is not a list of names has no vibe in it.
+# gives them: that the chat shows on each of the vibe and hive layouts that
+# is one of them, and that this layout has no place for the chat where
+# neither is, as on a machine whose install left both out, so that it never
+# names a layout the machine does not have. A name that only looks like
+# vibe's or hive's is not that layout, and anything that is not a list of
+# names has neither in it.
 case_brainstorm_pills_say_where_the_chat_shows() {
-  local out want line
+  local out want bad
   out=$(pills_js '
     for (const names of [
       ["main", "default", "vibe"],
       ["vibe"],
+      ["main", "default", "hive"],
+      ["hive"],
+      ["main", "default", "hive", "vibe"],
+      ["vibe", "hive"],
       ["main", "default", "showcase"],
       ["main", "vibes", "vibe.json", "Vibe"],
+      ["main", "hives", "hive.json", "Hive"],
+      ["hive.json", "vibe"],
+      ["hives", "vibe.json"],
       [],
       null,
       undefined,
       "vibe",
-      { vibe: true },
+      "hive",
+      { vibe: true, hive: true },
     ]) console.log(elsewhere(names));') || { fail "$out"; return; }
   want='The chat shows on the vibe layout.
+The chat shows on the vibe layout.
+The chat shows on the hive layout.
+The chat shows on the hive layout.
+The chat shows on the vibe and hive layouts.
+The chat shows on the vibe and hive layouts.
+This layout has no place for the chat.
+This layout has no place for the chat.
+This layout has no place for the chat.
 The chat shows on the vibe layout.
 This layout has no place for the chat.
 This layout has no place for the chat.
@@ -1894,14 +1939,20 @@ This layout has no place for the chat.
 This layout has no place for the chat.'
   [ "$out" = "$want" ] || fail "pills.js did not say where the chat shows as wanted (< wanted, > got):
 $(diff <(printf '%s\n' "$want") <(printf '%s\n' "$out"))"
-  # Without vibe, no line names it.
-  while IFS= read -r line; do
-    case $line in *vibe*) fail "pills.js names vibe on a machine without it: $line" ;; esac
-  done <<< "$(sed -n '3,$p' <<< "$out")"
+  # No line names a layout its names lack.
+  bad=$(pills_js '
+    const machines = [["main", "default", "showcase"], ["vibe"], ["hive"], ["hive.json", "vibe"], ["hives", "Vibe"], [], null];
+    for (const names of machines) {
+      const line = elsewhere(names);
+      for (const n of ["vibe", "hive"])
+        if (line.includes(n) && !(Array.isArray(names) && names.includes(n))) console.log(`${JSON.stringify(names)}: ${line}`);
+    }') || { fail "$bad"; return; }
+  [ -z "$bad" ] || fail "pills.js names a layout the machine does not have: $bad"
 }
 
-# The mod asks `ocnus brainstorm <space> --json` and `ocnus orchestrate
-# <space> --json` for the chats of each kind, at each look, but only the
+# The mod asks `ocnus brainstorm <space> --json`, `ocnus orchestrate
+# <space> --json` and `ocnus admin <space> --json` for the chats of each
+# kind, at each look, but only the
 # first for the Dashboard, has the agent block show the picked kind's chat
 # that shows with agent.focus, and shows and hides the brainstorm-chat
 # block. It looks for that block in the layout before it runs anything, and
@@ -1914,9 +1965,9 @@ $(diff <(printf '%s\n' "$want") <(printf '%s\n' "$out"))"
 # it, or its agent block does not show it. Each look redraws the header when
 # what it draws has changed, its line, a pill's count, or the name of a chat
 # in its row, as it does then with no change of Herdr's, and asks again at
-# once when one of the chats' terminals, of either kind, is no longer live.
+# once when one of the chats' terminals, of any kind, is no longer live.
 #
-# The header line has two pills, Brainstorm and Orchestrate, from pills.js,
+# The header line has three pills, Brainstorm, Orchestrate and Admin, from pills.js,
 # in place of its title, each a click that runs choose(): its kind's row
 # shows at once, at its chat that showed last, and `<kind> <space> --show
 # <chat>` runs in the background. The line beside them says what the picked
@@ -1937,24 +1988,26 @@ $(diff <(printf '%s\n' "$want") <(printf '%s\n' "$out"))"
 # ocnus has answered each click, nor is which chat shows taken from an
 # answer asked for before a click. `herdr-app check` draws the header with
 # each pill picked in turn, over two Brainstorm chats, brainstorm: card
-# naming and brainstorm: new, and an Orchestrate chat, then the Dashboard's
+# naming and brainstorm: new, an Orchestrate chat and an Admin chat, then
+# the Dashboard's
 # header, with its Orchestrate pill picked, then the header line alone on a
-# machine with vibe and on one without it. A layout with no block for the
-# chat gets the header line alone, whose line pills.js gives from the names
-# of Herdr's layouts.
+# machine with vibe and hive, on one with each alone and on one with
+# neither. A layout with no block for the chat gets the header line alone,
+# whose line pills.js gives from the names of Herdr's layouts.
 #
-# While the Dashboard shows, the place has its own chats of both kinds,
-# under the same two pills: the mod keeps the folder `space ls --json` gives
+# While the Dashboard shows, the place has its own chats of every kind,
+# under the same three pills: the mod keeps the folder `space ls --json` gives
 # under dashboard, takes the shown folder for the Dashboard's when it is
 # that one, keeps which chat of each kind shows, and which pill is picked,
 # under the Dashboard's key, DASHBOARD, which no space's name can be, runs
-# both `ocnus brainstorm` and `ocnus orchestrate` for it, as for a space, and
+# each of `ocnus brainstorm`, `ocnus orchestrate` and `ocnus admin` for it,
+# as for a space, and
 # runs every command through whose(), which gives --dashboard for it, so
 # with --new, --close and --show too. A click on a pill picks it there as in
 # a space. The header names it Dashboard, where it names a space, then says
 # what its chats are, whichever pill is picked.
 #
-# Each chat's Herdr tab, of either kind, which Herdr's tab bar shows, and
+# Each chat's Herdr tab, of any kind, which Herdr's tab bar shows, and
 # Herdr mobile under the space's name, is named as the chat is: sync()
 # renames, through ask(), the tab of each chat of the space that shows, the
 # one its terminal's herdr.tab label names, whenever its name is not the
@@ -1997,7 +2050,7 @@ case_brainstorm_mod_asks_ocnus_and_shows_the_chat() {
   code=$(awk '/^const SAMPLE = /{ skip = 1 } !skip && !/^ *\/\//{ print } skip && /^};$/{ skip = 0 }' "$f")
   # Each run says whose chats through whose(), and the Dashboard shows when
   # the shown folder is the one space ls gave under dashboard.
-  ! grep -E '"(brainstorm|orchestrate)", space' <<< "$code" || fail "main.js runs a command for a space without whose()"
+  ! grep -E '"(brainstorm|orchestrate|admin)", space' <<< "$code" || fail "main.js runs a command for a space without whose()"
   grep -qxF '            this.dashboard = typeof got.dashboard?.folder === "string" ? got.dashboard.folder : null;' <<< "$code" ||
     fail "main.js does not keep the Dashboard's folder from space ls --json"
   grep -qxF ' space = folder !== null && folder === this.dashboard ? DASHBOARD : (this.listed ?? []).find((s) => s.folder === folder)?.name ?? null;' \
@@ -2045,7 +2098,7 @@ case_brainstorm_mod_asks_ocnus_and_shows_the_chat() {
     on && /this\.(ask|ocnus|sync)\(|cx\.spawn\(/ { if (!found) bad = 1 }
     on && /^  }/ { on = 0; if (!found) bad = 1 }
     END { exit (bad || n != 2) }' <<< "$code" || fail "look() and sync() do not look for the block before they run anything"
-  # sync() names each chat's Herdr tab, of either kind, as the chat is,
+  # sync() names each chat's Herdr tab, of any kind, as the chat is,
   # whenever they differ, and a tab that holds two chats after the first, so
   # that the two never rename it in turn.
   sync=$(awk '/^  sync\(\) \{/{ on = 1 } on { print } on && /^  }/{ exit }' <<< "$code")
@@ -2073,8 +2126,9 @@ case_brainstorm_mod_asks_ocnus_and_shows_the_chat() {
       '      .cursor_pointer().on_click((_e, cx) => this.choose(p.kind, cx))' \
       '      .when(p.count !== null, (el) => el.child(div().font_medium().opacity(0.6).child(String(p.count))));' \
       '        .child(this.pillRow(t, shown))' \
-      '      const pill = !space ? KINDS[0] : n > this.clicked ? picked({' \
-      '      }, now) : now ?? KINDS[0];' '      if (space) this.pill.set(space, pill);'; do
+      '      const pill = !space ? KINDS[0] : n > this.clicked' \
+      '        ? picked(Object.fromEntries(KINDS.map((k) => [k, answers[k]?.got])), now)' \
+      '        : now ?? KINDS[0];' '      if (space) this.pill.set(space, pill);'; do
     grep -qxF -- "$want" <<< "$code" || fail "main.js does not have the line '$want'"
   done
   for want in pills choose header; do
@@ -2140,25 +2194,25 @@ case_brainstorm_mod_asks_ocnus_and_shows_the_chat() {
       fail "$want() in main.js acts on a click while another space's chats are being read: $(grep -m1 -E '^    if \(' <<< "$body")"
   done
   # `herdr-app check` draws the header with each pill picked in turn, over
-  # two Brainstorm chats, one with a topic and one with none, and an
-  # Orchestrate chat; then the header line alone, as with no block for the
+  # two Brainstorm chats, one with a topic and one with none, an
+  # Orchestrate chat and an Admin chat; then the header line alone, as with no block for the
   # chat, where the line is the one pills.js gives for the names of Herdr's
-  # layouts, as layouts() gives them, on a machine with vibe and on one
-  # without it.
+  # layouts, as layouts() gives them, on a machine with both vibe and hive,
+  # on one with vibe alone, on one with hive alone and on one with neither.
   sample=$(awk '/^const SAMPLE = /{ on = 1 } on { print } on && /^};$/{ exit }' "$f")
-  [ "$(grep -cE '\{ id: "ch[0-9]+", terminal: "t[0-9]+", name: "(brainstorm|orchestrate): [^"]+" \}' <<< "$sample")" = 3 ] &&
+  [ "$(grep -cE '\{ id: "ch[0-9]+", terminal: "t[0-9]+", name: "(brainstorm|orchestrate|admin): [^"]+" \}' <<< "$sample")" = 4 ] &&
     grep -qF 'name: "brainstorm: card naming" }' <<< "$sample" && grep -qF 'name: "brainstorm: new" }' <<< "$sample" &&
-    grep -qF 'name: "orchestrate: what is stuck" }' <<< "$sample" ||
-    fail "the sample herdr-app check draws does not hold two Brainstorm chats and an Orchestrate chat"
+    grep -qF 'name: "orchestrate: what is stuck" }' <<< "$sample" && grep -qF 'name: "admin: new" }' <<< "$sample" ||
+    fail "the sample herdr-app check draws does not hold two Brainstorm chats, an Orchestrate chat and an Admin chat"
   grep -qxF '    if (checking()) return this.checked(t);' <<< "$draw" &&
     grep -qxF '      .children(KINDS.map((kind) => face(about(SAMPLE.space, kind), kind)))' <<< "$code" ||
     fail "main.js does not draw the header with each pill picked in turn under herdr-app check"
   # shellcheck disable=SC2016
   grep -qxF '      .child(face(`${DASHBOARD} · ${ABOUT}`, "orchestrate"))' <<< "$code" ||
     fail "main.js does not draw the Dashboard's header, with its pills, under herdr-app check"
-  grep -qxF '  layouts: [["main", "default", "vibe"], ["main", "default", "showcase"]],' <<< "$sample" &&
+  grep -qxF '  layouts: [["main", "default", "hive", "vibe"], ["main", "default", "vibe"], ["main", "default", "hive"], ["main", "default", "showcase"]],' <<< "$sample" &&
     grep -qxF '      .children(SAMPLE.layouts.map((names) => this.header(t, elsewhere(names), false, pills({}, KINDS[0]))));' <<< "$code" ||
-    fail "main.js does not draw the header alone, on a machine with vibe and on one without, under herdr-app check"
+    fail "main.js does not draw the header alone, on machines with vibe and hive, with each alone and with neither, under herdr-app check"
   grep -qxF '    if (!find(layout(), CHAT)) return block;' <<< "$code" ||
     fail "main.js does not draw its header alone on a layout with no block for the chat"
   grep -qxF '    if (!find(layout(), CHAT)) return [elsewhere(layouts()), false];' <<< "$code" ||

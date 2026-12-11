@@ -2,7 +2,7 @@
 
 Needs you, under the banner strip in the right column of `vibe`: the questions that wait on you in the space that is showing, most urgent first, each answered with a click, with nothing typed in the agent's tab.
 It turns into the opened agent while one is open: the card's header, a brief of its agent, its live conversation, its Trace and its Terminal, in `opened.js` and `trace.js`.
-While no question waits, it shows the space's cards in lanes by machine, in `graph.js`.
+While no question waits, it shows the space's cards in lanes by machine, with an arrow from each blocker to each card it blocks, in `graph.js`.
 See [Needs you](#needs-you), [When nothing needs you](#when-nothing-needs-you) and [The opened agent](#the-opened-agent).
 
 ## Needs you
@@ -108,6 +108,22 @@ The Dashboard keeps its one line.
   A row holds two cards side by side, and a third wraps onto the next row, so that the lanes read in the column's width with no sideways scrolling.
 - **Each card shows** its ID, the step it stands at, a `started` mark when its status in Linear has started, and its title, cut short, with the whole of it on hover.
   A card in flight has a border in the theme's `working` colour, and a card that waits a plain one, with its title dimmed.
+- **An arrow runs from each card to each card it blocks**, within a lane and across lanes, for each blocker that is not done or canceled.
+  An arrow from the row right above, in the same column of the same lane, drops straight down onto the top of the card it blocks.
+  Every other arrow, past a layer, to the other column or to another lane, leaves the blocker's right side into a gutter on the graph's right, runs along it on a track of its own, and comes into the right side of the card it blocks, so that no arrow crosses a card.
+  Where a card has another beside it on its right, its arrow goes through the gap between the two and the gap between the rows.
+  Each arrow along the gap between two rows has a line of its own there, and the gap widens for a second and each one after, so that no two arrows share a line.
+  A second arrow into one card comes in a little lower than the first, and each one after lower again, so that each has its own head.
+  In a space where no card blocks another, the cards show in their lanes with no arrows and no gutter.
+- **A blocker the graph does not otherwise show is a faint node**, such as a Backlog card while the Backlog control is off, or a card of another team, so that no arrow points at nothing.
+  It sits in a strip at the top of the lane of the first card it blocks, drawn faint, with its ID, and its machine when one holds it, and its arrows start from it.
+  With the Backlog control on, a Backlog or Triage blocker is a card the control added, drawn fainter in its own place, and its arrows start from that card.
+- **A click on a card of this machine opens its agent**, as a click on its row in the card list does.
+  A running card's agent opens at once, in place of Needs you (see [The opened agent](#the-opened-agent)).
+  A parked card is resumed first, with `task resume <space> <card>`, and its agent opens once ocnus says it has resumed it.
+  When it cannot be resumed, a notification says what ocnus said, and nothing opens.
+  Which cards are running here, and which are parked, is ocnus's to say, in `task log <space> --json`, which it reads every 6 seconds while the graph shows, and at once when Herdr's tabs change.
+  Every other card has no click: another machine's, a card no machine holds, a card of this machine with no agent here, and a faint node of a blocker the graph does not otherwise show.
 - **It keeps up on its own.**
   The questions are still read every 4 seconds, so it gives way to them within 5 seconds of one starting to wait, and comes back within 5 seconds of the last one going.
   While it shows, the cards are read every 40 seconds, counted from the start of the last read, so that a hand-off, a new blocker or a merged card shows within a minute, even when `task ls` waits its full 20 seconds on Linear.

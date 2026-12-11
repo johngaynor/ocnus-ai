@@ -73,7 +73,7 @@ Run anywhere else, as in a terminal of your own, in a card's agent's tab or by S
     The app calls a space or tab it makes of an id it does not know by its own names: a space after where its first terminal is, a tab after its place.
     The mod renames such a tab to its terminal's `ocnus.tab` label, the card, and such a space to its `ocnus.space` label, the space's name.
     It renames only a space or tab nobody has named, so a name you give stays, and asks for each name once while it runs, so one you give Herdr's own name again keeps it.
-    It runs while a layout places it, and all four of ocnus's layouts do: `default` in the tab bar, `gym` beside the floor and `vibe` beside the brand at the top of the sidebar, each in a block 1px wide, and `showcase` in its bottom row, where it draws a note saying what it does.
+    It runs while a layout places it, and all five of ocnus's layouts do: `default` in the tab bar, `gym` beside the floor and `vibe` and `hive` beside the brand at the top of the sidebar, each in a block 1px wide, and `showcase` in its bottom row, where it draws a note saying what it does.
     The Cards panel finds a card's tab in the Herdr space whose folder is the space's, as it always has.
   - **Closing or quitting the app stops no agent.**
     herdr-core keeps the terminal running, and opening the app again shows the tab again, in the same space.

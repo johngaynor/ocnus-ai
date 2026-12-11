@@ -311,6 +311,14 @@ Usage:
                                        are no space's: each says what is stuck in every space,
                                        naming each card's space, and asks which space a card
                                        belongs to before it makes one
+  ocnus admin <space> [--new | --close <chat> | --show <chat>] [--json]
+                                       the same for the space's Admin chats, beside its Brainstorm
+                                       and Orchestrate chats, which have every tool and no
+                                       permission prompts, for work outside the card flow, and ask
+                                       first before what can't be undone
+  ocnus admin --dashboard [--new | --close <chat> | --show <chat>] [--json]
+                                       the same for the Dashboard's own Admin chats, which may
+                                       work in every space's repos
   ocnus linear key                   save your Linear API key, so ocnus can read and write Linear cards
                                        (it says when the key can read cards but not change them)
   ocnus linear read <card> [--json]    print a card whole, an archived one too: its head, with the
@@ -649,6 +657,7 @@ case ${1:-help} in
   host) shift; cmd_host "$@" ;;
   brainstorm) shift; cmd_brainstorm "$@" ;;
   orchestrate) shift; cmd_orchestrate "$@" ;;
+  admin) shift; cmd_admin "$@" ;;
   dashboard) shift; cmd_dashboard "$@" ;;
   web) shift; cmd_web "$@" ;;
   help | -h | --help) banner; usage ;;
