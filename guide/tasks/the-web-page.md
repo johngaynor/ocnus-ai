@@ -129,8 +129,11 @@ A machine found on the tailnet whose questions the page cannot read has a line a
 
 - **A machine out of reach,** whose page is not serving, or whose page could not be reached when it was read, says it is out of reach, and why.
   Its questions show again within a minute of its page serving again, with no reload.
-- **A machine whose ocnus is too old to share its questions** says to update ocnus on that machine.
-  So does this machine's page when the other machine's ocnus shares them in a newer way, saying to update ocnus on this machine.
+- **A machine whose ocnus is too old to share its questions** says to update ocnus on that machine and restart its `ocnus web`, since `ocnus update` leaves a server that is running as it was.
+  So does this machine's page when the other machine's ocnus shares them in a newer way, saying to update ocnus on this machine and restart its `ocnus web`.
+- **Every machine serving, while this page's own server was started before `ocnus update`,** says to restart `ocnus web` on this machine.
+  That server serves the new page from disk, but passes on no read to another machine, so the page reads no other machine's questions until it is restarted.
+  When the page is the older one, as when it was left open while its server was updated and restarted, each says to reload the page.
 - **A machine whose questions could not be read for another reason** says what was said, and keeps the questions read last.
 
 The rest of the page works as before while any of them is so.
@@ -440,5 +443,5 @@ Only an agent's terminal, and a message to its agent, have a gate of their own: 
   It needs nothing built and no framework: `view.js` makes the page's title and the HTML of the strip under the machine's name, the questions, the cards and a card's view from what ocnus prints, with what answers each question and each confirm, and what starts, resumes or closes each card, and `app.js` reads it, and the machine's name, from the server, draws it, opens and closes the confirms and a card's view and sends the answers, the starts, the resumes and the closes.
   `view.js`'s `machineLinks` makes the buttons to the other machines' pages, and makes a link only of an address of the form `https://<name on the tailnet>/`.
   `view.js`'s `awayOf` takes the cards another machine holds from `/api/cards`, each card whose `holder` names a machine other than the page's, as `/api/machine` gives it, and the questions, rows and view it makes leave them out.
-  `view.js`'s `readable` takes the other machines whose questions the page reads from `/api/machines`, those serving whose `shares` is the page's own, and `merged` puts every machine's questions into the one list, without each machine's questions of a card another machine holds by that machine's own cards, each named by its machine.
+  `view.js`'s `readable` takes the other machines whose questions the page reads from `/api/machines`, those serving whose `shares` is the page's own, while the page's own server's `/api/machine` gives the same, and `merged` puts every machine's questions into the one list, without each machine's questions of a card another machine holds by that machine's own cards, each named by its machine.
   The buttons, rows and cards are at least 44 pixels high, and the box's text is 16 pixels, so that the phone does not zoom in on it.

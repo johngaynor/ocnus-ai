@@ -34,7 +34,11 @@
 // page reads each other machine whose page serves and shares its work as
 // this page reads it (view.js's readable), and keeps each one's questions
 // and cards, from /api/asks and /api/cards with ?machine=<name>, which the
-// page's server relays to that machine's own server (server.mjs). It draws
+// page's server relays to that machine's own server (server.mjs). It reads
+// them only once its own server's /api/machine gives the shares this page
+// reads with: a server started before ocnus update serves this page from
+// disk, but relays nothing, and would answer each read with this machine's
+// own, so each other machine has a line saying to restart ocnus web. It draws
 // them merged with its own into one list (view.js's merged), each naming its
 // machine, another machine's saying to answer it on that machine's page.
 // Each machine's questions of a card another machine holds, by that
@@ -156,8 +160,12 @@ const HEADERS = { "X-Ocnus-Web": "1" };
 
 // The page's own machine's questions, as /api/asks gave them last, or null.
 let asks = null;
-// The machine's name, once /api/machine gives it, or null.
+// The machine's name, once /api/machine gives it, or null, and how the
+// page's own server shares the machine's work, the shares it gave with the
+// name, or 0 when it gave none, as a server started before ocnus update does,
+// or null until then.
 let machine = null;
+let shares = null;
 let problem = null;
 let readAt = null;
 let timer = null;
@@ -235,7 +243,8 @@ let machinesAgain = false; // read them again once the read under way ends
 let machinesShown = null;
 // The other machines whose questions the page reads, and those it does not,
 // as view.js's readable gave them from the last read of /api/machines that
-// ended well: {read, off}.
+// ended well, once the machine's name and its server's shares are read
+// (follow): {read, off}.
 let reading = { read: [], off: [] };
 // Each other machine the page reads, by its name: what its last reads of
 // /api/asks and /api/cards gave, each null until it is read, or once a read
@@ -309,14 +318,17 @@ async function read(path, init = {}) {
 }
 
 // The machine's name, at the top of the page and in its title, once
-// /api/machine gives it, or read again ASKS_MS later.
+// /api/machine gives it, or read again ASKS_MS later, and its server's
+// shares, which say whether it relays the reads of the other machines as
+// this page makes them (follow).
 async function readMachine() {
-  let name = null;
+  let said = null;
   try {
-    name = (await read("/api/machine"))?.machine;
+    said = await read("/api/machine");
   } catch {
     // Read again, below.
   }
+  const name = said?.machine;
   if (typeof name !== "string" || !name) {
     setTimeout(readMachine, ASKS_MS);
     return;
@@ -326,7 +338,8 @@ async function readMachine() {
   el.hidden = false;
   document.title = pageTitle(name);
   machine = name;
-  if (machines) reading = readable(machines, machine);
+  shares = Number.isFinite(said.shares) ? said.shares : 0;
+  follow();
   draw();
   drawCards();
   drawHost();
@@ -345,15 +358,31 @@ function drawMachines() {
   el.hidden = html === "";
 }
 
+// The other machines whose questions the page reads, from what /api/machines
+// gave last, once the machine's name and its server's shares are read too
+// (view.js's readable): none while the page's own server does not relay the
+// reads as this page makes them, as one started before ocnus update does not,
+// which would answer each with this machine's own. One no longer read is
+// dropped, and the questions and the cards of one read anew are read at
+// once, whatever read of the page's own is under way, so that a machine whose
+// page serves again shows its questions with no wait.
+function follow() {
+  if (!machines || machine === null || shares === null) return;
+  reading = readable(machines, machine, shares);
+  for (const name of [...others.keys()]) if (!reading.read.includes(name)) others.delete(name);
+  for (const name of reading.read) {
+    if (others.has(name)) continue;
+    others.set(name, { asks: null, cards: null, failed: { asks: null, cards: null }, busy: { asks: false, cards: false } });
+    readOther(name, "asks");
+    readOther(name, "cards");
+  }
+}
+
 // The other machines, every MACHINES_MS from when the last read started, or
 // at once when it took longer, or when it was asked for while it ran. A read
-// that ends well gives the machines whose questions are read (view.js's
-// readable): one no longer read is dropped, and the questions and the cards
-// of one read anew are read at once, whatever read of the page's own is
-// under way, so that a machine whose page serves again shows its questions
-// with no wait. A read that fails
-// leaves the machines read as they were, as their own reads say whether each
-// is in reach.
+// that ends well gives the machines whose questions are read (follow). A read
+// that fails leaves the machines read as they were, as their own reads say
+// whether each is in reach.
 async function readMachines() {
   if (machinesBusy) {
     machinesAgain = true;
@@ -371,17 +400,7 @@ async function readMachines() {
   }
   drawMachines();
   if (machines) {
-    const was = reading.read.join(" ");
-    reading = readable(machines, machine);
-    if (reading.read.join(" ") !== was) {
-      for (const name of [...others.keys()]) if (!reading.read.includes(name)) others.delete(name);
-      for (const name of reading.read) {
-        if (others.has(name)) continue;
-        others.set(name, { asks: null, cards: null, failed: { asks: null, cards: null }, busy: { asks: false, cards: false } });
-        readOther(name, "asks");
-        readOther(name, "cards");
-      }
-    }
+    follow();
     draw();
   }
   if (machinesAgain) {

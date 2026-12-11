@@ -422,30 +422,41 @@ const byName = (a, b) => (a.machine < b.machine ? -1 : a.machine > b.machine ? 1
 
 // The other machines the page reads, from what /api/machines gives,
 // `machines` {machines: [{machine, url, serving, shares}]}, by name, but the
-// page's own, `me`: {read, off}. read is the name of each machine whose page
-// serves and shares its work as this page reads it (SHARES). off is each
-// other machine found, {machine, reach, error}, error what its line at the
-// top of the list says (offLines): one whose page does not serve, which is
-// out of reach, with reach false; and one whose ocnus shares its work
-// another way, which says which machine's ocnus to update: its own, when it
-// gives no shares or fewer, as an ocnus from before does, or this page's,
-// when it gives more. Neither when /api/machines has not been read, or its
-// read failed.
-export function readable(machines, me) {
+// page's own, `me`, whose own server's /api/machine gave `own` as its shares:
+// {read, off}. read is the name of each machine whose page serves and shares
+// its work as this page reads it (SHARES), so long as the page's own server
+// relays as this page reads, giving SHARES too. off is each other machine
+// found, {machine, reach, error}, error what its line at the top of the list
+// says (offLines): one whose page does not serve, which is out of reach, with
+// reach false; while the page's own server does not relay as this page
+// reads, each other one, saying to restart ocnus web on the page's own
+// machine, as a server started before ocnus update gives no shares and
+// passes on no read, or to reload the page, when the server is the newer;
+// and one whose ocnus shares its work another way, which says which
+// machine's ocnus to update and its ocnus web to restart, since ocnus update
+// leaves a server running as it was: its own, when it gives no shares or
+// fewer, as an ocnus from before does, or this page's, when it gives more.
+// Neither when /api/machines has not been read, or its read failed.
+export function readable(machines, me, own = SHARES) {
   const all = isObject(machines) && Array.isArray(machines.machines) ? machines.machines : [];
+  const here = has(me) ? me : "this machine";
   const read = [];
   const off = [];
   for (const m of all.filter((m) => isObject(m) && has(m.machine) && m.machine !== me).sort(byName)) {
     if (m.serving !== true) {
       off.push({ machine: m.machine, reach: false, error: `${m.machine} is out of reach: its page is not serving.` });
+    } else if (own !== SHARES) {
+      off.push({ machine: m.machine, reach: true, error: Number.isFinite(own) && own > SHARES
+        ? `Could not read ${m.machine}'s questions: this page is older than its server, so reload it to see them here.`
+        : `Could not read ${m.machine}'s questions: this page's server was started before ocnus update, so restart ocnus web on ${here} to see them here.` });
     } else if (m.shares === SHARES) {
       read.push(m.machine);
     } else if (Number.isFinite(m.shares) && m.shares > SHARES) {
       off.push({ machine: m.machine, reach: true,
-        error: `${m.machine}'s ocnus shares its questions in a newer way than this page reads: update ocnus on ${has(me) ? me : "this machine"} to see them here.` });
+        error: `${m.machine}'s ocnus shares its questions in a newer way than this page reads: update ocnus on ${here} and restart its ocnus web to see them here.` });
     } else {
       off.push({ machine: m.machine, reach: true,
-        error: `${m.machine}'s ocnus is too old to share its questions with this page: update ocnus on ${m.machine} to see them here.` });
+        error: `${m.machine}'s ocnus is too old to share its questions with this page: update ocnus on ${m.machine} and restart its ocnus web to see them here.` });
     }
   }
   return { read, off };

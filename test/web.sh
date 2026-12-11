@@ -4622,11 +4622,16 @@ case_web_page_opens_and_folds_the_test_runs() {
 
 # A server that `ocnus web start` began before `ocnus update` brought this
 # change serves the new app.js from disk, but not /cpu.js or /memory.js, and
-# its /api/host gives no cpu or memory. The page still runs on it: it shows
-# the questions and the tests line, and the strip says the CPU and the
-# memory could not be read, and to restart ocnus web. Once the server serves
-# them, as after that restart, the next read of the strip shows the
-# figures, with no reload.
+# its /api/host gives no cpu or memory. Its /api/machine gives no shares,
+# and it passes on no read to another machine, answering /api/asks with
+# ?machine=mac-b with this machine's own, while its /api/machines, which runs
+# the new ocnus, gives mac-b serving and sharing. The page still runs on it:
+# it shows the questions and the tests line, and the strip says the CPU and
+# the memory could not be read, and to restart ocnus web. It reads no other
+# machine's questions, so this machine's question shows once, and mac-b's
+# line says to restart ocnus web on mac-a. Once the server serves /cpu.js
+# and /memory.js, as after that restart, the next read of the strip shows
+# the figures, with no reload.
 case_web_page_runs_on_a_server_from_before_the_update() {
   local out
   [ -n "$NODE" ] || { fail "there is no node on the PATH the tests started with, and it takes one to run app.js"; return; }
@@ -4640,8 +4645,13 @@ case_web_page_runs_on_a_server_from_before_the_update() {
     const GB = 1024 ** 3;
     let shown = host;
     const asks = { spaces: [{ space: "shop", questions: [{ id: "1", card: "ABC-1", kind: "choice", seconds: 5, text: "Which?", options: ["a"] }] }] };
-    globalThis.fetch = async (path) => {
-      const body = path === "/api/machine" ? { machine: "mac-a" } : path === "/api/host" ? shown : path === "/api/asks" ? asks : { spaces: [] };
+    const reads = [];
+    globalThis.fetch = async (url) => {
+      reads.push(url);
+      const path = url.split("?")[0];
+      const body = path === "/api/machine" ? { machine: "mac-a" } : path === "/api/host" ? shown : path === "/api/asks" ? asks
+        : path === "/api/machines" ? { machines: [{ machine: "mac-b", url: "https://mac-b.example.ts.net/", serving: true, shares: 1 }] }
+          : { spaces: [] };
       return { ok: true, status: 200, json: async () => body };
     };
     const timers = [];
@@ -4659,9 +4669,10 @@ case_web_page_runs_on_a_server_from_before_the_update() {
     const until = async (done) => { for (let i = 0; i < 1000 && !done(); i++) await new Promise((r) => setImmediate(r)); };
     const strip = () => els.host.innerHTML;
     await import(pathToFileURL(process.argv[1]).href);
-    await until(() => strip().includes("figure-problem") && els.list.innerHTML.includes("data-card"));
+    await until(() => strip().includes("figure-problem") && els.list.innerHTML.includes("data-card") && els.list.innerHTML.includes("unread"));
     console.log(strip());
     console.log(els.list.innerHTML.includes("data-card=\"ABC-1\""), els.heading.textContent);
+    console.log(reads.some((p) => p.includes("?machine=")), els.list.innerHTML.split("data-card=\"ABC-1\"").length - 1, els.list.innerHTML.split("\n")[0]);
     for (const name of ["cpu.js", "memory.js"]) await rename(join(process.env.AWAY, name), join(dirname(process.argv[1]), name));
     shown = { ...host, cpu: { user: 15.2, sys: 7.6 },
       memory: { total: 16 * GB, used: 9.4 * GB, pressure: "normal", swap: 0, claude: 3.3 * GB } };
@@ -4673,8 +4684,10 @@ case_web_page_runs_on_a_server_from_before_the_update() {
   [ "$(sed -n 1p <<< "$out")" = '<p class="host-figures"><span class="figure-problem">Could not read the CPU or the memory: the page could not load the code that writes them, which a server started before ocnus update does not give: restart ocnus web.</span></p><button type="button" class="tests-line" data-tests="" aria-expanded="false">Tests: 1 going, 2 waiting · queue</button>' ] ||
     fail "on a server from before the update, the strip does not say the CPU and the memory could not be read, and to restart ocnus web, above the tests line: $(sed -n 1p <<< "$out")"
   [ "$(sed -n 2p <<< "$out")" = 'true 1 question waits on you' ] || fail "the questions do not show on a server from before the update: $out"
-  [ "$(sed -n 3p <<< "$out")" = 'CPU 23%,MEM 9.4 / 16 GB,claude 3.3,swap 0 false' ] ||
-    fail "once the server serves /cpu.js and /memory.js, the next read does not show the figures: $(sed -n 3p <<< "$out")"
+  [ "$(sed -n 3p <<< "$out")" = 'false 1 <p class="unread" data-machine="mac-b">Could not read mac-b&#39;s questions: this page&#39;s server was started before ocnus update, so restart ocnus web on mac-a to see them here.</p>' ] ||
+    fail "on a server from before the update, the page reads another machine through it, lists this machine's question twice, or does not say to restart ocnus web: $(sed -n 3p <<< "$out")"
+  [ "$(sed -n 4p <<< "$out")" = 'CPU 23%,MEM 9.4 / 16 GB,claude 3.3,swap 0 false' ] ||
+    fail "once the server serves /cpu.js and /memory.js, the next read does not show the figures: $(sed -n 4p <<< "$out")"
 }
 
 # --- the other machines' pages -----------------------------------------------
@@ -4961,10 +4974,15 @@ const found = { machines: [
 # answer, and says to answer it on mac-b's page, while mac-a's keeps its
 # buttons and its box. The machines found that are not read have a line
 # each at the top, by name, with none of their questions: mac-c out of
-# reach, mac-d and mac-e saying which machine's ocnus to update (readable).
-# A read of mac-b that found it out of reach drops its questions for its
-# line, and one that failed otherwise keeps them under what was said. With
-# mac-a alone, the list and the heading are as they were, naming no machine.
+# reach, mac-d and mac-e saying which machine's ocnus to update and its ocnus
+# web to restart (readable). While mac-a's own server gives no shares, as one
+# started before ocnus update, which relays nothing, the page reads no
+# machine, and mac-b's line says to restart ocnus web on mac-a, or, while
+# that server gives more than the page, to reload the page, with mac-c still
+# out of reach. A read of mac-b that found it out of reach drops its
+# questions for its line, and one that failed otherwise keeps them under what
+# was said. With mac-a alone, the list and the heading are as they were,
+# naming no machine.
 case_web_page_merges_every_machines_questions() {
   local out
   out=$(view_js "$MERGE_SAMPLE"'
@@ -4994,7 +5012,12 @@ case_web_page_merges_every_machines_questions() {
     const confirming = new Map([["shop/ABC-2/2", "merge"]]);
     const alone = merged([{ machine: "mac-a", ...A }], "mac-a");
     console.log(list(alone.asks, alone.titles, mine, confirming, away) === list(A.asks, titlesOf(A.cards), mine, confirming, away),
-      heading(alone.asks, away) === heading(A.asks, away), list(alone.asks, alone.titles, mine, confirming, away).includes("machine"));') ||
+      heading(alone.asks, away) === heading(A.asks, away), list(alone.asks, alone.titles, mine, confirming, away).includes("machine"));
+    for (const own of [0, 2]) {
+      const r = readable(found, "mac-a", own);
+      const said = (name) => r.off.find((o) => o.machine === name)?.error;
+      console.log(JSON.stringify(r.read), r.off.length, "|", said("mac-b"), "|", said("mac-c"));
+    }') ||
     { fail "$out"; return; }
   [ "$(sed -n 1p <<< "$out")" = '1 ["mac-b"]' ] || fail "the page does not read mac-b alone, the one machine serving and sharing as it reads: $out"
   [ "$(sed -n 2p <<< "$out")" = 'mac-b/ABC-5 mac-a/ABC-1 mac-a/ABC-2 | 3 questions wait on you' ] ||
@@ -5006,8 +5029,8 @@ case_web_page_merges_every_machines_questions() {
   [ "$(sed -n 5p <<< "$out")" = 'true true false' ] ||
     fail "mac-a's question has lost what answers it, or mac-b's question of a card mac-a holds is listed: $(sed -n 5p <<< "$out")"
   [ "$(sed -n 6,9p <<< "$out")" = "<p class=\"unread away\" data-machine=\"mac-c\">mac-c is out of reach: its page is not serving.</p>
-<p class=\"unread\" data-machine=\"mac-d\">mac-d&#39;s ocnus is too old to share its questions with this page: update ocnus on mac-d to see them here.</p>
-<p class=\"unread\" data-machine=\"mac-e\">mac-e&#39;s ocnus shares its questions in a newer way than this page reads: update ocnus on mac-a to see them here.</p>
+<p class=\"unread\" data-machine=\"mac-d\">mac-d&#39;s ocnus is too old to share its questions with this page: update ocnus on mac-d and restart its ocnus web to see them here.</p>
+<p class=\"unread\" data-machine=\"mac-e\">mac-e&#39;s ocnus shares its questions in a newer way than this page reads: update ocnus on mac-a and restart its ocnus web to see them here.</p>
 <p class=\"error\"><span class=\"machine\">mac-b</span> <span class=\"space\">notes</span> space notes has no Linear team</p>" ] ||
     fail "the machines not read do not each have a line at the top, by name, before mac-b's space that could not be listed: $(sed -n 6,9p <<< "$out")"
   [ "$(sed -n 10p <<< "$out")" = 'mac-a/ABC-1 mac-a/ABC-2 | <p class="unread away" data-machine="mac-b">mac-b is out of reach: its page refused the connection.</p>' ] ||
@@ -5015,6 +5038,10 @@ case_web_page_merges_every_machines_questions() {
   [ "$(sed -n 11p <<< "$out")" = "mac-b/ABC-5 mac-a/ABC-1 mac-a/ABC-2 | <p class=\"unread\" data-machine=\"mac-b\">Could not read mac-b&#39;s questions: ocnus did not answer with JSON.</p>" ] ||
     fail "a read of mac-b that failed otherwise does not keep its questions under what was said: $(sed -n 11p <<< "$out")"
   [ "$(sed -n 12p <<< "$out")" = 'true true false' ] || fail "with mac-a alone, the list or the heading is not as it was, or names a machine: $(sed -n 12p <<< "$out")"
+  [ "$(sed -n 13p <<< "$out")" = "[] 4 | Could not read mac-b's questions: this page's server was started before ocnus update, so restart ocnus web on mac-a to see them here. | mac-c is out of reach: its page is not serving." ] ||
+    fail "while mac-a's server gives no shares, the page reads a machine, or mac-b's line does not say to restart ocnus web on mac-a: $(sed -n 13p <<< "$out")"
+  [ "$(sed -n 14p <<< "$out")" = "[] 4 | Could not read mac-b's questions: this page is older than its server, so reload it to see them here. | mac-c is out of reach: its page is not serving." ] ||
+    fail "while mac-a's server gives more shares than the page, the page reads a machine, or mac-b's line does not say to reload it: $(sed -n 14p <<< "$out")"
 }
 
 # The page's app.js, run in node on a stand-in page and server, where
