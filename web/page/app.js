@@ -301,8 +301,11 @@ let openAway = false;
 // the page knows it is this machine's (holderKnown), as on a page that
 // loads at a card's address, which knows no holder yet, and again while it
 // is another machine's, so that it is read once it comes to be this
-// machine's while it is open (drawCards).
+// machine's while it is open (drawCards). Nothing of a view that waits is
+// read, its terminal neither (readScreen).
 let viewWaits = false;
+// Whether the page has known who holds the cards once (holderKnown).
+let holdersKnown = false;
 // What the terminal's box shows, as screenOf gave it: the HTML above the
 // screen, and the screen's text or null, each undefined until it is put in
 // the box the view drew last.
@@ -432,7 +435,7 @@ function follow() {
   for (const name of reading.read) {
     if (others.has(name)) continue;
     others.set(name, { asks: null, cards: null, log: null, failed: { asks: null, cards: null, log: null },
-      busy: { asks: false, cards: false, log: false } });
+      busy: { asks: false, cards: false, log: false }, tried: { asks: false, cards: false, log: false } });
     readOther(name, "asks");
     readOther(name, "cards");
     readOther(name, "log");
@@ -660,6 +663,7 @@ async function readOther(name, what) {
     }
   } finally {
     o.busy[what] = false;
+    o.tried[what] = true;
   }
   if (others.get(name) !== o) return;
   if (theirs !== undefined) {
@@ -801,14 +805,19 @@ function drawCards() {
 
 // Whether the page knows which machine holds the open card well enough to
 // read its view from this machine's server: its own cards say this machine
-// holds it in Linear, so that no other does, or every read that could say
-// another machine does has ended: the machine's name, which says which
-// other machines are read (follow), the other machines, the page's own
-// cards, and each other machine read's cards and log, each well or not.
+// holds it in Linear, so that no other does, or the page's first reads of
+// who holds the cards have ended: the machine's name, which says which other
+// machines are read (follow), the other machines, the page's own cards, and
+// each other machine read's first read of its cards and of its log, each
+// well or not. From then on, the page knows each card's holder as its rows
+// do, and a view waits for no read: not for one of a machine that has come
+// to be out of reach, whose cards are left out, nor for the first reads of a
+// machine read anew, whose cards come in as they do for the list. A card it
+// knows another machine holds is not read (openAway).
 function holderKnown() {
-  if (holdsHere(cards, machine, open)) return true;
-  return machineTried && machinesTried && cardsTried &&
-    [...others.values()].every((o) => (o.cards !== null || o.failed.cards) && (o.log !== null || o.failed.log));
+  if (holdersKnown || holdsHere(cards, machine, open)) return true;
+  holdersKnown = machineTried && machinesTried && cardsTried && [...others.values()].every((o) => o.tried.cards && o.tried.log);
+  return holdersKnown;
 }
 
 // What the open card's agent's terminal shows, in the box of it that the
@@ -998,11 +1007,12 @@ async function readBrief(refresh) {
 // What the open card's agent's terminal shows, from /api/screen, every
 // SCREEN_MS from when the last read started, or at once when it took longer,
 // or when it was asked for while it ran, for as long as a card's view is
-// open. What comes for a card no longer open is dropped, and the open one is
-// read at once. A read that failed keeps the screen read last, and the 403
-// of a request the server refused takes its why, with no screen.
+// open, but never while its view waits or is another machine's (viewWaits,
+// openAway). What comes for a card no longer open is dropped, and the open
+// one is read at once. A read that failed keeps the screen read last, and
+// the 403 of a request the server refused takes its why, with no screen.
 async function readScreen() {
-  if (!open || openAway) return;
+  if (!open || openAway || viewWaits) return;
   if (screenBusy) {
     screenAgain = true;
     return;
@@ -1026,7 +1036,7 @@ async function readScreen() {
     screen = next;
     drawScreen();
   }
-  if (!open || openAway) return;
+  if (!open || openAway || viewWaits) return;
   clearTimeout(screenTimer);
   screenTimer = setTimeout(readScreen, again ? 0 : Math.max(0, SCREEN_MS - (Date.now() - start)));
 }
@@ -1177,7 +1187,7 @@ byId("card").addEventListener("click", (e) => {
   const button = e.target.closest("button[data-back], button[data-refresh]");
   if (!button || !open) return;
   if (button.dataset.back !== undefined) back();
-  else if (brief?.state !== "reading") {
+  else if (brief?.state !== "reading" && !openAway && !viewWaits) {
     readCard();
     readBrief(true);
   }

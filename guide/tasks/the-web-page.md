@@ -239,7 +239,8 @@ A part that could not be read shows what ocnus said, and the rest of the view st
 The view of a card another machine holds, opened at its address, shows Cards, its space and ID, and which machine holds it, or has released it, and nothing more.
 It reads nothing of the card: not its text, its brief or its agent's terminal.
 The view is read as it opens and on Refresh, so Refresh shows what the agent has done since.
-A view opened before the page has read which machine holds its card, as at its address as the page loads, waits to be read until it has: at once when this machine's own cards say this machine holds it, and otherwise once the other machines' cards and where they stand are read.
+A view opened before the page has first read which machine holds each card, as at its address as the page loads, waits to be read until it has: at once when this machine's own cards say this machine holds it, and otherwise once each other machine's cards and where they stand have been read once, or could not be.
+From then on a view waits for no read, as for a machine that has come to be out of reach.
 The terminal keeps up by itself.
 
 ## Starting, resuming and closing a card
