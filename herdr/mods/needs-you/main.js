@@ -12,6 +12,15 @@
 // command. The one thing it orders is the merges, which it moves after the
 // rest. The cards' titles come from `ocnus task ls <space> --json`.
 //
+// While no question waits in a space, it shows the graph of the space's
+// cards in place of the lone Nothing needs you.: the cards in flight, and
+// the Todo cards that wait on them, in one lane for each machine that holds
+// a card, this machine's first, as graph.js works them out from the same
+// read of `task ls`, which it then reads every 40 seconds, so that a
+// hand-off, a new blocker or a merged card shows within a minute. When that
+// read fails, Nothing needs you. shows with what `task ls` said under it.
+// The Dashboard keeps its one line.
+//
 // A merge also says what its card cost. `task asks` gives the merge, in
 // used, its card's total as `ocnus task log <space>` words it, such as 1.2M
 // tokens, ≈$3.10 at API prices, and this draws that text as it is, after
@@ -87,6 +96,7 @@ import { exec, spaces, panes, terminals, theme, window, checking, appHome, share
 import { opened, place, shut, nextCard, pullName } from "./opened.js";
 import { commands, opened as spaceOpened } from "./show.js";
 import { stillFolded, standsAlone, tabTerminal } from "./fold.js";
+import { graphOf, HEAD_PX } from "./graph.js";
 
 // How often to see whether another space is showing, or Herdr's tabs in it
 // have changed. A change in them is read at once, so a question shows within
@@ -98,6 +108,10 @@ const ASKS_MS = 4000; // how often to read the questions again
 // its start: a read that waits ASKS_MS from its end comes every 5 seconds.
 const DUE_MS = ASKS_MS - LOOK_MS / 2;
 const TITLES_MS = 60000; // how often to read the spaces and the cards' titles again
+// How often to read the cards again while the graph shows, counted from the
+// start of the last read, so that a change shows within a minute even when
+// task ls waits its full 20 seconds on Linear.
+const GRAPH_MS = 40000;
 const TIMEOUT_MS = 10000;
 const LIST_TIMEOUT_MS = 30000; // task ls waits up to 20s on Linear
 // task answer waits up to 30s for an agent to end its turn and 15s for it to
@@ -125,6 +139,8 @@ const SPINNER = "mods/workspace-chrome/spinner.svg";
 const NOT_A_SPACE = "This space is not an ocnus space.";
 const OLD_CLI = "This ocnus cannot list the questions. Run: ocnus update";
 const NOTHING = "Nothing needs you.";
+// What the graph says in place of the cards when `task ls` printed no list.
+const NO_LISTING = "ocnus task ls gave no list of the cards.";
 // What the opened agent says with an ocnus from before it.
 const OLD_LOG = "This ocnus cannot open an agent. Run: ocnus update";
 const OLD_BRIEF = "This ocnus cannot make a brief. Run: ocnus update";
@@ -185,7 +201,14 @@ const ALL = Symbol("every space");
 // opened agent it draws the Dashboard's list: two spaces' questions, each
 // under its name, one of them sent and a choice with its dismiss row, a
 // space with none, which is left out, and one whose questions could not be
-// listed.
+// listed. Under the lines it draws the graph of a space with no question:
+// this machine, mac-mini, with a chain of three, ABC-30 in flight, ABC-31,
+// a Todo card it holds, and ABC-32, waiting on it, and with ABC-33, a Todo
+// card no machine holds, waiting on ABC-30; mac-studio, with a card in
+// review and one whose title is cut short; and No machine, with a card
+// mac-studio released and a started card no machine holds. A Backlog card
+// and a Todo card that waits on nothing in flight are not drawn. Then it
+// draws the graph's face for a read of the cards that failed.
 const SAMPLE = {
   space: "demo",
   questions: [
@@ -283,6 +306,36 @@ const SAMPLE = {
   boardTitles: {
     shop: { "SHOP-2": "Notes the customer sees", "SHOP-5": "Export orders as CSV" },
     site: { "WEB-7": "Pricing page in two formats" },
+  },
+  graph: {
+    listing: { space: "demo", machine: "mac-mini", statuses: [
+      { name: "Backlog", type: "backlog", cards: [
+        { id: "ABC-60", title: "Not in flight, so not in the graph", blockedBy: [], holder: null },
+      ] },
+      { name: "Todo", type: "unstarted", cards: [
+        { id: "ABC-31", title: "Refunds for a part of an order", holder: { machine: "mac-mini", released: false, step: "breakdown" },
+          blockedBy: [{ id: "ABC-30", status: { name: "In Progress", type: "started" } }] },
+        { id: "ABC-32", title: "Refunds show on the customer's receipt", holder: null,
+          blockedBy: [{ id: "ABC-31", status: { name: "Todo", type: "unstarted" } }] },
+        { id: "ABC-33", title: "Email the customer when an order ships", holder: null,
+          blockedBy: [{ id: "ABC-30", status: { name: "In Progress", type: "started" } },
+            { id: "ABC-12", status: { name: "Done", type: "completed" } }] },
+        { id: "ABC-61", title: "Waits on nothing in flight, so not in the graph", holder: null, blockedBy: [] },
+      ] },
+      { name: "In Progress", type: "started", cards: [
+        { id: "ABC-30", title: "Orders split across two warehouses", holder: { machine: "mac-mini", released: false, step: "build" },
+          blockedBy: [] },
+        { id: "ABC-41", title: "A title long enough that the graph has to cut it short at the edge of its card",
+          holder: { machine: "mac-studio", released: false, step: "review" }, blockedBy: [] },
+        { id: "ABC-50", title: "Released for another machine", holder: { machine: "mac-studio", released: true, step: "build" },
+          blockedBy: [] },
+        { id: "ABC-51", title: "Started in Linear, with no task", holder: null, blockedBy: [] },
+      ] },
+      { name: "In Review", type: "started", cards: [
+        { id: "ABC-40", title: "Export orders as CSV", holder: { machine: "mac-studio", released: false, step: "pr" }, blockedBy: [] },
+      ] },
+    ] },
+    error: "could not reach Linear (curl: (6) Could not resolve host: api.linear.app). Check the network, then run this again.",
   },
   opened: [
     { card: "ABC-4", log: "asking", tab: "conversation", brief: "made", slices: "slice" },
@@ -580,8 +633,13 @@ export default class NeedsYou extends View {
     // with titlesFor ALL, of every space's, by space (titlesOf).
     this.titles = new Map();
     this.titlesFor = null;
-    this.titlesAt = 0;
+    this.titlesAt = 0; // when the last read of them began
     this.titlesBusy = false;
+    // What `task ls <space> --json` printed for the space titlesFor, which
+    // the graph is drawn from, or null; and what it said when it could not
+    // list the cards, or null.
+    this.listing = null;
+    this.listingWhy = null;
     // What became of each click, by question (keyOf): sending, sent, or
     // failed with what ocnus said. Kept until ocnus no longer lists the
     // question.
@@ -758,26 +816,42 @@ export default class NeedsYou extends View {
   // their own: `task ls` asks Linear, which may be slow or out of reach, and
   // the questions never wait for it. They are read only for the space that
   // is showing, or on the Dashboard for every space, once its questions have
-  // been.
+  // been. The same read gives the graph its cards, so while the graph shows
+  // it is read every GRAPH_MS instead, each counted from the last read's
+  // start.
   lookTitles(cx) {
     const space = this.board ? ALL : this.space;
     if (this.titlesBusy || !space || (shownFolder() ?? "") !== this.key) return;
-    if (space === this.titlesFor && Date.now() - this.titlesAt < TITLES_MS) return;
+    const every = this.graphShows() ? GRAPH_MS : TITLES_MS;
+    if (space === this.titlesFor && Date.now() - this.titlesAt < every) return;
     this.titlesBusy = true;
+    const started = Date.now();
     cx.spawn(async (cx) => {
-      const titles = await this.readTitles(space === ALL ? null : space);
+      const { titles, listing, why } = await this.readTitles(space === ALL ? null : space);
       // A read that failed leaves the titles the space's last read gave.
       if (titles || space !== this.titlesFor) this.titles = titles ?? new Map();
+      this.listing = listing;
+      this.listingWhy = why;
       this.titlesFor = space;
-      this.titlesAt = Date.now();
+      this.titlesAt = started;
       this.titlesBusy = false;
       this.redraw(cx);
     });
   }
 
-  // The titles of the space's open cards, by ID, or null when `task ls`
-  // cannot list them. With null, every space's, for the Dashboard, by space,
-  // from `task ls --all`: a space it could not list has none.
+  // Whether the graph shows: in a space whose questions have been read, with
+  // none waiting and no card's agent open.
+  graphShows() {
+    return Boolean(this.space) && !this.board && !this.error && Array.isArray(this.questions)
+      && this.questions.length === 0 && (shownFolder() ?? "") === this.key && !this.openCard();
+  }
+
+  // What `task ls` gave, as { titles, listing, why }: the titles of the
+  // space's open cards, by ID, or null when `task ls` cannot list them, with
+  // the whole of what it printed, for the graph, or what it said when it
+  // failed. With null, every space's titles, for the Dashboard, by space,
+  // from `task ls --all`: a space it could not list has none, and there is
+  // no listing.
   async readTitles(space) {
     const byId = (statuses) => {
       const titles = new Map();
@@ -788,18 +862,20 @@ export default class NeedsYou extends View {
       }
       return titles;
     };
+    const none = { titles: null, listing: null, why: null };
     try {
       if (space === null) {
         const r = await this.ocnus(["task", "ls", "--all", "--json"], { fallback: true, timeout: LIST_TIMEOUT_MS });
         const all = r.code === 0 ? parse(r.stdout)?.spaces : null;
-        if (!Array.isArray(all)) return null;
-        return new Map(all.map((p) => [String(p?.space ?? ""), byId(p?.statuses)]));
+        if (!Array.isArray(all)) return none;
+        return { ...none, titles: new Map(all.map((p) => [String(p?.space ?? ""), byId(p?.statuses)])) };
       }
       const r = await this.ocnus(["task", "ls", space, "--json"], { fallback: true, timeout: LIST_TIMEOUT_MS });
-      const statuses = r.code === 0 ? parse(r.stdout)?.statuses : null;
-      return Array.isArray(statuses) ? byId(statuses) : null;
-    } catch {
-      return null;
+      const got = r.code === 0 ? parse(r.stdout) : null;
+      if (Array.isArray(got?.statuses)) return { titles: byId(got.statuses), listing: got, why: null };
+      return { ...none, why: r.code === 0 ? NO_LISTING : failure(r, "ocnus task ls") };
+    } catch (e) {
+      return { ...none, why: `Could not run ocnus: ${e?.message ?? e}` };
     }
   }
 
@@ -808,6 +884,23 @@ export default class NeedsYou extends View {
   titlesOf(space) {
     if (this.titlesFor === ALL) return this.titles.get(space) ?? new Map();
     return this.titlesFor === space ? this.titles : new Map();
+  }
+
+  // What `task ls` printed for `space`, as it was read last, or null, and
+  // what it said when it could not list the space's cards, or null.
+  listingOf(space) {
+    return this.titlesFor === space ? this.listing : null;
+  }
+  listingWhyOf(space) {
+    return this.titlesFor === space ? this.listingWhy : null;
+  }
+
+  // The graph of the cards of `space`, from what `task ls` printed last, with
+  // this machine's name as it gives it, or null before it has been read.
+  cardsGraph(space) {
+    const listing = this.listingOf(space);
+    if (!listing) return null;
+    return graphOf(listing, { me: typeof listing.machine === "string" ? listing.machine : null });
   }
 
   // The card that Herdr's shared value ocnus.open names, as {space, card},
@@ -1106,7 +1199,7 @@ export default class NeedsYou extends View {
         this.titlesOf(space).get(String(q.card ?? "").toUpperCase()) ?? null]);
     const drawn = JSON.stringify([this.key, this.space, this.error, this.board
       ? this.board.map((p) => [p.space, p.error ?? null, shown(p.space, p.questions)])
-      : shown(this.space, this.questions)]);
+      : shown(this.space, this.questions), this.listingWhyOf(this.space), this.cardsGraph(this.space)]);
     if (drawn !== this.drawn) {
       this.drawn = drawn;
       cx.notify();
@@ -1252,12 +1345,14 @@ export default class NeedsYou extends View {
     if (sample) {
       const boardTitles = (s) => new Map(Object.entries(SAMPLE.boardTitles[s] ?? {}));
       items = [...entries(), line(NOT_A_SPACE, t.dim), line(OLD_CLI, t.blocked), line(NOTHING, t.dim),
+        ...this.graph(graphOf(SAMPLE.graph.listing, { me: SAMPLE.graph.listing.machine }), null, line, t),
+        ...this.graph(null, SAMPLE.graph.error, line, t),
         ...this.boardItems(SAMPLE.board, boardTitles, answers, line, t), ...this.samples(titles, answers, t)];
     } else if (!fresh) items = [line("Reading…", t.dim)];
     else if (this.error) items = [line(this.error, t.blocked)];
     else if (board) items = this.boardItems(board, (s) => this.titlesOf(s), answers, line, t);
     else if (!space) items = [line(NOT_A_SPACE, t.dim)];
-    else if (!questions?.length) items = [line(NOTHING, t.dim)];
+    else if (!questions?.length) items = this.graph(this.cardsGraph(space), this.listingWhyOf(space), line, t);
     else items = entries();
     // How many questions wait: in the space, or on the Dashboard in every space.
     const waiting = board ? board.reduce((n, p) => n + (p.questions?.length ?? 0), 0) : questions?.length ?? 0;
@@ -1267,6 +1362,33 @@ export default class NeedsYou extends View {
         .child(div().text_size(14).font_semibold().text_color(waiting ? t.blocked : t.muted).child(heading)))
       .child(v_flex().id("needs-you-list").flex_1().min_h(0).px(20).py(16).gap(12)
         .overflow_y_scrollbar().mode("always").children(items)));
+  }
+
+  // What shows in a space while no question waits: the graph `g` of its
+  // cards, as graphOf() in graph.js gives it, each lane a band with its
+  // header and each card placed where it says; or, when `task ls` could not
+  // list the cards, Nothing needs you. and what it said, `why`; or Nothing
+  // needs you. alone until the cards have been read.
+  graph(g, why, line, t) {
+    if (why) return [line(NOTHING, t.dim), line(why, t.blocked)];
+    if (!g) return [line(NOTHING, t.dim)];
+    const lanes = g.lanes.map((lane, i) => div().id(`graph-lane-${i}`).absolute().left(0).w_full()
+      .top(lane.y).h(lane.h).rounded(10).bg(t.surface).border_1().border_color(t.border)
+      .child(h_flex().h(HEAD_PX).px(10).gap(6).items_center().text_size(11.5)
+        .child(div().flex_1().min_w(0).truncate().font_semibold().text_color(t.muted).child(lane.title))
+        .when(lane.word !== "", (el) => el.child(div().flex_none().text_color(t.dim).child(lane.word)))
+        .child(div().flex_none().text_color(t.dim).child(String(lane.count)))));
+    const nodes = g.nodes.map((n) => div().id(`graph-card-${n.id}`).absolute()
+      .left(`${n.x.toFixed(3)}%`).w(`${n.w.toFixed(3)}%`).top(n.y).h(n.h).px(6)
+      .child(v_flex().size_full().px(8).py(5).gap(2).rounded(8).bg(t.background).border_1()
+        .border_color(n.flight ? t.working + "88" : t.border)
+        .child(h_flex().gap(6).items_center().text_size(11.5)
+          .child(div().flex_none().font_medium().text_color(n.flight ? t.foreground : t.muted).child(n.id))
+          .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(n.step ?? ""))
+          .when(n.started, (el) => el.child(div().flex_none().text_color(t.done).child("started"))))
+        .child(div().id(`graph-title-${n.id}`).w_full().truncate().text_size(12)
+          .text_color(n.flight ? t.foreground : t.dim).tooltip(n.title).child(n.title))));
+    return [div().id("needs-you-graph").flex_none().w_full().relative().h(g.h).children(lanes).children(nodes)];
   }
 
   // The list on the Dashboard: each space's questions, most urgent first as

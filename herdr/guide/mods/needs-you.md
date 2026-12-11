@@ -2,7 +2,8 @@
 
 Needs you, under the banner strip in the right column of `vibe`: the questions that wait on you in the space that is showing, most urgent first, each answered with a click, with nothing typed in the agent's tab.
 It turns into the opened agent while one is open: the card's header, a brief of its agent, its live conversation, its Trace and its Terminal, in `opened.js` and `trace.js`.
-See [Needs you](#needs-you) and [The opened agent](#the-opened-agent).
+While no question waits, it shows the space's cards in lanes by machine, in `graph.js`.
+See [Needs you](#needs-you), [When nothing needs you](#when-nothing-needs-you) and [The opened agent](#the-opened-agent).
 
 ## Needs you
 
@@ -68,7 +69,8 @@ An agent with no question waiting is not in it.
 
   | It says | When |
   |---|---|
-  | `Nothing needs you.` | No question waits on you in the space. |
+  | `Nothing needs you.` | No question waits on you in the space, and its cards have not been read yet: once they are, the graph of its cards shows in its place (see [When nothing needs you](#when-nothing-needs-you)). |
+  | `Nothing needs you.`, then what `task ls` said | No question waits on you in the space, and `task ls` could not list its cards, as when no Linear key is saved. |
   | `This space is not an ocnus space.` | The Herdr space that is showing is not one of ocnus's spaces. |
   | `This ocnus cannot list the questions. Run: ocnus update` | The `ocnus` it runs is from before `task asks`. |
   | What `task asks` or `space ls` said, such as that `sqlite3` is not installed | Either one failed, or could not run. |
@@ -77,6 +79,32 @@ An agent with no question waiting is not in it.
   The space comes from `space ls --json`, the questions from `task asks <space> --json`, the titles from `task ls <space> --json`, and what an answer does from `task answer`, so Needs you and the commands always agree.
   A merge's cost is the `used` that `task asks` gives it, drawn as it is: its labels, `not the whole card` and whether there is a cost at all are ocnus's to say.
   It runs the `ocnus` on your `PATH`, or the copy it is linked from when Herdr cannot start that, as the other panels do.
+
+## When nothing needs you
+
+While no question waits on you in a space, Needs you shows the space's cards in place of the lone `Nothing needs you.` line: the cards in flight, and the Todo cards that wait on them, in one lane for each machine.
+It reads them from `task ls <space> --json`, the read that gives the cards' titles, and works out where each card goes in `graph.js`.
+The Dashboard keeps its one line.
+
+- **A card is in flight** when a machine has taken it up, whether it still holds it or has released it, or when its status in Linear has started.
+  A Todo card shows too when it waits on a card in flight: a blocker of it that is not done or canceled is in flight.
+  A Backlog card, and a Todo card that waits on nothing in flight, do not show.
+- **Each machine that holds a card has a lane**, a band with the machine's name and how many of its cards show.
+  This machine's lane comes first, marked `this machine`, even when it holds no card.
+  The other machines' lanes come next, by name, and last comes No machine, when it has a card.
+- **A card goes in the lane of the machine that holds it.**
+  A Todo card no machine holds goes in the lane of the machine that holds its first open blocker, this machine's first, so that it sits below what it waits on.
+  Every other card goes in No machine: a card a machine has released, and a card that has started in Linear with no machine holding it.
+- **In a lane, the cards that wait sit below the cards they wait on.**
+  A card's layer is one more than its deepest open blocker in the same lane, and each layer starts a row of its own.
+  In a layer, the cards in flight come first, then the cards that wait, each by ID, the highest number first.
+  A row holds two cards side by side, and a third wraps onto the next row, so that the lanes read in the column's width with no sideways scrolling.
+- **Each card shows** its ID, the step it stands at, a `started` mark when its status in Linear has started, and its title, cut short, with the whole of it on hover.
+  A card in flight has a border in the theme's `working` colour, and a card that waits a plain one, with its title dimmed.
+- **It keeps up on its own.**
+  The questions are still read every 4 seconds, so it gives way to them within 5 seconds of one starting to wait, and comes back within 5 seconds of the last one going.
+  While it shows, the cards are read every 40 seconds, counted from the start of the last read, so that a hand-off, a new blocker or a merged card shows within a minute, even when `task ls` waits its full 20 seconds on Linear.
+- **When the cards cannot be read**, as when no Linear key is saved, it shows `Nothing needs you.`, and under it what `task ls` said.
 
 ## The opened agent
 
