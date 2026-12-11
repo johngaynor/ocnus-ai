@@ -18,7 +18,7 @@ Shared setup for the [Herdr](https://herdr.dev) desktop app: mods (panels) and l
 | [`mods/layout-switch/`](guide/mods/layout-switch.md) | A dropdown that shows the current layout and switches to another. |
 | [`mods/memory/`](guide/mods/memory.md) | Live memory use with a scrolling history, like the CPU mod's. |
 | [`mods/names/`](guide/mods/names.md) | Gives the spaces and tabs the app takes in from herdr-core, for agents started while the app was closed, the names ocnus gave them. |
-| [`mods/needs-you/`](guide/mods/needs-you.md) | Needs you: the questions that wait on you in the space that is showing, most urgent first, each answered with a click; it turns into the opened agent while one is open. |
+| [`mods/needs-you/`](guide/mods/needs-you.md) | Needs you: the questions that wait on you in the space that is showing, most urgent first, each answered with a click, or the space's cards in lanes by machine while none waits; it turns into the opened agent while one is open. |
 | [`mods/ocnus-banner/`](guide/mods/ocnus-banner.md) | The Ocnus banner, at the left of the banner strip at the top of `vibe`'s right column, beside the settings button: the dark banner on a dark theme and the light one on a light theme. |
 | [`mods/ocnus-spaces/`](guide/mods/ocnus-spaces.md) | The Ocnus spaces panel: every space in your config, open or not. |
 | [`mods/step-counts/`](guide/mods/step-counts.md) | The Step counts section: each step, with a dot for every card of the space that is showing that stands on it, coloured by how the card's agent is doing. |
