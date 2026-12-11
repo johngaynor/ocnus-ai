@@ -297,8 +297,11 @@ main li,
 
 /* The machine a question is of, before its space, once the list holds more
    than one machine's questions, in the colour of the machine's name at the
-   top of the page; and before a space that could not be listed. */
+   top of the page; the machine that holds a card, before its ID on its row,
+   once the cards are more than one machine's; and before a space that could
+   not be listed or read. */
 .where .machine,
+.card-name .machine,
 .error .machine {
   font-weight: 600;
   color: var(--working);

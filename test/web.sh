@@ -434,7 +434,7 @@ two_servers() {
   start_server owner@example.com "$TMP/mac-b" mac-b.example.ts.net mac-b || return 1
   MAC_B_PORT=$SERVER_PORT
   stub_ocnus_for_web
-  printf '{"machines":[{"machine":"mac-b","url":"http://127.0.0.1:%s/","serving":true,"shares":1}]}\n' "$MAC_B_PORT" \
+  printf '{"machines":[{"machine":"mac-b","url":"http://127.0.0.1:%s/","serving":true,"shares":2}]}\n' "$MAC_B_PORT" \
     > "$TMP/ocnus-says.web-machines"
   start_server
 }
@@ -721,9 +721,9 @@ case_web_serves_two_machines_at_once() {
       fail "${out#* }'s page was not served while the other's was"
   done
   out=$(web_ask GET "$port_a" /api/machine 'X-Ocnus-Web: 1' 'Host: mac-a.example.ts.net')
-  [ "$(answer_body "$out")" = '{"machine":"mac-a","shares":1}' ] || fail "machine A's server did not give its name: $out"
+  [ "$(answer_body "$out")" = '{"machine":"mac-a","shares":2}' ] || fail "machine A's server did not give its name: $out"
   out=$(web_ask GET "$port_b" /api/machine 'X-Ocnus-Web: 1' 'Host: mac-b.example.ts.net')
-  [ "$(answer_body "$out")" = '{"machine":"mac-b","shares":1}' ] || fail "machine B's server did not give its name: $out"
+  [ "$(answer_body "$out")" = '{"machine":"mac-b","shares":2}' ] || fail "machine B's server did not give its name: $out"
   out=$(web_ask GET "$port_a" /api/machine 'X-Ocnus-Web: 1' 'Host: mac-b.example.ts.net')
   [ "$(answer_status "$out")" = 403 ] || fail "machine A's server answered to machine B's name: $out"
   out=$(web_ask GET "$port_b" / 'Host: mac-a.example.ts.net')
@@ -738,17 +738,17 @@ case_web_serves_two_machines_at_once() {
   peer_serves mac-a.example.ts.net "$port_a"
   peer_serves mac-b.example.ts.net "$port_b"
   out=$(web_ask GET "$port_a" /api/machines 'X-Ocnus-Web: 1' 'Host: mac-a.example.ts.net')
-  [ "$(answer_body "$out")" = '{"machines":[{"machine":"mac-b","url":"https://mac-b.example.ts.net/","serving":true,"shares":1}]}' ] ||
+  [ "$(answer_body "$out")" = '{"machines":[{"machine":"mac-b","url":"https://mac-b.example.ts.net/","serving":true,"shares":2}]}' ] ||
     fail "machine A's page did not find machine B's: $out"
   out=$(web_ask GET "$port_b" /api/machines 'X-Ocnus-Web: 1' 'Host: mac-b.example.ts.net')
-  [ "$(answer_body "$out")" = '{"machines":[{"machine":"mac-a","url":"https://mac-a.example.ts.net/","serving":true,"shares":1}]}' ] ||
+  [ "$(answer_body "$out")" = '{"machines":[{"machine":"mac-a","url":"https://mac-a.example.ts.net/","serving":true,"shares":2}]}' ] ||
     fail "machine B's page did not find machine A's: $out"
 
   WEB_PID=$a
   stop_web
   [ "$(web_ask GET "$port_a" /)" = refused ] || fail "machine A's server still answered after Ctrl-C"
   out=$(web_ask GET "$port_b" /api/machine 'X-Ocnus-Web: 1' 'Host: mac-b.example.ts.net')
-  [ "$(answer_body "$out")" = '{"machine":"mac-b","shares":1}' ] || fail "machine B's page was not served once machine A's stopped: $out"
+  [ "$(answer_body "$out")" = '{"machine":"mac-b","shares":2}' ] || fail "machine B's page was not served once machine A's stopped: $out"
   kill -0 "$(cat "$TMP/b/serve.pid")" 2>/dev/null || fail "machine B's tailscale serve ended with machine A's"
   ! grep -q 'Stopped' "$TMP/b/web.out" || fail "machine B stopped with machine A: $(cat "$TMP/b/web.out")"
   WEB_PID=$b
@@ -1739,7 +1739,7 @@ case_web_server_runs_ocnus_for_the_page_alone() {
 }
 
 # GET /api/machine gives the name ocnus web gave the server, the one `ocnus
-# install` gave the machine, as JSON, with the server's shares, 1, which
+# install` gave the machine, as JSON, with the server's shares, 2, which
 # says it relays its work to another machine's page, and runs no ocnus. Like every /api/
 # route, it is refused without the page's header, for a Host that names
 # another server, and for any method but GET. A server given no name, or one
@@ -1751,10 +1751,10 @@ case_web_server_gives_its_machines_name() {
   start_server || { web_cleanup; return; }
   out=$(web_ask GET "$SERVER_PORT" /api/machine 'X-Ocnus-Web: 1')
   [ "$(answer_status "$out")" = 200 ] || fail "/api/machine did not answer 200: $out"
-  [ "$(answer_body "$out")" = '{"machine":"mac-a","shares":1}' ] || fail "/api/machine did not give the machine's name and its shares: $out"
+  [ "$(answer_body "$out")" = '{"machine":"mac-a","shares":2}' ] || fail "/api/machine did not give the machine's name and its shares: $out"
   case $(answer_headers "$out") in *'"application/json'*) ;; *) fail "/api/machine is not JSON: $out" ;; esac
   out=$(web_ask GET "$SERVER_PORT" /api/machine 'X-Ocnus-Web: 1' 'Host: mac.example.ts.net')
-  [ "$(answer_body "$out")" = '{"machine":"mac-a","shares":1}' ] || fail "/api/machine did not answer at the tailnet name: $out"
+  [ "$(answer_body "$out")" = '{"machine":"mac-a","shares":2}' ] || fail "/api/machine did not answer at the tailnet name: $out"
   out=$(web_ask GET "$SERVER_PORT" /api/machine)
   [ "$(answer_status "$out")" = 403 ] || fail "/api/machine without the header was not refused: $out"
   out=$(web_ask GET "$SERVER_PORT" /api/machine 'X-Ocnus-Web: 1' 'Host: evil.example')
@@ -2805,18 +2805,18 @@ case_web_server_runs_an_answer_and_a_resume_of_a_card_one_at_a_time() {
 
 # --- another machine's questions and cards, through the relay ----------------------
 
-# GET /api/asks and /api/cards on mac-a's server, with machine=mac-b, ask
-# mac-b's own server, at the address mac-a's `ocnus web machines --json`
-# gives it, and answer what mac-b answered, as it is: mac-b's stand-in ocnus
-# runs the route's command, and mac-a's runs none of it, only the one web
-# machines that finds mac-b, for both routes. machine=mac-a runs mac-a's own,
-# as with no machine. A row each. A command that fails on mac-b gives its
+# GET /api/asks, /api/cards and /api/log on mac-a's server, with
+# machine=mac-b, ask mac-b's own server, at the address mac-a's `ocnus web
+# machines --json` gives it, and answer what mac-b answered, as it is: mac-b's
+# stand-in ocnus runs the route's command, and mac-a's runs none of it, only
+# the one web machines that finds mac-b, for every route. machine=mac-a runs
+# mac-a's own, as with no machine. A row each. A command that fails on mac-b gives its
 # 502 and what mac-b's ocnus said, as mac-b answered them.
 case_web_server_relays_a_read_to_another_machine() {
   local row path cmd out
   web_repo || return
   two_servers || { web_cleanup; return; }
-  for row in '/api/asks|task asks --all --json' '/api/cards|task ls --all --json'; do
+  for row in '/api/asks|task asks --all --json' '/api/cards|task ls --all --json' '/api/log|task log --all --json'; do
     path=${row%%|*} cmd=${row#*|}
     printf '{"from":"mac-b","route":"%s"}\n' "$path" > "$TMP/mac-b/ocnus-says"
     printf '{"from":"mac-a","route":"%s"}\n' "$path" > "$TMP/ocnus-says"
@@ -2825,7 +2825,7 @@ case_web_server_relays_a_read_to_another_machine() {
     [ "$(answer_status "$out")" = 200 ] && [ "$(answer_body "$out")" = "$(cat "$TMP/mac-b/ocnus-says")" ] ||
       fail "$path with machine=mac-b did not give what mac-b's ocnus printed: $out"
     case $(answer_headers "$out") in *'"application/json'*) ;; *) fail "$path from mac-b is not JSON: $out" ;; esac
-    [ "$(answer_headers "$out" | jq -r '[."x-ocnus-relay", ."x-ocnus-shares"] | map(. // "none") | join(" ")')" = 'mac-b 1' ] || fail "$path from mac-b does not carry the relay's mark for mac-b: $out"
+    [ "$(answer_headers "$out" | jq -r '[."x-ocnus-relay", ."x-ocnus-shares"] | map(. // "none") | join(" ")')" = 'mac-b 2' ] || fail "$path from mac-b does not carry the relay's mark for mac-b: $out"
     [ "$(cat "$TMP/mac-b/ocnus-calls.log")" = "$cmd" ] || fail "mac-b's ocnus did not run $cmd alone for $path: $(cat "$TMP/mac-b/ocnus-calls.log")"
     ! grep -qxF -- "$cmd" "$TMP/ocnus-calls.log" || fail "mac-a's ocnus ran $cmd for $path of mac-b: $(ocnus_calls)"
     out=$(web_ask GET "$SERVER_PORT" "$path?machine=mac-a" 'X-Ocnus-Web: 1')
@@ -2836,12 +2836,12 @@ case_web_server_relays_a_read_to_another_machine() {
     [ "$(cat "$TMP/mac-b/ocnus-calls.log")" = "$cmd" ] || fail "$path with machine=mac-a ran something on mac-b: $(cat "$TMP/mac-b/ocnus-calls.log")"
   done
   [ "$(grep -c '^web machines --json$' "$TMP/ocnus-calls.log")" = 1 ] ||
-    fail "mac-a's ocnus did not run web machines once, for both routes: $(ocnus_calls)"
+    fail "mac-a's ocnus did not run web machines once, for every route: $(ocnus_calls)"
   printf 'ocnus: no space could be read\n' > "$TMP/mac-b/ocnus-fails"
   : > "$TMP/ocnus-calls.log"
   out=$(web_ask GET "$SERVER_PORT" '/api/asks?machine=mac-b' 'X-Ocnus-Web: 1')
   [ "$(answer_status "$out")" = 502 ] && [ "$(answer_body "$out")" = '{"error":"no space could be read"}' ] &&
-    [ "$(answer_headers "$out" | jq -r '[."x-ocnus-relay", ."x-ocnus-shares"] | map(. // "none") | join(" ")')" = 'mac-b 1' ] ||
+    [ "$(answer_headers "$out" | jq -r '[."x-ocnus-relay", ."x-ocnus-shares"] | map(. // "none") | join(" ")')" = 'mac-b 2' ] ||
     fail "a command that failed on mac-b did not give mac-b's 502 and what its ocnus said, as it is, with the relay's mark: $out"
   [ -z "$(ocnus_calls)" ] || fail "a relay ran ocnus on mac-a once web machines had found mac-b: $(ocnus_calls)"
   [ ! -s "$TMP/server.err" ] && [ ! -s "$TMP/mac-b/server.err" ] ||
@@ -2865,7 +2865,7 @@ case_web_server_says_a_machine_is_out_of_reach() {
   [ $((SECONDS - start)) -le 5 ] || fail "a read of mac-b out of reach took $((SECONDS - start))s, more than 5"
   [ "$(answer_status "$out")" = 504 ] || fail "a read of mac-b out of reach did not answer 504: $out"
   [ "$(answer_body "$out" | jq -c .reach)" = false ] || fail "a read of mac-b out of reach did not say reach false: $out"
-  [ "$(answer_headers "$out" | jq -r '[."x-ocnus-relay", ."x-ocnus-shares"] | map(. // "none") | join(" ")')" = 'mac-b 1' ] || fail "a read of mac-b out of reach does not carry the relay's mark: $out"
+  [ "$(answer_headers "$out" | jq -r '[."x-ocnus-relay", ."x-ocnus-shares"] | map(. // "none") | join(" ")')" = 'mac-b 2' ] || fail "a read of mac-b out of reach does not carry the relay's mark: $out"
   case $(answer_body "$out" | jq -r .error) in
     'mac-b is out of reach: '*) ;;
     *) fail "a read of mac-b out of reach did not say mac-b is out of reach: $out" ;;
@@ -2874,11 +2874,11 @@ case_web_server_says_a_machine_is_out_of_reach() {
   web_cleanup
 }
 
-# mac-a's server relays only a read of the questions or the cards, of a
-# machine web machines found, for a request that carries the page's header:
-# a read naming a machine web machines does not list, a name no machine may
-# have, two machines, the agent's terminal, the host's readings, the log and
-# a card's view naming mac-b, an answer naming mac-b in its query, and an
+# mac-a's server relays only a read of the questions, the cards or the log,
+# of a machine web machines found, for a request that carries the page's
+# header: a read naming a machine web machines does not list, a name no
+# machine may have, two machines, the agent's terminal, the host's readings
+# and a card's view naming mac-b, an answer naming mac-b in its query, and an
 # answer, a message and a start naming mac-b in their body, and a read
 # naming mac-b without the page's header, are each refused with a 4xx and
 # why, a row each, and none runs anything on mac-b, nor on mac-a but the web
@@ -2911,7 +2911,6 @@ GET|/api/asks?machine=two%20words||400|'two words' is not a machine's name
 GET|/api/asks?machine=mac-b&machine=mac-a||400|one machine at most
 GET|/api/screen?space=shop&card=ABC-3&machine=mac-b||400|GET /api/screen for mac-b is refused
 GET|/api/host?machine=mac-b||400|GET /api/host for mac-b is refused
-GET|/api/log?machine=mac-b||400|GET /api/log for mac-b is refused
 GET|/api/card?space=shop&card=ABC-3&machine=mac-b||400|GET /api/card for mac-b is refused
 POST|/api/answer?machine=mac-b|{"space":"shop","card":"ABC-3","question":"43","answer":"yes"}|400|POST /api/answer for mac-b is refused
 POST|/api/answer|{"space":"shop","card":"ABC-3","question":"43","answer":"yes","machine":"mac-b"}|400|runs an answer on mac-a alone, and this one names mac-b
@@ -3860,7 +3859,7 @@ case_web_page_reads_the_cards_every_5_seconds() {
     fail "the log and the questions are not read every 5 seconds or less, and the open cards every minute or less: $out"
   app=$(cat "$WEB/page/app.js")
   for want in 'import * as order from "./order.js";' 'read("/api/log")' \
-    'logTimer = setTimeout(readLog, Math.max(0, LOG_MS - (Date.now() - start)));' 'cardsBySpace(log, cards, order, far, asks)'; do
+    'logTimer = setTimeout(readLog, Math.max(0, LOG_MS - (Date.now() - start)));' 'cardsBySpace(all.log, all.cards, order, all.away, all.asks)'; do
     case $app in *"$want"*) ;; *) fail "app.js does not have: $want" ;; esac
   done
   questions=$(awk '/^async function readAsks\(\) \{/,/^\}/' "$WEB/page/app.js")
@@ -5154,22 +5153,22 @@ case_web_page_opens_and_folds_the_test_runs() {
 # machine's questions, so this machine's question shows once, and mac-b's
 # line says to restart ocnus web on mac-a. Once the server serves /cpu.js
 # and /memory.js, as after that restart, the next read of the strip shows
-# the figures, with no reload, and once it gives shares 1 and relays,
+# the figures, with no reload, and once it gives shares 2 and relays,
 # marking each answer for mac-b as relayed, with its shares, the next read of
 # the other machines shows mac-b's question in place of its line, with no
 # reload. A read of mac-b the tailnet's proxy fails with no mark, as while
 # ocnus web restarts, keeps mac-b's question under what was said. When ocnus
 # web restarts under the open page onto a server that marks its answers
-# with shares 2, while the read of the other machines failed as it
+# with shares 3, while the read of the other machines failed as it
 # restarted, the next read of the questions shows the line to reload the
-# page in place of mac-b's question, and once the server shares 1 again,
+# page in place of mac-b's question, and once the server shares 2 again,
 # the next read of the other machines shows it again. When it restarts onto
 # a server from before, the next read of the questions takes its unmarked
 # answer for mac-b as its own and shows the line to restart ocnus web at
 # once, with this machine's question once, and the page asks it nothing
-# more for mac-b. Once it shares 1 again while mac-b shares 2, mac-b's line
+# more for mac-b. Once it shares 2 again while mac-b shares 3, mac-b's line
 # says to update ocnus on mac-a, and once that is done and mac-a's server
-# shares 2, the next read of the other machines shows the line to reload the
+# shares 3, the next read of the other machines shows the line to reload the
 # page.
 case_web_page_runs_on_a_server_from_before_the_update() {
   local out
@@ -5185,12 +5184,12 @@ case_web_page_runs_on_a_server_from_before_the_update() {
     let shown = host;
     const asks = { spaces: [{ space: "shop", questions: [{ id: "1", card: "ABC-1", kind: "choice", seconds: 5, text: "Which?", options: ["a"] }] }] };
     const reads = [];
-    // The server: one from before ("old"), one that relays and shares 1
-    // ("new") or 2 ("newer"), or the proxy failing a read of mac-b ("proxy"),
+    // The server: one from before ("old"), one that relays and shares 2
+    // ("new") or 3 ("newer"), or the proxy failing a read of mac-b ("proxy"),
     // or every read ("down"); and what mac-b shares, as web machines gives it.
     let server = "old";
-    let bShares = 1;
-    const relays = { new: 1, newer: 2 };
+    let bShares = 2;
+    const relays = { new: 2, newer: 3 };
     const bAsks = { spaces: [{ space: "shop", questions: [{ id: "7", card: "XYZ-7", kind: "choice", seconds: 600, text: "B?", options: ["a"] }] }] };
     globalThis.fetch = async (url) => {
       reads.push(url);
@@ -5264,7 +5263,7 @@ case_web_page_runs_on_a_server_from_before_the_update() {
     await until(() => false);
     console.log(reads.filter((p) => p.includes("?machine=")).length === asked);
     server = "new";
-    bShares = 2;
+    bShares = 3;
     await timer("readMachines")();
     await until(() => els.list.innerHTML.includes("newer way"));
     console.log(first());
@@ -5276,25 +5275,25 @@ case_web_page_runs_on_a_server_from_before_the_update() {
   [ "$(sed -n 1p <<< "$out")" = '<p class="host-figures"><span class="figure-problem">Could not read the CPU or the memory: the page could not load the code that writes them, which a server started before ocnus update does not give: restart ocnus web.</span></p><button type="button" class="tests-line" data-tests="" aria-expanded="false">Tests: 1 going, 2 waiting · queue</button>' ] ||
     fail "on a server from before the update, the strip does not say the CPU and the memory could not be read, and to restart ocnus web, above the tests line: $(sed -n 1p <<< "$out")"
   [ "$(sed -n 2p <<< "$out")" = 'true 1 question waits on you' ] || fail "the questions do not show on a server from before the update: $out"
-  [ "$(sed -n 3p <<< "$out")" = 'false 1 <p class="unread" data-machine="mac-b">Could not read mac-b&#39;s questions: this page&#39;s server was started before ocnus update, so restart ocnus web on mac-a to see them here.</p>' ] ||
+  [ "$(sed -n 3p <<< "$out")" = 'false 1 <p class="unread" data-machine="mac-b">Could not read mac-b&#39;s questions and cards: this page&#39;s server was started before ocnus update, so restart ocnus web on mac-a to see them here.</p>' ] ||
     fail "on a server from before the update, the page reads another machine through it, lists this machine's question twice, or does not say to restart ocnus web: $(sed -n 3p <<< "$out")"
   [ "$(sed -n 4p <<< "$out")" = 'CPU 23%,MEM 9.4 / 16 GB,claude 3.3,swap 0 false' ] ||
     fail "once the server serves /cpu.js and /memory.js, the next read does not show the figures: $(sed -n 4p <<< "$out")"
   [ "$(sed -n 5p <<< "$out")" = 'mac-b/XYZ-7 mac-a/ABC-1 false 2 questions wait on you' ] ||
     fail "once ocnus web is restarted onto a server that relays, the next read of the other machines does not show mac-b's question in place of its line: $(sed -n 5p <<< "$out")"
-  [ "$(sed -n 6p <<< "$out")" = 'mac-b/XYZ-7 mac-a/ABC-1 <p class="unread" data-machine="mac-b">Could not read mac-b&#39;s questions: the server answered 502.</p>' ] ||
+  [ "$(sed -n 6p <<< "$out")" = 'mac-b/XYZ-7 mac-a/ABC-1 <p class="unread" data-machine="mac-b">Could not read mac-b&#39;s questions and cards: the server answered 502.</p>' ] ||
     fail "a read of mac-b the proxy failed with no mark does not keep mac-b's question under what was said: $(sed -n 6p <<< "$out")"
-  [ "$(sed -n 7p <<< "$out")" = 'false <p class="unread" data-machine="mac-b">Could not read mac-b&#39;s questions: this page&#39;s server is newer than the page, so reload the page to see them here, or restart ocnus web on mac-a if it is still so.</p>' ] ||
-    fail "once ocnus web restarts under the open page onto a server sharing 2, the next read of the questions does not show the line to reload the page in place of mac-b's question: $(sed -n 7p <<< "$out")"
+  [ "$(sed -n 7p <<< "$out")" = 'false <p class="unread" data-machine="mac-b">Could not read mac-b&#39;s questions and cards: this page&#39;s server is newer than the page, so reload the page to see them here, or restart ocnus web on mac-a if it is still so.</p>' ] ||
+    fail "once ocnus web restarts under the open page onto a server sharing 3, the next read of the questions does not show the line to reload the page in place of mac-b's question: $(sed -n 7p <<< "$out")"
   [ "$(sed -n 8p <<< "$out")" = 'mac-b/XYZ-7 mac-a/ABC-1' ] ||
-    fail "once the server shares 1 again, the next read of the other machines does not show mac-b's question again: $(sed -n 8p <<< "$out")"
-  [ "$(sed -n 9p <<< "$out")" = '1 false <p class="unread" data-machine="mac-b">Could not read mac-b&#39;s questions: this page&#39;s server was started before ocnus update, so restart ocnus web on mac-a to see them here.</p>' ] ||
+    fail "once the server shares 2 again, the next read of the other machines does not show mac-b's question again: $(sed -n 8p <<< "$out")"
+  [ "$(sed -n 9p <<< "$out")" = '1 false <p class="unread" data-machine="mac-b">Could not read mac-b&#39;s questions and cards: this page&#39;s server was started before ocnus update, so restart ocnus web on mac-a to see them here.</p>' ] ||
     fail "once ocnus web restarts onto a server from before under the open page, the next read of the questions does not take its answer for mac-b as its own and show the line: $(sed -n 9p <<< "$out")"
   [ "$(sed -n 10p <<< "$out")" = true ] || fail "the page goes on asking a server from before for mac-b's questions: $out"
-  [ "$(sed -n 11p <<< "$out")" = '<p class="unread" data-machine="mac-b">mac-b&#39;s ocnus shares its questions in a newer way than this page reads: update ocnus on mac-a and restart its ocnus web to see them here.</p>' ] ||
-    fail "once mac-a's server shares 1 again while mac-b shares 2, mac-b's line does not say to update ocnus on mac-a: $(sed -n 11p <<< "$out")"
-  [ "$(sed -n 12p <<< "$out")" = '<p class="unread" data-machine="mac-b">Could not read mac-b&#39;s questions: this page&#39;s server is newer than the page, so reload the page to see them here, or restart ocnus web on mac-a if it is still so.</p>' ] ||
-    fail "once mac-a's server shares 2 too, the next read of the other machines does not show the line to reload the page: $(sed -n 12p <<< "$out")"
+  [ "$(sed -n 11p <<< "$out")" = '<p class="unread" data-machine="mac-b">mac-b&#39;s ocnus shares its questions and cards in a newer way than this page reads: update ocnus on mac-a and restart its ocnus web to see them here.</p>' ] ||
+    fail "once mac-a's server shares 2 again while mac-b shares 3, mac-b's line does not say to update ocnus on mac-a: $(sed -n 11p <<< "$out")"
+  [ "$(sed -n 12p <<< "$out")" = '<p class="unread" data-machine="mac-b">Could not read mac-b&#39;s questions and cards: this page&#39;s server is newer than the page, so reload the page to see them here, or restart ocnus web on mac-a if it is still so.</p>' ] ||
+    fail "once mac-a's server shares 3 too, the next read of the other machines does not show the line to reload the page: $(sed -n 12p <<< "$out")"
 }
 
 # --- the other machines' pages -----------------------------------------------
@@ -5567,7 +5566,7 @@ const B = {
     { space: "shop", id: "ABC-5", title: "Five <b>", holder: holder("mac-b") }, { space: "shop", id: "ABC-1", title: "One", holder: holder("mac-a") }] }] }] } };
 const at = (m) => `https://${m}.example.ts.net/`;
 const found = { machines: [
-  { machine: "mac-e", url: at("mac-e"), serving: true, shares: 2 }, { machine: "mac-b", url: at("mac-b"), serving: true, shares: 1 },
+  { machine: "mac-e", url: at("mac-e"), serving: true, shares: 3 }, { machine: "mac-b", url: at("mac-b"), serving: true, shares: 2 },
   { machine: "mac-c", url: at("mac-c"), serving: false, shares: 0 }, { machine: "mac-d", url: at("mac-d"), serving: true, shares: 0 }] };
 '
 
@@ -5620,13 +5619,13 @@ case_web_page_merges_every_machines_questions() {
     const alone = merged([{ machine: "mac-a", ...A }], "mac-a");
     console.log(list(alone.asks, alone.titles, mine, confirming, away) === list(A.asks, titlesOf(A.cards), mine, confirming, away),
       heading(alone.asks, away) === heading(A.asks, away), list(alone.asks, alone.titles, mine, confirming, away).includes("machine"));
-    for (const own of [0, 2]) {
+    for (const own of [0, 3]) {
       const r = readable(found, "mac-a", own);
       const said = (name) => r.off.find((o) => o.machine === name)?.error;
       console.log(JSON.stringify(r.read), r.off.length, "|", said("mac-b"), "|", said("mac-c"));
     }') ||
     { fail "$out"; return; }
-  [ "$(sed -n 1p <<< "$out")" = '1 ["mac-b"]' ] || fail "the page does not read mac-b alone, the one machine serving and sharing as it reads: $out"
+  [ "$(sed -n 1p <<< "$out")" = '2 ["mac-b"]' ] || fail "the page does not read mac-b alone, the one machine serving and sharing as it reads: $out"
   [ "$(sed -n 2p <<< "$out")" = 'mac-b/ABC-5 mac-a/ABC-1 mac-a/ABC-2 | 3 questions wait on you' ] ||
     fail "the list does not hold both machines' questions, most urgent first, each naming its machine, counted together: $(sed -n 2p <<< "$out")"
   [ "$(sed -n 3p <<< "$out")" = '<p class="where"><span class="machine">mac-b</span> <span class="space">shop</span> <span class="card">ABC-5</span> <span class="title">Five &#60;b&#62;</span></p>' ] ||
@@ -5636,18 +5635,18 @@ case_web_page_merges_every_machines_questions() {
   [ "$(sed -n 5p <<< "$out")" = 'true true false' ] ||
     fail "mac-a's question has lost what answers it, or mac-b's question of a card mac-a holds is listed: $(sed -n 5p <<< "$out")"
   [ "$(sed -n 6,9p <<< "$out")" = "<p class=\"unread away\" data-machine=\"mac-c\">mac-c is out of reach: its page is not serving.</p>
-<p class=\"unread\" data-machine=\"mac-d\">mac-d&#39;s ocnus is too old to share its questions with this page: update ocnus on mac-d and restart its ocnus web to see them here.</p>
-<p class=\"unread\" data-machine=\"mac-e\">mac-e&#39;s ocnus shares its questions in a newer way than this page reads: update ocnus on mac-a and restart its ocnus web to see them here.</p>
+<p class=\"unread\" data-machine=\"mac-d\">mac-d&#39;s ocnus is too old to share its questions and cards with this page: update ocnus on mac-d and restart its ocnus web to see them here.</p>
+<p class=\"unread\" data-machine=\"mac-e\">mac-e&#39;s ocnus shares its questions and cards in a newer way than this page reads: update ocnus on mac-a and restart its ocnus web to see them here.</p>
 <p class=\"error\"><span class=\"machine\">mac-b</span> <span class=\"space\">notes</span> space notes has no Linear team</p>" ] ||
     fail "the machines not read do not each have a line at the top, by name, before mac-b's space that could not be listed: $(sed -n 6,9p <<< "$out")"
   [ "$(sed -n 10p <<< "$out")" = 'mac-a/ABC-1 mac-a/ABC-2 | <p class="unread away" data-machine="mac-b">mac-b is out of reach: its page refused the connection.</p>' ] ||
     fail "a read that found mac-b out of reach does not drop its questions for its line: $(sed -n 10p <<< "$out")"
-  [ "$(sed -n 11p <<< "$out")" = "mac-b/ABC-5 mac-a/ABC-1 mac-a/ABC-2 | <p class=\"unread\" data-machine=\"mac-b\">Could not read mac-b&#39;s questions: ocnus did not answer with JSON.</p>" ] ||
+  [ "$(sed -n 11p <<< "$out")" = "mac-b/ABC-5 mac-a/ABC-1 mac-a/ABC-2 | <p class=\"unread\" data-machine=\"mac-b\">Could not read mac-b&#39;s questions and cards: ocnus did not answer with JSON.</p>" ] ||
     fail "a read of mac-b that failed otherwise does not keep its questions under what was said: $(sed -n 11p <<< "$out")"
   [ "$(sed -n 12p <<< "$out")" = 'true true false' ] || fail "with mac-a alone, the list or the heading is not as it was, or names a machine: $(sed -n 12p <<< "$out")"
-  [ "$(sed -n 13p <<< "$out")" = "[] 4 | Could not read mac-b's questions: this page's server was started before ocnus update, so restart ocnus web on mac-a to see them here. | mac-c is out of reach: its page is not serving." ] ||
+  [ "$(sed -n 13p <<< "$out")" = "[] 4 | Could not read mac-b's questions and cards: this page's server was started before ocnus update, so restart ocnus web on mac-a to see them here. | mac-c is out of reach: its page is not serving." ] ||
     fail "while mac-a's server gives no shares, the page reads a machine, or mac-b's line does not say to restart ocnus web on mac-a: $(sed -n 13p <<< "$out")"
-  [ "$(sed -n 14p <<< "$out")" = "[] 4 | Could not read mac-b's questions: this page's server is newer than the page, so reload the page to see them here, or restart ocnus web on mac-a if it is still so. | mac-c is out of reach: its page is not serving." ] ||
+  [ "$(sed -n 14p <<< "$out")" = "[] 4 | Could not read mac-b's questions and cards: this page's server is newer than the page, so reload the page to see them here, or restart ocnus web on mac-a if it is still so. | mac-c is out of reach: its page is not serving." ] ||
     fail "while mac-a's server gives more shares than the page, the page reads a machine, or mac-b's line does not say to reload it, or to restart ocnus web: $(sed -n 14p <<< "$out")"
 }
 
@@ -5680,13 +5679,13 @@ case_web_page_reads_every_machines_questions_every_5_seconds() {
           posts.push(`${path} ${init.body}`);
           return { ok: true, status: 200, json: async () => ({ said: "Sent." }) };
         }
-        const mark = { "x-ocnus-relay": "mac-b", "x-ocnus-shares": "1" };
+        const mark = { "x-ocnus-relay": "mac-b", "x-ocnus-shares": "2" };
         const headers = { get: (h) => (path.endsWith("?machine=mac-b") ? mark[h.toLowerCase()] ?? null : null) };
         if (down && path.endsWith("?machine=mac-b")) {
           return { ok: false, status: 504, headers, json: async () => ({ error: "mac-b is out of reach: its page refused the connection.", reach: false }) };
         }
-        const body = path === "/api/machine" ? { machine: "mac-a", shares: 1 }
-          : path === "/api/machines" ? { machines: [{ machine: "mac-b", url: at("mac-b"), serving: true, shares: 1 }] }
+        const body = path === "/api/machine" ? { machine: "mac-a", shares: 2 }
+          : path === "/api/machines" ? { machines: [{ machine: "mac-b", url: at("mac-b"), serving: true, shares: 2 }] }
             : path === "/api/asks" ? A.asks : path === "/api/cards" ? A.cards
               : path === "/api/asks?machine=mac-b" ? bAsks : path === "/api/cards?machine=mac-b" ? B.cards : { spaces: [] };
         return { ok: true, status: 200, headers, json: async () => body };
@@ -5752,6 +5751,193 @@ case_web_page_reads_every_machines_questions_every_5_seconds() {
     fail "mac-a's question does not answer while mac-b is out of reach: $out"
   [ "$(sed -n 6p <<< "$out")" = 'mac-b/ABC-5 mac-a/ABC-1 mac-b/ABC-8 mac-a/ABC-2 | false 4 questions wait on you' ] ||
     fail "mac-b's questions are not back once /api/machines is read again and its reads end well: $out"
+}
+
+# What mac-a's and mac-b's /api/log, /api/cards and /api/asks give, A and B,
+# and what mac-a's /api/machines gives, `found`. In shop, mac-a holds ABC-1,
+# working, and mac-b ABC-5, working, and ABC-3, parked and asking; each
+# machine's log has an old row of a card the other holds. ABC-7, in Backlog,
+# both list and no machine holds; ABC-8, in Backlog, mac-b alone lists; and
+# ABC-9, which mac-a lists, mac-c holds. mac-b's hand-offs of site could not
+# be read. Beside mac-b, serving and sharing, found gives mac-c, whose page
+# does not serve, and mac-d, whose ocnus shares 1, as one from before the
+# relay read the log.
+MERGE_CARDS_SAMPLE='
+const holder = (machine) => ({ machine, released: false, at: "2026-12-08T10:00:00.000Z", step: "build" });
+const live = (card, stand, word, mark, need, time, more = {}) => ({ card, status: "done", stand, running: true, parked: false, word, mark,
+  need, for: time, agent: null, below: null, ...more });
+const still = (card, stand, time) => ({ card, status: "done", stand, running: false, parked: false, word: null, mark: null, need: null,
+  for: time, agent: null, below: null });
+const A = {
+  asks: { spaces: [{ space: "shop", questions: [] }] },
+  log: { spaces: [{ space: "shop", cards: [live("ABC-1", "build", "Working", "working", 3, "4m"), still("ABC-5", "plan", "2d")] }] },
+  cards: { spaces: [{ space: "shop", machine: "mac-a", statuses: [
+    { name: "Backlog", type: "backlog", cards: [
+      { space: "shop", id: "ABC-7", title: "Seven", holder: null }, { space: "shop", id: "ABC-9", title: "Nine", holder: holder("mac-c") }] },
+    { name: "In Progress", type: "started", cards: [
+      { space: "shop", id: "ABC-1", title: "One", holder: holder("mac-a") }, { space: "shop", id: "ABC-5", title: "Five", holder: holder("mac-b") },
+      { space: "shop", id: "ABC-3", title: "Three", holder: holder("mac-b") }] }] }] } };
+const B = {
+  asks: { spaces: [{ space: "shop", questions: [{ id: "3", space: "shop", card: "ABC-3", kind: "choice", step: "review", seconds: 40,
+    text: "Which?", options: ["a", "b"], running: false, parked: true }] }] },
+  log: { spaces: [
+    { space: "shop", cards: [
+      live("ABC-3", "review", "Asking", "needs-human", 1, "3m", { status: "needs-human", running: false, parked: true }),
+      live("ABC-5", "build", "Working", "working", 3, "12m"), still("ABC-1", "review", "1d")] },
+    { space: "site", error: "could not read the hand-offs" }] },
+  cards: { spaces: [{ space: "shop", machine: "mac-b", statuses: [
+    { name: "Backlog", type: "backlog", cards: [
+      { space: "shop", id: "ABC-7", title: "Seven", holder: null }, { space: "shop", id: "ABC-8", title: "Eight", holder: null }] },
+    { name: "In Progress", type: "started", cards: [
+      { space: "shop", id: "ABC-5", title: "Five", holder: holder("mac-b") }, { space: "shop", id: "ABC-3", title: "Three", holder: holder("mac-b") },
+      { space: "shop", id: "ABC-1", title: "One", holder: holder("mac-a") }] }] }] } };
+const at = (m) => `https://${m}.example.ts.net/`;
+const found = { machines: [
+  { machine: "mac-b", url: at("mac-b"), serving: true, shares: 2 }, { machine: "mac-c", url: at("mac-c"), serving: false, shares: 0 },
+  { machine: "mac-d", url: at("mac-d"), serving: true, shares: 1 }] };
+const rowsOf = (spaces) => spaces.map((s) => `${s.space}: ${s.rows.map((r) => `${r.machine ?? "-"}/${r.id}:${actsOf(r).join("+") || "-"}`).join(" ")}`)
+  .join(" | ");
+'
+
+# Every machine's cards under each space's name (view.js's merged,
+# cardsBySpace and cardList), as mac-a's page draws them: shop's cards of
+# both machines under one heading, mac-a's and mac-b's running and parked
+# cards in the card list's order, each naming the machine that holds it, a
+# card each machine's log has but the other holds once, as its holder's,
+# with its holder's log row. mac-b's rows offer no start, resume or close,
+# and carry mac-b. ABC-7, which both list and no machine holds, shows once,
+# naming no machine, with Start, and lists both machines; ABC-8, which mac-b
+# alone lists, shows with no Start; and ABC-9, which mac-c holds, has no
+# row. mac-b's space that could not be read names mac-b. The machines not
+# read have a line each at the top of the cards: mac-c out of reach, and
+# mac-d, which shares 1, saying to update ocnus on it, with none of its
+# cards; and while mac-a's own server shares 1, as one from before the relay
+# read the log, the page reads no machine, and mac-b's line says to restart
+# ocnus web on mac-a. A read of mac-b that found it out of reach leaves out
+# every mac-b row for its line. With mac-a alone, the cards are as they were,
+# naming no machine.
+case_web_page_merges_every_machines_cards() {
+  local out
+  out=$(view_order_js "$MERGE_CARDS_SAMPLE"'
+    const r = readable(found, "mac-a");
+    console.log(SHARES, JSON.stringify(r.read));
+    const away = awayOf(A.cards, "mac-a");
+    const m = merged([{ machine: "mac-a", ...A }, { machine: "mac-b", ...B }], "mac-a");
+    const spaces = cardsBySpace(m.log, m.cards, order, m.away, m.asks);
+    console.log(rowsOf(spaces));
+    const html = cardList(spaces, new Map(), away, null, [...r.off, ...m.off]);
+    const li = (id) => (html.split("<li>").find((p) => p.includes(`data-card="${id}"`)) ?? "").split("</li>")[0];
+    console.log(li("ABC-5"));
+    console.log(li("ABC-3").includes("<span class=\"agent\">parked</span>"), li("ABC-1").includes(">4m<"),
+      ["ABC-1", "ABC-5"].map((id) => html.split(`data-card="${id}"`).length - 1).join(" "));
+    console.log(html.split("<li>").filter((p) => p.includes("data-machine=\"mac-b\"")).some((p) => p.includes("data-act")),
+      html.split("data-act=").length - 1);
+    console.log(li("ABC-7"));
+    console.log(JSON.stringify(spaces[0].rows.filter((r) => r.listed).map((r) => [r.id, r.listed])));
+    console.log(html.split("\n").slice(0, 2).join("\n"));
+    console.log(html.split("\n")[3]);
+    const own1 = readable(found, "mac-a", 1);
+    console.log(JSON.stringify(own1.read), own1.off.find((o) => o.machine === "mac-b")?.error);
+    const outOf = merged([{ machine: "mac-a", ...A }, { machine: "mac-b", log: null, cards: null, asks: null,
+      error: "mac-b is out of reach: its page refused the connection.", reach: false }], "mac-a");
+    const outSpaces = cardsBySpace(outOf.log, outOf.cards, order, outOf.away, outOf.asks);
+    console.log(rowsOf(outSpaces), "|", cardList(outSpaces, new Map(), away, null, outOf.off).split("\n")[0]);
+    const alone = merged([{ machine: "mac-a", ...A }], "mac-a");
+    const aloneHtml = cardList(cardsBySpace(alone.log, alone.cards, order, alone.away, alone.asks), new Map(), away);
+    console.log(aloneHtml === cardList(cardsBySpace(A.log, A.cards, order, away, A.asks), new Map(), away), aloneHtml.includes("machine"));') ||
+    { fail "$out"; return; }
+  [ "$(sed -n 1p <<< "$out")" = '2 ["mac-b"]' ] || fail "the page does not read mac-b alone, the one machine serving and sharing 2: $out"
+  [ "$(sed -n 2p <<< "$out")" = 'shop: mac-b/ABC-3:- mac-a/ABC-1:- mac-b/ABC-5:- -/ABC-8:- -/ABC-7:start | site: ' ] ||
+    fail "shop does not hold both machines' cards in the card list's order, each from the machine that holds it, with Start for ABC-7 alone: $(sed -n 2p <<< "$out")"
+  [ "$(sed -n 3p <<< "$out")" = '<button type="button" class="card-row" data-space="shop" data-card="ABC-5" data-machine="mac-b"><span class="card-name"><span class="machine">mac-b</span> <span class="id">ABC-5</span> <span class="title">Five</span></span><span class="line"><span class="stand">build</span> <span class="word working">Working</span> <span class="for">12m</span></span></button>' ] ||
+    fail "mac-b's card that mac-a lists does not show as mac-b's, naming mac-b, with mac-b's log row: $(sed -n 3p <<< "$out")"
+  [ "$(sed -n 4p <<< "$out")" = 'true true 1 1' ] ||
+    fail "a card shows more than once, or not with the log row and questions of the machine that holds it: $(sed -n 4p <<< "$out")"
+  [ "$(sed -n 5p <<< "$out")" = 'false 1' ] || fail "a row of mac-b offers a start, a resume or a close: $(sed -n 5p <<< "$out")"
+  [ "$(sed -n 6p <<< "$out")" = '<button type="button" class="card-row" data-space="shop" data-card="ABC-7"><span class="card-name"><span class="id">ABC-7</span> <span class="title">Seven</span></span><span class="line"><span class="word">Backlog</span></span></button><div class="acts"><div class="buttons"><button type="button" class="answer" data-act="start" data-space="shop" data-card="ABC-7">Start</button></div></div>' ] ||
+    fail "the card no machine holds does not show once, naming no machine, with Start: $(sed -n 6p <<< "$out")"
+  [ "$(sed -n 7p <<< "$out")" = '[["ABC-8",[{"machine":"mac-b","space":"shop"}]],["ABC-7",[{"machine":"mac-a","space":"shop"},{"machine":"mac-b","space":"shop"}]]]' ] ||
+    fail "a card no machine holds does not list the machines that list it, the page's own first: $(sed -n 7p <<< "$out")"
+  [ "$(sed -n 8,9p <<< "$out")" = "<p class=\"unread away\" data-machine=\"mac-c\">mac-c is out of reach: its page is not serving.</p>
+<p class=\"unread\" data-machine=\"mac-d\">mac-d&#39;s ocnus is too old to share its questions and cards with this page: update ocnus on mac-d and restart its ocnus web to see them here.</p>" ] ||
+    fail "the machines not read do not each have a line at the top of the cards: $(sed -n 8,9p <<< "$out")"
+  [ "$(sed -n 10p <<< "$out")" = '<section class="space-cards"><h3 class="space-name">site</h3><p class="error"><span class="machine">mac-b</span> could not read the hand-offs</p></section>' ] ||
+    fail "mac-b's space whose hand-offs could not be read does not name mac-b: $(sed -n 10p <<< "$out")"
+  [ "$(sed -n 11p <<< "$out")" = "[] Could not read mac-b's questions and cards: this page's server was started before ocnus update, so restart ocnus web on mac-a to see them here." ] ||
+    fail "while mac-a's server shares 1, the page reads a machine, or mac-b's line does not say to restart ocnus web on mac-a: $(sed -n 11p <<< "$out")"
+  [ "$(sed -n 12p <<< "$out")" = 'shop: mac-a/ABC-1:- -/ABC-7:start | <p class="unread away" data-machine="mac-b">mac-b is out of reach: its page refused the connection.</p>' ] ||
+    fail "a read that found mac-b out of reach does not leave out every mac-b row for its line: $(sed -n 12p <<< "$out")"
+  [ "$(sed -n 13p <<< "$out")" = 'true false' ] || fail "with mac-a alone, the cards are not as they were, or name a machine: $(sed -n 13p <<< "$out")"
+}
+
+# The page's app.js, run in node on a stand-in page and server, where
+# /api/machines gives mac-b, serving and sharing: it reads /api/log, its own
+# and mac-b's, with machine=mac-b, as soon as mac-b is read, and every 5
+# seconds, and draws both machines' cards under shop, each row naming the
+# machine that holds its card. A card that mac-b's next log moves to another
+# step shows so once the 5-second timer runs, with no reload. A tap on a row
+# of mac-b opens the view that says mac-b holds the card.
+case_web_page_reads_every_machines_cards_every_5_seconds() {
+  local out
+  [ -n "$NODE" ] || { fail "there is no node on the PATH the tests started with, and it takes one to run app.js"; return; }
+  page_code
+  out=$("$NODE" --input-type=module -e "$MERGE_CARDS_SAMPLE"'
+    import { pathToFileURL } from "node:url";
+    const reads = [];
+    let bLog = B.log;
+    globalThis.fetch = async (path) => {
+      reads.push(path);
+      const mark = { "x-ocnus-relay": "mac-b", "x-ocnus-shares": "2" };
+      const headers = { get: (h) => (path.endsWith("?machine=mac-b") ? mark[h.toLowerCase()] ?? null : null) };
+      const body = path === "/api/machine" ? { machine: "mac-a", shares: 2 }
+        : path === "/api/machines" ? { machines: [{ machine: "mac-b", url: at("mac-b"), serving: true, shares: 2 }] }
+          : path === "/api/asks" ? A.asks : path === "/api/cards" ? A.cards : path === "/api/log" ? A.log
+            : path === "/api/asks?machine=mac-b" ? B.asks : path === "/api/cards?machine=mac-b" ? B.cards
+              : path === "/api/log?machine=mac-b" ? bLog : path.startsWith("/api/screen?") ? { text: null } : {};
+      return { ok: true, status: 200, headers, json: async () => body };
+    };
+    const timers = [];
+    globalThis.setTimeout = (f, ms) => { timers.push([f, ms]); return timers.length; };
+    globalThis.clearTimeout = () => {};
+    globalThis.HTMLTextAreaElement = class {};
+    const on = {};
+    const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, scrollTop: 0, contains: () => false,
+      querySelectorAll: () => [], addEventListener: (type, f) => { on[`${id} ${type}`] = f; } });
+    const els = Object.fromEntries(["machine", "machines", "host", "heading", "status", "list", "cards", "cards-status", "card-list", "card"]
+      .map((id) => [id, el(id)]));
+    els.card.hidden = true;
+    globalThis.document = { title: "ocnus: Needs you", getElementById: (id) => els[id], activeElement: null, visibilityState: "visible",
+      addEventListener: () => {} };
+    globalThis.window = { addEventListener: () => {}, scrollTo: () => {} };
+    globalThis.location = { hash: "", pathname: "/", search: "" };
+    globalThis.history = { state: null, pushState: (s) => { history.state = s; }, replaceState: () => {}, back: () => {} };
+    const settle = async () => { for (let i = 0; i < 40; i++) await new Promise((r) => setImmediate(r)); };
+    const timer = (name) => timers.filter(([f]) => f.name === name).at(-1);
+    const rows = () => [...els["card-list"].innerHTML.matchAll(/<button type="button" class="card-row[^"]*" data-space="shop" data-card="([^"]+)"(?: data-machine="([^"]+)")?/g)]
+      .map((x) => `${x[2] ?? "-"}/${x[1]}`).join(" ");
+    const line = (id) => (els["card-list"].innerHTML.match(new RegExp(`data-card="${id}"[^>]*>.*?<span class="line">(.*?)</span></button>`)) ?? [])[1] ?? "none";
+    await import(pathToFileURL(process.argv[1]).href);
+    await settle();
+    console.log(["/api/log", "/api/log?machine=mac-b"].every((p) => reads.includes(p)), timer("readLog")[1] <= 5000);
+    console.log(rows());
+    bLog = { spaces: [{ ...B.log.spaces[0], cards: B.log.spaces[0].cards.map((c) => (c.card === "ABC-5" ? { ...c, stand: "review", for: "1s" } : c)) }] };
+    const before = reads.filter((p) => p === "/api/log?machine=mac-b").length;
+    await timer("readLog")[0]();
+    await settle();
+    console.log(reads.filter((p) => p === "/api/log?machine=mac-b").length - before, line("ABC-5"));
+    const b = { dataset: { space: "shop", card: "ABC-5", machine: "mac-b" } };
+    b.closest = () => b;
+    on["card-list click"]({ target: b });
+    await settle();
+    console.log(els.card.hidden, (els.card.innerHTML.match(/<p class="note away">(.*?)<\/p>/) ?? [])[1] ?? "none");' "$TMP/page/app.js" 2>&1) ||
+    { fail "app.js did not run: $out"; return; }
+  [ "$(sed -n 1p <<< "$out")" = 'true true' ] || fail "the page does not read its own and mac-b's log, or not every 5 seconds: $out"
+  [ "$(sed -n 2p <<< "$out")" = 'mac-b/ABC-3 mac-a/ABC-1 mac-b/ABC-5 -/ABC-8 -/ABC-7' ] ||
+    fail "the page does not draw both machines' cards under shop, each naming the machine that holds it: $out"
+  [ "$(sed -n 3p <<< "$out")" = '1 <span class="stand">review</span> <span class="word working">Working</span> <span class="for">1s</span>' ] ||
+    fail "a step mac-b's next log moves ABC-5 to does not show once the 5-second timer runs: $out"
+  [ "$(sed -n 4p <<< "$out")" = 'false mac-b holds ABC-5 in Linear, so this machine leaves it alone.' ] ||
+    fail "a tap on mac-b's row does not open the view that says mac-b holds the card: $out"
 }
 
 # The npm package has web/, which ocnus web serves from on an install from
