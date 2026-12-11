@@ -96,6 +96,11 @@ The Dashboard keeps its one line.
   One that waits on nothing open goes in Incoming, a lane of its own after No machine.
   One that waits only on cards no machine holds goes in No machine.
   The choice is kept for each space, and across a restart of Herdr.
+- **The Scope control**, beside the Backlog control, or under it when the column is narrow, reads `Scope` with `This machine` and `All machines` side by side, the one it is set to marked, and a click on the other sets it.
+  It shows all machines until you pick `This machine`.
+  On `This machine`, only this machine's lane shows, and Incoming when the Backlog control has put a card there, so that you see this machine's own work and what is coming to it.
+  A card that one of them waits on and that another machine holds, or that no machine holds, shows as a faint node at the top of this machine's lane, with its machine when one holds it, and its arrow.
+  The choice is kept for each space beside the Backlog control's, and across a restart of Herdr.
 - **Each machine that holds a card has a lane**, a band with the machine's name and how many of its cards show.
   This machine's lane comes first, marked `this machine`, even when it holds no card.
   The other machines' lanes come next, by name, then No machine, when it has a card, and last Incoming, when the Backlog control has put a card there.

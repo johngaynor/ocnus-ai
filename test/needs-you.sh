@@ -328,3 +328,54 @@ $out
 and not:
 $want"
 }
+
+# --- the Scope control --------------------------------------------------------
+
+# The Scope control shows all machines by default: graphOf() given no scope,
+# or scope all, has every lane. With scope mine it keeps this machine's lane,
+# even when this machine holds no card, and Incoming, when the Backlog
+# control has put a card there, and drops the other machines' lanes and No
+# machine. A blocker of a kept card that is then not shown, because another
+# machine holds it or no machine does, is a stub, a faint node at the top of
+# this machine's lane, with its machine, or none, and its edge to the card
+# it blocks. With no name for this machine, scope mine cannot tell which
+# lane is its own, and every lane shows.
+case_graph_scope() {
+  local out want
+  out=$(graph_js '
+const show = (g) => g.lanes.map((l, i) => `${l.title}:${l.count}[` + g.nodes.filter((n) => n.lane === i)
+  .map((n) => `${n.id}${n.stub ? `~${n.machine ?? "none"}` : n.faint ? "*" : ""}`).join(" ") + "]").join(" ") +
+  " |" + (g.edges.map((e) => ` ${e.from}>${e.to}`).join("") || " none");
+const cards = [card("A-1", "started", "mac-m"), card("A-2", "unstarted", "mac-m", ["A-1", "B-1"]),
+  card("A-4", "unstarted", "mac-m", ["C-1"]), card("B-1", "started", "mac-b"), card("B-2", "unstarted", "mac-b", ["A-1"]),
+  card("C-1", "started"), card("A-5", "backlog"), card("A-6", "backlog", null, ["A-1"]), card("B-3", "triage", null, ["B-1"])];
+const none = [card("B-1", "started", "mac-b"), card("C-1", "started"), card("A-5", "backlog")];
+const rows = [
+  ["by default", "mac-m", cards, {}],
+  ["all, Backlog off", "mac-m", cards, { scope: "all" }],
+  ["all, Backlog on", "mac-m", cards, { scope: "all", backlog: true }],
+  ["mine, Backlog off", "mac-m", cards, { scope: "mine" }],
+  ["mine, Backlog on", "mac-m", cards, { scope: "mine", backlog: true }],
+  ["mine, holds none", "mac-m", none, { scope: "mine" }],
+  ["mine, holds none, Backlog on", "mac-m", none, { scope: "mine", backlog: true }],
+  ["held elsewhere", "mac-m", [card("A-1", "unstarted", "mac-m", ["B-1"]), card("B-1", "started", "mac-b")], { scope: "mine" }],
+  ["held by none", "mac-m", [card("A-1", "unstarted", "mac-m", ["C-1"]), card("C-1", "started")], { scope: "mine" }],
+  ["mine, no name", null, [card("A-1", "started", "mac-m"), card("B-1", "started", "mac-b")], { scope: "mine" }],
+];
+for (const [name, me, cs, opts] of rows) console.log(`${name}: ${show(graphOf(listing(me, cs), { me, ...opts }))}`);') ||
+    { fail "$out"; return; }
+  want='by default: mac-m:3[A-4 A-1 A-2] mac-b:2[B-2 B-1] No machine:1[C-1] | C-1>A-4 A-1>A-2 B-1>A-2 A-1>B-2
+all, Backlog off: mac-m:3[A-4 A-1 A-2] mac-b:2[B-2 B-1] No machine:1[C-1] | C-1>A-4 A-1>A-2 B-1>A-2 A-1>B-2
+all, Backlog on: mac-m:4[A-4 A-1 A-2 A-6*] mac-b:3[B-2 B-1 B-3*] No machine:1[C-1] Incoming:1[A-5*] | C-1>A-4 A-1>A-2 B-1>A-2 A-1>A-6 A-1>B-2 B-1>B-3
+mine, Backlog off: mac-m:3[C-1~none B-1~mac-b A-4 A-1 A-2] | C-1>A-4 B-1>A-2 A-1>A-2
+mine, Backlog on: mac-m:4[C-1~none B-1~mac-b A-4 A-1 A-2 A-6*] Incoming:1[A-5*] | C-1>A-4 B-1>A-2 A-1>A-2 A-1>A-6
+mine, holds none: mac-m:0[] | none
+mine, holds none, Backlog on: mac-m:0[] Incoming:1[A-5*] | none
+held elsewhere: mac-m:1[B-1~mac-b A-1] | B-1>A-1
+held by none: mac-m:1[C-1~none A-1] | C-1>A-1
+mine, no name: mac-b:1[B-1] mac-m:1[A-1] | none'
+  [ "$out" = "$want" ] || fail "graph.js did not narrow the graph to this machine, or show its blockers held elsewhere, as it should. It gave:
+$out
+and not:
+$want"
+}
