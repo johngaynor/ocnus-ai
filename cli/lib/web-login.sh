@@ -15,9 +15,13 @@
 # ocnus's folder. That run writes a dated line there, starts herdr-core when
 # it is not running (web_at_login_core), does what `ocnus web start` does
 # (web_start, in web.sh), and ends with a line that gives its exit code,
-# which `web login on` waits for. With AbandonProcessGroup, launchd ends
-# nothing the run started once the run exits, so that what it leaves running
-# goes on: herdr-core, and the page, which leads a session of its own anyway.
+# which `web login on` waits for. Before it starts the page, it waits for
+# Tailscale to connect, as after a power cut that took the router down too it
+# may not have by the time the Mac logs in (web_at_login_wait), and `web
+# login on` says so rather than wait for it. With AbandonProcessGroup,
+# launchd ends nothing the run started once the run exits, so that what it
+# leaves running goes on: herdr-core, and the page, which leads a session of
+# its own anyway.
 #
 # The run starts herdr-core, never the Herdr app, since herdr-core runs every
 # card's tab with the app closed. Start and Resume on the page start it
@@ -47,9 +51,16 @@ WEB_AT_LOGIN_SH='if [ -e "$0" ]; then exec "$0" web start --at-login; else rm -f
 # second, past what that run's web start waits for the page.
 WEB_AT_LOGIN_SPARE_TENTHS=50
 # What the run at login writes in web-login.log after the date, as it starts
-# and as it ends, before its exit code.
+# and as it ends, before its exit code; as it waits for Tailscale, before
+# why, and again each time Tailscale's state changes; and once Tailscale has
+# connected after a wait.
 WEB_AT_LOGIN_BEGAN='ocnus web start --at-login: starting the page at login'
 WEB_AT_LOGIN_ENDED='ocnus web start --at-login: ended, exit '
+WEB_AT_LOGIN_WAITS='ocnus web start --at-login: waiting for Tailscale to connect, as '
+WEB_AT_LOGIN_CONNECTED='ocnus web start --at-login: Tailscale is connected, so starting the page'
+# How often the run at login reads Tailscale's state while it waits for it
+# to connect, in seconds.
+WEB_AT_LOGIN_EVERY_S=5
 
 # web_at_login_log: the path of the file launchd gives the run's output.
 web_at_login_log() { printf '%s\n' "$ENT_HOME/web-login.log"; }
@@ -100,6 +111,37 @@ web_at_login_began() {
 }
 web_at_login_ended() { say "$(web_at_login_date)  $WEB_AT_LOGIN_ENDED$1"; }
 
+# web_at_login_wait: for the run at login, before it starts the page: run
+# the checks a wait cannot fix, which end it at once, saying why (web_needs,
+# in web.sh), then read Tailscale's state every WEB_AT_LOGIN_EVERY_S seconds
+# until it is Running, since after a power cut that took the router down
+# too, Tailscale may not have connected by the time the Mac logs in. It waits
+# on every other state, its daemon not answering included, for as long as it
+# takes, as one sleeping shell: booting the launchd agent out ends it, as
+# `ocnus web login off` and a second `ocnus web login on` do. It writes a
+# dated line in web-login.log as it starts to wait, which `web login on`
+# reads, and again each time the state changes. Returns once Tailscale is
+# Running, or once a page serves, as when someone ran `ocnus web start`
+# meanwhile, which web_start then says, starting none.
+web_at_login_wait() {
+  local state='' was=- why=''
+  web_needs 'the page did not start at this login' 'ocnus web login on'
+  while :; do
+    state=$(web_ts_state "$("$WEB_TS" status --json 2>/dev/null || true)")
+    if [ "$state" = Running ]; then
+      [ "$was" = - ] || say "$(web_at_login_date)  $WEB_AT_LOGIN_CONNECTED"
+      return 0
+    fi
+    if [ "$state" != "$was" ]; then
+      if [ -n "$state" ]; then why="its state is $state"; else why="$WEB_TS status --json gave no state"; fi
+      say "$(web_at_login_date)  $WEB_AT_LOGIN_WAITS$why"
+      was=$state
+    fi
+    sleep "$WEB_AT_LOGIN_EVERY_S"
+    ! web_serving || return 0
+  done
+}
+
 # web_at_login_core: for the run at login, start herdr-core when it is not
 # running, with core_ready, as task new does, and never the Herdr app. In a
 # subshell, since core_ready stops the run when Herdr is not installed or
@@ -117,17 +159,22 @@ web_at_login_since() {
 }
 
 # web_at_login_words: of the lines the run at login wrote, on stdin, what web
-# start said, without the lines that open and end it.
-web_at_login_words() { grep -vF -e "  $WEB_AT_LOGIN_BEGAN" -e "  $WEB_AT_LOGIN_ENDED" || true; }
+# start said, without the dated lines of the run itself: those that open and
+# end it, and those of its wait for Tailscale.
+web_at_login_words() {
+  grep -vF -e "  $WEB_AT_LOGIN_BEGAN" -e "  $WEB_AT_LOGIN_ENDED" \
+    -e "  $WEB_AT_LOGIN_WAITS" -e "  $WEB_AT_LOGIN_CONNECTED" || true
+}
 
 # ocnus web login on: run the checks a wait cannot fix, then write the
 # launchd agent and load it, which runs it at once, and wait for that run,
 # as web start waits for the page: print what it said, and that the page
-# starts at each login. When the run did not serve the page, as with
-# Tailscale not connected now, the agent stays, and it stops with what the
-# run said.
+# starts at each login. When the run waits for Tailscale to connect, it says
+# so, from the line the run wrote as it began to wait, and leaves it waiting.
+# When the run did not serve the page, the agent stays, and it stops with
+# what the run said.
 web_at_login_on() {
-  local uid service text tmp why log from=0 n tenths said code=''
+  local uid service text tmp why log from=0 n tenths said code='' waits=''
   command -v launchctl >/dev/null 2>&1 ||
     die "launchctl is not on this machine, so there is no launchd to start the page at each login, and starting the page at login was not turned on."
   web_needs 'starting the page at login was not turned on' 'ocnus web login on'
@@ -157,13 +204,18 @@ web_at_login_on() {
     die "launchctl could not load $WEB_AT_LOGIN_PLIST${why:+ ($why)}, so starting the page at login was not turned on."
   fi
 
-  # launchd runs it at once: wait until the run has written its last line.
+  # launchd runs it at once: wait until the run has written its last line,
+  # or the line it writes as it begins to wait for Tailscale, which may take
+  # far longer than this to connect.
   tenths=$((WEB_UP_TENTHS + WEB_HOLD_TENTHS + WEB_AT_LOGIN_SPARE_TENTHS))
   n=$tenths
   while :; do
     said=$(web_at_login_since "$log" "$from")
     code=$(sed -n "s/^.*  ${WEB_AT_LOGIN_ENDED}\([0123456789][0123456789]*\)\$/\1/p" <<< "$said" | tail -n 1)
     [ -z "$code" ] || break
+    waits=$(sed -n "s/^.*  ${WEB_AT_LOGIN_WAITS}//p" <<< "$said")
+    waits=${waits%%$'\n'*}
+    [ -z "$waits" ] || break
     if [ "$n" -le 0 ]; then
       said=$(web_at_login_words <<< "$said")
       [ -z "$said" ] || printf '%s\n' "$said" >&2
@@ -173,6 +225,12 @@ web_at_login_on() {
     sleep 0.1
   done
   said=$(web_at_login_words <<< "$said")
+  if [ -z "$code" ]; then
+    [ -z "$said" ] || say "$said"
+    say "The page does not serve yet: it waits for Tailscale to connect, as $waits, and starts once Tailscale has."
+    say "The page starts at each login, with the output of each start in $log. To turn that off, run: ocnus web login off"
+    return 0
+  fi
   if [ "$code" != 0 ]; then
     [ -z "$said" ] || printf '%s\n' "$said" >&2
     die "the page starts at each login all the same, but it did not serve now: what launchd's run of ocnus web start said, in $log, is above. Once that is fixed, run: ocnus web start"
