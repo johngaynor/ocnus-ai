@@ -1962,10 +1962,10 @@ task_pickup() {
     if [ "$kind" = kept ]; then
       IFS=$'\x1f' read -r kstep kstatus knext kat kn <<< "${PU_KEPT[$k]}"
       holder_sync "$name" "$c"
-      if [ "$kn" = 1 ]; then rows="the 1 hand-off there that its log lacks"
-      else rows="the $kn hand-offs there that its log lacks"
+      if [ "$kn" = 1 ]; then rows="the 1 hand-off there that its log lacks, from $from, was"
+      else rows="the $kn hand-offs there that its log lacks, from $from, were"
       fi
-      say "Kept $c at its latest hand-off here, $kstep $kstatus${knext:+, then $knext}, recorded at $kat: this machine carried it past its attachment in Linear, so $rows, from $from, were not added. No task was made and no tab was opened: it goes on here from that hand-off (see: ocnus task log $name $c)"
+      say "Kept $c at its latest hand-off here, $kstep $kstatus${knext:+, then $knext}, recorded at $kat: this machine carried it past its attachment in Linear, so $rows not added. No task was made and no tab was opened: it goes on here from that hand-off (see: ocnus task log $name $c)"
       continue
     fi
     say "Picked up $c from $from: its hand-offs are in task log $name $c"

@@ -165,8 +165,11 @@ log_export() {
 # it has not seen. It prints several tables, a comma between them, for the
 # with of the statement that uses them:
 #   - lacking, the rows of the log that the card's log here does not have;
-#   - extra, the card's rows here, but a handover row, that the log does
-#     not have, by the same rule;
+#   - extra, the card's rows here that the log does not have, by the same
+#     rule, recorded after this machine's latest handover row of the card,
+#     if it has one: a row before it is one this machine recorded before it
+#     saw the card taken (holder_moved, which records the handover row once
+#     task_handoff has stored the row), not one it carried the card on with;
 #   - missing, the rows to add: none when this machine is ahead of the log,
 #     and lacking otherwise.
 # This machine is ahead when the log has rows it lacks and it has a row the
@@ -197,6 +200,8 @@ log_missing_sql() {
     extra as (
       select h.id, h.at from handoffs h
       where h.space = %s and h.card = %s and h.step <> 'handover'
+        and h.id > coalesce((select max(id) from handoffs
+          where space = h.space and card = h.card and step = 'handover'), 0)
         and not exists (select 1 from json_each(%s) as j
           where (json_extract(j.value, '\$.origin') = %s and h.origin is null
               and cast(h.id as text) = cast(json_extract(j.value, '\$.id') as text))

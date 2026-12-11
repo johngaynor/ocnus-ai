@@ -219,6 +219,7 @@ ocnus task handover <space> <card> --tell-agent  # tell the card's agent to stop
 - **It adds the card's hand-offs to this machine's**, in order and each once, so that `task log` shows every hand-off the other machine had.
   A card that comes back to a machine it was on gets only the hand-offs that machine has not seen, after its own handover, which stays in its log.
   It adds none when this machine is ahead of the attachment: when this machine has hand-offs of the card that the attachment lacks, recorded after every hand-off of the attachment's that this machine lacks.
+  Only hand-offs this machine recorded since its own latest handover of the card count, so a hand-off it recorded before it saw the card taken, which its handover row follows, never makes it ahead.
   Those would put the card back where the other machine left it, though it has gone on here since, so the card is kept where this machine's own hand-offs put it, as the next bullet says.
   Times are compared only where the two logs have split, so a machine whose hand-offs are all in the attachment is never ahead, whatever its clock says.
 - **A card this machine is ahead on is kept where it is**, with no task made, no tab opened and nothing started, as [taking a card from a machine that is lost](#taking-a-card-from-a-machine-that-is-lost) says.
