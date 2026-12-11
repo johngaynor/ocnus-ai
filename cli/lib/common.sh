@@ -54,9 +54,12 @@ hc_cmd() {
 # another terminal's words and not for the human's answer. Sent without it,
 # as from a plain herdr-core terminal, it arrives as typed. It prints what
 # hc prints: its result, with started true when the program began a turn on
-# the text, or on stderr why it refused it (hc_reason). A message in words
-# from ocnus itself keeps hc_cmd send.
-#   hc_send_command <terminal> <text>
+# the text, or on stderr why it refused it (hc_reason). The human's own
+# words go after --, since hc reads text that starts with a dash as its
+# options: "- fix the test" as an option it does not know, which it
+# refuses, and "--help" as its own, printing its help, typing nothing and
+# exiting zero. A message in words from ocnus itself keeps hc_cmd send.
+#   hc_send_command <terminal> [--] <text>
 hc_send_command() { (unset HC_TERMINAL_ID; hc_cmd send "$@"); }
 
 # Why hc refused a call, from what it said on stderr: the message of its

@@ -204,8 +204,9 @@ refused_with() {
 }
 
 # The sends made through the stand-in hc, a line each: the terminal, then the
-# text. And every call that types into a terminal, send or keys.
-hc_sends() { grep '^send ' "$TMP/hc-calls.log" 2>/dev/null | sed 's/^send //' || true; }
+# text, without the -- that the human's own words go after. And every call
+# that types into a terminal, send or keys.
+hc_sends() { grep '^send ' "$TMP/hc-calls.log" 2>/dev/null | sed 's/^send //; s/^\([^ ]*\) -- /\1 /' || true; }
 hc_typed() { grep -E '^(send|keys) ' "$TMP/hc-calls.log" 2>/dev/null || true; }
 
 # Run `task asks demo --json` into ASKS, and fail when it exits non-zero or
@@ -1295,8 +1296,9 @@ case_answer_decides_a_permission_prompt() {
 }
 
 # An approval, a choice and a merge are each answered in the human's own
-# words, which go to the agent as their reply, and for a merge GitHub is
-# asked nothing. A permission prompt given words is refused, naming its
+# words, which go to the agent as their reply, after --, so that words that
+# start with a dash, as a list does, are hc's text and not its options, and
+# for a merge GitHub is asked nothing. A permission prompt given words is refused, naming its
 # options, and its hook goes on waiting.
 case_answer_takes_the_humans_own_words() {
   asks_demo
@@ -1315,15 +1317,17 @@ case_answer_takes_the_humans_own_words() {
   # Words given unquoted are joined.
   answer demo ABC-2 "$c" neither, rename the export first
   [ "$CODE" = 0 ] || fail "words for the choice exited $CODE: $OUT"
-  # Words of two lines go as they are, in one send.
-  answer demo ABC-3 "$m" 'Not yet: add a line to the changelog
-and push again'
+  # Words of two lines, a list, go as they are, in one send.
+  answer demo ABC-3 "$m" '- Not yet: add a line to the changelog
+- and push again'
   [ "$CODE" = 0 ] || fail "words for the merge exited $CODE: $OUT"
   [ "$(hc_sends)" = 't1 change plan: keep the old exporter, and say why
 t2 neither, rename the export first
-t3 Not yet: add a line to the changelog' ] || fail "the words were not sent as they are: $(hc_sends)"
-  [ "$(grep -c '^send ' "$TMP/hc-calls.log")" = 3 ] && grep -qx 'and push again' "$TMP/hc-calls.log" ||
+t3 - Not yet: add a line to the changelog' ] || fail "the words were not sent as they are: $(hc_sends)"
+  [ "$(grep -c '^send ' "$TMP/hc-calls.log")" = 3 ] && grep -qx -e '- and push again' "$TMP/hc-calls.log" ||
     fail "the words of two lines did not go in one send: $(hc_calls)"
+  [ "$(grep -c '^send t[0-9]* -- ' "$TMP/hc-calls.log")" = 3 ] ||
+    fail "the words did not go after --, so hc would take words that start with a dash for its options: $(hc_calls)"
   [ "$(gh_count)" = 0 ] || fail "asked GitHub for a merge answered in words: $(gh_calls)"
   # An option of a merge other than merge is words too.
   hand ABC-3 'step: pr
