@@ -123,6 +123,12 @@ The Dashboard keeps its one line.
 - **A blocker the graph does not otherwise show is a faint node**, such as a Backlog card while the Backlog control is off, or a card of another team, so that no arrow points at nothing.
   It sits in a strip at the top of the lane of the first card it blocks, drawn faint, with its ID, and its machine when one holds it, and its arrows start from it.
   With the Backlog control on, a Backlog or Triage blocker is a card the control added, drawn fainter in its own place, and its arrows start from that card.
+- **A click on a card of this machine opens its agent**, as a click on its row in the card list does.
+  A running card's agent opens at once, in place of Needs you (see [The opened agent](#the-opened-agent)).
+  A parked card is resumed first, with `task resume <space> <card>`, and its agent opens once ocnus says it has resumed it.
+  When it cannot be resumed, a notification says what ocnus said, and nothing opens.
+  Which cards are running here, and which are parked, is ocnus's to say, in `task log <space> --json`, which it reads every 6 seconds while the graph shows, and at once when Herdr's tabs change.
+  Every other card has no click: another machine's, a card no machine holds, a card of this machine with no agent here, and a faint node of a blocker the graph does not otherwise show.
 - **It keeps up on its own.**
   The questions are still read every 4 seconds, so it gives way to them within 5 seconds of one starting to wait, and comes back within 5 seconds of the last one going.
   While it shows, the cards are read every 40 seconds, counted from the start of the last read, so that a hand-off, a new blocker or a merged card shows within a minute, even when `task ls` waits its full 20 seconds on Linear.

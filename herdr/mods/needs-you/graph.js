@@ -60,6 +60,10 @@
 //     of its arrow and which way it points. A place across is [p, d]: p
 //     percent of the width the cards take, and d px on from there, since the
 //     cards' places are in percent and the gaps between them in px.
+//   - A click on a card this machine holds opens its agent, as a click on
+//     its row in the card list does, and resumes it first when it is parked,
+//     as `ocnus task log <space> --json` says (clickOf). Every other card,
+//     and every stub, has no click.
 
 // What a lane's header, a card and a stub take, in px.
 export const HEAD_PX = 26;
@@ -395,4 +399,20 @@ function segsOf(pts) {
     segs.push({ x1: xa, y1: ya, x2: xb, y2: yb });
   }
   return segs;
+}
+
+// What a click on the card `n`, a node graphOf() gives, does, from `agents`,
+// the cards `ocnus task log <space> --json` lists, each with its `card`,
+// `running` and `parked`, as the card list reads them, and `me`, this
+// machine's name: "resume" for a card this machine holds that is parked,
+// which is resumed and then opened, "open" for one whose agent is running,
+// which opens it, and null for every other card: another machine's, one no
+// machine holds, one of this machine's with no agent here, and a stub.
+export function clickOf(n, agents, me) {
+  if (typeof me !== "string" || me === "" || n?.stub === true || n?.machine !== me || !Array.isArray(agents)) return null;
+  const id = String(n.id ?? "").toUpperCase();
+  const a = agents.find((c) => String(c?.card ?? "").toUpperCase() === id);
+  if (a?.parked === true) return "resume";
+  if (a?.running === true) return "open";
+  return null;
 }

@@ -81,6 +81,7 @@ The words these docs use, such as step, phase and harness, are in [GLOSSARY.md](
 - [Tasks: `task take`](guide/tasks/task-take.md)
 - [Tasks: `task tell`](guide/tasks/task-tell.md)
 - [Tasks: test areas](guide/tasks/test-areas.md)
+- [Tasks: the Admin chat](guide/tasks/the-admin-chat.md)
 - [Tasks: the approval](guide/tasks/approving.md)
 - [Tasks: the Brainstorm chat](guide/tasks/the-brainstorm-chat.md)
 - [Tasks: the chain](guide/tasks/the-chain.md)

@@ -379,3 +379,38 @@ $out
 and not:
 $want"
 }
+
+# --- the clicks ---------------------------------------------------------------
+
+# A click on a card opens its agent only for a card this machine holds:
+# open for one whose agent is running, as `task log <space> --json` says,
+# and resume for one that is parked, which a parked card gets even while
+# running is set. Every other card has no click: another machine's, though
+# its agent runs here, one this machine has released, one no machine holds,
+# one of this machine's with no agent here, any card when this machine has
+# no name, any card when the agents have not been read, and a stub, the
+# faint node of a blocker the graph does not otherwise show.
+case_graph_clicks() {
+  local out want
+  out=$(graph_js '
+const agents = [{ card: "A-1", running: true, parked: false }, { card: "a-2", running: false, parked: true },
+  { card: "A-3", running: true, parked: true }, { card: "A-4", running: true }, { card: "A-5", running: true },
+  { card: "A-6", running: true }, { card: "A-8", running: false, parked: false }];
+const g = graphOf(listing("mac-m", [card("A-1", "started", "mac-m"), card("A-2", "started", "mac-m"),
+  card("A-3", "started", "mac-m"), card("A-4", "started", "mac-b"), card("A-5", "started", "-mac-m"),
+  card("A-6", "started"), card("A-7", "started", "mac-m"), card("A-8", "started", "mac-m")]), { me: "mac-m" });
+const show = (a, me) => g.nodes.map((n) => `${n.id}:${clickOf(n, a, me) ?? "none"}`).sort().join(" ");
+console.log("mac-m:", show(agents, "mac-m"));
+console.log("no name:", show(agents, null));
+console.log("not read:", show(null, "mac-m"));
+console.log("stub:", clickOf({ id: "A-9", stub: true, machine: "mac-m" }, [{ card: "A-9", running: true }], "mac-m") ?? "none");') ||
+    { fail "$out"; return; }
+  want='mac-m: A-1:open A-2:resume A-3:resume A-4:none A-5:none A-6:none A-7:none A-8:none
+no name: A-1:none A-2:none A-3:none A-4:none A-5:none A-6:none A-7:none A-8:none
+not read: A-1:none A-2:none A-3:none A-4:none A-5:none A-6:none A-7:none A-8:none
+stub: none'
+  [ "$out" = "$want" ] || fail "clickOf() did not give each card the click it should. It gave:
+$out
+and not:
+$want"
+}
