@@ -40,9 +40,10 @@
 // that machine's own server (server.mjs), merged into one list (merged),
 // each naming its machine once there is more than one. Each machine's
 // questions of a card that another machine holds are left out, by that
-// machine's own cards (awayOf). Another machine's question shows what it
-// asks, and says to answer it on that machine's page, with nothing that
-// answers it here. A machine found that is not read, or whose read failed,
+// machine's own cards (awayOf). Another machine's question is answered here
+// as the page's own are, carrying its machine, which app.js sends with the
+// answer, so that the page's server passes it on to that machine's own
+// server, which runs it there. A machine found that is not read, or whose read failed,
 // has a line at the top of the list (offLines): out of reach, or which
 // machine's ocnus to update.
 //
@@ -56,10 +57,18 @@
 // holds comes from that machine alone, and one that a machine not read
 // holds is not listed. An open card no machine holds, such as one in
 // Backlog, is listed once, named by no machine, with Start only where the
-// page's own machine lists it. Another machine's row offers no start, resume
-// or close, which are run on that machine's own page, and a card's view of
-// another machine's card says only which machine holds it. The lines of the
-// machines not read show at the top of the cards too.
+// page's own machine lists it. Another machine's row offers what the card
+// list would offer it, each button carrying the machine it runs on, which
+// app.js sends, so that the page's server passes it on to that machine's
+// own server, which runs it there (actsOf). A tap on it opens the
+// card's view as that machine has it, read from there through the page's
+// server, at an address that names the machine, whose terminal's part says
+// that the card's terminal, and the box that messages its agent, show on
+// that machine's own page (cardParts). A card's view of another machine's
+// card opened without its machine, as at an address from before, says only
+// which machine holds it, and so does the view of a card at an address that
+// names a machine the page does not read. The lines of the machines not
+// read show at the top of the cards too.
 
 // How often app.js reads the questions again, so that one asked or answered
 // anywhere shows within 10 seconds, and the cards' titles and the open cards;
@@ -154,6 +163,33 @@ export function holdsHere(cards, machine, at) {
 export function isAway(key, away) {
   const [space, card] = String(key).split("/");
   return Boolean(away?.has(`${space}/${up(card)}`));
+}
+
+// Whether what ocnus said of a failed answer, start, resume or close, `st`,
+// of the card of `key`, as app.js keeps it, with elsewhere, the machine it
+// was sent to when that is not the page's own, stands for a card that a
+// machine other than that one holds (awayOf), `away`, as when that machine
+// took the card after the page last read it: then what was said shows in
+// the card's place, and is kept while that machine holds it. What was said
+// of one sent to the machine that holds the card stays with its question or
+// its row, as for a card of the page's own.
+export function heldAway(key, st, away) {
+  if (st?.state !== "failed" || !isAway(key, away)) return false;
+  const [space, card] = String(key).split("/");
+  return away.get(`${space}/${up(card)}`)?.machine !== (has(st.elsewhere) ? st.elsewhere : null);
+}
+
+// Every card a machine holds, by "<space>/<card ID>", the ID in capitals,
+// {machine, released}, as each machine the page reads says, for heldAway:
+// those the page's own cards give (awayOf), `away`, and those merged, `m`,
+// gives, a card a machine not read holds (its away) and one another machine
+// read holds (its held), but for a card no machine holds. So a card of a
+// space only another machine has, which the page's own cards never list, is
+// known by the holder that machine's cards give.
+export function holdersOf(away, m) {
+  const all = new Map(away ?? []);
+  for (const from of [m?.away, m?.held]) for (const [key, v] of from ?? []) if (has(v?.machine)) all.set(key, v);
+  return all;
 }
 
 // Every space's questions, in one list, each with its space.
@@ -356,35 +392,27 @@ function askAgent(q) {
   return "";
 }
 
-// Where another machine's question is answered, in place of what answers
-// it: on that machine's own page, which its button at the top of this page
-// opens (machineLinks).
-const elsewhereLine = (q) =>
-  `<p class="later elsewhere">Answer it on ${escape(q.machine)}'s page, which its button at the top of this page goes to.</p>`;
-
 // One question: its machine, when merged named one, its space, its card's ID
 // and title, its kind, its step, how long it has waited, where its card's
 // agent is, its text, its summary when it has one, then what answers it.
 // Its article carries its space, card and id, for app.js to send an answer
-// with, and its machine, when it has one. `st` is what became of its answer,
+// with, and its machine, when it has one, which app.js sends too, so that
+// another machine's question is answered on that machine. `st` is what became of its answer,
 // as app.js keeps it, or null: while one is sent, and once ocnus has taken
 // it, that shows in place of what answers it, which takes no second answer;
 // when ocnus refused it, or it could not be sent, what was said shows above
 // what answers it, so that it can be answered again. `confirming` is the
 // option of CONFIRM whose confirm is open, as app.js keeps it, or null:
 // while it is, and the question has that confirm, the confirm shows in place
-// of what answers it. Another machine's question (merged's elsewhere) takes
-// no answer here: it says to answer it on its machine's page in place of
-// what answers it, whatever `st` and `confirming` are.
+// of what answers it. Another machine's question (merged's elsewhere) is
+// answered as the page's own are.
 export function entry(q, title, st = null, confirming = null) {
   const kind = WORDS.has(q.kind) ? q.kind : "other";
-  const elsewhere = q.elsewhere === true;
-  const taken = !elsewhere && (st?.state === "sending" || st?.state === "sent");
-  const open = !elsewhere && !taken && controls(q).confirms.some(([, o]) => o === confirming);
+  const taken = st?.state === "sending" || st?.state === "sent";
+  const open = !taken && controls(q).confirms.some(([, o]) => o === confirming);
   const agent = askAgent(q);
   const machine = has(q.machine) ? q.machine : null;
-  let answering = taken ? "" : open ? confirmOf(q, confirming) : answers(q);
-  if (elsewhere) answering = elsewhereLine(q);
+  const answering = taken ? "" : open ? confirmOf(q, confirming) : answers(q);
   return [
     `<article class="ask ${kind}" data-space="${escape(q.space)}" data-card="${escape(q.card)}" data-question="${escape(q.id)}"` +
       `${machine ? ` data-machine="${escape(machine)}"` : ""}>`,
@@ -400,7 +428,7 @@ export function entry(q, title, st = null, confirming = null) {
     `<p class="text">${escape(q.text)}</p>`,
     q.summary ? `<p class="summary">${escape(q.summary)}</p>` : "",
     taken ? status(st) : "",
-    !elsewhere && !taken && st?.state === "failed" ? `<p class="said">${escape(st.said)}</p>` : "",
+    !taken && st?.state === "failed" ? `<p class="said">${escape(st.said)}</p>` : "",
     answering,
     "</article>",
   ].join("");
@@ -415,21 +443,24 @@ export function entry(q, title, st = null, confirming = null) {
 // machine holds (awayOf), `away`, are left out; but where ocnus refused an
 // answer to one, as when that machine took the card after the page last
 // read it, what it said shows in their place, with the card, so that it
-// says which machine holds the card. Another machine's questions (merged's
-// elsewhere) are left as merged gave them, and take nothing of `given` or
-// `confirming`, since they are answered on their own machine's page.
-export function list(asks, titles, given = new Map(), confirming = new Map(), away = new Map(), off = []) {
+// says which machine holds the card (heldAway), by `held`, every card a
+// machine holds as every machine read says (holdersOf), or `away` when none
+// is given. Another machine's questions (merged's elsewhere) are left as
+// merged gave them, and take what became of their answers as the page's own
+// do, but for what heldAway shows in the card's place.
+export function list(asks, titles, given = new Map(), confirming = new Map(), away = new Map(), off = [], held = away) {
   const offs = offLines(off);
   const failed = failedOf(asks).map((p) =>
     `<p class="error">${p.machine ? `<span class="machine">${escape(p.machine)}</span> ` : ""}` +
     `<span class="space">${escape(p.space)}</span> ${escape(p.error)}</p>`);
-  const refused = [...(given ?? [])].filter(([key, st]) => st?.state === "failed" && isAway(key, away)).map(([key, st]) => {
+  const refused = [...(given ?? [])].filter(([key, st]) => heldAway(key, st, held)).map(([key, st]) => {
     const [space, card] = key.split("/");
     return `<p class="said away"><span class="space">${escape(space)}</span> <span class="card">${escape(card)}</span> ${escape(st.said)}</p>`;
   });
-  const entries = ordered(questionsOf(asks).filter((q) => inList(q, away))).map((q) => (q.elsewhere === true
-    ? entry(q, titleOf(titles, q))
-    : entry(q, titleOf(titles, q), given?.get(keyOf(q)) ?? null, confirming?.get(keyOf(q)) ?? null)));
+  const entries = ordered(questionsOf(asks).filter((q) => inList(q, away))).map((q) => {
+    const st = given?.get(keyOf(q)) ?? null;
+    return entry(q, titleOf(titles, q), heldAway(keyOf(q), st, held) ? null : st, confirming?.get(keyOf(q)) ?? null);
+  });
   if (!offs.length && !failed.length && !refused.length && !entries.length) return '<p class="nothing">Nothing needs you.</p>';
   return [...offs, ...failed, ...refused, ...entries].join("\n");
 }
@@ -517,8 +548,9 @@ export function readable(machines, me, own = SHARES) {
 //   app.js reads nothing of from this machine's server.
 // With more than one machine, each question, each card, and each space that
 // could not be listed or read, carries its machine, and another machine's
-// question is marked elsewhere, so that the list says to answer it on that
-// machine's page (entry). With the page's own machine alone, the list is as
+// question is marked elsewhere, so that the list leaves it as its machine
+// gave it (inList), and each question carries its machine, which its answer
+// is sent with (entry). With the page's own machine alone, the list is as
 // before, and so are the cards: log and cards are its own, and away is
 // awayOf its cards. The page's own reads that failed are the page's to say,
 // not off's.
@@ -563,8 +595,8 @@ export function merged(parts, me) {
 // before the cards are read again. Its card and its log row come from that
 // machine alone, or its card, when that machine does not list it, from the
 // first machine that does, each with that machine as its machine, and
-// elsewhere when that is not the page's own, so that its row offers nothing
-// (actsOf); and it is held, for its view, when it is another machine's. Each
+// elsewhere when that is not the page's own, so that its row's buttons
+// run there (actsOf); and it is held, for its view, when it is another machine's. Each
 // machine's cards that another machine holds, by its own cards (awayOf), are
 // left to that machine; one that a machine not read holds is kept once, for
 // its parent's count of its slices, and is away, so that it has no row. An
@@ -573,8 +605,8 @@ export function merged(parts, me) {
 // lists it, {machine, space}, in the same order, and elsewhere when the
 // page's own machine is not among them, so that it offers no Start, and its
 // view says which machines list it (held); its log
-// row is that of the first of them whose log has it, elsewhere when that is
-// another machine's, so that its row offers no resume or close. The spaces
+// row is that of the first of them whose log has it, with that machine, so
+// that its row's Resume and Close run there. The spaces
 // of one name are one, the page's own first, and each that could not be
 // listed or read has errors, each {machine, error}, in place of error.
 function cardsOf(read, me) {
@@ -752,9 +784,10 @@ function slicesOf(p) {
 // status's type in Linear, and whether `task ls` says it is approved (waits)
 // or held. With more than one machine (merged), it carries too the machine
 // that holds the card, or null for a card no machine holds, with listed, the
-// machines that list it; whether it is elsewhere, another machine's, or
-// listed by none but others, which offers nothing; and logElsewhere, whether
-// its log row is another machine's, which offers no resume or close.
+// machines that list it, which a Start runs on; whether it is elsewhere,
+// another machine's, or listed by none but others, which offers no Start;
+// and logMachine, the machine its log row is from, which a Resume and a
+// Close run on.
 function rowOf(space, id, k, c, depth, on, slices, qs) {
   const card = k?.card ?? c;
   return {
@@ -765,7 +798,8 @@ function rowOf(space, id, k, c, depth, on, slices, qs) {
     running: c?.running === true, parked: c?.parked === true, close: c?.close === true, closing: c?.closing === true,
     type: k?.type ?? "", waits: k?.card?.waits === true, held: k?.card?.held === true,
     machine: has(card?.machine) ? card.machine : null, listed: Array.isArray(card?.listed) ? card.listed : null,
-    elsewhere: card?.elsewhere === true, logElsewhere: c?.elsewhere === true,
+    elsewhere: card?.elsewhere === true,
+    logMachine: has(c?.machine) ? c.machine : null,
   };
 }
 
@@ -865,16 +899,27 @@ export const ACTS = new Map([["start", ["Start", "Starting…"]], ["resume", ["R
 // started yet and that its waits does not say is approved, since Start
 // would write an approved card up again; resume, for a parked card, which a
 // click on its row resumes in the card list; and close, where the log says
-// the card can be closed. Nothing for another machine's row, elsewhere
-// (rowOf), whose card is run on that machine's own page, and no resume or
-// close for a row whose log row is another machine's, logElsewhere.
+// the card can be closed. Another machine's row is offered the same, each
+// run on that machine (machineOf). Only a row of a card no machine holds
+// that the page's own machine does not list, elsewhere with no machine
+// (rowOf), has no Start, since which machine starts it is not known.
 export function actsOf(r) {
-  const here = !r.elsewhere && !r.logElsewhere;
+  const unheld = r.elsewhere && !has(r.machine);
   return [
-    !r.running && !r.parked && !r.held && NOT_STARTED.has(r.type) && !r.waits && !r.elsewhere ? "start" : null,
-    r.parked && here ? "resume" : null,
-    r.close && here ? "close" : null,
+    !r.running && !r.parked && !r.held && NOT_STARTED.has(r.type) && !r.waits && !unheld ? "start" : null,
+    r.parked ? "resume" : null,
+    r.close ? "close" : null,
   ].filter(Boolean);
+}
+
+// The machine a row's act, `act`, runs on, as its button carries it for
+// app.js to send: for a start, the machine that holds the card; for a
+// resume or a close, the machine its log row is from, which has its session,
+// or the one that holds it when there is no log row; or null with one
+// machine alone, where it runs on the page's own.
+export function machineOf(r, act) {
+  const m = act === "start" ? r.machine : r.logMachine ?? r.machine;
+  return has(m) ? m : null;
 }
 
 // The key by which app.js keeps what became of a start, a resume or a close
@@ -884,16 +929,18 @@ export const actKey = (space, id) => `${space}/${up(id)}`;
 // The keys, of those `acting` has, whose start, resume or close failed and
 // whose card's row no longer offers it, so that what ocnus said is let go
 // once it no longer stands beside its button. What was said of a card
-// another machine holds (awayOf), `away`, which has no row, is kept, since
-// it says which machine holds the card (cardList).
+// another machine holds (heldAway), by `away`, every card a machine holds as
+// every machine read says (holdersOf), which has no row, is kept, since it
+// says which machine holds the card (cardList).
 export function goneActs(spaces, acting, away = new Map()) {
   const offered = new Set(spaces.flatMap((s) => s.rows.flatMap((r) => actsOf(r).map((a) => `${actKey(r.space, r.id)} ${a}`))));
-  return [...acting].filter(([key, a]) => a?.state === "failed" && !offered.has(`${key} ${a.act}`) && !isAway(key, away))
+  return [...acting].filter(([key, a]) => a?.state === "failed" && !offered.has(`${key} ${a.act}`) && !heldAway(key, a, away))
     .map(([key]) => key);
 }
 
 // The buttons beside a card's row, a button each for what the card list
-// offers it, carrying the act, the card's space and its ID for app.js, with
+// offers it, carrying the act, the card's space and its ID for app.js, and
+// the machine it runs on, when there is more than one (machineOf), with
 // what ocnus said above them when the last of them tapped failed. `acting`
 // is what app.js keeps of each card's last start, resume or close, by its
 // key (actKey): {act, state: "running" | "failed", said}. One runs at a
@@ -908,7 +955,9 @@ function actsHtml(r, acting) {
   const buttons = acts.map((act) => {
     const [label, going] = ACTS.get(act);
     const under = (mine?.state === "running" && mine.act === act) || (act === "close" && r.closing);
+    const on = machineOf(r, act);
     return `<button type="button" class="answer${under ? " going" : ""}" data-act="${act}" data-space="${escape(r.space)}" data-card="${escape(r.id)}"` +
+      `${on ? ` data-machine="${escape(on)}"` : ""}` +
       `${busy || under ? " disabled" : ""}>${under ? going : label}</button>`;
   }).join("");
   const said = mine?.state === "failed" && acts.includes(mine.act) ? `<p class="said">${escape(mine.said)}</p>` : "";
@@ -946,14 +995,16 @@ const cardName = (r) => `<span class="card-name">${has(r.machine) ? `<span class
 // What is said under a space's name, as cardsBySpace gives the space, `s`:
 // what ocnus said of each part of it that could not be read, with its
 // machine when merged gave it one, and what ocnus said of a start, a resume
-// or a close it refused of a card another machine holds (awayOf), `away`,
-// which has no row, so that it says which machine holds the card.
+// or a close it refused of a card another machine holds, by `away`, every
+// card a machine holds as every machine read says (holdersOf), which has no
+// row of the page's own, so that it says which machine holds the card
+// (heldAway).
 function spaceSaid(s, acting, away) {
   return [
     ...s.errors.map((e) => (isObject(e)
       ? `<p class="error"><span class="machine">${escape(e.machine)}</span> ${escape(e.error)}</p>`
       : `<p class="error">${escape(e)}</p>`)),
-    ...[...acting].filter(([key, a]) => a?.state === "failed" && isAway(key, away) && key.startsWith(`${s.space}/`))
+    ...[...acting].filter(([key, a]) => heldAway(key, a, away) && key.startsWith(`${s.space}/`))
       .map(([key, a]) => `<p class="said away"><span class="id">${escape(key.slice(s.space.length + 1))}</span> ${escape(a.said)}</p>`),
   ];
 }
@@ -964,10 +1015,12 @@ function spaceSaid(s, acting, away) {
 // is no card anywhere. Above them, a line for each machine the page does not
 // read, or whose read failed, `off` (offLines). `acting` is what
 // app.js keeps of each card's last start, resume or close (actsHtml). A
-// card another machine holds (awayOf), `away`, has no row; but where ocnus
+// card another machine holds, by `away`, every card a machine holds as every
+// machine read says (holdersOf), has no row of the page's own; but where ocnus
 // refused a start, a resume or a close of one, as when that machine took
 // the card after the page last read it, what it said shows under the
-// space's name, with the card, so that it says which machine holds it. The
+// space's name, with the card, so that it says which machine holds it
+// (heldAway). The
 // row of the card whose view is open, `open` {space, card}, or none, is
 // marked (cardRow).
 export function cardList(spaces, acting = new Map(), away = new Map(), open = null, off = []) {
@@ -1076,14 +1129,20 @@ export function noCard() {
 }
 
 // A card's address in the page, which the browser's back and forward go
-// through, as #card/<space>/<card>, and the card an address names,
-// {space, card}, or null.
-export const hashOf = (at) => `#card/${encodeURIComponent(at.space)}/${encodeURIComponent(at.card)}`;
+// through, as #card/<space>/<card> for the page's own machine's, or
+// #card/<machine>/<space>/<card> for one another machine has, whose view is
+// read from that machine, and the card an address names, {space, card}, with
+// its machine, {machine, space, card}, when it names one, or null.
+export const hashOf = (at) => `#card/${has(at.machine) ? `${encodeURIComponent(at.machine)}/` : ""}` +
+  `${encodeURIComponent(at.space)}/${encodeURIComponent(at.card)}`;
 export function targetOf(hash) {
-  const m = /^#card\/([^/]+)\/([^/]+)$/.exec(String(hash ?? ""));
+  const m = /^#card\/(?:([^/]+)\/)?([^/]+)\/([^/]+)$/.exec(String(hash ?? ""));
   if (!m) return null;
   try {
-    return { space: decodeURIComponent(m[1]), card: decodeURIComponent(m[2]) };
+    const at = { space: decodeURIComponent(m[2]), card: decodeURIComponent(m[3]) };
+    if (m[1] === undefined) return at;
+    const machine = decodeURIComponent(m[1]);
+    return has(machine) ? { machine, ...at } : null;
   } catch {
     return null;
   }
@@ -1254,6 +1313,13 @@ const TELL_FORM = '<form class="words tell" id="tell" hidden>' +
 const SCREEN_BOX = '<section class="box terminal"><h3>Its terminal</h3><div id="screen-said"></div>' +
   `<pre class="screen" id="screen-text" hidden></pre>${TELL_FORM}</section>`;
 
+// The terminal's part of the view of a card another machine has, `machine`,
+// in place of SCREEN_BOX: the page's server never passes on a read of its
+// terminal, or a message to its agent, which answer the Mac's own login
+// alone (server.mjs), so they show on that machine's own page.
+const elsewhereBox = (machine) => '<section class="box terminal"><h3>Its terminal</h3>' +
+  `<p class="note elsewhere">Its terminal, and the box that messages its agent, show on ${escape(machine)}'s own page.</p></section>`;
+
 // What the open card's agent's terminal shows, as /api/screen gives it from
 // `task screen --json`, `screen` as app.js keeps it, {state: "read" |
 // "failed" | "refused", data, at, error}, or null until the first read has
@@ -1298,28 +1364,38 @@ export function tellOf(told) {
 // The parts of a card's view, `at` {space, card}, in order, each [name,
 // HTML]: back, Cards, which goes back to the list; head, the card, with where
 // it stands as its row in the list says, `row`, or null; screen, the box of
-// its agent's terminal (SCREEN_BOX), which app.js fills; brief, its brief;
+// its agent's terminal (SCREEN_BOX), which app.js fills, or for a card
+// another machine has that the page reads, `at` {machine, space, card}, that
+// its terminal and the box that messages its agent show on that machine's
+// own page (elsewhereBox), the head naming the machine; brief, its brief;
 // did, what its agent did; and linear, its text from Linear. `detail` is what
 // /api/card gave, and `brief` what /api/brief gave, each as app.js keeps it,
 // {state: "reading" | "read" | "failed", data, error}, or null before it is
-// asked for, and `now` the time the brief's age is told from. A card another
-// machine holds (awayOf, or merged's held), `away`, has back, head, with its
-// space and ID alone, and away, which machine holds it, and nothing more,
-// and so does an open card no machine holds that only other machines list
-// (merged's held), whose away says which machines list it. app.js puts in
+// asked for, and `now` the time the brief's age is told from, each read from
+// that machine for a card another machine has (app.js). Opened without its
+// machine, a card another machine holds (awayOf, or merged's held), `away`,
+// has back, head, with its space and ID alone, and away, which machine holds
+// it, and nothing more, and so does an open card no machine holds that only
+// other machines list (merged's held), whose away says which machines list
+// it, and a card opened with a machine the page does not read, {machine,
+// unread: true}, whose away says so. app.js puts in
 // the page again only the parts that changed, so that the head, whose time
 // changes at each read of the log while an agent works, or the brief, whose
 // age changes each minute, is drawn again alone, and the terminal's box, and
 // what is tapped or selected in another part, are left as they are.
 export function cardParts(at, row, detail, brief, now = Date.now(), away = new Map()) {
   const back = ["back", '<button type="button" class="answer back" data-back="">← Cards</button>'];
-  const where = `<p class="where"><span class="space">${escape(at.space)}</span> <span class="id">${escape(at.card)}</span></p>`;
-  const held = away?.get(`${at.space}/${up(at.card)}`);
+  const from = has(at.machine) ? at.machine : null;
+  const where = `<p class="where">${from ? `<span class="machine">${escape(from)}</span> ` : ""}` +
+    `<span class="space">${escape(at.space)}</span> <span class="id">${escape(at.card)}</span></p>`;
+  const held = from ? null : away?.get(`${at.space}/${up(at.card)}`);
   if (held) {
     const on = Array.isArray(held.listed) ? held.listed.map(String) : [];
     const says = held.machine === null
       ? `No machine holds ${up(at.card)}, and only ${on.join(" and ")} ${on.length === 1 ? "lists" : "list"} it, so this machine leaves it alone.`
-      : held.released
+      : held.unread
+        ? `This page does not read ${held.machine}, so ${up(at.card)}'s view shows on ${held.machine}'s own page.`
+        : held.released
         ? `${held.machine} has released ${up(at.card)} in Linear, and it has not been picked up here, so this machine leaves it alone.`
         : `${held.machine} holds ${up(at.card)} in Linear, so this machine leaves it alone.`;
     return [back, ["head", `<header class="card-head">${where}</header>`], ["away", `<p class="note away">${escape(says)}</p>`]];
@@ -1330,7 +1406,7 @@ export function cardParts(at, row, detail, brief, now = Date.now(), away = new M
     back,
     ["head", `<header class="card-head">${where}${title ? `<h2 class="card-title">${escape(title)}</h2>` : ""}` +
       `${row ? `<p class="line">${lineOf(row)}</p>` : ""}</header>`],
-    ["screen", SCREEN_BOX],
+    ["screen", from ? elsewhereBox(from) : SCREEN_BOX],
     ["brief", briefOf(brief, now)],
     ["did", didOf(detail)],
     ["linear", linearOf(detail)],
