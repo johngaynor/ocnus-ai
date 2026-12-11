@@ -1418,85 +1418,100 @@ and ship it]' ] || fail "words with a line break did not go as one argument: $(o
   web_cleanup
 }
 
-# POST /api/answer refuses, with what was wrong, and runs no task answer, a
-# request: without the page's header; from another site's page, whose Origin
-# names another server, or none; that is not JSON, or does not give the
-# space, the card, the question and the answer, each as text; whose card is
-# not a card's ID, or question not a question's id; or whose answer is empty
-# or has a control character in it. None of these runs ocnus at all. A space ocnus does not list is refused too,
-# once `space ls` has said so. Any method but POST gets 405, and no answer
-# has a CORS header.
-case_web_server_refuses_an_answer_it_cannot_take() {
-  local out item body want h ok='{"space":"shop","card":"ABC-3","question":"43","answer":"approve"}'
+# POST /api/answer and POST /api/tell refuse, with what was wrong, and run
+# no task answer or task tell, a request: without the page's header; from
+# another site's page, whose Origin names another server, or none, or
+# another server than the Host the request names; not sent as JSON; of 70
+# KB; that is not JSON, or does not give what the route takes, each as text;
+# whose card is not a card's ID, or question not a question's id; or whose
+# answer or message is empty or has a control character in it. None of
+# these runs ocnus at all. A space ocnus does not list is refused too, once
+# `space ls` has said so. Any method but POST gets 405, and no refusal has a
+# CORS header. Each request comes with the Mac's own login, without which a
+# message is refused before any of this is read.
+case_web_server_refuses_an_answer_or_a_message_it_cannot_take() {
+  local out route path ok what nothing row body want h
+  local mac=('Host: mac.example.ts.net' 'Tailscale-User-Login: owner@example.com' 'X-Forwarded-For: 100.64.0.7')
   web_repo || return
   stub_ocnus_for_web
   answer_spaces
   start_server || { web_cleanup; return; }
 
-  for h in '' 'X-Ocnus-Web: 0'; do
-    if [ -z "$h" ]; then
-      out=$(web_post "$SERVER_PORT" /api/answer "$ok" 'Content-Type: application/json')
-    else
-      out=$(web_post "$SERVER_PORT" /api/answer "$ok" 'Content-Type: application/json' "$h")
-    fi
-    [ "$(answer_status "$out")" = 403 ] || fail "an answer with '${h:-no header}' was not refused: $out"
-  done
-  for h in 'https://evil.example' 'https://mac.example.ts.net.evil.example' 'null' 'http://mac.example.ts.net' \
-    "http://127.0.0.1:$((SERVER_PORT + 1))" 'not a url'; do
-    out=$(post_answer "$ok" "Origin: $h" 'Host: mac.example.ts.net')
-    [ "$(answer_status "$out")" = 403 ] || fail "an answer from the Origin $h was not refused: $out"
-    case $(answer_body "$out" | jq -r .error) in *'another site'*'Nothing was sent.'*) ;; *) fail "the refusal of the Origin $h does not say why: $out" ;; esac
-    case $(answer_headers "$out") in *access-control*) fail "the refusal of $h has a CORS header: $out" ;; esac
-  done
-  out=$(post_answer "$ok" "Origin: http://127.0.0.1:$SERVER_PORT" 'Host: mac.example.ts.net')
-  [ "$(answer_status "$out")" = 403 ] || fail "an Origin that is not the Host the request names was not refused: $out"
-  for h in '' 'Content-Type: text/plain' 'Content-Type: application/x-www-form-urlencoded'; do
-    if [ -z "$h" ]; then
-      out=$(web_post "$SERVER_PORT" /api/answer "$ok" 'X-Ocnus-Web: 1')
-    else
-      out=$(web_post "$SERVER_PORT" /api/answer "$ok" 'X-Ocnus-Web: 1' "$h")
-    fi
-    [ "$(answer_status "$out")" = 415 ] || fail "an answer sent with '${h:-no Content-Type}' was not refused with 415: $out"
-  done
+  # Each route, a request it takes, what it calls one, and what its refusals
+  # end with.
+  for route in '/api/answer|{"space":"shop","card":"ABC-3","question":"43","answer":"approve"}|an answer|Nothing was sent.' \
+    '/api/tell|{"space":"shop","card":"ABC-3","text":"Go on."}|a message|Nothing was typed.'; do
+    IFS='|' read -r path ok what nothing <<< "$route"
+    : > "$TMP/ocnus-calls.log"
+    : > "$TMP/ocnus-args.log"
+    for h in '' 'X-Ocnus-Web: 0'; do
+      out=$(web_post "$SERVER_PORT" "$path" "$ok" 'Content-Type: application/json' "${mac[@]}" ${h:+"$h"})
+      [ "$(answer_status "$out")" = 403 ] || fail "$what with '${h:-no header}' was not refused: $out"
+    done
+    for h in 'https://evil.example' 'https://mac.example.ts.net.evil.example' 'null' 'http://mac.example.ts.net' \
+      "http://127.0.0.1:$((SERVER_PORT + 1))" "http://127.0.0.1:$SERVER_PORT" 'not a url'; do
+      out=$(web_post "$SERVER_PORT" "$path" "$ok" 'X-Ocnus-Web: 1' 'Content-Type: application/json' "${mac[@]}" "Origin: $h")
+      [ "$(answer_status "$out")" = 403 ] || fail "$what from the Origin $h was not refused: $out"
+      [ "$(answer_body "$out" | jq -r .error)" = "$what from another site's page is refused. $nothing" ] ||
+        fail "the refusal of $what from the Origin $h does not say why: $out"
+      case $(answer_headers "$out") in *access-control*) fail "the refusal of $what from $h has a CORS header: $out" ;; esac
+    done
+    for h in '' 'Content-Type: text/plain' 'Content-Type: application/x-www-form-urlencoded'; do
+      out=$(web_post "$SERVER_PORT" "$path" "$ok" 'X-Ocnus-Web: 1' "${mac[@]}" ${h:+"$h"})
+      [ "$(answer_status "$out")" = 415 ] || fail "$what sent with '${h:-no Content-Type}' was not refused with 415: $out"
+    done
 
-  for item in \
-    'not json|is not JSON' \
-    '["shop","ABC-3","43","approve"]|"space", "card", "question" and "answer"' \
-    '{"space":"shop","card":"ABC-3","question":"43"}|"space", "card", "question" and "answer"' \
-    '{"space":"shop","card":"ABC-3","question":43,"answer":"approve"}|"space", "card", "question" and "answer"' \
-    '{"space":"shop","card":"ABC","question":"43","answer":"approve"}|'"'ABC' is not a card ID" \
-    '{"space":"shop","card":"-ABC-3","question":"43","answer":"approve"}|is not a card ID' \
-    '{"space":"shop","card":"ABC-3 ABC-4","question":"43","answer":"approve"}|is not a card ID' \
-    '{"space":"shop","card":"../ABC-3","question":"43","answer":"approve"}|is not a card ID' \
-    '{"space":"shop","card":"ABC-3","question":"--json","answer":"approve"}|is not a question'"'"'s id' \
-    '{"space":"shop","card":"ABC-3","question":"","answer":"approve"}|is not a question'"'"'s id' \
-    '{"space":"shop","card":"ABC-3","question":"43","answer":"   "}|the answer is empty' \
-    '{"space":"shop","card":"ABC-3","question":"43","answer":"ok\u001b[2J"}|control character' \
-    '{"space":"shop","card":"ABC-3","question":"43","answer":"ok\u0000"}|control character'; do
-    body=${item%%|*}
-    want=${item#*|}
-    out=$(post_answer "$body")
-    [ "$(answer_status "$out")" = 400 ] || { fail "$body was not refused with 400: $out"; continue; }
-    case $(answer_body "$out" | jq -r .error) in
-      *"$want"*'Nothing was sent.') ;;
-      *) fail "the refusal of $body does not say '$want' and that nothing was sent: $out" ;;
-    esac
-  done
-  out=$(web_post "$SERVER_PORT" /api/answer "$(printf '{"space":"shop","card":"ABC-3","question":"43","answer":"%070000d"}' 0)" \
-    'X-Ocnus-Web: 1' 'Content-Type: application/json')
-  [ "$(answer_status "$out")" = 413 ] || fail "an answer of 70 KB was not refused with 413: $(answer_status "$out")"
-  for h in GET PUT DELETE; do
-    out=$(web_ask "$h" "$SERVER_PORT" /api/answer 'X-Ocnus-Web: 1')
-    [ "$(answer_status "$out")" = 405 ] || fail "$h /api/answer was not refused with 405: $out"
-    case $(answer_headers "$out") in *'"allow":"POST"'*) ;; *) fail "the 405 to $h does not say POST is allowed: $out" ;; esac
-  done
-  [ -z "$(ocnus_calls)" ] || fail "a refused answer ran ocnus: $(ocnus_calls)"
+    # The bodies each route refuses with 400: its path, the body, and what
+    # the refusal says before what was not done.
+    while IFS='|' read -r row body want; do
+      [ "$row" = "$path" ] || continue
+      out=$(web_post "$SERVER_PORT" "$path" "$body" 'X-Ocnus-Web: 1' 'Content-Type: application/json' "${mac[@]}")
+      [ "$(answer_status "$out")" = 400 ] || { fail "$body was not refused with 400: $out"; continue; }
+      case $(answer_body "$out" | jq -r .error) in
+        *"$want"*" $nothing") ;;
+        *) fail "the refusal of $body does not say '$want' and '$nothing': $out" ;;
+      esac
+    done <<'EOF'
+/api/answer|not json|is not JSON
+/api/answer|["shop","ABC-3","43","approve"]|"space", "card", "question" and "answer"
+/api/answer|{"space":"shop","card":"ABC-3","question":"43"}|"space", "card", "question" and "answer"
+/api/answer|{"space":"shop","card":"ABC-3","question":43,"answer":"approve"}|"space", "card", "question" and "answer"
+/api/answer|{"space":"shop","card":"ABC","question":"43","answer":"approve"}|'ABC' is not a card ID
+/api/answer|{"space":"shop","card":"-ABC-3","question":"43","answer":"approve"}|is not a card ID
+/api/answer|{"space":"shop","card":"ABC-3 ABC-4","question":"43","answer":"approve"}|is not a card ID
+/api/answer|{"space":"shop","card":"../ABC-3","question":"43","answer":"approve"}|is not a card ID
+/api/answer|{"space":"shop","card":"ABC-3","question":"--json","answer":"approve"}|is not a question's id
+/api/answer|{"space":"shop","card":"ABC-3","question":"","answer":"approve"}|is not a question's id
+/api/answer|{"space":"shop","card":"ABC-3","question":"43","answer":"   "}|the answer is empty
+/api/answer|{"space":"shop","card":"ABC-3","question":"43","answer":"ok\u001b[2J"}|control character
+/api/answer|{"space":"shop","card":"ABC-3","question":"43","answer":"ok\u0000"}|control character
+/api/tell|not json|what was sent is not JSON.
+/api/tell|["shop","ABC-3","Go on."]|a message gives "space", "card" and "text", each as text.
+/api/tell|{"space":"shop","card":"ABC-3"}|a message gives "space", "card" and "text", each as text.
+/api/tell|{"space":"shop","card":"ABC-3","text":7}|a message gives "space", "card" and "text", each as text.
+/api/tell|{"space":"shop","card":"ABC","text":"Go on."}|'ABC' is not a card ID like ABC-122.
+/api/tell|{"space":"shop","card":"../ABC-3","text":"Go on."}|'../ABC-3' is not a card ID like ABC-122.
+/api/tell|{"space":"shop","card":"ABC-3","text":" \n\t "}|the message is empty.
+/api/tell|{"space":"shop","card":"ABC-3","text":"ok\u001b[2J"}|the message has a control character in it. Give plain text.
+/api/tell|{"space":"shop","card":"ABC-3","text":"ok\r\nthen"}|the message has a control character in it. Give plain text.
+/api/tell|{"space":"shop","card":"ABC-3","text":"ok\u0000"}|the message has a control character in it. Give plain text.
+EOF
 
-  out=$(post_answer '{"space":"garden","card":"ABC-3","question":"43","answer":"approve"}')
-  [ "$(answer_status "$out")" = 400 ] || fail "a space ocnus does not list was not refused with 400: $out"
-  [ "$(answer_body "$out" | jq -r .error)" = "there is no ocnus space called 'garden'. Nothing was sent." ] ||
-    fail "the refusal of a space ocnus does not list does not say so: $out"
-  [ "$(ocnus_args)" = '[space][ls][--json]' ] || fail "a space ocnus does not list ran more than space ls: $(ocnus_args)"
+    out=$(web_post "$SERVER_PORT" "$path" "$(printf '{"pad":"%070000d"}' 0)" 'X-Ocnus-Web: 1' 'Content-Type: application/json' "${mac[@]}")
+    [ "$(answer_status "$out")" = 413 ] && [ "$(answer_body "$out" | jq -r .error)" = "$what holds 64 KB at most. $nothing" ] ||
+      fail "$what of 70 KB was not refused with 413, saying so: $(answer_status "$out")"
+    for h in GET PUT DELETE; do
+      out=$(web_ask "$h" "$SERVER_PORT" "$path" 'X-Ocnus-Web: 1' "${mac[@]}")
+      [ "$(answer_status "$out")" = 405 ] || fail "$h $path was not refused with 405: $out"
+      case $(answer_headers "$out") in *'"allow":"POST"'*) ;; *) fail "the 405 to $h $path does not say POST is allowed: $out" ;; esac
+    done
+    [ -z "$(ocnus_calls)" ] || fail "a refused $what ran ocnus: $(ocnus_calls)"
+
+    out=$(web_post "$SERVER_PORT" "$path" "${ok/shop/garden}" 'X-Ocnus-Web: 1' 'Content-Type: application/json' "${mac[@]}")
+    [ "$(answer_status "$out")" = 400 ] && [ "$(answer_body "$out" | jq -r .error)" = "there is no ocnus space called 'garden'. $nothing" ] ||
+      fail "$what to a space ocnus does not list was not refused with 400, saying so: $out"
+    [ "$(ocnus_args)" = '[space][ls][--json]' ] || fail "$what to a space ocnus does not list ran more than space ls: $(ocnus_args)"
+  done
   [ ! -s "$TMP/server.err" ] || fail "the server printed on stderr: $(cat "$TMP/server.err")"
   web_cleanup
 }
@@ -1800,15 +1815,17 @@ case_web_server_reads_a_cards_screen() {
   web_cleanup
 }
 
-# GET /api/screen gives the terminal to the Mac's own login alone: a request
-# from another login, with an empty one, through the tailnet with no login,
-# as tailscale serve sends one from a tagged device, at 127.0.0.1 as its
-# Host, at the tailnet's name with neither header, at 127.0.0.1 with another
-# login, and, from a server given no login, as when Tailscale gave ocnus web
-# none, at the tailnet's name with any login, gets 403 with why, and runs
-# no ocnus, not even space ls.
-case_web_server_gives_the_screen_to_the_macs_own_login_alone() {
-  local out row headers why started=-
+# GET /api/screen gives the terminal, and POST /api/tell takes a message,
+# for the Mac's own login alone: a request from another login, with an empty
+# one, through the tailnet with no login, as tailscale serve sends one from a
+# tagged device, at 127.0.0.1 as its Host, at the tailnet's name with neither
+# header, at 127.0.0.1 with another login, and, from a server given no
+# login, as when Tailscale gave ocnus web none, at the tailnet's name with
+# any login, gets 403 with why, and runs no ocnus, not even space ls. A
+# message is refused so before anything else of it is read, and its refusal
+# says that nothing was typed.
+case_web_server_gives_the_screen_and_takes_a_message_from_the_macs_own_login_alone() {
+  local out row headers why route what does after started=- ok='{"space":"shop","card":"ABC-3","text":"Go on."}'
   web_repo || return
   stub_ocnus_for_web
   answer_spaces
@@ -1829,12 +1846,21 @@ case_web_server_gives_the_screen_to_the_macs_own_login_alone() {
       start_server "$started" || { web_cleanup; return; }
     fi
     headers=("${headers[@]:3}")
-    : > "$TMP/ocnus-args.log"
-    out=$(web_ask GET "$SERVER_PORT" '/api/screen?space=shop&card=ABC-3' 'X-Ocnus-Web: 1' ${headers[@]+"${headers[@]}"})
-    [ "$(answer_status "$out")" = 403 ] || fail "/api/screen from $(cut -d'|' -f2 <<< "$row") was not refused: $out"
-    [ "$(answer_body "$out" | jq -r .error)" = "only the Mac, or a device signed in to the tailnet with the Mac's own Tailscale login, sees the agent's terminal, and $why." ] ||
-      fail "/api/screen from $(cut -d'|' -f2 <<< "$row") did not say why it was refused: $out"
-    [ -z "$(ocnus_args)" ] || fail "/api/screen from $(cut -d'|' -f2 <<< "$row") ran ocnus: $(ocnus_args)"
+    # Each route, what its refusal says only the Mac's own login does, and
+    # what it says after why.
+    for route in "/api/screen|sees the agent's terminal|" "/api/tell|sends a card's agent a message| Nothing was typed."; do
+      IFS='|' read -r what does after <<< "$route"
+      : > "$TMP/ocnus-args.log"
+      if [ "$what" = /api/tell ]; then
+        out=$(web_post "$SERVER_PORT" /api/tell "$ok" 'X-Ocnus-Web: 1' 'Content-Type: application/json' ${headers[@]+"${headers[@]}"})
+      else
+        out=$(web_ask GET "$SERVER_PORT" '/api/screen?space=shop&card=ABC-3' 'X-Ocnus-Web: 1' ${headers[@]+"${headers[@]}"})
+      fi
+      [ "$(answer_status "$out")" = 403 ] || fail "$what from $(cut -d'|' -f2 <<< "$row") was not refused: $out"
+      [ "$(answer_body "$out" | jq -r .error)" = "only the Mac, or a device signed in to the tailnet with the Mac's own Tailscale login, $does, and $why.$after" ] ||
+        fail "$what from $(cut -d'|' -f2 <<< "$row") did not say why it was refused: $out"
+      [ -z "$(ocnus_args)" ] || fail "$what from $(cut -d'|' -f2 <<< "$row") ran ocnus: $(ocnus_args)"
+    done
   done
   [ ! -s "$TMP/server.err" ] || fail "the server printed on stderr: $(cat "$TMP/server.err")"
   web_cleanup
@@ -1892,116 +1918,6 @@ then stop.]' ] || fail "a message did not run task tell with its text as one arg
   [ "$(answer_status "$out")" = 502 ] &&
     [ "$(answer_body "$out" | jq -r .error)" = "ABC-3's agent waits on a prompt or a dialog in its tab: answer that first. Nothing was typed." ] ||
     fail "a message task tell could not type does not give 502 and what ocnus said: $out"
-  [ ! -s "$TMP/server.err" ] || fail "the server printed on stderr: $(cat "$TMP/server.err")"
-  web_cleanup
-}
-
-# POST /api/tell takes a message from the Mac's own login alone, as GET
-# /api/screen gives the terminal: a message from another login, with an
-# empty one, through the tailnet with no login, as tailscale serve sends one
-# from a tagged device, at 127.0.0.1 as its Host, at the tailnet's name with
-# neither header, at 127.0.0.1 with another login, and, from a server given
-# no login, as when Tailscale gave ocnus web none, at the tailnet's name with
-# any login, gets 403 with why, and runs no ocnus, not even space ls.
-case_web_server_takes_a_message_from_the_macs_own_login_alone() {
-  local out row headers why started=- ok='{"space":"shop","card":"ABC-3","text":"Go on."}'
-  web_repo || return
-  stub_ocnus_for_web
-  answer_spaces
-  for row in 'owner@example.com|another login|this device is signed in to the tailnet as someone@example.com|Host: mac.example.ts.net|Tailscale-User-Login: someone@example.com|X-Forwarded-For: 100.64.0.8' \
-    'owner@example.com|an empty login|this request came through the tailnet with no login, as from a tagged device|Host: mac.example.ts.net|Tailscale-User-Login: |X-Forwarded-For: 100.64.0.8' \
-    'owner@example.com|a tagged device, at 127.0.0.1|this request came through the tailnet with no login, as from a tagged device|X-Forwarded-For: 100.64.0.9' \
-    'owner@example.com|the tailnet name with neither header|this request came with no login|Host: mac.example.ts.net' \
-    'owner@example.com|127.0.0.1 with another login|this device is signed in to the tailnet as someone@example.com|Tailscale-User-Login: someone@example.com' \
-    '|no login given to the server|Tailscale gave ocnus web no login for the Mac, and this device is signed in as owner@example.com|Host: mac.example.ts.net|Tailscale-User-Login: owner@example.com|X-Forwarded-For: 100.64.0.7' \
-    '|no login given to the server, and an empty one|this request came with no login|Host: mac.example.ts.net|Tailscale-User-Login: '; do
-    IFS='|' read -ra headers <<< "$row"
-    why=${headers[2]}
-    # A server for each login, started as the rows come to it.
-    if [ "$started" != "${headers[0]}" ]; then
-      web_cleanup
-      started=${headers[0]}
-      start_server "$started" || { web_cleanup; return; }
-    fi
-    headers=("${headers[@]:3}")
-    : > "$TMP/ocnus-args.log"
-    out=$(web_post "$SERVER_PORT" /api/tell "$ok" 'X-Ocnus-Web: 1' 'Content-Type: application/json' "${headers[@]}")
-    [ "$(answer_status "$out")" = 403 ] || fail "a message from $(cut -d'|' -f2 <<< "$row") was not refused: $out"
-    [ "$(answer_body "$out" | jq -r .error)" = "only the Mac, or a device signed in to the tailnet with the Mac's own Tailscale login, sends a card's agent a message, and $why. Nothing was typed." ] ||
-      fail "a message from $(cut -d'|' -f2 <<< "$row") did not say why it was refused: $out"
-    [ -z "$(ocnus_args)" ] || fail "a message from $(cut -d'|' -f2 <<< "$row") ran ocnus: $(ocnus_args)"
-  done
-  [ ! -s "$TMP/server.err" ] || fail "the server printed on stderr: $(cat "$TMP/server.err")"
-  web_cleanup
-}
-
-# POST /api/tell refuses, with what was wrong, and runs no task tell, a
-# message from the Mac's own login that an answer would be refused for:
-# without the page's header; from another site's page, whose Origin names
-# another server, or none; not sent as JSON; that is not JSON, or does not
-# give the space, the card and the text, each as text; whose card is not a
-# card's ID; whose text is empty or has a control character in it; or of 70
-# KB. None of these runs ocnus at all. A space ocnus does not list is refused
-# too, once `space ls` has said so. Any method but POST gets 405, and no
-# answer has a CORS header.
-case_web_server_refuses_a_message_it_cannot_take() {
-  local out item body want h ok='{"space":"shop","card":"ABC-3","text":"Go on."}'
-  web_repo || return
-  stub_ocnus_for_web
-  answer_spaces
-  start_server || { web_cleanup; return; }
-
-  for h in '' 'X-Ocnus-Web: 0'; do
-    out=$(web_post "$SERVER_PORT" /api/tell "$ok" 'Content-Type: application/json' 'Host: mac.example.ts.net' \
-      'Tailscale-User-Login: owner@example.com' 'X-Forwarded-For: 100.64.0.7' ${h:+"$h"})
-    [ "$(answer_status "$out")" = 403 ] || fail "a message with '${h:-no header}' was not refused: $out"
-  done
-  for h in 'https://evil.example' 'https://mac.example.ts.net.evil.example' 'null' 'http://mac.example.ts.net' \
-    "http://127.0.0.1:$SERVER_PORT" 'not a url'; do
-    out=$(post_tell "$ok" "Origin: $h")
-    [ "$(answer_status "$out")" = 403 ] || fail "a message from the Origin $h was not refused: $out"
-    [ "$(answer_body "$out" | jq -r .error)" = "a message from another site's page is refused. Nothing was typed." ] ||
-      fail "the refusal of the Origin $h does not say why: $out"
-    case $(answer_headers "$out") in *access-control*) fail "the refusal of $h has a CORS header: $out" ;; esac
-  done
-  for h in '' 'Content-Type: text/plain' 'Content-Type: application/x-www-form-urlencoded'; do
-    out=$(web_post "$SERVER_PORT" /api/tell "$ok" 'X-Ocnus-Web: 1' 'Host: mac.example.ts.net' \
-      'Tailscale-User-Login: owner@example.com' 'X-Forwarded-For: 100.64.0.7' ${h:+"$h"})
-    [ "$(answer_status "$out")" = 415 ] || fail "a message sent with '${h:-no Content-Type}' was not refused with 415: $out"
-  done
-
-  for item in \
-    'not json|what was sent is not JSON. Nothing was typed.' \
-    '["shop","ABC-3","Go on."]|a message gives "space", "card" and "text", each as text. Nothing was typed.' \
-    '{"space":"shop","card":"ABC-3"}|a message gives "space", "card" and "text", each as text. Nothing was typed.' \
-    '{"space":"shop","card":"ABC-3","text":7}|a message gives "space", "card" and "text", each as text. Nothing was typed.' \
-    '{"space":"shop","card":"ABC","text":"Go on."}|'"'ABC' is not a card ID like ABC-122. Nothing was typed." \
-    '{"space":"shop","card":"../ABC-3","text":"Go on."}|'"'../ABC-3' is not a card ID like ABC-122. Nothing was typed." \
-    '{"space":"shop","card":"ABC-3","text":" \n\t "}|the message is empty. Nothing was typed.' \
-    '{"space":"shop","card":"ABC-3","text":"ok\u001b[2J"}|the message has a control character in it. Give plain text. Nothing was typed.' \
-    '{"space":"shop","card":"ABC-3","text":"ok\r\nthen"}|the message has a control character in it. Give plain text. Nothing was typed.' \
-    '{"space":"shop","card":"ABC-3","text":"ok\u0000"}|the message has a control character in it. Give plain text. Nothing was typed.'; do
-    body=${item%%|*}
-    want=${item#*|}
-    out=$(post_tell "$body")
-    [ "$(answer_status "$out")" = 400 ] || { fail "$body was not refused with 400: $out"; continue; }
-    [ "$(answer_body "$out" | jq -r .error)" = "$want" ] || fail "the refusal of $body does not say '$want': $out"
-  done
-  out=$(post_tell "$(printf '{"space":"shop","card":"ABC-3","text":"%070000d"}' 0)")
-  [ "$(answer_status "$out")" = 413 ] && [ "$(answer_body "$out" | jq -r .error)" = 'a message holds 64 KB at most. Nothing was typed.' ] ||
-    fail "a message of 70 KB was not refused with 413: $(answer_status "$out")"
-  for h in GET PUT DELETE; do
-    out=$(web_ask "$h" "$SERVER_PORT" /api/tell 'X-Ocnus-Web: 1' 'Host: mac.example.ts.net' 'Tailscale-User-Login: owner@example.com' \
-      'X-Forwarded-For: 100.64.0.7')
-    [ "$(answer_status "$out")" = 405 ] || fail "$h /api/tell was not refused with 405: $out"
-    case $(answer_headers "$out") in *'"allow":"POST"'*) ;; *) fail "the 405 to $h does not say POST is allowed: $out" ;; esac
-  done
-  [ -z "$(ocnus_calls)" ] || fail "a refused message ran ocnus: $(ocnus_calls)"
-
-  out=$(post_tell '{"space":"garden","card":"ABC-3","text":"Go on."}')
-  [ "$(answer_status "$out")" = 400 ] && [ "$(answer_body "$out" | jq -r .error)" = "there is no ocnus space called 'garden'. Nothing was typed." ] ||
-    fail "a message to a space ocnus does not list was not refused with 400, saying so: $out"
-  [ "$(ocnus_args)" = '[space][ls][--json]' ] || fail "a space ocnus does not list ran more than space ls: $(ocnus_args)"
   [ ! -s "$TMP/server.err" ] || fail "the server printed on stderr: $(cat "$TMP/server.err")"
   web_cleanup
 }

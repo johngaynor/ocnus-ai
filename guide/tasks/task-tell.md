@@ -9,6 +9,7 @@ ocnus task tell <space> <card> <text>
 
 - **It finds the card's agent as [`task screen`](task-screen.md) does**, in the tab of the phase the card is in: the tab named after the card until the work starts, then its task's tab.
 - **It types the message as [`task answer`](task-answer.md) types your own words**, with `hc send`, line breaks and all, and without the terminal it runs in, so that the agent takes it as typed in its tab and not as a message from another terminal.
+  It goes after `--`, so that a message that starts with `-`, such as one written as a list, is not taken for one of hc's options.
   Words after the card are joined into one message, and the spaces and line breaks around it are left out.
 - **It types into an agent that is idle, done with its turn or working.**
   Claude Code queues a message to a working agent, as it does one you type in its tab while it works.
@@ -17,6 +18,7 @@ ocnus task tell <space> <card> <text>
   - the agent waits on a prompt or a dialog in its tab, which you answer first;
   - the agent has hit an error in its tab;
   - the agent is not running: no tab of the card's is open, as for a parked card, or its terminal holds its own shell alone;
+  - Herdr is not running, so neither herdr-core nor the Herdr app lists the space's tabs, or hc is not installed;
   - its tab runs a program that reports no status, so what it is doing is not known;
   - a `task close` waits to put the card's session away;
   - another machine holds the card;

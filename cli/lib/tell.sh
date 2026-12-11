@@ -7,15 +7,17 @@
 # message goes as `task answer` sends the human's own words (answer_send, in
 # asks.sh): with hc_send_command (common.sh), which drops HC_TERMINAL_ID, so
 # that it arrives as typed in the tab, line breaks and all, and not as a
-# message from the terminal this runs in, and never with --force. It goes to
-# an agent that is idle, done with its turn or working, which Claude Code
-# queues, as it does what is typed in its tab while it works. Nothing is
-# typed while the agent waits on a prompt or a dialog in its tab, has hit an
-# error, or is not running, while a `task close` waits to put its session
-# away (session_closing), for a card another machine holds (holder_check),
-# nor from inside an agent's session (answer_from_agent), since a message is
-# the human's own: it exits non-zero and says why. It exits zero once hc
-# says the agent's terminal took the message. It records nothing.
+# message from the terminal this runs in, after --, so that hc never takes
+# a message that starts with a dash for its options, and never with
+# --force. It goes to an agent that is idle, done with its turn or working,
+# which Claude Code queues, as it does what is typed in its tab while it
+# works. Nothing is typed while the agent waits on a prompt or a dialog in
+# its tab, has hit an error, or is not running, while Herdr cannot list the
+# space's tabs, while a `task close` waits to put its session away
+# (session_closing), for a card another machine holds (holder_check), nor
+# from inside an agent's session (answer_from_agent), since a message is the
+# human's own: it exits non-zero and says why. It exits zero once hc says
+# the agent's terminal took the message. It records nothing.
 
 TELL_USAGE='usage: ocnus task tell <space> <card> <text>'
 
@@ -63,7 +65,7 @@ task_tell() {
     *) die "what $card's agent is doing is not known: its tab $AGENT_TAB runs a program that reports no status, or hc cannot answer for it. Nothing was typed." ;;
   esac
 
-  if ! why=$(hc_send_command "$t" "$text" 2>&1 >/dev/null); then
+  if ! why=$(hc_send_command "$t" -- "$text" 2>&1 >/dev/null); then
     why=$(hc_reason "$why")
     die "hc did not type the message into $t, the terminal of $card's agent in the tab $AGENT_TAB: ${why:-it gave no reason}. Nothing was typed."
   fi

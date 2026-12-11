@@ -77,6 +77,7 @@ See [herdr/guide/mods/needs-you.md](../../herdr/guide/mods/needs-you.md#needs-yo
   A step that followed a question with no recorded answer is marked as including the wait.
 - **How `task answer` answers each kind.**
   An answer that goes to the agent, of an approval, a choice or a merge but `merge` itself, is sent with `hc send` to the terminal of the card's tab whose turn has ended: the write-up phase's tab until the work starts, then the task's.
+  It goes after `--`, so that an answer that starts with `-`, such as one written as a list, is not taken for one of hc's options.
   A parked card's answer is its tab's message instead: its tab runs `ocnus task resume <space> <card> --in-tab -- <answer>`, as `task resume --no-focus -- <answer>` opens it, which continues the card's session with `claude --resume=<ID> -- <answer>`, so that an answer that starts with `-`, such as one written as a list, is not taken for an option.
   The agent then records the answer itself, and `task answer` records nothing.
   Any control character in your words but a line break is refused.
