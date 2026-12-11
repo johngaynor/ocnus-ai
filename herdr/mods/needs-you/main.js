@@ -19,13 +19,26 @@
 // read of `task ls`, which it then reads every 40 seconds, so that a
 // hand-off, a new blocker or a merged card shows within a minute. When that
 // read fails, Nothing needs you. shows with what `task ls` said under it.
-// The Dashboard keeps its one line.
+// The Dashboard keeps its one line. A click on a card this machine holds
+// opens its agent, as a click on its row in the card list does: a running
+// card's at once, by setting ocnus.open (open), and a parked card's once
+// `ocnus task resume <space> <card>` has resumed it (resumeCard), or, when
+// it could not, a notification says what ocnus said and nothing opens.
+// Which of the space's cards run here, and which are parked, is ocnus's to
+// say, in `ocnus task log <space> --json`, which it reads while the graph
+// shows every 6 seconds and at once when Herdr's tabs change (readAgents),
+// on its own, so that the questions never wait on it. Every other card has
+// no click (clickOf, in graph.js).
 //
 // Above the lanes, the Backlog control, Off · On, off by default, adds the
 // space's cards in Backlog and Triage, drawn fainter: each in the lane of
 // the machine that holds what it waits on, or in a lane of its own,
-// Incoming, when it waits on nothing. The choice is kept for each space,
-// between starts of Herdr, in localStorage under "graph" (loadGraph).
+// Incoming, when it waits on nothing. Beside it, the Scope control, This
+// machine · All machines, on All machines until This machine is picked,
+// narrows the graph to this machine's lane and Incoming, each blocker of
+// theirs held elsewhere a faint node at the top of the lane. Each choice is
+// kept for each space, between starts of Herdr, in localStorage under
+// "graph" (loadGraph).
 //
 // A merge also says what its card cost. `task asks` gives the merge, in
 // used, its card's total as `ocnus task log <space>` words it, such as 1.2M
@@ -102,7 +115,7 @@ import { exec, spaces, panes, terminals, theme, window, checking, appHome, share
 import { opened, place, shut, nextCard, pullName } from "./opened.js";
 import { commands, opened as spaceOpened } from "./show.js";
 import { stillFolded, standsAlone, tabTerminal } from "./fold.js";
-import { graphOf, HEAD_PX, PAD_PX } from "./graph.js";
+import { graphOf, clickOf, HEAD_PX, PAD_PX } from "./graph.js";
 
 // How often to see whether another space is showing, or Herdr's tabs in it
 // have changed. A change in them is read at once, so a question shows within
@@ -231,9 +244,17 @@ const ALL = Symbol("every space");
 // column in mac-studio's lane. ABC-61, a Todo card that waits on nothing in
 // flight, is not drawn as a card, but ABC-33 waits on it, so it is a stub
 // at the top of mac-mini's lane, as OPS-7, a card of another team that
-// ABC-51 waits on, is at the top of No machine's. Then it draws a space
-// where no card blocks another, its cards in their lanes with no arrows,
-// and the graph's face for a read of the cards that failed.
+// ABC-51 waits on, is at the top of No machine's. ABC-35, a Todo card
+// mac-mini holds, waits on ABC-40, in mac-studio's lane, and on ABC-51, in
+// No machine. Of mac-mini's cards, ABC-30 is running, and opens with a
+// click, ABC-31 is parked, and resumes first, and ABC-34 has no agent here,
+// and no click, as no card of another machine, or of no machine, and no
+// stub, has. Then it draws the same space with the Scope control on This
+// machine: mac-mini's lane and Incoming alone, ABC-40, which mac-studio
+// holds, and ABC-51, which no machine holds, each a stub at the top of
+// mac-mini's lane, beside ABC-61, with its arrow to ABC-35. Then it draws a
+// space where no card blocks another, its cards in their lanes with no
+// arrows, and the graph's face for a read of the cards that failed.
 const SAMPLE = {
   space: "demo",
   questions: [
@@ -358,9 +379,14 @@ const SAMPLE = {
           blockedBy: [{ id: "ABC-40", status: { name: "In Review", type: "started" } },
             { id: "ABC-31", status: { name: "Todo", type: "unstarted" } }] },
         { id: "ABC-61", title: "Waits on nothing in flight, so not in the graph", holder: null, blockedBy: [] },
+        { id: "ABC-35", title: "Refunds through the warehouse's CSV", holder: { machine: "mac-mini", released: false, step: "start" },
+          blockedBy: [{ id: "ABC-40", status: { name: "In Review", type: "started" } },
+            { id: "ABC-51", status: { name: "In Progress", type: "started" } }] },
       ] },
       { name: "In Progress", type: "started", cards: [
         { id: "ABC-30", title: "Orders split across two warehouses", holder: { machine: "mac-mini", released: false, step: "build" },
+          blockedBy: [] },
+        { id: "ABC-34", title: "Held here, with no agent here", holder: { machine: "mac-mini", released: false, step: "review" },
           blockedBy: [] },
         { id: "ABC-41", title: "A title long enough that the graph has to cut it short at the edge of its card",
           holder: { machine: "mac-studio", released: false, step: "review" }, blockedBy: [] },
@@ -382,6 +408,12 @@ const SAMPLE = {
         { id: "ABC-72", title: "Orders by region", holder: { machine: "mac-studio", released: false, step: "pr" }, blockedBy: [] },
       ] },
     ] },
+    // What `task log demo --json` lists of them: the cards with an agent on
+    // this machine, running or parked.
+    agents: [
+      { card: "ABC-30", running: true, parked: false },
+      { card: "ABC-31", running: false, parked: true },
+    ],
     error: "could not reach Linear (curl: (6) Could not resolve host: api.linear.app). Check the network, then run this again.",
   },
   opened: [
@@ -562,8 +594,8 @@ function parse(text) {
 }
 
 // The graph's controls for each space, kept between starts of Herdr in
-// localStorage under "graph": { <space>: { backlog } }. A space with no
-// entry has them off.
+// localStorage under "graph": { <space>: { backlog, scope } }. A space with
+// no entry has Backlog off and shows all machines.
 function loadGraph() {
   try {
     const all = JSON.parse(localStorage.getItem("graph") ?? "{}");
@@ -579,6 +611,18 @@ function saveGraph(all) {
   } catch {
     // Not kept: the choice holds until Herdr starts again.
   }
+}
+
+// The graph of `listing`, as `task ls <space> --json` printed it, as
+// graphOf() gives it with this machine's name as the listing gives it, the
+// Backlog control set to `backlog` and the Scope control to `scope`, with
+// what a click on each of its cards does, as its click (clickOf), from
+// `agents`, the cards `task log <space> --json` listed, or null before they
+// have been read, when no card has a click.
+function clickable(listing, agents, backlog = false, scope = "all") {
+  const me = typeof listing.machine === "string" ? listing.machine : null;
+  const g = graphOf(listing, { me, backlog, scope });
+  return { ...g, nodes: g.nodes.map((n) => ({ ...n, click: clickOf(n, agents, me) })) };
 }
 
 // What a failed command said, without the name it starts its errors with.
@@ -709,12 +753,23 @@ export default class NeedsYou extends View {
     this.listingWhy = null;
     // The graph's controls for each space, as loadGraph() keeps them.
     this.graphs = loadGraph();
+    // The cards `task log <space> --json` listed for the space agentsFor,
+    // each with whether it is running or parked here, for the graph's
+    // clicks, or null; when the last read of them began; and what Herdr
+    // showed of the space's tabs then.
+    this.agents = null;
+    this.agentsFor = null;
+    this.agentsAt = 0;
+    this.agentsSeen = null;
+    this.agentsBusy = false;
     // What became of each click, by question (keyOf): sending, sent, or
     // failed with what ocnus said. Kept until ocnus no longer lists the
     // question.
     this.answers = new Map();
     this.opening = null; // the space whose `space open` is running, from a click on the Dashboard
-    this.resuming = null; // the question whose card's `task resume` is running, by its key (keyOf)
+    // The card whose `task resume` is running: a question's, by its key
+    // (keyOf), or a card's of the graph, as space/card.
+    this.resuming = null;
     // The opened agent: the card that what follows was read for, as
     // space/card, or null with none open.
     this.openKey = null;
@@ -797,6 +852,7 @@ export default class NeedsYou extends View {
   look(cx) {
     if (window()?.visible === false) return;
     this.lookTitles(cx);
+    this.readAgents(cx);
     this.lookOpen(cx);
     if (this.busy) return;
     const folder = shownFolder();
@@ -955,6 +1011,38 @@ export default class NeedsYou extends View {
     return this.titlesFor === space ? this.titles : new Map();
   }
 
+  // Reads which of the space's cards have an agent here, running or parked,
+  // with `task log <space> --json`, the read the card list makes, for the
+  // graph's clicks (clickOf): while the graph shows, 6 seconds after the
+  // last read began, and at once when Herdr's tabs in the space change, as
+  // they do when an agent ends or a card is resumed. It runs on its own, so
+  // that the questions never wait on it. A read that fails keeps what the
+  // space's last read gave.
+  readAgents(cx) {
+    if (this.agentsBusy || !this.graphShows()) return;
+    const space = this.space;
+    const seen = herdrSees(this.foldersOf(shownFolder()));
+    if (this.agentsFor === space && seen === this.agentsSeen && Date.now() - this.agentsAt < LOG_DUE_MS) return;
+    this.agentsBusy = true;
+    const started = Date.now();
+    cx.spawn(async (cx) => {
+      let agents = null;
+      try {
+        const r = await this.ocnus(["task", "log", space, "--json"], { fallback: true });
+        const got = r.code === 0 ? parse(r.stdout) : null;
+        if (Array.isArray(got?.cards)) agents = got.cards;
+      } catch {
+        // The clicks stay as the last read left them, until the next read.
+      }
+      this.agentsBusy = false;
+      this.agentsAt = started;
+      this.agentsSeen = seen;
+      if (agents || space !== this.agentsFor) this.agents = agents;
+      this.agentsFor = space;
+      this.redraw(cx);
+    });
+  }
+
   // What `task ls` printed for `space`, as it was read last, or null, and
   // what it said when it could not list the space's cards, or null.
   listingOf(space) {
@@ -965,14 +1053,23 @@ export default class NeedsYou extends View {
   }
 
   // The graph of the cards of `space`, from what `task ls` printed last, with
-  // this machine's name as it gives it and the space's Backlog control, or
-  // null before it has been read.
+  // this machine's name as it gives it and the space's Backlog and Scope
+  // controls, and what a click on each card does, from what `task log`
+  // printed last (clickable), or null before the cards have been read.
   cardsGraph(space) {
     const listing = this.listingOf(space);
     if (!listing) return null;
-    return graphOf(listing, {
-      me: typeof listing.machine === "string" ? listing.machine : null, backlog: this.backlogOf(space),
-    });
+    return clickable(listing, this.agentsFor === space ? this.agents : null, this.backlogOf(space), this.scopeOf(space));
+  }
+
+  // The graph's controls of `space`, as graph() draws them: what each is set
+  // to, and what a click on its other side does.
+  controlsOf(space) {
+    return {
+      backlog: this.backlogOf(space), scope: this.scopeOf(space),
+      onBacklog: (on, cx) => this.setBacklog(space, on, cx),
+      onScope: (scope, cx) => this.setScope(space, scope, cx),
+    };
   }
 
   // Whether the Backlog control of `space` is on: off until it is turned on.
@@ -984,6 +1081,20 @@ export default class NeedsYou extends View {
   // starts of Herdr, and draws the graph again with it.
   setBacklog(space, on, cx) {
     this.graphs = { ...this.graphs, [space]: { ...this.graphs[space], backlog: on === true } };
+    saveGraph(this.graphs);
+    this.redraw(cx);
+  }
+
+  // The Scope control of `space`: "mine" for this machine's lane and
+  // Incoming alone, or "all", all machines, until This machine is picked.
+  scopeOf(space) {
+    return this.graphs[space]?.scope === "mine" ? "mine" : "all";
+  }
+
+  // Sets the Scope control of `space`, keeps the choice between starts of
+  // Herdr, beside the Backlog control's, and draws the graph again with it.
+  setScope(space, scope, cx) {
+    this.graphs = { ...this.graphs, [space]: { ...this.graphs[space], scope: scope === "mine" ? "mine" : "all" } };
     saveGraph(this.graphs);
     this.redraw(cx);
   }
@@ -1285,7 +1396,7 @@ export default class NeedsYou extends View {
     const drawn = JSON.stringify([this.key, this.space, this.error, this.board
       ? this.board.map((p) => [p.space, p.error ?? null, shown(p.space, p.questions)])
       : shown(this.space, this.questions), this.listingWhyOf(this.space), this.backlogOf(this.space),
-      this.cardsGraph(this.space)]);
+      this.scopeOf(this.space), this.cardsGraph(this.space)]);
     if (drawn !== this.drawn) {
       this.drawn = drawn;
       cx.notify();
@@ -1374,6 +1485,34 @@ export default class NeedsYou extends View {
     });
   }
 
+  // A click on a parked card of this machine in the graph: resumes it with
+  // `task resume <space> <card>`, one card at a time, as resume() does for a
+  // question's, with no fallback, since one that timed out may have opened
+  // the tab. Once ocnus says it has resumed the card, its agent opens as a
+  // running card's does (open). When it fails, a notification shows what
+  // ocnus said, as the card list's resumeAgent() does, and nothing opens.
+  // Either way the agents are read again at the next look.
+  resumeCard(card, cx) {
+    if (this.resuming) return;
+    const space = this.space;
+    this.resuming = `${space}/${card}`;
+    cx.spawn(async (cx) => {
+      let failed = null;
+      try {
+        const r = await this.ocnus(["task", "resume", space, card], { timeout: RESUME_TIMEOUT_MS });
+        if (r.code !== 0) failed = said(r) || "ocnus task resume failed";
+      } catch (e) {
+        failed = `Could not run ocnus: ${e?.message ?? e}`;
+      }
+      this.resuming = null;
+      if (failed !== null) notify({ title: `Could not resume ${card}`, body: failed, level: "error" });
+      else this.open(space, { card }, cx);
+      this.agentsAt = 0;
+      cx.notify();
+      this.look(cx);
+    });
+  }
+
   // Whether the Dashboard shows, as the shown folder was last read.
   onDashboard() {
     const folder = shownFolder();
@@ -1431,9 +1570,11 @@ export default class NeedsYou extends View {
     if (sample) {
       const boardTitles = (s) => new Map(Object.entries(SAMPLE.boardTitles[s] ?? {}));
       items = [...entries(), line(NOT_A_SPACE, t.dim), line(OLD_CLI, t.blocked), line(NOTHING, t.dim),
-        ...this.graph(graphOf(SAMPLE.graph.listing, { me: SAMPLE.graph.listing.machine, backlog: true }), null, line, t,
-          true, null),
-        ...this.graph(graphOf(SAMPLE.graph.quiet, { me: SAMPLE.graph.quiet.machine }), null, line, t, false, null, "quiet"),
+        ...this.graph(clickable(SAMPLE.graph.listing, SAMPLE.graph.agents, true), null, line, t,
+          { backlog: true, scope: "all" }),
+        ...this.graph(clickable(SAMPLE.graph.listing, SAMPLE.graph.agents, true, "mine"), null, line, t,
+          { backlog: true, scope: "mine" }, "mine"),
+        ...this.graph(clickable(SAMPLE.graph.quiet, null), null, line, t, {}, "quiet"),
         ...this.graph(null, SAMPLE.graph.error, line, t),
         ...this.boardItems(SAMPLE.board, boardTitles, answers, line, t), ...this.samples(titles, answers, t)];
     } else if (!fresh) items = [line("Reading…", t.dim)];
@@ -1441,7 +1582,7 @@ export default class NeedsYou extends View {
     else if (board) items = this.boardItems(board, (s) => this.titlesOf(s), answers, line, t);
     else if (!space) items = [line(NOT_A_SPACE, t.dim)];
     else if (!questions?.length) items = this.graph(this.cardsGraph(space), this.listingWhyOf(space), line, t,
-      this.backlogOf(space), (on, cx) => this.setBacklog(space, on, cx));
+      this.controlsOf(space));
     else items = entries();
     // How many questions wait: in the space, or on the Dashboard in every space.
     const waiting = board ? board.reduce((n, p) => n + (p.questions?.length ?? 0), 0) : questions?.length ?? 0;
@@ -1454,19 +1595,21 @@ export default class NeedsYou extends View {
   }
 
   // What shows in a space while no question waits: the graph `g` of its
-  // cards, as graphOf() in graph.js gives it, under the Backlog control,
-  // set to `backlog`, each lane a band with its header, each card placed
-  // where it says, a card the control added drawn fainter, a stub, a faint
-  // node, for each blocker the graph does not otherwise show, and an arrow
-  // from each blocker to each card it blocks, its segments 1px lines and
-  // its head a chevron; or, when `task ls` could not list the cards,
-  // Nothing needs you. and what it said, `why`; or Nothing needs you. alone
-  // until the cards have been read. A click on the control's other side
-  // calls pick(on, cx), unless pick is null, as in the sample. The cards and
+  // cards, as graphOf() in graph.js gives it, under its controls, as
+  // controlRow() draws `controls`, each lane a band with its header, each
+  // card placed where it says, a card the Backlog control added drawn
+  // fainter, a stub, a faint node, for each blocker the graph does not
+  // otherwise show, and an arrow from each blocker to each card it blocks,
+  // its segments 1px lines and its head a chevron; or, when `task ls` could
+  // not list the cards, Nothing needs you. and what it said, `why`; or
+  // Nothing needs you. alone until the cards have been read. The cards and
   // the arrows sit in a layer that leaves the gutter on its right,
   // `g.gutter` px, for the arrows' tracks. `name` starts each id, so that
-  // the sample can draw two graphs.
-  graph(g, why, line, t, backlog = false, pick = null, name = "graph") {
+  // the sample can draw more than one graph. A card whose click is open
+  // opens its agent (open), one whose click is resume resumes it first
+  // (resumeCard), and one with none, a stub among them, has no click and no
+  // hover.
+  graph(g, why, line, t, controls = {}, name = "graph") {
     if (why) return [line(NOTHING, t.dim), line(why, t.blocked)];
     if (!g) return [line(NOTHING, t.dim)];
     const lanes = g.lanes.map((lane, i) => div().id(`${name}-lane-${i}`).absolute().left(0).w_full()
@@ -1478,6 +1621,8 @@ export default class NeedsYou extends View {
     const nodes = g.nodes.filter((n) => !n.stub).map((n) => div().id(`${name}-card-${n.id}`).absolute()
       .left(`${n.x.toFixed(3)}%`).w(`${n.w.toFixed(3)}%`).top(n.y).h(n.h).px(PAD_PX)
       .when(n.faint, (el) => el.opacity(FAINT))
+      .when(n.click !== null, (el) => el.cursor_pointer().hover((s) => s.opacity(0.85))
+        .on_click((_e, cx) => (n.click === "resume" ? this.resumeCard(n.id, cx) : this.open(this.space, { card: n.id }, cx))))
       .child(v_flex().size_full().px(8).py(5).gap(2).rounded(8).bg(t.background).border_1()
         .border_color(n.flight ? t.working + "88" : t.border)
         .child(h_flex().gap(6).items_center().text_size(11.5)
@@ -1507,25 +1652,31 @@ export default class NeedsYou extends View {
         .child(svg(down ? ARROW_DOWN : ARROW_LEFT).absolute().top(0)
           .left(down ? x[1] - ARROW_PX / 2 : x[1] - ARROW_PX * 0.375).size(ARROW_PX).text_color(t.muted));
     });
-    return [this.backlogRow(backlog, pick, t, name),
+    return [this.controlRow(controls, t, name),
       div().id(`needs-you-${name}`).flex_none().w_full().relative().h(g.h).children(lanes)
         .child(div().absolute().top(0).left(0).right(g.gutter).h(g.h).children(segs).children(stubs).children(nodes).children(heads))];
   }
 
-  // The Backlog control, above the graph's lanes: Backlog, then Off · On, the
-  // side it is set to marked. A click on the other side calls pick(on, cx);
-  // with no pick neither can be clicked. `name` starts each id, as in graph().
-  backlogRow(backlog, pick, t, name = "graph") {
-    const side = (on, label) => div().id(`${name}-backlog-${label.toLowerCase()}`).flex_none().h_full().px(10)
-      .flex().items_center().rounded(3).text_color(on === backlog ? t.foreground : t.muted)
-      .when(on === backlog, (el) => el.bg(t.selected))
-      .when(on !== backlog && pick !== null, (el) => el.cursor_pointer()
-        .hover((h) => h.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => pick(on, cx)))
-      .child(label);
-    return h_flex().id(`${name}-backlog`).flex_none().gap(8).items_center().text_size(12)
-      .child(div().flex_none().text_color(t.muted).child("Backlog"))
+  // The graph's controls, in a row above its lanes, wrapping when the column
+  // is narrow: Backlog, then Off · On, set to `controls.backlog`, and Scope,
+  // then This machine · All machines, set to `controls.scope`, each with the
+  // side it is set to marked. A click on the other side of Backlog calls
+  // onBacklog(on, cx), and of Scope onScope(scope, cx); with no such
+  // function, as in the sample, neither side can be clicked. `name` starts
+  // each id, as in graph().
+  controlRow({ backlog = false, scope = "all", onBacklog = null, onScope = null }, t, name = "graph") {
+    const toggle = (key, title, sides, now, pick) => h_flex().id(`${name}-${key}`).flex_none().gap(8).items_center()
+      .child(div().flex_none().text_color(t.muted).child(title))
       .child(h_flex().h(24).flex_none().p(2).gap(2).rounded(5).border_1().border_color(t.input).bg(t.raised)
-        .child(side(false, "Off")).child(side(true, "On")));
+        .children(sides.map(([value, label]) => div().id(`${name}-${key}-${typeof value === "boolean" ? (value ? "on" : "off") : value}`)
+          .flex_none().h_full().px(10).flex().items_center().rounded(3).text_color(value === now ? t.foreground : t.muted)
+          .when(value === now, (el) => el.bg(t.selected))
+          .when(value !== now && pick !== null, (el) => el.cursor_pointer()
+            .hover((h) => h.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => pick(value, cx)))
+          .child(label))));
+    return h_flex().id(`${name}-controls`).flex_none().flex_wrap().gap_x(16).gap_y(6).items_center().text_size(12)
+      .child(toggle("backlog", "Backlog", [[false, "Off"], [true, "On"]], backlog === true, onBacklog))
+      .child(toggle("scope", "Scope", [["mine", "This machine"], ["all", "All machines"]], scope === "mine" ? "mine" : "all", onScope));
   }
 
   // The list on the Dashboard: each space's questions, most urgent first as

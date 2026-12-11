@@ -1,0 +1,43 @@
+{
+  "id": "root",
+  "type": "row",
+  "titlebar": "none",
+  "traffic_lights": [
+    14,
+    15
+  ],
+  "theme": "graphite",
+  "colors": {
+    "background": "#0c0c0d",
+    "chrome": "#0c0c0d",
+    "surface": "#111213",
+    "border": "#2a2c2f",
+    "accent": "#ffffff"
+  },
+  "ui_font": "Pixelify Sans",
+  "background": "#0c0c0d",
+  "preview": "layouts/gym.svg",
+  "children": [
+    {
+      "id": "gym",
+      "type": "block",
+      "content": {
+        "mod": "gym"
+      },
+      "size": {
+        "weight": 1
+      },
+      "window_drag": true
+    },
+    {
+      "id": "names",
+      "type": "block",
+      "content": {
+        "mod": "names"
+      },
+      "size": {
+        "px": 1
+      }
+    }
+  ]
+}

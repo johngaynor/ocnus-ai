@@ -121,7 +121,7 @@ Each machine's server answers to that machine's name alone, so neither takes ove
 Whichever machine's page you open, its list of questions holds every machine's: its own, and those of each other machine whose ocnus page serves on your tailnet.
 They come in one list, most urgent first, on a phone and in the wide layout alike, and once there is more than one machine, each question names its machine before its space.
 The page reads each machine's questions every 5 seconds, as it reads its own, so a question asked or answered on another machine shows within 10 seconds, with no reload.
-Another machine's question shows what it asks, its step and how long it has waited, but nothing that answers it: it says to answer it on that machine's page, which that machine's button at the top of the page goes to.
+Another machine's question is answered as the page's own are, with its buttons, rows and box, and the answer runs on that machine, which holds the card (see [Answering, starting, resuming and closing another machine's card](#answering-starting-resuming-and-closing-another-machines-card)).
 A space on another machine whose questions could not be listed shows what that machine's ocnus said, with the machine's name.
 
 Each machine's questions are the ones its own hand-offs hold, and each machine leaves out the questions of a card that another machine holds, by its own read of Linear, so a card's question shows once, from the machine that holds the card.
@@ -152,11 +152,11 @@ Each machine's running and parked cards are the ones its own hand-offs hold.
 Each machine leaves out each card that another machine holds in Linear, or has released there and it has not picked up, as `task ls` gives each card's `holder` (see [Tasks: `task handover` and `task pickup`](task-handover.md)), so a card shows once, from the machine that holds it, with where it stands there.
 A card that a machine the page does not read holds, such as one out of reach, has no row, not even among the open cards that wait to start, and its question, if it has one on this machine, is not listed or counted.
 An open card that no machine holds, such as one in Backlog that no machine has written up, shows once, named by no machine.
-It has Start when the page's own machine lists it, as it has on that machine's page alone, and none when only other machines list it.
-Another machine's row has no Start, Resume or Close, so you never start, resume or close a card on the wrong machine: start, resume or close it on that machine's own page, which that machine's button at the top of the page goes to.
-A tap on another machine's row opens a view that says which machine holds the card, and nothing more.
+It has a Start whichever machines list it, which asks which of them to start it on (see [Starting, resuming and closing a card](#starting-resuming-and-closing-a-card)).
+Another machine's row has the Start, Resume or Close the card list would give it there, and each runs on that machine.
+A tap on another machine's row opens the card's full view as that machine has it, read from that machine, as [A card's view](#a-cards-view) says.
 A tap on a card no machine holds that only other machines list opens a view that says which machines list it, and nothing more.
-Neither view reads anything of the card on the page's own machine, so a tap on one runs no ocnus for it there.
+That view reads nothing of the card on the page's own machine, so a tap on it runs no ocnus for it there.
 A space on another machine whose hand-offs or cards could not be read shows what that machine's ocnus said, with the machine's name.
 Until the page has read which machine holds each card, which takes a read of Linear, it leaves nothing out.
 On a machine with no name, no card is another machine's, as ocnus there asks Linear nothing of who holds a card.
@@ -196,6 +196,46 @@ A space whose hand-offs or cards could not be read shows what ocnus said for it,
 The page reads where the cards stand every 5 seconds, and at once when it shows again, so a card's move to another step, or its being parked or resumed, shows within 10 seconds, with no reload.
 It reads the open cards, with their titles and each parent's count, every minute, so a slice's move to Done shows in its parent's count within 2 minutes.
 
+## The board
+
+Above the cards, List and Board show them as the list above or as a board, with a column for each part of ocnus's flow, and back, with no reload.
+In a window 1024 pixels wide or wider, as on a laptop, the page opens on the board.
+Below that, as on a phone, it opens on the list.
+Until you tap List or Board, the cards follow the window's width as it is resized across 1024 pixels.
+Once you tap one, the cards stay that way while the page is open, and a reload forgets it.
+
+The board has six columns, in this order, each with how many cards it holds, and a column with no card still shows:
+
+- **Not started:** a card on no step yet, such as one in Backlog.
+- **Write-up:** a card on the research, define, plan, breakdown or quick step.
+- **Approved, waiting:** a card on the start step, approved and not started yet, as while another card blocks it.
+- **Build:** a card on the refresh step or the build step.
+- **Review:** a card on the review step.
+- **Pull request:** a card on the pr step.
+
+The step a card stands on is the one its row in the list shows, from `ocnus task log --all`.
+Each card on the board shows its ID and title, its space, and its status in its colour, with how long it has been so, as its row does, so the cards that wait on you stand out.
+A card in Write-up or Build also shows its own step, such as plan, since each of those columns holds more than one step.
+Where its agent is, for a card that waits on you, and how many of its slices are done, for a parent, show as on its row.
+The board holds the same cards as the list: with other machines on your tailnet serving their own page, every machine's open cards, each named by the machine that holds it as its row is, and a card no machine holds once (see [More than one machine](#more-than-one-machine)).
+The questions stay above the board as they are.
+A space whose hand-offs or cards could not be read shows what ocnus said for it above the board, under the space's name, and each machine the page does not read has its line there, as above the list.
+
+Above the board there is a pill for each space.
+Tap one or more to show only those spaces' cards, and tap a pill again to drop its space.
+With no pill picked, the board shows every space's cards.
+A space you picked that leaves the page, as when the only machine that has it goes out of reach, counts for nothing until it is back, so with none of the spaces you picked on the page, the board shows every space's cards.
+The pills picked last while the page is open, as List and Board do.
+
+The board moves no card: no card can be dragged to another column, since ocnus's flow moves a card from step to step.
+Start, Resume and Close show under a card wherever the list offers them, and do what they do from the list, and a tap on a card opens its view, as from the list.
+The board keeps up as the list does, so a card whose step changes moves to its new column within 10 seconds, with no reload.
+
+In a window 1440 pixels wide with no card open, the board takes the full width under the questions, with its six columns side by side.
+A tap on a card opens its view on the right, as beside the list (see [A card's view](#a-cards-view)), and the board then sits on the left and scrolls sideways.
+On a phone, the board scrolls sideways within itself, and the page does not, so its cards read without zooming.
+The board stays where you scrolled it as its cards keep up.
+
 ## A card's view
 
 A tap on a card opens its view in place of the questions and the cards, at an address of its own, so the phone's back goes back to the list, and the address opens the card again.
@@ -203,7 +243,8 @@ Cards, at its top, goes back too.
 
 That is the page below 1024 pixels wide, as on a phone, where it is one column.
 In a window 1024 pixels wide or wider, as on a laptop, the page has two sides instead: the questions and the cards on the left, and the view of the card you tap on the right, with that card's row marked in the list.
-With no card open, the right side says to pick a card to see its view there.
+With no card open beside the list, the right side says to pick a card to see its view there.
+Beside the board with no card open, there is no right side, and the board takes the full width (see [The board](#the-board)).
 Each side scrolls on its own, so scrolling a long list of cards leaves the view where it is, and scrolling the view leaves the list where it is.
 The questions and the cards keep up beside the view as they do without it, and you answer a question, or start, resume or close a card, from there as you do with no card open.
 Each card you tap has an address of its own, so the browser's back goes to the card that was open before, then to no card open, and Cards is hidden, since the list is beside the view.
@@ -236,10 +277,20 @@ Cards, once the window is narrower, goes back to the list, past each card you op
 - **Its text from Linear:** its status, type and parent, its description and its comments, as `ocnus linear read` gives them, with Open, which opens the card in Linear.
 
 A part that could not be read shows what ocnus said, and the rest of the view still shows.
-The view of a card another machine holds, opened at its address, shows Cards, its space and ID, and which machine holds it, or has released it, and nothing more.
+
+A tap on another machine's row opens the card's view as that machine has it, with that machine's name before its space and ID: where it stands, its brief, what its agent did and its text from Linear, each read from that machine's own server, which the page's server passes the read on to.
+Refresh makes a new brief on that machine.
+Its address names the machine, as `#card/<machine>/<space>/<card>`, so the address opens the card again, read from that machine, and the browser's back goes to the list.
+Its terminal, and the box that messages its agent, show on that machine's own page alone, which its button at the top of the page goes to, and the view says so in the terminal's place.
+The page never reads its terminal, since only the Mac's own login sees it, and a read passed on through this machine would carry this machine's login in place of the device's.
+An address that names a machine the page does not read, such as one out of reach, shows Cards, the card's space and ID, and that its view shows on that machine's own page, and reads nothing of the card.
+While this machine's `ocnus web` still runs a server started before `ocnus update`, which passes on the questions, the cards and where they stand but not a card's view, each part of the view says to restart `ocnus web` on this machine.
+
+The view of a card another machine holds, opened at an address that names no machine, as from before, shows Cards, its space and ID, and which machine holds it, or has released it, and nothing more.
 It reads nothing of the card: not its text, its brief or its agent's terminal.
 The view is read as it opens and on Refresh, so Refresh shows what the agent has done since.
 A view opened before the page has first read which machine holds each card, as at its address as the page loads, waits to be read until it has: at once when this machine's own cards say this machine holds it, and otherwise once each other machine's cards and where they stand have been read once, or could not be.
+A view whose address names another machine waits instead until the page reads that machine, as soon as it has found it on the tailnet.
 From then on a view waits for no read, as for a machine that has come to be out of reach, or one the page has come to read anew.
 The terminal keeps up by itself.
 
@@ -249,6 +300,9 @@ Under a card's row, the page offers what [the card list](../../herdr/guide/mods/
 
 - **Start, for a card not started yet:** one neither running nor parked, in a status of the type Triage or Backlog in Linear, that no card holds and that `task ls` does not say is approved.
   It runs [`task new`](task-new.md), as the card list's Start does, which opens the card's tab on the Mac with its write-up agent.
+  With other machines read, Start for a card no machine holds asks which machine to start it on first, and starts nothing yet: `Start <ID> on:`, with a button for each machine in reach that lists the card, the page's own first, then the others by name, and Cancel, which starts nothing.
+  A machine's button starts the card on that machine, in the space that machine lists it under, and from then on the card shows as that machine's.
+  With no other machine read, Start starts the card at once on this machine.
 - **Resume, for a parked card:** one that waits on you with no agent running.
   It runs [`task resume`](task-resume.md), as a click on a parked card's row does in the card list, which opens the card's tab with its agent's session continued.
 - **Close, where the card list's Agents has Close:** a running card whose agent the log says can be put away, such as one stuck or done with its turn.
@@ -273,10 +327,28 @@ When the server or ocnus refuses it or cannot do it, as with Herdr not installed
 So does a server out of reach.
 A command that has not ended in time, 1 minute for a start or a resume and 2 for a close, may still be going: the row says so, and the server refuses another start, resume or close of that card until it has ended.
 
-Each of them acts on this machine alone.
+Each of them runs on the machine that holds the card: on this machine for its own cards, and on another machine for that machine's (see [Answering, starting, resuming and closing another machine's card](#answering-starting-resuming-and-closing-another-machines-card)).
 `task new`, `task resume`, `task close --detach` and `task answer` ask Linear which machine holds the card before they do anything, and refuse a card another machine holds, or has taken since, naming that machine, and change nothing on either machine.
 So when another machine has taken the card since the page last read it, the page shows what ocnus said, which names that machine.
 Once the page has read again that the card is that machine's, the card has no row or question left, and what ocnus said shows in its place: under the space's name for a start, a resume or a close, and above the questions, with the card's space and ID, for an answer.
+
+## Answering, starting, resuming and closing another machine's card
+
+Whichever machine's page you open, an answer to another machine's question, and a start, a resume or a close of another machine's card, runs on that machine, as it would from that machine's own page.
+The page sends it to its own server with the machine's name, and that server passes it on to the other machine's server, over the tailnet, which runs `task answer`, `task new`, `task resume` or `task close --detach` there, by the same rules as for its own page.
+A start runs on the machine that holds the card, and a resume or a close on the machine whose log has the card's session.
+A start of a card no machine holds runs on the machine you pick, in the space that machine lists it under.
+What that machine's server answered comes back as it is, so the question or the row shows what was done, or what was said, as for the page's own machine.
+Once it has ended, the page reads every machine's questions, or every machine's cards and where they stand, again at once, and a start, a resume or a close keeps its button saying what it is doing until that machine's cards have been read again.
+
+- **A card another machine has taken since the page last read it is refused.**
+  The machine that runs it asks Linear first, as it does for its own page, so `task answer`, `task new`, `task resume` or `task close --detach` refuses the card, naming the machine that holds it now, and changes nothing on either machine.
+  The question or the row shows what it said.
+- **A machine that has gone out of reach since is told nothing.**
+  When the page's server cannot connect to it within 3 seconds, the question or the row says that the machine is out of reach and that nothing was sent, with its buttons back.
+  A machine that connected but has not answered in time, 10 seconds after its own limit, may have done it all the same, and the question or the row says so.
+  Once the page reads that machine again and finds it out of reach, its questions and cards give way to its line at the top, as for any machine out of reach.
+- **A message to another machine's agent, and its terminal, stay on that machine's own page,** since they answer that Mac's own login alone (see [Who can open it](#who-can-open-it)).
 
 ## What it needs
 
@@ -315,9 +387,13 @@ Only an agent's terminal, and a message to its agent, have a gate of their own: 
 - **Another machine's questions and cards come through the page's own server.**
   The page asks its own server for another machine's questions, its cards and where they stand, and that server asks the other machine's server for them, over the tailnet, with the page's header, and passes on what it answered.
   It asks only a machine that `ocnus web machines` has found, at the address it was found at, and never an address a request names, so the page cannot be made to send a request anywhere else.
-  It passes on a read of the questions, of the cards and of the log alone.
+  It passes on a read of the questions, of the cards and of the log, and an answer, a start, a resume or a close.
+  It passes on an answer, a start, a resume or a close only once it has checked it as it checks its own: the page's header, the page's own `Origin`, JSON, no more than 64 KB, and its fields.
+  So another site cannot answer a question, or start, resume or close a card, on any machine.
+  A machine that `ocnus web machines` has not found is sent nothing, and the request is refused with why.
+  A request passed on carries the name of the machine that passed it on, and a server that gets one naming yet another machine refuses it, so a request is passed on once at most.
   It never passes on a read of an agent's terminal, nor a message to an agent: those answer the Mac's own login alone, and a request passed on would come from the Mac that passes it, in place of the device you hold.
-  It passes on no answer, start, resume or close either, and refuses each that names another machine, so nothing runs on either machine.
+  It refuses a message that names another machine, so nothing is typed on either machine.
 
 ## In detail
 
@@ -415,27 +491,35 @@ Only an agent's terminal, and a message to its agent, have a gate of their own: 
   | `/api/cards` | What `ocnus task ls --all --json` prints, as it is, for the cards' titles and the open cards, or with `?machine=<name>`, what another machine's server answers for it |
   | `/api/log` | What `ocnus task log --all --json` prints, as it is, for where each card stands, or with `?machine=<name>`, what another machine's server answers for it |
   | `/api/machines` | What `ocnus web machines --json` prints, as it is, for the buttons to the other machines' pages beside the machine's name |
-  | `/api/card?space=<space>&card=<card>` | `{"log", "events", "linear"}`, what `ocnus task log <space> <card> --json`, `ocnus task events <space> <card> --json` and `ocnus linear read <card> --json` print |
-  | `/api/brief?space=<space>&card=<card>` | What `ocnus task brief <space> <card> --json` prints, with `--refresh` only for `refresh=1` |
+  | `/api/card?space=<space>&card=<card>` | `{"log", "events", "linear"}`, what `ocnus task log <space> <card> --json`, `ocnus task events <space> <card> --json` and `ocnus linear read <card> --json` print, or with `&machine=<name>`, what another machine's server answers for it |
+  | `/api/brief?space=<space>&card=<card>` | What `ocnus task brief <space> <card> --json` prints, with `--refresh` only for `refresh=1`, or with `&machine=<name>`, what another machine's server answers for it |
   | `/api/screen?space=<space>&card=<card>` | What `ocnus task screen <space> <card> --json` prints, what the card's agent's terminal shows, for the Mac's own login or the Mac itself alone |
-  | `/api/answer` | A `POST` of `{"space", "card", "question", "answer"}`, with `"confirmed": true` for `merge` and `allow from now on`, which runs `ocnus task answer <space> <card> <question> <answer>` and answers `{"said": "<what ocnus said>"}` |
+  | `/api/answer` | A `POST` of `{"space", "card", "question", "answer"}`, with `"confirmed": true` for `merge` and `allow from now on`, which runs `ocnus task answer <space> <card> <question> <answer>` and answers `{"said": "<what ocnus said>"}`, or with `"machine": "<name>"`, what another machine's server answers for it |
   | `/api/tell` | A `POST` of `{"space", "card", "text"}`, which runs `ocnus task tell <space> <card> <text>` and answers `{"said": "<what ocnus said>"}`, for the Mac's own login or the Mac itself alone |
-  | `/api/start` | A `POST` of `{"space", "card"}`, which runs `ocnus task new <space> <card> --no-focus` and answers `{"said": "<what ocnus said>"}` |
-  | `/api/resume` | A `POST` of `{"space", "card"}`, which runs `ocnus task resume <space> <card> --no-focus` and answers `{"said": "<what ocnus said>"}` |
-  | `/api/close` | A `POST` of `{"space", "card"}`, which runs `ocnus task close <space> <card> --detach` and answers `{"said": "<what ocnus said>"}` |
+  | `/api/start` | A `POST` of `{"space", "card"}`, which runs `ocnus task new <space> <card> --no-focus` and answers `{"said": "<what ocnus said>"}`, or with `"machine": "<name>"`, what another machine's server answers for it |
+  | `/api/resume` | A `POST` of `{"space", "card"}`, which runs `ocnus task resume <space> <card> --no-focus` and answers `{"said": "<what ocnus said>"}`, or with `"machine": "<name>"`, what another machine's server answers for it |
+  | `/api/close` | A `POST` of `{"space", "card"}`, which runs `ocnus task close <space> <card> --detach` and answers `{"said": "<what ocnus said>"}`, or with `"machine": "<name>"`, what another machine's server answers for it |
 
   - `/api/`: Each request has to carry the header `X-Ocnus-Web: 1`, and the server sends no CORS headers, so a page of another site cannot send it.
     A request without it gets 403, and so does one whose `Host` names another server, and neither runs anything.
-    A request whose query names another machine on any route but `GET /api/asks`, `/api/cards` and `/api/log`, and a `POST` whose body names another machine in `"machine"`, gets 400 and why, and runs nothing.
+    A request whose query names another machine on any route but `GET /api/asks`, `/api/cards`, `/api/log`, `/api/card` and `/api/brief`, and a `POST` to `/api/tell` whose body names another machine in `"machine"`, gets 400 and why, and runs nothing.
     When ocnus fails, the answer is 502, with what it said as `{"error": "<what it said>"}`.
     A command that exits non-zero with its answer on stdout as JSON all the same, as `task brief --json` does with why there is no brief, gave that answer, which the server passes through as it is.
     Requests that come while ocnus runs for a path, or for a card, share that run.
-  - `/api/asks`, `/api/cards` and `/api/log` with `?machine=<name>`: For the machine's own name, or none, it answers as above.
+  - `/api/asks`, `/api/cards`, `/api/log`, `/api/card` and `/api/brief` with `machine=<name>`: For the machine's own name, or none, it answers as above.
     For another machine, it looks the machine up in what `ocnus web machines --json` gave last, or runs it again when that does not name the machine, and refuses one it does not list with 400 and why.
-    It asks the same route, with no query, of the address `web machines` gives the machine, with the page's header, and answers what that machine answered, its status and its body, as they are.
+    It asks the same route of the address `web machines` gives the machine, with the page's header, and answers what that machine answered, its status and its body, as they are.
+    It asks with no query, but for `/api/card` and `/api/brief`, whose space and card it passes on, and `refresh=1` for a new brief, so that the machine's own server checks them as it checks its own page's.
     Each answer it gives for another machine, its refusals among them, carries the header `X-Ocnus-Relay: <machine>`, which a server from before the relay never sends, so that the page can tell the two apart, and `X-Ocnus-Shares` with the shares `/api/machine` gives.
-    When it cannot connect within 3 seconds, the answer is 504 with `{"error": "<machine> is out of reach: <why>.", "reach": false}`, and when the machine has not answered 40 seconds after it connected, 504 and that it did not answer in time.
-    Requests that come while it asks a machine for a route share that request.
+    When it cannot connect within 3 seconds, the answer is 504 with `{"error": "<machine> is out of reach: <why>.", "reach": false}`, and when the machine has not answered 40 seconds after it connected, or 190 seconds for `/api/brief`, which may make a new brief, 504 and that it did not answer in time.
+    Requests that come while it asks a machine for a route, with the same query, share that request.
+  - `/api/answer`, `/api/start`, `/api/resume` and `/api/close` with `"machine": "<name>"` in the body: For the machine's own name, or none, it answers as below.
+    For another machine, it first checks the request as below, its `Origin`, its JSON, its size and its fields, then looks the machine up as for a read, and refuses a name no machine may have, or one `web machines` does not list, with 400 and why, sending nothing.
+    It `POST`s the body, as it came, to the same route at the address `web machines` gives the machine, with the page's header and `X-Ocnus-Relayed-By: <this machine>`, and answers what that machine answered, its status and its body, as they are, with `X-Ocnus-Relay` and `X-Ocnus-Shares`.
+    That machine's server takes its own name as its own, so it runs the request there, and refuses a request that came with `X-Ocnus-Relayed-By` naming yet another machine, with 400 and why, so that a request is passed on once at most.
+    When it cannot connect within 3 seconds, the answer is 504 with `{"error": "<machine> is out of reach: <why>. Nothing was sent.", "reach": false}`.
+    It waits for the answer as long as that machine's server waits for its command, and 10 seconds more: 130 seconds for an answer or a close, and 70 for a start or a resume, then answers 504, saying that what was sent may have been done all the same.
+    Each request is passed on by itself, never shared with another.
   - `/api/card`, `/api/brief` and `/api/screen`: Each takes a space only when `ocnus space ls --json` lists it, and a card only when it is a card's ID, and refuses anything else with 400 and why, having run nothing more.
     `/api/card` runs its three commands side by side, and gives `{"error": "<what it said>"}` in place of what one printed when it failed, so that the page shows the rest.
     `/api/brief` waits up to 3 minutes for a brief, as Needs you does, since a new one is a model call.
@@ -472,6 +556,7 @@ Only an agent's terminal, and a message to its agent, have a gate of their own: 
   `view.js`'s `machineLinks` makes the buttons to the other machines' pages, and makes a link only of an address of the form `https://<name on the tailnet>/`.
   `view.js`'s `awayOf` takes the cards another machine holds from `/api/cards`, each card whose `holder` names a machine other than the page's, as `/api/machine` gives it, and the questions, rows and view it makes leave them out.
   `view.js`'s `readable` takes the other machines whose questions and cards the page reads from `/api/machines`, those serving whose `shares` is the page's own, while the page's own server's `/api/machine` gives the same, and `merged` puts every machine's questions into the one list, and every machine's cards into the shapes `task log` and `task ls` give, without each machine's questions and cards of a card another machine holds by that machine's own cards, each named by its machine.
-  `merged` lists a card no machine holds once, with the machines that list it, the page's own first, and marks another machine's card, which the rows offer nothing for.
+  `merged` lists a card no machine holds once, with the machines that list it, the page's own first, and marks another machine's card, whose row's buttons, and each question, carry the machine they are sent with.
+  `view.js`'s `pickOf` makes the pick of the machine to start a card no machine holds on, a button for each machine that lists it, which `app.js` shows in place of the row's buttons at a tap on its Start.
   It gives too each card another machine it reads holds, and each card no machine holds that only other machines list, whose view says which machine holds or lists it, and which `app.js` reads nothing of from the page's own server.
   The buttons, rows and cards are at least 44 pixels high, and the box's text is 16 pixels, so that the phone does not zoom in on it.

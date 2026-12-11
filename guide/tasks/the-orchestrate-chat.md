@@ -1,7 +1,7 @@
 # Tasks: the Orchestrate chat
 
 Each space has one or more Orchestrate chats beside its Brainstorm chats: Claude chats of its own, each its own conversation, outside the card flow, which tell you what is stuck in the space and why, make and change cards when you ask, start a card, close, resume or restart its session and answer its agent when you tell them to or say yes to what they offer, and hand a card over to your other machine, or list what it could take, when you ask.
-On the `vibe` layout they are in the chat place, under the card list, under the `Orchestrate` pill, beside the `Brainstorm` pill of the space's Brainstorm chats (see [Tasks: the Brainstorm chat](the-brainstorm-chat.md)).
+On the `vibe` layout they are in the chat place, under the card list, under the `Orchestrate` pill, beside the `Brainstorm` pill of the space's Brainstorm chats and the `Admin` pill of its Admin chats (see [Tasks: the Brainstorm chat](the-brainstorm-chat.md) and [Tasks: the Admin chat](the-admin-chat.md)).
 A click on a pill shows that kind's row of tabs, at the chat of that kind that showed last, and you type to the chat that shows and read its answers there.
 The Dashboard has Orchestrate chats of its own, which are no space's: each tells you what is stuck in every space, makes a card in the space you say, and does the rest for a card of any space (see [The Dashboard's Orchestrate chats](#the-dashboards-orchestrate-chats)).
 
@@ -13,8 +13,8 @@ ocnus orchestrate --dashboard [--new | --close <chat> | --show <chat>] [--json]
 - **It is a second kind of the chats `ocnus brainstorm` runs.**
   `ocnus orchestrate` is `ocnus brainstorm` for the space's Orchestrate chats: it finds them in herdr-core, or starts one there when none is running, and with `--new`, `--close <chat>` and `--show <chat>` starts another, ends one for good, or records which one shows, as [Tasks: the Brainstorm chat](the-brainstorm-chat.md) says of a Brainstorm chat.
   So everything that page says of a space's chats holds for its Orchestrate chats too, with `orchestrate` where it says `brainstorm`, but for what this page says.
-  Each lists only its own kind's chats, and refuses one of the other kind with `--close` and `--show`.
-  Its answer has `"kind":"orchestrate"`, as `{"space":"demo","kind":"orchestrate","picked":"orchestrate","showing":"ch…","chats":[{"id":"ch…","terminal":"t9","name":"orchestrate: new"}]}`, and `picked` is the kind whose pill is picked, the same in both commands' answers.
+  Each lists only its own kind's chats, and refuses one of another kind with `--close` and `--show`.
+  Its answer has `"kind":"orchestrate"`, as `{"space":"demo","kind":"orchestrate","picked":"orchestrate","showing":"ch…","chats":[{"id":"ch…","terminal":"t9","name":"orchestrate: new"}]}`, and `picked` is the kind whose pill is picked, the same in every kind's answer.
 - **It starts by itself.**
   The `brainstorm` mod runs `ocnus orchestrate <space> --json` for the space that is showing, after `ocnus brainstorm <space> --json`, each time it asks for the chats, so an Orchestrate chat starts the first time the space shows, beside its Brainstorm chat, with no command or click, and again within seconds once the last one has ended.
   A chat that starts by itself picks no pill, so the pill picked stays as it was.
@@ -92,7 +92,7 @@ ocnus orchestrate --dashboard [--new | --close <chat> | --show <chat>] [--json]
 
 ## The Dashboard's Orchestrate chats
 
-While the Dashboard shows on `vibe`, the chat place has the same two pills as in a space, `Brainstorm` and `Orchestrate`, over the Dashboard's own chats of each kind, which are no space's (see [The Dashboard](../../herdr/guide/the-dashboard.md)).
+While the Dashboard shows on `vibe`, the chat place has the same three pills as in a space, `Brainstorm`, `Orchestrate` and `Admin`, over the Dashboard's own chats of each kind, which are no space's (see [The Dashboard](../../herdr/guide/the-dashboard.md)).
 The header says `Dashboard` where it says a space's name, then `Claude · not in the card flow`, whichever pill is picked.
 They work as a space's do: one starts by itself when none is running, a click on a pill or a tab shows its chat, `+` starts another, and × ends one for good.
 

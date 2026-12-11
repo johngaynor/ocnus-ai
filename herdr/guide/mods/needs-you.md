@@ -96,6 +96,11 @@ The Dashboard keeps its one line.
   One that waits on nothing open goes in Incoming, a lane of its own after No machine.
   One that waits only on cards no machine holds goes in No machine.
   The choice is kept for each space, and across a restart of Herdr.
+- **The Scope control**, beside the Backlog control, or under it when the column is narrow, reads `Scope` with `This machine` and `All machines` side by side, the one it is set to marked, and a click on the other sets it.
+  It shows all machines until you pick `This machine`.
+  On `This machine`, only this machine's lane shows, and Incoming when the Backlog control has put a card there, so that you see this machine's own work and what is coming to it.
+  A card that one of them waits on and that another machine holds, or that no machine holds, shows as a faint node at the top of this machine's lane, with its machine when one holds it, and its arrow.
+  The choice is kept for each space beside the Backlog control's, and across a restart of Herdr.
 - **Each machine that holds a card has a lane**, a band with the machine's name and how many of its cards show.
   This machine's lane comes first, marked `this machine`, even when it holds no card.
   The other machines' lanes come next, by name, then No machine, when it has a card, and last Incoming, when the Backlog control has put a card there.
@@ -118,6 +123,12 @@ The Dashboard keeps its one line.
 - **A blocker the graph does not otherwise show is a faint node**, such as a Backlog card while the Backlog control is off, or a card of another team, so that no arrow points at nothing.
   It sits in a strip at the top of the lane of the first card it blocks, drawn faint, with its ID, and its machine when one holds it, and its arrows start from it.
   With the Backlog control on, a Backlog or Triage blocker is a card the control added, drawn fainter in its own place, and its arrows start from that card.
+- **A click on a card of this machine opens its agent**, as a click on its row in the card list does.
+  A running card's agent opens at once, in place of Needs you (see [The opened agent](#the-opened-agent)).
+  A parked card is resumed first, with `task resume <space> <card>`, and its agent opens once ocnus says it has resumed it.
+  When it cannot be resumed, a notification says what ocnus said, and nothing opens.
+  Which cards are running here, and which are parked, is ocnus's to say, in `task log <space> --json`, which it reads every 6 seconds while the graph shows, and at once when Herdr's tabs change.
+  Every other card has no click: another machine's, a card no machine holds, a card of this machine with no agent here, and a faint node of a blocker the graph does not otherwise show.
 - **It keeps up on its own.**
   The questions are still read every 4 seconds, so it gives way to them within 5 seconds of one starting to wait, and comes back within 5 seconds of the last one going.
   While it shows, the cards are read every 40 seconds, counted from the start of the last read, so that a hand-off, a new blocker or a merged card shows within a minute, even when `task ls` waits its full 20 seconds on Linear.
