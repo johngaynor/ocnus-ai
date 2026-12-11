@@ -17,10 +17,22 @@
 // The Machines side of the toggle shows how many machines hold a card, as
 // many as the view has heads, without No machine, which is not a machine.
 //
+// A sliced card shows as Linear shows it. A card that a listed card names
+// as its parent has the row of a parent, as Linear draws it, with how many
+// of its sub-issues have merged, whichever machines hold them, in its own
+// place under the machine that holds it, or under No machine. Directly under
+// it come its sub-issues held under the same row, by their places, each with
+// its place, as `2/4`. A sub-issue whose parent sits under another row, or
+// is not listed, as one that is not open, stays under the row that holds
+// it, with the line about its parent, as `2/4 of LAB-30` and its title. A
+// card that is a parent is never under another card, as in Linear, where it
+// shows only as the head of its own sub-issues.
+//
 // On the Dashboard, the cards are every space's, each with its space, so
 // that a machine's cards from every space come together under its head. Two
 // cards of one ID, in two spaces, come in the order of their spaces' names.
-// A machine that holds cards in two spaces has one head, and counts once.
+// A machine that holds cards in two spaces has one head, and counts once. A
+// sub-issue's parent is the card of that ID in the sub-issue's own space.
 
 // A card ID's team key and number.
 function idParts(id) {
@@ -40,6 +52,20 @@ function cardOrder(a, b) {
   return sa < sb ? -1 : sa > sb ? 1 : 0;
 }
 
+// Which sub-issue of which parent card the card `k` is, as "2/4 of ABC-30"
+// and the parent's title, or that it has none, as `task ls` gives its parent
+// and its place among the parent's sub-issues.
+export function parentLine(k) {
+  const p = k.parent;
+  if (!p?.id) return "no parent card";
+  return `${k.place ?? "?"}/${p.subIssues ?? "?"} of ${p.id} ${p.title ?? ""}`.trim();
+}
+
+// The key of the card `id` in the space `space`, undefined but on the
+// Dashboard, whatever the ID's casing: a sub-issue's parent is the card of
+// its parent's ID in its own space.
+const keyOf = (space, id) => `${space ?? ""}/${String(id).toUpperCase()}`;
+
 // The machine that holds the card `k`, as `task ls` gives its holder, or
 // null when none does: no holder, or one that has released it.
 export function holderOf(k) {
@@ -58,23 +84,72 @@ export function machineCount(cards) {
 
 // Machines' rows, from the open cards `cards`, as `task ls` lists them, each
 // with its space on the Dashboard, and `me`, this machine's name, as `task
-// ls` gives it, or null. `row` makes a card's row, as main.js draws it.
+// ls` gives it, or null. `row` makes a card's row, as main.js draws it, and
+// `head` a parent's, from its card and the parent as its sub-issues give it,
+// with its ID, title, sub-issues and how many are done.
 //   - A head row for each machine that holds a card: { head, machine, title,
 //     word, count }, with the machine's name as its title, so that a search
 //     for it finds its cards, "this machine" as its word for this machine's,
 //     and how many cards it holds as its count, a number, which main.js
 //     draws after the name, as `mac-a (2)`. The count is not in the title,
 //     which the search reads, so that a search for 2 finds no machine by it.
-//   - Under it, the row of each card it holds.
+//   - Under it, the row of each card it holds, by ID. A card that a listed
+//     card of its space names as its parent has the row `head` makes, with
+//     merged, how many of its sub-issues have merged, as `1/4 merged`, and
+//     right after it the rows of its sub-issues held under the same row, by
+//     place, then by ID, each with its place, as `2/4`, and of, its
+//     parent's ID and title, which a search finds it by (search.js). A card
+//     with sub-issues is never one of them. Any other sub-issue's row has
+//     parent, the line parentLine() gives, and its place stays undefined, so
+//     that main.js draws no place on it.
 //   - Then, when any card is listed, { loose, title, count } with No machine
 //     as its title and how many cards no machine holds as its count, 0 when
-//     a machine holds every one, and the row of each such card. With no card
-//     listed, there are no rows, and no No machine. A search keeps this row
-//     only when a card under it matches, with only the cards that match, and
-//     its count as it is, of all the cards no machine holds (search.js).
+//     a machine holds every one, and the row of each such card, as under a
+//     machine's head. With no card listed, there are no rows, and no No
+//     machine. A search keeps this row only when a card under it matches,
+//     with each parent's row and the sub-issues under it whole when one of
+//     them does, and the other cards that match, and its count as it is, of
+//     all the cards no machine holds (search.js's narrowMachines).
 // The cards given are left as they are.
-export function machineRows(cards, me, row) {
+export function machineRows(cards, me, row, head) {
   const list = (Array.isArray(cards) ? cards : []).filter((k) => typeof k?.id === "string");
+  // The parents among the cards: each card a listed card names as its
+  // parent, by its key, with the parent as that card gives it.
+  const parents = new Map();
+  for (const k of list) {
+    if (k.parent?.id && !parents.has(keyOf(k.space, k.parent.id))) parents.set(keyOf(k.space, k.parent.id), k.parent);
+  }
+  const listed = new Map(list.map((k) => [keyOf(k.space, k.id), k]));
+  // The parent card a sub-issue is drawn under: its parent's card when that
+  // is listed and held under the same row, else null.
+  const nestedUnder = (k) => {
+    if (!k.parent?.id || parents.has(keyOf(k.space, k.id))) return null;
+    const p = listed.get(keyOf(k.space, k.parent.id));
+    return p && holderOf(p) === holderOf(k) ? p : null;
+  };
+  // The rows of the cards `mine`, which one row holds.
+  const rowsOf = (mine) => {
+    const kids = new Map();
+    const top = [];
+    for (const k of mine) {
+      const p = nestedUnder(k);
+      if (!p) top.push(k);
+      else kids.set(p, [...(kids.get(p) ?? []), k]);
+    }
+    const out = [];
+    for (const k of top.sort(cardOrder)) {
+      const p = parents.get(keyOf(k.space, k.id));
+      if (!p) {
+        out.push(k.parent?.id ? { ...row(k), parent: parentLine(k) } : row(k));
+        continue;
+      }
+      out.push({ ...head(k, p), merged: `${p.done ?? 0}/${p.subIssues ?? 0} merged` });
+      const of = `${p.id} ${p.title ?? ""}`.trim();
+      const placed = (kids.get(k) ?? []).sort((a, b) => (a.place ?? Infinity) - (b.place ?? Infinity) || cardOrder(b, a));
+      for (const s of placed) out.push({ ...row(s), place: `${s.place ?? "?"}/${p.subIssues ?? "?"}`, of });
+    }
+    return out;
+  };
   const held = new Map();
   const loose = [];
   for (const k of list) {
@@ -85,13 +160,13 @@ export function machineRows(cards, me, row) {
   const names = [...held.keys()].sort((a, b) => (a === me ? -1 : b === me ? 1 : a < b ? -1 : a > b ? 1 : 0));
   const rows = [];
   for (const name of names) {
-    const mine = held.get(name).sort(cardOrder);
+    const mine = held.get(name);
     rows.push({ head: true, machine: name, title: name, word: name === me ? "this machine" : "", count: mine.length });
-    for (const k of mine) rows.push(row(k));
+    rows.push(...rowsOf(mine));
   }
   if (list.length) {
     rows.push({ loose: true, title: "No machine", count: loose.length });
-    for (const k of loose.sort(cardOrder)) rows.push(row(k));
+    rows.push(...rowsOf(loose));
   }
   return rows;
 }
