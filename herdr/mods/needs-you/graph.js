@@ -63,11 +63,13 @@ export const STUB_PX = 24;
 // that an edge meets the border.
 export const PAD_PX = 6;
 // Where an edge leaves a card and where it comes in, in px from its top: a
-// second edge into one card comes in ENTRY_STEP_PX lower, and so on.
+// second edge into one card comes in ENTRY_STEP_PX lower, and so on, closer
+// together when more come in, so that each comes in ENTRY_END_PX or more
+// above the card's bottom.
 const EXIT_PX = 16;
 const ENTRY_PX = 30;
 const ENTRY_STEP_PX = 5;
-const ENTRY_MAX = 3;
+const ENTRY_END_PX = 4;
 // The gutter's tracks: TRACK_PX apart, the first at the cards' right edge,
 // with GUTTER_END_PX after the last, and the gutter at most GUTTER_MAX_PX
 // wide, the tracks closer together when there are more.
@@ -76,7 +78,11 @@ const GUTTER_END_PX = 6;
 const GUTTER_MAX_PX = 60;
 // Where, from the gap between two cards in a row, an edge goes down to the
 // gap between the rows: out on the right of it, in on the left.
-const LANE_OUT_PX = 2;
+const LANE_OUT_PX = 3;
+// How far apart the edges that run along one gap between rows are: each
+// has a line of its own there, and the gap grows by CHANNEL_PX for each
+// edge after the first.
+const CHANNEL_PX = 4;
 const ROW_GAP_PX = 6;
 const LANE_PAD_PX = 6;
 const LANE_GAP_PX = 10;
@@ -203,14 +209,16 @@ export function graphOf(listing, { me = null, backlog = false } = {}) {
     }
   }
 
+  // Each lane's nodes by row and column, the stubs' strip first, then each
+  // layer's rows; place() then gives the lanes and the nodes their places
+  // down, with the edges.
   const lanes = [];
   const nodes = [];
-  let y = 0;
+  const rowsOf = [];
   for (const name of names) {
     const mine = shown.filter((c) => laneOf.get(c.id) === name);
     const lane = lanes.length;
-    let row = 0;
-    let top = y + HEAD_PX;
+    const rows = [];
     // The strip of stubs, by ID, the highest number first.
     const stubs = [...stubIn].filter(([, m]) => m === name).map(([b]) => ({ id: b }))
       .sort(cardOrder);
@@ -220,13 +228,11 @@ export function graphOf(listing, { me = null, backlog = false } = {}) {
       nodes.push({
         id: k?.id ?? id, title: typeof k?.title === "string" ? k.title : "",
         step: null, started: false, flight: false, faint: false, stub: true, machine: k ? holderOf(k) : null,
-        lane, layer: -1, row: row + Math.floor(i / PER_ROW), col,
-        x: (col * 100) / PER_ROW, w: 100 / PER_ROW,
-        y: top + Math.floor(i / PER_ROW) * (STUB_PX + ROW_GAP_PX), h: STUB_PX,
+        lane, layer: -1, row: rows.length + Math.floor(i / PER_ROW), col,
+        x: (col * 100) / PER_ROW, w: 100 / PER_ROW, y: 0, h: STUB_PX,
       });
     });
-    row += Math.ceil(stubs.length / PER_ROW);
-    top += Math.ceil(stubs.length / PER_ROW) * (STUB_PX + ROW_GAP_PX);
+    for (let i = 0; i < Math.ceil(stubs.length / PER_ROW); i++) rows.push(STUB_PX);
     const depths = [...new Set(mine.map((c) => layers.get(c.id)))].sort((a, b) => a - b);
     for (const layer of depths) {
       const at = mine.filter((c) => layers.get(c.id) === layer)
@@ -238,52 +244,93 @@ export function graphOf(listing, { me = null, backlog = false } = {}) {
           id: c.k.id, title: typeof c.k.title === "string" ? c.k.title : "",
           step: h && typeof h.step === "string" && h.step !== "" ? h.step : null,
           started: c.type === "started", flight: flying.has(c.id), faint: faint.has(c.id), stub: false,
-          machine: holderOf(c.k), lane, layer, row: row + Math.floor(i / PER_ROW), col,
-          x: (col * 100) / PER_ROW, w: 100 / PER_ROW,
-          y: top + Math.floor(i / PER_ROW) * (NODE_PX + ROW_GAP_PX), h: NODE_PX,
+          machine: holderOf(c.k), lane, layer, row: rows.length + Math.floor(i / PER_ROW), col,
+          x: (col * 100) / PER_ROW, w: 100 / PER_ROW, y: 0, h: NODE_PX,
         });
       });
-      row += Math.ceil(at.length / PER_ROW);
-      top += Math.ceil(at.length / PER_ROW) * (NODE_PX + ROW_GAP_PX);
+      for (let i = 0; i < Math.ceil(at.length / PER_ROW); i++) rows.push(NODE_PX);
     }
-    const h = top - y + LANE_PAD_PX;
     lanes.push({
       machine: typeof name === "string" ? name : null, title: name === IN ? INCOMING : name ?? NO_MACHINE,
       word: name !== null && name === me ? "this machine" : "",
-      count: mine.length, y, h,
+      count: mine.length, y: 0, h: 0,
     });
-    y += h + LANE_GAP_PX;
+    rowsOf.push(rows);
   }
-  const { edges, gutter } = edgesOf(nodes, (n) => (n.stub ? [] : blockers(cards.get(n.id.toUpperCase()))));
-  return { lanes, nodes, edges, gutter, h: lanes.length ? y - LANE_GAP_PX : 0 };
+  const { edges, gutter, h } = place(lanes, rowsOf, nodes,
+    (n) => (n.stub ? [] : blockers(cards.get(n.id.toUpperCase()))));
+  return { lanes, nodes, edges, gutter, h };
 }
 
-// The edges between `nodes`, as graphOf() gives them, from each node's open
-// blockers, by ID, as `blockersOf` gives them, and how wide the gutter is.
-function edgesOf(nodes, blockersOf) {
+// Gives each of `lanes` and `nodes`, as graphOf() has them, its place down,
+// with the height of each lane's rows in `rowsOf`, and works out the edges
+// between the nodes, from each node's open blockers, by ID, as `blockersOf`
+// gives them. Gives the edges, how wide the gutter is and how tall the
+// graph is. A gap between two rows of a lane, or above its first row or
+// below its last, holds a line for each edge that runs along it, out of a
+// card with another beside it or into one, and grows for the second and
+// each one after, so that no two edges share a line there.
+function place(lanes, rowsOf, nodes, blockersOf) {
   const byId = new Map(nodes.map((n) => [n.id.toUpperCase(), n]));
   // Whether a node has another beside it on its right, in its row.
   const beside = (n) => nodes.some((o) => o.lane === n.lane && o.row === n.row && o.col > n.col);
   const right = (n) => n.x + n.w;
-  const drops = [];
-  const through = [];
+  // The edges, and the ones that run along each gap, by lane and the row
+  // under the gap: rowsOf[lane].length for the gap under the last row.
+  const all = [];
+  const gaps = new Map();
+  const along = (lane, row, e) => {
+    const key = `${lane}/${row}`;
+    if (!gaps.has(key)) gaps.set(key, []);
+    gaps.get(key).push(e);
+  };
   const into = new Map();
   for (const n of nodes) {
     for (const b of new Set(blockersOf(n))) {
       const f = byId.get(b);
       if (!f || f === n) continue;
       if (f.lane === n.lane && f.col === n.col && n.row === f.row + 1) {
-        const x = [n.x + n.w / 2, 0];
-        drops.push({ from: f.id, to: n.id, drop: true, track: null,
-          segs: [{ x1: x, y1: f.y + f.h, x2: x, y2: n.y }], head: { x, y: n.y, dir: "down" } });
+        all.push({ f, n, drop: true });
         continue;
       }
-      const k = into.get(n) ?? 0;
-      into.set(n, k + 1);
-      const out = f.y + (f.stub ? f.h / 2 : EXIT_PX);
-      const inn = n.y + ENTRY_PX + Math.min(k, ENTRY_MAX) * ENTRY_STEP_PX;
-      through.push({ f, n, out, inn });
+      const e = { f, n, drop: false, k: into.get(n) ?? 0 };
+      into.set(n, e.k + 1);
+      if (beside(f)) along(f.lane, f.row + 1, e);
+      if (beside(n)) along(n.lane, n.row, e);
+      all.push(e);
     }
+  }
+  // The places down: each gap's lines, then the row under it.
+  const lineAt = new Map();
+  let y = 0;
+  lanes.forEach((lane, l) => {
+    lane.y = y;
+    const rows = rowsOf[l];
+    const tops = [];
+    let above = y + HEAD_PX - ROW_GAP_PX;
+    for (let r = 0; r <= rows.length; r++) {
+      const runs = gaps.get(`${l}/${r}`) ?? [];
+      runs.forEach((e, i) => lineAt.set(`${l}/${r}/${all.indexOf(e)}`, above + ROW_GAP_PX / 2 + i * CHANNEL_PX));
+      const room = ROW_GAP_PX + Math.max(0, runs.length - 1) * CHANNEL_PX;
+      if (r === rows.length) {
+        lane.h = above + room + LANE_PAD_PX - y;
+        break;
+      }
+      tops.push(above + room);
+      above = tops[r] + rows[r];
+    }
+    for (const n of nodes) if (n.lane === l) n.y = tops[n.row];
+    y += lane.h + LANE_GAP_PX;
+  });
+  const line = (lane, row, e) => lineAt.get(`${lane}/${row}/${all.indexOf(e)}`);
+  // Where each edge through the gutter leaves its blocker and comes in.
+  const through = all.filter((e) => !e.drop);
+  for (const e of through) {
+    const { f, n } = e;
+    const c = into.get(n);
+    const step = c > 1 ? Math.min(ENTRY_STEP_PX, (n.h - ENTRY_PX - ENTRY_END_PX) / (c - 1)) : 0;
+    e.out = f.y + (f.stub ? f.h / 2 : EXIT_PX);
+    e.inn = n.y + ENTRY_PX + e.k * step;
   }
   // Each edge through the gutter has a track of its own, the shortest
   // nearest the cards, so that fewer cross.
@@ -292,17 +339,22 @@ function edgesOf(nodes, blockersOf) {
   const t = through.length;
   const step = t > 1 ? Math.min(TRACK_PX, (GUTTER_MAX_PX - GUTTER_END_PX) / (t - 1)) : TRACK_PX;
   const gutter = t ? (t - 1) * step + GUTTER_END_PX : 0;
-  const edges = [...drops];
+  const edges = all.filter((e) => e.drop).map(({ f, n }) => {
+    const x = [n.x + n.w / 2, 0];
+    return { from: f.id, to: n.id, drop: true, track: null,
+      segs: [{ x1: x, y1: f.y + f.h, x2: x, y2: n.y }], head: { x, y: n.y, dir: "down" } };
+  });
   order.forEach((i, track) => {
-    const { f, n, out, inn } = through[i];
+    const e = through[i];
+    const { f, n, out, inn } = e;
     const gx = [100, track * step];
     const pts = [[[right(f), -PAD_PX], out]];
     if (beside(f)) {
-      const below = f.y + f.h + ROW_GAP_PX / 2;
+      const below = line(f.lane, f.row + 1, e);
       pts.push([[right(f), LANE_OUT_PX], out], [[right(f), LANE_OUT_PX], below], [gx, below]);
     } else pts.push([gx, out]);
     if (beside(n)) {
-      const above = n.y - ROW_GAP_PX / 2;
+      const above = line(n.lane, n.row, e);
       pts.push([gx, above], [[right(n), -LANE_OUT_PX], above], [[right(n), -LANE_OUT_PX], inn]);
     } else pts.push([gx, inn]);
     pts.push([[right(n), -PAD_PX], inn]);
@@ -311,7 +363,7 @@ function edgesOf(nodes, blockersOf) {
   // In the order of the nodes they go to, then of their blockers.
   const at = new Map(nodes.map((n, i) => [n.id, i]));
   edges.sort((a, b) => at.get(a.to) - at.get(b.to) || at.get(a.from) - at.get(b.from));
-  return { edges, gutter };
+  return { edges, gutter, h: lanes.length ? y - LANE_GAP_PX : 0 };
 }
 
 // A place across before another: by percent, then by px.

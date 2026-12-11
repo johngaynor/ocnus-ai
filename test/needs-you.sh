@@ -216,7 +216,12 @@ $want"
 # a card the control added, with its edge, and no stub.
 # Each edge's segments join end to end, from the blocker's border to its
 # head, at the border of the card it blocks, and none of them crosses a
-# card, at a width the cards could take.
+# card, at a width the cards could take. No two edges share a stretch of
+# line, across or down, unless they leave the same card or come into the
+# same one, so that no line reads as a blocker that is not one: each edge
+# through the gap between two rows has a line of its own there, the gap
+# widening for a second one, and no two heads fall on one place, however
+# many edges come into one card.
 case_graph_edges() {
   local out want
   out=$(graph_js '
@@ -236,11 +241,24 @@ const rows = [
     card("B-1", "started", "mac-b", ["X-1:unstarted", "A-9:backlog"])]],
   ["unshown, Backlog on", [card("A-9", "backlog"), card("A-2", "unstarted", "mac-m", ["A-9:backlog"]),
     card("B-1", "started", "mac-b", ["X-1:unstarted", "A-9:backlog"])], { backlog: true }],
+  ["one gap, three edges", [card("A-1", "started", "mac-m"), card("A-2", "started", "mac-m"),
+    card("A-3", "unstarted", null, ["A-1"]), card("A-4", "unstarted", null, ["A-1", "B-1"]),
+    card("B-1", "started", "mac-b"), card("B-2", "started", "mac-b", ["A-2"])]],
+  ["five into one", [card("A-1", "started", "mac-m", ["B-1", "B-2", "B-3", "B-4", "B-5"]), card("B-1", "started", "mac-b"),
+    card("B-2", "started", "mac-b"), card("B-3", "started", "mac-b"), card("B-4", "started", "mac-b"),
+    card("B-5", "started", "mac-b")]],
 ];
 // At a width of 300px for the cards, where an [p, d] place falls.
 const X = ([p, d]) => (p * 300) / 100 + d;
 const same = (a, b) => a[0] === b[0] && a[1] === b[1];
-let joined = true, crosses = [], tracks = true;
+let joined = true, crosses = [], tracks = true, shared = [], heads = [];
+// Whether two segments lie on one line and share a stretch of it.
+const overlap = (a, b) => {
+  const [al, ar, bl, br] = [X(a.x1), X(a.x2), X(b.x1), X(b.x2)];
+  if (a.y1 === a.y2 && b.y1 === b.y2 && a.y1 === b.y1) return Math.max(al, bl) < Math.min(ar, br);
+  if (al === ar && bl === br && al === bl) return Math.max(a.y1, b.y1) < Math.min(a.y2, b.y2);
+  return false;
+};
 for (const [name, cards, opts] of rows) {
   const g = graphOf(listing("mac-m", cards), { me: "mac-m", ...opts });
   console.log(`${name}: ${show(g)}`);
@@ -269,6 +287,11 @@ for (const [name, cards, opts] of rows) {
         }
       }
     }
+    for (const o of g.edges) {
+      if (o === e || o.from === e.from || o.to === e.to || `${o.from}>${o.to}` < `${e.from}>${e.to}`) continue;
+      if (e.segs.some((s) => o.segs.some((t) => overlap(s, t)))) shared.push(`${name} ${e.from}>${e.to} ${o.from}>${o.to}`);
+    }
+    if (g.edges.some((o) => o !== e && X(o.head.x) === tip[0] && o.head.y === tip[1])) heads.push(`${name} ${e.from}>${e.to}`);
     if (!e.drop) {
       const x = X(e.segs.find((s) => same(s.x1, s.x2) && s.x1[0] === 100).x1);
       if (gx.has(x) || x < 300 || x >= 300 + g.gutter) tracks = false;
@@ -276,9 +299,14 @@ for (const [name, cards, opts] of rows) {
     }
   }
 }
-console.log("joined:", joined, "crosses:", crosses.join(", ") || "none", "tracks:", tracks);
+console.log("joined:", joined, "crosses:", crosses.join(", ") || "none", "tracks:", tracks,
+  "shared:", shared.join(", ") || "none", "heads on one place:", heads.join(", ") || "none");
 const q = graphOf(listing("mac-m", rows[4][1]), { me: "mac-m" });
 console.log("places:", q.nodes.map((n) => `${n.x}%,${n.y},${n.h}`).join(" "), "h:", q.h);
+const w = graphOf(listing("mac-m", rows[7][1]), { me: "mac-m" });
+const [a2, a4] = ["A-2", "A-4"].map((id) => w.nodes.find((n) => n.id === id));
+console.log("gap for three:", a4.y - (a2.y + a2.h), "heads into A-1:",
+  graphOf(listing("mac-m", rows[8][1]), { me: "mac-m" }).edges.map((e) => e.head.y).join(" "));
 const u = graphOf(listing("mac-m", rows[5][1]), { me: "mac-m" });
 console.log("stubs:", u.nodes.filter((n) => n.stub).map((n) => `${n.id} "${n.title}" ${n.machine} ${n.y},${n.h}`).join("; "),
   "counts:", u.lanes.map((l) => l.count).join(" "));') || { fail "$out"; return; }
@@ -289,8 +317,11 @@ done or canceled: A-3@0/0/0 A-2@0/0/1 A-1@0/1/0 | none | 0
 nothing blocks: A-3@0/0/0 A-2@0/0/1 A-1@0/1/0 B-1@1/0/0 | none | 0
 unshown: A-9~@0/0/0 A-2@0/1/0 X-1~@1/0/0 B-1@1/1/0 | A-9>A-2:drop A-9>B-1:t0 X-1>B-1:drop | 6
 unshown, Backlog on: A-2@0/0/0 X-1~@1/0/0 B-1@1/1/0 A-9*@2/0/0 | A-9>A-2:t1 X-1>B-1:drop A-9>B-1:t0 | 12
-joined: true crosses: none tracks: true
+one gap, three edges: A-2@0/0/0 A-1@0/0/1 A-4@0/1/0 A-3@0/1/1 B-2@1/0/0 B-1@1/0/1 | A-1>A-4:t0 B-1>A-4:t1 A-1>A-3:drop A-2>B-2:t2 | 18
+five into one: A-1@0/0/0 B-5@1/0/0 B-4@1/0/1 B-3@1/1/0 B-2@1/1/1 B-1@1/2/0 | B-5>A-1:t0 B-4>A-1:t1 B-3>A-1:t2 B-2>A-1:t3 B-1>A-1:t4 | 30
+joined: true crosses: none tracks: true shared: none heads on one place: none
 places: 0%,26,48 50%,26,48 0%,80,48 0%,176,48 h: 236
+gap for three: 14 heads into A-1: 70 66.5 63 59.5 56
 stubs: A-9 "A-9 title" null 26,24; X-1 "" null 152,24 counts: 1 1'
   [ "$out" = "$want" ] || fail "graph.js did not give the edges, or the stubs, as it should. It gave:
 $out

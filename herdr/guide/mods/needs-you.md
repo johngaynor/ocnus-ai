@@ -112,7 +112,8 @@ The Dashboard keeps its one line.
   An arrow from the row right above, in the same column of the same lane, drops straight down onto the top of the card it blocks.
   Every other arrow, past a layer, to the other column or to another lane, leaves the blocker's right side into a gutter on the graph's right, runs along it on a track of its own, and comes into the right side of the card it blocks, so that no arrow crosses a card.
   Where a card has another beside it on its right, its arrow goes through the gap between the two and the gap between the rows.
-  A second arrow into one card comes in a little lower than the first.
+  Each arrow along the gap between two rows has a line of its own there, and the gap widens for a second and each one after, so that no two arrows share a line.
+  A second arrow into one card comes in a little lower than the first, and each one after lower again, so that each has its own head.
   In a space where no card blocks another, the cards show in their lanes with no arrows and no gutter.
 - **A blocker the graph does not otherwise show is a faint node**, such as a Backlog card while the Backlog control is off, or a card of another team, so that no arrow points at nothing.
   It sits in a strip at the top of the lane of the first card it blocks, drawn faint, with its ID, and its machine when one holds it, and its arrows start from it.
