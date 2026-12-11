@@ -170,9 +170,13 @@
 # a slice it needs still blocks is held by `task start`, and ocnus's watch
 # here starts it once that slice is done, with the chain on. Each start that
 # stops is said, with how to start that card, and the pickup goes on. A card
-# taken with --take, which was never released, is held alone and starts
-# nothing, nor does one whose sub-issues Linear could not say or none of
-# which was held here: the pickup says how to start each.
+# taken with --take, which was never released, is held alone, and starts
+# here, as a released card does, when Linear says it has no open sub-issue;
+# with some, it does not start, and the take names each and how to go on
+# with it, by who holds it in Linear: one the machine it was taken from
+# holds is taken with --take, and one another machine holds is left there.
+# Nor does a card start whose sub-issues Linear could not say, or none
+# of which was held here: the pickup says how to start each.
 #
 # A card in its build phase, whose attachment names the repos of its task,
 # gets its task made again on its branch, as `task start` makes it, in a
@@ -327,9 +331,9 @@ handover_state() {
 # Such a card has no task to carry, so task handover releases it with its
 # open sub-issues and puts no session away first (task_handover). A
 # machine that picks it up holds it with its hand-offs, opens no write-up
-# tab, and starts its build phase (task_pickup, with pickup_start), and one
-# that takes it from a machine that is lost holds it and opens no tab, for
-# task start or the chain to start.
+# tab, and starts its build phase (task_pickup, with pickup_start), and so
+# does one that takes it from a machine that is lost, when it has no open
+# sub-issue.
 #   approved_unstarted <step> <status> <next, or empty>
 approved_unstarted() {
   case "$1 $2 ${3:-}" in
@@ -1733,6 +1737,57 @@ pickup_start() {
   return 0
 }
 
+# Say how to go on with each open sub-issue in HOLDER_SUBS of the card $2 of
+# the space $1, which this machine, named $4, took from $3, a machine that
+# never released it: the take holds the card alone and starts none of
+# them, since they start in its place (task_pickup). Each is named by who
+# holds it in Linear, as its attachment says (holder_read_many, in
+# linear-holder.sh), as a take of a stack leaves a slice another machine
+# holds (pickup_take_unstarted): one that $3 holds and never released is
+# taken with --take, as the card was; one that another machine holds is
+# left there, to hand over, or to take should that machine be lost too; one
+# that a machine released is picked up; and one that no machine holds, as
+# one the approval could not hold, or one whose run has ended, is started
+# here with task start, as is one this machine holds already, unless it has
+# started. When Linear cannot say who holds them, a note says so. It never
+# fails, since the card is taken by then.
+#   pickup_name_subs <space> <card ID, in upper case> <the machine taken from> <this machine's name>
+pickup_name_subs() {
+  local name=$1 card=$2 from=$3 me=$4 metas='' sub meta holder released subs='' lost=''
+  for sub in $(jq -r '.[]' <<< "$HOLDER_SUBS"); do
+    [[ ! $sub =~ $CARD_RE ]] || subs="${subs:+$subs, }$sub"
+  done
+  say "  note      $card was not started, since its open sub-issues start in its place: $subs"
+  if ! metas=$(holder_read_many "$HOLDER_SUBS" 2>&1); then
+    say "  note      Linear could not be asked who holds them: $(first_sentence "$metas"). Look at each in Linear, then take each that $from holds here with: ocnus task pickup $name <sub-issue> --take"
+    return 0
+  fi
+  for sub in $(jq -r '.[]' <<< "$HOLDER_SUBS"); do
+    [[ $sub =~ $CARD_RE ]] || continue
+    meta=$(jq -c --arg c "$sub" '.[$c] // empty' <<< "$metas" 2>/dev/null) || meta=''
+    holder='' released=''
+    if [ -n "$meta" ] && ! holder_ended "$meta"; then
+      holder=$(jq -r '.machine // "" | strings' <<< "$meta" 2>/dev/null) || holder=''
+      released=$(jq -r '.released' <<< "$meta" 2>/dev/null) || released=''
+      [ -z "$holder" ] || machine_valid "$holder" || holder='another machine'
+      lost=$holder
+      [ "$holder" != "another machine" ] || lost="that machine"
+    fi
+    if [ -z "$holder" ]; then
+      say "  note      $sub is held by no machine in Linear: start it here with: ocnus task start $name $sub"
+    elif [ "$released" = true ]; then
+      say "  note      $sub was released by $holder: pick it up here with: ocnus task pickup $name $sub"
+    elif [ "$holder" = "$from" ]; then
+      say "  note      $sub is held by $from, which has not released it, as $card was: take it here with: ocnus task pickup $name $sub --take"
+    elif [ "$holder" = "$me" ]; then
+      say "  note      $sub is held here already: start it with: ocnus task start $name $sub, unless it has started (see: ocnus task log $name $sub)"
+    else
+      say "  note      $sub is held by $holder, which has not released it, so it was left there: hand it over there with: ocnus task handover <space> $sub, then pick it up here with: ocnus task pickup $name $sub. Should $lost be lost too, take it here with: ocnus task pickup $name $sub --take"
+    fi
+  done
+  return 0
+}
+
 # Pick a card up from the machine that handed it over: read the attachment,
 # make a researched or build card's task again, write the attachment as held
 # by this machine and read it back, add the rows of the log this machine
@@ -1741,8 +1796,10 @@ pickup_start() {
 # started gets no write-up tab. Once its handover released it, each of its
 # open sub-issues released with it is held here too (holder_hold_released,
 # in linear-holder.sh), and its build phase starts here (pickup_start): the
-# card, or each sub-issue held. Taken with --take, it starts nothing: task
-# start, or the chain here, starts it.
+# card, or each sub-issue held. Taken with --take, it holds no sub-issue,
+# and the card starts here only when Linear says it has no open sub-issue
+# (holder_open_subs); with some, the take names each and how to go on with
+# it, by who holds it (pickup_name_subs).
 #
 # A slice of a stack handed over whole, whose attachment carries the
 # stack's record (stack_export, in stack.sh), is picked up with every slice
@@ -1987,18 +2044,29 @@ task_pickup() {
   # attachment says this machine holds it by then. Then its build phase
   # starts here (pickup_start): each sub-issue held, in order, or the card
   # itself when Linear says it has no open sub-issue. A take, of a card that
-  # was never released, holds none and starts nothing, as on the machine it
-  # came from: task start, or the chain here, starts it, as it does a card
-  # whose sub-issues Linear could not say or none of which was held here.
+  # was never released, holds none, so Linear is asked for its open
+  # sub-issues alone (holder_open_subs): with none, the card starts here as
+  # a released one does, and with some, it does not start, and the take
+  # names each and how to go on with it, by who holds it in Linear
+  # (pickup_name_subs). When Linear cannot say, task start, or
+  # the chain here, starts it, as it does a released card whose sub-issues
+  # Linear could not say or none of which was held here.
   if [ "$count" = 1 ] && [ "${PU_KINDS[0]}" = approved ]; then
     from=${PU_FROMS[0]}
     HOLDER_HELD=() HOLDER_SUBS='' HOLDER_UNHELD=''
-    [ "${PU_RELEASED[0]}" != true ] && [ "${PU_AGAIN[0]}" = 0 ] || holder_hold_released "$name" "$card" "$from"
+    if [ "${PU_RELEASED[0]}" = true ] || [ "${PU_AGAIN[0]}" != 0 ]; then
+      holder_hold_released "$name" "$card" "$from"
+    elif [ "$take" = 1 ] && ! holder_open_subs "$card"; then
+      say "  note      $HOLDER_WHY, so $card was not started here"
+      HOLDER_SUBS=''
+    fi
     if [ "$take" = 0 ] && [ "${#HOLDER_HELD[@]}" != 0 ]; then
       say "  held      ${HOLDER_HELD[*]}, its sub-issues, which $from released with it"
       for sub in "${HOLDER_HELD[@]}"; do pickup_start "$name" "$sub" "$card"; done
-    elif [ "$take" = 0 ] && [ "$HOLDER_SUBS" = '[]' ] && [ -z "$HOLDER_UNHELD" ]; then
+    elif [ "$HOLDER_SUBS" = '[]' ] && [ -z "$HOLDER_UNHELD" ]; then
       pickup_start "$name" "$card"
+    elif [ "$take" = 1 ] && [ "${#HOLDER_HELD[@]}" = 0 ] && [ -z "$HOLDER_UNHELD" ] && [ -n "$HOLDER_SUBS" ]; then
+      pickup_name_subs "$name" "$card" "$from" "$me"
     elif [ "${#HOLDER_HELD[@]}" = 0 ]; then
       say "  note      $card is approved and its build phase has not started, so no tab was opened. Start it here with: ocnus task start $name $card. With the chain on, ocnus's watch here starts it once it is ready."
     else
@@ -2292,10 +2360,12 @@ pickup_prepare() {
   # A card approved whose build phase has not started (approved_unstarted),
   # as one taken from a machine that is lost once it approved it, has no
   # task to make and no agent to start: it is held here with its hand-offs,
-  # and no tab opens, so that task start, or the chain here, starts it as it
-  # starts any card this machine holds, a researched card among them, whose
-  # research task went at the approval. Its log may be empty, as the
-  # approval leaves a sub-issue's (holder_approve, in linear-holder.sh).
+  # and no tab opens. Picked up alone, task_pickup starts it with task start
+  # (pickup_start), as task start starts any card this machine holds, a
+  # researched card among them, whose research task went at the approval;
+  # taken with a stack, task start, or the chain here, starts it.
+  # Its log may be empty, as the approval leaves a sub-issue's
+  # (holder_approve, in linear-holder.sh).
   # Else a card in its build phase, whose attachment names the repos of its
   # task, as its handover wrote them: a write-up or researched card's names
   # none. Else a researched card, whose latest start, the new row task new
