@@ -170,7 +170,7 @@ import { LOG_MS, cardList, cardParts, cardsBySpace, hashOf, partsView, targetOf 
 import { SCREEN_MS, screenOf, tellOf } from "./view.js";
 import { ACTS, actKey, goneActs } from "./view.js";
 import { pageTitle } from "./view.js";
-import { awayOf, holdsHere, isAway } from "./view.js";
+import { awayOf, heldAway, holdsHere } from "./view.js";
 import { HOST_MS, hostStrip } from "./view.js";
 import { MACHINES_MS, machineLinks } from "./view.js";
 import { WIDE, noCard } from "./view.js";
@@ -198,8 +198,9 @@ let busy = false;
 let again = false; // read again once the read under way ends
 let shown = null; // the list's HTML as it was last put in the page
 // What became of each answer given, by keyOf: {state: "sending" | "sent" |
-// "failed", label, said, cardsAfter}, the last for one ocnus refused, as
-// for a start, a resume or a close it refused (acting).
+// "failed", label, said, cardsAfter, elsewhere}, the last two for one ocnus
+// refused, as for a start, a resume or a close it refused (acting), with
+// the machine it was sent to when that is not the page's own (elsewhereOf).
 const given = new Map();
 // The own words typed in each question's box and not sent yet, by keyOf, so
 // that a redraw keeps them.
@@ -234,11 +235,15 @@ let logsBegun = 0;
 let logsEnded = 0;
 // What became of the last start, resume or close tapped of each card, by
 // view.js's actKey: {act, state: "running" | "failed", said, after,
-// cardsAfter, machine}. One that ocnus has done stays running, with after
-// the number of the reads of the log begun as it ended, of the page's own
-// machine, or of another machine's, `machine`, as others keeps them, until
-// a read of that log that began after it has ended. One ocnus refused has cardsAfter, the number of the reads of
-// the cards begun as it ended, and is kept until a later one has ended.
+// cardsAfter, machine, elsewhere}. One that ocnus has done stays running,
+// with after the number of the reads of the log begun as it ended, of the
+// page's own machine, or of another machine's, `machine`, as others keeps
+// them, until a read of that log that began after it has ended. One ocnus
+// refused has cardsAfter, the number of the reads of the cards begun as it
+// ended, and is kept until a later one has ended, and elsewhere, the
+// machine it was sent to when that is not the page's own (elsewhereOf), so
+// that what was said of it stays beside its row when that machine holds the
+// card (view.js's heldAway).
 const acting = new Map();
 // The machine's strip: what /api/host gave last, or null until it is read,
 // what the last read of it met when it failed, whether its test runs are
@@ -575,6 +580,10 @@ async function readHost() {
   }
 }
 
+// The machine an answer, a start, a resume or a close was sent to, `on`,
+// when that is not the page's own, or null.
+const elsewhereOf = (on) => (on && on !== machine ? on : null);
+
 // The machine a start, a resume or a close was sent to, `on`, as the
 // counts of reads of its log are kept by: null for the page's own, as one
 // with no machine, or one naming the page's own, is.
@@ -646,13 +655,13 @@ function draw() {
 // still being sent keeps it until its answer has ended, and so does each
 // question of a space ocnus could not list this time, which may still wait,
 // and an answer ocnus refused for a card another machine holds, since what
-// it said shows in the card's place.
+// it said shows in the card's place (view.js's heldAway).
 function forget() {
   const far = away();
   const all = merged(parts(), machine).asks;
   for (const key of gone(all, given.keys())) {
     const st = given.get(key);
-    if (st.state !== "sending" && !(st.state === "failed" && (isAway(key, far) || cardsRead <= st.cardsAfter))) given.delete(key);
+    if (st.state !== "sending" && !(st.state === "failed" && (heldAway(key, st, far) || cardsRead <= st.cardsAfter))) given.delete(key);
   }
   for (const key of gone(all, drafts.keys())) drafts.delete(key);
   for (const key of gone(all, confirming.keys())) confirming.delete(key);
@@ -992,7 +1001,7 @@ async function act(kind, space, card, on = null) {
     const other = otherOf(on);
     acting.set(key, { act: kind, state: "running", machine: on, after: other ? others.get(other).logsBegun : logsBegun });
   } catch (e) {
-    acting.set(key, { act: kind, state: "failed", machine: on, said: e?.message ?? String(e), cardsAfter: cardsBegun });
+    acting.set(key, { act: kind, state: "failed", machine: on, said: e?.message ?? String(e), cardsAfter: cardsBegun, elsewhere: elsewhereOf(on) });
   }
   drawCards();
   readLog();
@@ -1164,7 +1173,8 @@ async function answer(article, value, label, confirmed = false) {
     given.set(key, { state: "sent", label });
     drafts.delete(key);
   } catch (e) {
-    given.set(key, { state: "failed", label, said: e?.message ?? String(e), cardsAfter: cardsBegun });
+    given.set(key, { state: "failed", label, said: e?.message ?? String(e), cardsAfter: cardsBegun,
+      elsewhere: elsewhereOf(article.dataset.machine ?? null) });
     readTitles();
   }
   draw();

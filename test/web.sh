@@ -3530,11 +3530,11 @@ case_web_page_posts_an_answer_and_reads_again() {
     'space: article.dataset.space, card: article.dataset.card, question: article.dataset.question, answer: value' \
     'if (was === "sending" || was === "sent") return;' 'given.set(key, { state: "sending", label });' \
     'given.set(key, { state: "sent", label });' \
-    'given.set(key, { state: "failed", label, said: e?.message ?? String(e), cardsAfter: cardsBegun });' \
+    'given.set(key, { state: "failed", label, said: e?.message ?? String(e), cardsAfter: cardsBegun,' \
     'list(all.asks, all.titles, given, confirming, away(), [...reading.off, ...all.off])' 'button[data-answer]' 'addEventListener("submit"' 'e.preventDefault();' \
     'drafts.set(keyOfArticle(article), e.target.value)' 'timer = setTimeout(readAsks, 0);' \
     'const all = merged(parts(), machine).asks;' 'for (const key of gone(all, given.keys())) {' \
-    'if (st.state !== "sending" && !(st.state === "failed" && (isAway(key, far) || cardsRead <= st.cardsAfter))) given.delete(key);' \
+    'if (st.state !== "sending" && !(st.state === "failed" && (heldAway(key, st, far) || cardsRead <= st.cardsAfter))) given.delete(key);' \
     'for (const key of gone(all, drafts.keys())) drafts.delete(key);'; do
     case $app in *"$want"*) ;; *) fail "app.js does not have: $want" ;; esac
   done
@@ -6128,7 +6128,14 @@ case_web_page_reads_every_machines_cards_every_5_seconds() {
 # again; it reads Closing… until that read of mac-b's log has ended, however
 # soon the page's own log is read. An answer to mac-b's question ABC-5 that
 # comes back 504 with "reach": false, as from a machine gone out of reach
-# since, shows what was said, with the question's buttons back.
+# since, shows what was said, with the question's buttons back, once, in the
+# question alone, though the page's own cards say mac-b holds ABC-5, and it
+# goes once mac-b no longer lists the question. An answer to mac-b's
+# question of ABC-9, which the page's own cards say mac-c holds, that mac-b
+# refuses, saying so, shows what was said once, in the card's place at the
+# top, and keeps it while mac-c holds the card. A close of ABC-5 that mac-b
+# refuses shows what was said once, beside its row, and it goes once the row
+# no longer offers Close.
 case_web_page_acts_on_another_machines_card() {
   local out
   [ -n "$NODE" ] || { fail "there is no node on the PATH the tests started with, and it takes one to run app.js"; return; }
@@ -6137,18 +6144,23 @@ case_web_page_acts_on_another_machines_card() {
     import { pathToFileURL } from "node:url";
     const reads = [];
     const posts = [];
-    const bAsks = { spaces: [{ space: "shop", questions: [...B.asks.spaces[0].questions,
-      { id: "4", space: "shop", card: "ABC-5", kind: "choice", step: "build", seconds: 20, text: "Five?", options: ["c", "d"] }] }] };
-    const bLog = { spaces: [{ ...B.log.spaces[0], cards: B.log.spaces[0].cards.map((c) => (c.card === "ABC-5" ? { ...c, close: true } : c)) }] };
+    const ask = (id, card) => ({ id, space: "shop", card, kind: "choice", step: "build", seconds: 20, text: `${card}?`, options: ["c", "d"] });
+    let bAsks = { spaces: [{ space: "shop", questions: [...B.asks.spaces[0].questions, ask("4", "ABC-5"), ask("9", "ABC-9")] }] };
+    const logOf = (close) => ({ spaces: [{ ...B.log.spaces[0], cards: B.log.spaces[0].cards.map((c) => (c.card === "ABC-5" ? { ...c, close } : c)) }] });
+    let bLog = logOf(true);
+    let closeFails = false;
     let release = () => {};
     let gate = null;
+    const fails = (status, error, more = {}) => ({ ok: false, status, headers: { get: () => null }, json: async () => ({ error, ...more }) });
     globalThis.fetch = async (path, init = {}) => {
       if (init.method === "POST") {
         posts.push(`${path} ${init.body}`);
-        if (JSON.parse(init.body).card === "ABC-5" && path === "/api/answer") {
-          return { ok: false, status: 504, headers: { get: () => null },
-            json: async () => ({ error: "mac-b is out of reach: its page refused the connection. Nothing was sent.", reach: false }) };
+        const { card } = JSON.parse(init.body);
+        if (card === "ABC-5" && path === "/api/answer") {
+          return fails(504, "mac-b is out of reach: its page refused the connection. Nothing was sent.", { reach: false });
         }
+        if (card === "ABC-9") return fails(502, "ABC-9 is held by mac-c in Linear, so this machine leaves it alone.");
+        if (closeFails && path === "/api/close") return fails(502, "ABC-5 has no session to close on mac-b.");
         return { ok: true, status: 200, headers: { get: () => null }, json: async () => ({ said: "Done." }) };
       }
       reads.push(path);
@@ -6177,6 +6189,8 @@ case_web_page_acts_on_another_machines_card() {
     globalThis.location = { hash: "", pathname: "/", search: "" };
     globalThis.history = { state: null, pushState: () => {}, replaceState: () => {}, back: () => {} };
     const settle = async () => { for (let i = 0; i < 40; i++) await new Promise((r) => setImmediate(r)); };
+    const timer = (name) => timers.filter(([f]) => f.name === name).at(-1);
+    const times = (html, words) => html.split(words).length - 1;
     const count = (p) => reads.filter((r) => r === p).length;
     const article = (card) => els.list.innerHTML.split("<article ").find((x) => x.includes(`data-card="${card}"`)) ?? "";
     const close = () => (els["card-list"].innerHTML.match(/<button type="button" class="answer[^"]*" data-act="close" data-space="shop" data-card="ABC-5"[^>]*>[^<]*<\/button>/) ?? ["none"])[0];
@@ -6205,7 +6219,25 @@ case_web_page_acts_on_another_machines_card() {
     tap("list", { space: "shop", card: "ABC-5", question: "4", machine: "mac-b", answer: "c", label: "c" });
     await settle();
     const a5 = article("ABC-5");
-    console.log(posts.at(-1), "|", (a5.match(/<p class="said">.*?<\/p>/) ?? ["none"])[0], a5.includes("data-answer=\"c\""));' "$TMP/page/app.js" 2>&1) ||
+    console.log(posts.at(-1), "|", (a5.match(/<p class="said">.*?<\/p>/) ?? ["none"])[0], a5.includes("data-answer=\"c\""));
+    console.log(times(els.list.innerHTML, "mac-b is out of reach"), els.list.innerHTML.includes("said away"));
+    tap("list", { space: "shop", card: "ABC-9", question: "9", machine: "mac-b", answer: "c", label: "c" });
+    await settle();
+    console.log(els.list.innerHTML.split("\n")[0], "|", times(els.list.innerHTML, "held by mac-c"), article("ABC-9").includes("data-answer=\"c\""));
+    bAsks = { spaces: [{ space: "shop", questions: [...B.asks.spaces[0].questions, ask("9", "ABC-9")] }] };
+    await timer("readTitles")[0]();
+    await timer("readAsks")[0]();
+    await settle();
+    console.log(times(els.list.innerHTML, "mac-b is out of reach"), times(els.list.innerHTML, "held by mac-c"));
+    closeFails = true;
+    tap("card-list", { act: "close", space: "shop", card: "ABC-5", machine: "mac-b" });
+    await settle();
+    console.log(times(els["card-list"].innerHTML, "no session to close"), els["card-list"].innerHTML.includes("said away"), close());
+    bLog = logOf(false);
+    await timer("readLog")[0]();
+    await timer("readTitles")[0]();
+    await settle();
+    console.log(times(els["card-list"].innerHTML, "no session to close"), close());' "$TMP/page/app.js" 2>&1) ||
     { fail "app.js did not run: $out"; return; }
   [ "$(sed -n 1p <<< "$out")" = 'true true <button type="button" class="answer" data-act="close" data-space="shop" data-card="ABC-5" data-machine="mac-b">Close</button>' ] ||
     fail "mac-b's question has no buttons carrying mac-b, or mac-b's row of ABC-5 no Close carrying mac-b: $out"
@@ -6217,6 +6249,16 @@ case_web_page_acts_on_another_machines_card() {
     fail "Close does not come back once mac-b's log has been read again: $out"
   [ "$(sed -n 5p <<< "$out")" = '/api/answer {"space":"shop","card":"ABC-5","question":"4","answer":"c","machine":"mac-b"} | <p class="said">mac-b is out of reach: its page refused the connection. Nothing was sent.</p> true' ] ||
     fail "an answer to mac-b gone out of reach does not say so, with the question's buttons back: $out"
+  [ "$(sed -n 6p <<< "$out")" = '1 false' ] ||
+    fail "what was said of an answer to mac-b's card does not show once, in the question alone: $out"
+  [ "$(sed -n 7p <<< "$out")" = '<p class="said away"><span class="space">shop</span> <span class="card">ABC-9</span> ABC-9 is held by mac-c in Linear, so this machine leaves it alone.</p> | 1 true' ] ||
+    fail "what mac-b said of an answer to a card mac-c holds does not show once, in the card's place at the top: $out"
+  [ "$(sed -n 8p <<< "$out")" = '0 1' ] ||
+    fail "what was said of an answer to mac-b's card does not go once mac-b no longer lists the question, or what was said of mac-c's card does not stay: $out"
+  [ "$(sed -n 9p <<< "$out")" = '1 false <button type="button" class="answer" data-act="close" data-space="shop" data-card="ABC-5" data-machine="mac-b">Close</button>' ] ||
+    fail "what mac-b said of a close it refused does not show once, beside its row, with Close back: $out"
+  [ "$(sed -n 10p <<< "$out")" = '0 none' ] ||
+    fail "what mac-b said of a close it refused does not go once the row no longer offers Close: $out"
 }
 
 # The npm package has web/, which ocnus web serves from on an install from
