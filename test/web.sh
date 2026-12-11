@@ -2172,6 +2172,8 @@ case_web_page_names_its_machine() {
 </div>
 <section id="host" hidden></section>
 <h1 id="heading">'*'</header>
+<div class="panes">
+<div class="side">
 <main id="list">'*'<section id="card" class="column" hidden></section>'*) ;;
     *) fail "index.html has no #machine line, with #machines beside it, at the top of header.top, above the list and a card's view: $html" ;;
   esac
@@ -2629,7 +2631,9 @@ case_web_page_fits_a_phone() {
     *'white-space: nowrap;'*) ;;
     *) fail "a CPU or memory figure may wrap inside itself: $rule" ;;
   esac
-  css=$(grep -nE '(^|[^-])(min-)?width: *[1-9]' "$WEB/page/style.css")
+  # A media query, such as the two sides' from 1024 pixels, gives no part a
+  # width.
+  css=$(grep -nE '(^|[^-])(min-)?width: *[1-9]' "$WEB/page/style.css" | grep -vE '^[0-9]+:@media ')
   [ -z "$css" ] || fail "style.css gives something a width: $css"
   grep -q 'overflow-wrap: anywhere' "$WEB/page/style.css" || fail "style.css does not wrap long words"
   css=$(cat "$WEB/page/style.css")
@@ -2652,6 +2656,44 @@ case_web_page_fits_a_phone() {
   display: none !important;'*) ;;
     *) fail "a part the page hides is not hidden whatever its rule says" ;;
   esac
+}
+
+# From view.js's WIDE, 1024 pixels, style.css lays out two sides: index.html
+# puts the questions and the cards in a side, beside the card's view; the
+# body is the window's height, under which the two sides are a grid of two
+# columns, 2 to 3, each scrolling on its own; the 640-pixel cap is lifted;
+# the view has a border on its left; and Cards, beside the list, is hidden.
+# The open card's row is marked.
+case_web_page_lays_out_two_sides_when_wide() {
+  local wide html block want rule
+  wide=$(view_js 'console.log(WIDE);') || { fail "$wide"; return; }
+  [ "$wide" = '(min-width: 1024px)' ] || fail "the page does not show two sides from 1024 pixels wide: $wide"
+  html=$(cat "$WEB/page/index.html")
+  case $html in
+    *'<div class="panes">
+<div class="side">
+<main id="list"></main>'*'</section>
+</div>
+<section id="card" class="column" hidden></section>
+</div>
+</body>'*) ;;
+    *) fail "index.html does not put the questions and the cards in a side beside the card's view: $html" ;;
+  esac
+  block=$(awk -v q="@media $wide {" '$0 == q { on = 1 } on { print } on && /^\}/ { exit }' "$WEB/page/style.css")
+  [ -n "$block" ] || { fail "style.css has no block for @media $wide"; return; }
+  # Each is the first line of a rule in the block, then what the rule gives.
+  for want in '  body {|display: flex;' '  body {|flex-direction: column;' '  body {|height: 100dvh;' \
+    '  .panes {|display: grid;' '  .panes {|grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);' '  .panes {|min-height: 0;' \
+    '  .side,|overflow-y: auto;' '  .side,|min-height: 0;' '  main,|max-width: none;' '  main,|margin: 0;' \
+    '  #card {|border-left: 1px solid var(--border);' '  #card .back {|display: none;'; do
+    rule=$(awk -v s="${want%%|*}" '$0 == s { on = 1 } on { print } on && /^  \}/ { on = 0 }' <<< "$block")
+    case $rule in
+      *"${want#*|}"*) ;;
+      *) fail "style.css's block for @media $wide does not give ${want%%|*} ${want#*|}: $rule" ;;
+    esac
+  done
+  rule=$(awk '/^\.card-row\.open \{/,/^\}/' "$WEB/page/style.css")
+  [ -n "$rule" ] || fail "style.css does not mark the open card's row"
 }
 
 # --- the cards, and a card's view ----------------------------------------------
@@ -3018,6 +3060,221 @@ case_web_page_opens_a_card_and_goes_back() {
   [ "$(sed -n 8p <<< "$out")" = 'true false false true 0' ] || fail "Cards does not go back to the list: $out"
   [ "$(sed -n 9p <<< "$out")" = '/api/brief?space=shop&card=ABC-2 /api/card?space=shop&card=ABC-2 false' ] ||
     fail "going forward to a card's address does not open it: $out"
+}
+
+# wide_page_js <address> <checks>: what node prints for the checks,
+# JavaScript run once the page's app.js has run and settled in node, on a
+# stand-in page and server, as in case_web_page_opens_a_card_and_goes_back,
+# in a window as wide as view.js's WIDE, opened at <address>, as
+# #card/shop/ABC-5, or none. The server gives the questions, the cards and
+# the log of CARDS_SAMPLE, CARD_SAMPLE's view for any card, and "Done." for
+# a post. The checks have: reads and posts, the paths read and the posts
+# made, each with its body; questions and shown, what /api/asks and
+# /api/log give from then on; timers, each [f, ms] app.js set; els, the
+# page's parts by ID; queries, the media queries app.js asked for;
+# resize(matches), which has the window cross WIDE, as its change event
+# says; history, which keeps a stack, with pushed, the addresses pushed;
+# click(id, data), a tap on a button of that part with that data; row(id),
+# the button of a card's row, and li(id), its whole item; settle(); and
+# view.js's WIDE and noCard. Fails, saying why, when there is no node.
+wide_page_js() {
+  [ -n "$NODE" ] || { echo "there is no node on the PATH the tests started with, and it takes one to run app.js"; return 1; }
+  page_code
+  "$NODE" --input-type=module -e "$CARDS_SAMPLE$CARD_SAMPLE"'
+    import { pathToFileURL } from "node:url";
+    const [app, start] = process.argv.slice(1);
+    const { WIDE, noCard } = await import(pathToFileURL(app.replace(/app\.js$/, "view.js")).href);
+    const reads = [];
+    const posts = [];
+    let questions = asks;
+    let shown = log;
+    globalThis.fetch = async (path, init = {}) => {
+      reads.push(path);
+      if (init.method === "POST") posts.push(`${path} ${init.body}`);
+      const body = init.method === "POST" ? { said: "Done." } : path === "/api/asks" ? questions : path === "/api/cards" ? cards
+        : path === "/api/log" ? shown : path.startsWith("/api/card?") ? card : path.startsWith("/api/brief?") ? brief : null;
+      return { ok: true, status: 200, json: async () => body };
+    };
+    const timers = [];
+    globalThis.setTimeout = (f, ms) => { timers.push([f, ms]); return timers.length; };
+    globalThis.clearTimeout = () => {};
+    globalThis.HTMLTextAreaElement = class {};
+    const on = {};
+    const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, scrollTop: 0, contains: () => false,
+      querySelectorAll: () => [], addEventListener: (type, f) => { on[`${id} ${type}`] = f; } });
+    const els = Object.fromEntries(["machine", "machines", "host", "heading", "status", "list", "cards", "cards-status", "card-list", "card"]
+      .map((id) => [id, el(id)]));
+    els.card.hidden = true;
+    globalThis.document = { getElementById: (id) => els[id], activeElement: null, visibilityState: "visible", addEventListener: () => {} };
+    const winOn = {};
+    const queries = [];
+    const media = { matches: true, on: [] };
+    globalThis.window = { addEventListener: (type, f) => { winOn[type] = f; }, scrollTo: () => {},
+      matchMedia: (q) => {
+        queries.push(q);
+        return { media: q, get matches() { return q === WIDE && media.matches; },
+          addEventListener: (type, f) => { if (type === "change") media.on.push(f); } };
+      } };
+    globalThis.location = { hash: start, pathname: "/", search: "" };
+    const pushed = [];
+    const stack = [{ state: null, hash: start }];
+    let at = 0;
+    globalThis.history = {
+      get state() { return stack[at].state; },
+      pushState: (s, _t, url) => { stack.splice(at + 1, stack.length, { state: s, hash: url }); at += 1; pushed.push(url); location.hash = url; },
+      replaceState: (s, _t, url) => { stack[at] = { state: s, hash: String(url).startsWith("#") ? url : "" }; location.hash = stack[at].hash; },
+      go: (n) => {
+        if (!n || at + n < 0 || at + n >= stack.length) return;
+        at += n;
+        location.hash = stack[at].hash;
+        winOn.popstate({});
+      },
+      back: () => history.go(-1) };
+    const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); };
+    const resize = async (matches) => {
+      media.matches = matches;
+      media.on.forEach((f) => f({ matches }));
+      await settle();
+    };
+    const click = async (id, data) => {
+      const b = { dataset: data };
+      b.closest = () => b;
+      on[`${id} click`]({ target: b });
+      await settle();
+    };
+    const li = (id) => els["card-list"].innerHTML.split("<li>").find((p) => p.includes(`data-card="${id}">`)) ?? "";
+    const row = (id) => (li(id).match(/^<button[^>]*>/) ?? [""])[0];
+    await import(pathToFileURL(app).href);
+    await settle();
+'"$2" "$TMP/page/app.js" "$1" 2>&1
+}
+
+# The page's app.js, run in node in a window as wide as view.js's WIDE
+# (wide_page_js), which it asks matchMedia for: with no card open, the
+# questions and the cards show, and beside them the line that says to pick
+# a card. A tap on ABC-5 reads its view and shows it beside them, from its
+# top, at its address, with its row marked; a second tap on it pushes no
+# address and reads nothing. A tap on ABC-2 opens its view there at its own
+# address, marked in its place, the browser's back opens ABC-5 again, and a
+# second back shows no card, marked nowhere, and the line. Opened at ABC-5's
+# address, the page shows the list with ABC-5's view beside it.
+case_web_page_shows_a_card_beside_the_list_when_wide() {
+  local out
+  out=$(wide_page_js "" '
+    console.log(queries.join(" ") === WIDE, els.list.hidden, els.cards.hidden, els.card.hidden, els.card.innerHTML === noCard());
+    reads.length = 0;
+    els.card.scrollTop = 300;
+    await click("card-list", { space: "shop", card: "ABC-5" });
+    console.log(reads.sort().join(" "));
+    console.log(pushed.join(" "), els.list.hidden, els.cards.hidden, els.card.hidden, els.card.scrollTop, els.card.innerHTML.includes("Running the tests."));
+    console.log(row("ABC-5"));
+    console.log(row("ABC-2"));
+    reads.length = 0;
+    await click("card-list", { space: "shop", card: "ABC-5" });
+    console.log(pushed.length, reads.length);
+    await click("card-list", { space: "shop", card: "ABC-2" });
+    console.log(pushed.join(" "), els.card.innerHTML.includes("<span class=\"id\">ABC-2</span>"), row("ABC-2").includes(" open"),
+      row("ABC-5").includes(" open"), els.list.hidden);
+    reads.length = 0;
+    history.back();
+    await settle();
+    console.log(reads.sort().join(" "), location.hash, els.card.innerHTML.includes("<span class=\"id\">ABC-5</span>"),
+      row("ABC-5").includes(" open"), row("ABC-2").includes(" open"));
+    history.back();
+    await settle();
+    console.log(location.hash, els.list.hidden, els.cards.hidden, els.card.hidden, els.card.innerHTML === noCard(),
+      els["card-list"].innerHTML.includes("aria-current"));') || { fail "app.js did not run: $out"; return; }
+  [ "$(sed -n 1p <<< "$out")" = 'true false false false true' ] ||
+    fail "a wide window with no card open does not show the list beside the line that says to pick a card: $out"
+  [ "$(sed -n 2p <<< "$out")" = '/api/brief?space=shop&card=ABC-5 /api/card?space=shop&card=ABC-5' ] || fail "a tap on a card does not read its view: $out"
+  [ "$(sed -n 3p <<< "$out")" = '#card/shop/ABC-5 false false false 0 true' ] ||
+    fail "a tap on a card does not show its view from its top beside the list, at its address: $out"
+  [ "$(sed -n 4p <<< "$out")" = '<button type="button" class="card-row under open" aria-current="true" data-space="shop" data-card="ABC-5">' ] ||
+    fail "the open card's row is not marked: $out"
+  [ "$(sed -n 5p <<< "$out")" = '<button type="button" class="card-row" data-space="shop" data-card="ABC-2">' ] ||
+    fail "a card's row is marked that is not open: $out"
+  [ "$(sed -n 6p <<< "$out")" = '1 0' ] || fail "a tap on the open card pushes its address again or reads it again: $out"
+  [ "$(sed -n 7p <<< "$out")" = '#card/shop/ABC-5 #card/shop/ABC-2 true true false false' ] ||
+    fail "a tap on another card does not open it beside the list at its address, marked in the first one's place: $out"
+  [ "$(sed -n 8p <<< "$out")" = '/api/brief?space=shop&card=ABC-5 /api/card?space=shop&card=ABC-5 #card/shop/ABC-5 true true false' ] ||
+    fail "back does not open the card that was open before: $out"
+  [ "$(sed -n 9p <<< "$out")" = ' false false false true false' ] || fail "back to no card does not show the line that says to pick a card: $out"
+  out=$(wide_page_js "#card/shop/ABC-5" '
+    console.log(reads.filter((p) => /^\/api\/(card|brief)\?/.test(p)).sort().join(" "), els.list.hidden, els.cards.hidden, els.card.hidden,
+      els.card.innerHTML.includes("Running the tests."), row("ABC-5").includes(" open"));') || { fail "app.js did not run: $out"; return; }
+  [ "$out" = '/api/brief?space=shop&card=ABC-5 /api/card?space=shop&card=ABC-5 false false false true true' ] ||
+    fail "a card's address opened in a wide window does not show the list with that card's view beside it: $out"
+}
+
+# The page's app.js, run in node in a window as wide as view.js's WIDE
+# (wide_page_js), opened at ABC-5's address: beside its view, the questions
+# and the log, each read again within 5 seconds, show a question asked since
+# and ABC-2 moved to another step, with the view left as it was. A tap on an
+# answer posts it to /api/answer, and one on Start under WEB-7's row posts
+# that card to /api/start, as with no card open, and ABC-5 stays open.
+case_web_page_keeps_the_list_working_beside_a_card() {
+  local out
+  out=$(wide_page_js "#card/shop/ABC-5" '
+    const timer = (name) => timers.filter(([f]) => f.name === name).at(-1);
+    console.log(timer("readAsks")[1] <= 5000, timer("readLog")[1] <= 5000, els.list.hidden, els.cards.hidden, els.card.hidden,
+      li("ABC-2").includes("<span class=\"stand\">review</span>"));
+    const view = els.card.innerHTML;
+    questions = { spaces: [{ space: "shop", questions: [...asks.spaces[0].questions,
+      { id: "24", space: "shop", card: "ABC-9", kind: "choice", step: "build", seconds: 5, text: "Go on?", options: ["yes", "no"],
+        running: true, parked: false }] }] };
+    shown = { spaces: [{ ...log.spaces[0], cards: log.spaces[0].cards.map((c) => (c.card === "ABC-2" ? { ...c, stand: "pr", for: "1s" } : c)) }] };
+    await timer("readAsks")[0]();
+    await timer("readLog")[0]();
+    await settle();
+    console.log(els.list.innerHTML.includes("Go on?"), li("ABC-2").includes("<span class=\"stand\">pr</span>"), els.card.hidden,
+      els.card.innerHTML === view, row("ABC-5").includes(" open"));
+    await click("list", { space: "shop", card: "ABC-9", question: "24", answer: "yes", label: "yes" });
+    console.log(li("WEB-7").includes("data-act=\"start\""));
+    await click("card-list", { act: "start", space: "site", card: "WEB-7" });
+    console.log(posts.join(" | "));
+    console.log(location.hash, els.list.hidden, els.card.hidden, els.card.innerHTML === view);') || { fail "app.js did not run: $out"; return; }
+  [ "$(sed -n 1p <<< "$out")" = 'true true false false false true' ] ||
+    fail "the questions and the log are not read every 5 seconds or less beside a card's view: $out"
+  [ "$(sed -n 2p <<< "$out")" = 'true true false true true' ] ||
+    fail "a question asked, or a card's move to another step, does not show beside the open card's view: $out"
+  [ "$(sed -n 3p <<< "$out")" = true ] || fail "WEB-7 is not offered Start: $out"
+  [ "$(sed -n 4p <<< "$out")" = '/api/answer {"space":"shop","card":"ABC-9","question":"24","answer":"yes"} | /api/start {"space":"site","card":"WEB-7"}' ] ||
+    fail "an answer or a start tapped beside a card's view is not posted: $out"
+  [ "$(sed -n 5p <<< "$out")" = '#card/shop/ABC-5 false false true' ] || fail "an answer or a start tapped beside a card's view closes the view: $out"
+}
+
+# The page's app.js, run in node in a window as wide as view.js's WIDE
+# (wide_page_js), opened at ABC-5's address: as the window narrows past
+# WIDE, ABC-5's view takes the place of the questions and the cards, as on a
+# phone, and as it widens again, all three show, with ABC-5's row marked,
+# and ABC-5 is not read again either way. Cards, which shows again in a
+# narrow window, goes to the list however many cards were opened in the
+# wide one: back past each of them, to the list they were opened from, or,
+# for cards opened from a card's address, in place of the address.
+case_web_page_switches_layout_as_the_window_crosses_1024_pixels() {
+  local out start
+  out=$(wide_page_js "#card/shop/ABC-5" '
+    reads.length = 0;
+    await resize(false);
+    console.log(els.list.hidden, els.cards.hidden, els.card.hidden, els.card.innerHTML.includes("Running the tests."));
+    await resize(true);
+    console.log(els.list.hidden, els.cards.hidden, els.card.hidden, els.card.innerHTML.includes("Running the tests."), row("ABC-5").includes(" open"));
+    console.log(reads.length, location.hash);') || { fail "app.js did not run: $out"; return; }
+  [ "$(sed -n 1p <<< "$out")" = 'true true false true' ] || fail "narrowing the window does not show the open card's view alone: $out"
+  [ "$(sed -n 2p <<< "$out")" = 'false false false true true' ] || fail "widening the window does not show the list beside the open card's view: $out"
+  [ "$(sed -n 3p <<< "$out")" = '0 #card/shop/ABC-5' ] || fail "crossing 1024 pixels reads the card again or leaves its address: $out"
+  # Opened at the list, and at ABC-5's address.
+  for start in "" "#card/shop/ABC-5"; do
+    out=$(wide_page_js "$start" '
+      await click("card-list", { space: "shop", card: "ABC-5" });
+      await click("card-list", { space: "shop", card: "ABC-2" });
+      await click("card-list", { space: "shop", card: "ABC-6" });
+      await resize(false);
+      await click("card", { back: "" });
+      console.log(JSON.stringify(location.hash), els.list.hidden, els.cards.hidden, els.card.hidden);') ||
+      { fail "app.js did not run: $out"; return; }
+    [ "$out" = '"" false false true' ] || fail "Cards in a narrow window does not go to the list past the cards opened in a wide one, opened at \"$start\": $out"
+  done
 }
 
 # --- starting, resuming and closing a card -------------------------------------
