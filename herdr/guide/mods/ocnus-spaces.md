@@ -10,7 +10,7 @@ It is not `spaces`, which is Herdr's own list of the spaces it has open.
 
 ## The Dashboard button
 
-On every layout, `default`, `vibe` and `showcase`, a button that says Dashboard sits above the panel's heading, as wide as the panel, and on the sidebar's rail a `D` does (see [The Dashboard](../the-dashboard.md)).
+On every layout, `default`, `vibe`, `hive` and `showcase`, a button that says Dashboard sits above the panel's heading, as wide as the panel, and on the sidebar's rail a `D` does (see [The Dashboard](../the-dashboard.md)).
 A click on it shows the Dashboard: the Herdr space at the folder `ocnus space ls --json` gives under the key `dashboard`, or, when Herdr has none open, the one `ocnus dashboard` makes, as a click on a space has `ocnus space open` make that space's.
 It is shown the way a click shows a space, a moment after `ocnus dashboard` has answered when the command had to make it, so on `vibe` the Brainstorm chat's block is hidden first and the Dashboard stays.
 The button is marked while Herdr shows the Dashboard, by that folder alone, so no space's row is marked then.

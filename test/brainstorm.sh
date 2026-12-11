@@ -1864,26 +1864,43 @@ $(diff <(printf '%s\n' "$want") <(printf '%s\n' "$out"))"
 
 # The line the header draws on a layout with no block for the chat, as
 # pills.js works it out from the names of Herdr's layouts, as layouts()
-# gives them: that the chat shows on the vibe layout where vibe is one of
-# them, and that this layout has no place for the chat where it is not, as
-# on a machine whose install left vibe out, so that it never names a layout
-# the machine does not have. A name that only looks like vibe's is not
-# vibe, and anything that is not a list of names has no vibe in it.
+# gives them: that the chat shows on each of the vibe and hive layouts that
+# is one of them, and that this layout has no place for the chat where
+# neither is, as on a machine whose install left both out, so that it never
+# names a layout the machine does not have. A name that only looks like
+# vibe's or hive's is not that layout, and anything that is not a list of
+# names has neither in it.
 case_brainstorm_pills_say_where_the_chat_shows() {
-  local out want line
+  local out want bad
   out=$(pills_js '
     for (const names of [
       ["main", "default", "vibe"],
       ["vibe"],
+      ["main", "default", "hive"],
+      ["hive"],
+      ["main", "default", "hive", "vibe"],
+      ["vibe", "hive"],
       ["main", "default", "showcase"],
       ["main", "vibes", "vibe.json", "Vibe"],
+      ["main", "hives", "hive.json", "Hive"],
+      ["hive.json", "vibe"],
+      ["hives", "vibe.json"],
       [],
       null,
       undefined,
       "vibe",
-      { vibe: true },
+      "hive",
+      { vibe: true, hive: true },
     ]) console.log(elsewhere(names));') || { fail "$out"; return; }
   want='The chat shows on the vibe layout.
+The chat shows on the vibe layout.
+The chat shows on the hive layout.
+The chat shows on the hive layout.
+The chat shows on the vibe and hive layouts.
+The chat shows on the vibe and hive layouts.
+This layout has no place for the chat.
+This layout has no place for the chat.
+This layout has no place for the chat.
 The chat shows on the vibe layout.
 This layout has no place for the chat.
 This layout has no place for the chat.
@@ -1894,10 +1911,15 @@ This layout has no place for the chat.
 This layout has no place for the chat.'
   [ "$out" = "$want" ] || fail "pills.js did not say where the chat shows as wanted (< wanted, > got):
 $(diff <(printf '%s\n' "$want") <(printf '%s\n' "$out"))"
-  # Without vibe, no line names it.
-  while IFS= read -r line; do
-    case $line in *vibe*) fail "pills.js names vibe on a machine without it: $line" ;; esac
-  done <<< "$(sed -n '3,$p' <<< "$out")"
+  # No line names a layout its names lack.
+  bad=$(pills_js '
+    const machines = [["main", "default", "showcase"], ["vibe"], ["hive"], ["hive.json", "vibe"], ["hives", "Vibe"], [], null];
+    for (const names of machines) {
+      const line = elsewhere(names);
+      for (const n of ["vibe", "hive"])
+        if (line.includes(n) && !(Array.isArray(names) && names.includes(n))) console.log(`${JSON.stringify(names)}: ${line}`);
+    }') || { fail "$bad"; return; }
+  [ -z "$bad" ] || fail "pills.js names a layout the machine does not have: $bad"
 }
 
 # The mod asks `ocnus brainstorm <space> --json` and `ocnus orchestrate
@@ -1939,9 +1961,9 @@ $(diff <(printf '%s\n' "$want") <(printf '%s\n' "$out"))"
 # each pill picked in turn, over two Brainstorm chats, brainstorm: card
 # naming and brainstorm: new, and an Orchestrate chat, then the Dashboard's
 # header, with its Orchestrate pill picked, then the header line alone on a
-# machine with vibe and on one without it. A layout with no block for the
-# chat gets the header line alone, whose line pills.js gives from the names
-# of Herdr's layouts.
+# machine with vibe and hive, on one with each alone and on one with
+# neither. A layout with no block for the chat gets the header line alone,
+# whose line pills.js gives from the names of Herdr's layouts.
 #
 # While the Dashboard shows, the place has its own chats of both kinds,
 # under the same two pills: the mod keeps the folder `space ls --json` gives
@@ -2143,8 +2165,8 @@ case_brainstorm_mod_asks_ocnus_and_shows_the_chat() {
   # two Brainstorm chats, one with a topic and one with none, and an
   # Orchestrate chat; then the header line alone, as with no block for the
   # chat, where the line is the one pills.js gives for the names of Herdr's
-  # layouts, as layouts() gives them, on a machine with vibe and on one
-  # without it.
+  # layouts, as layouts() gives them, on a machine with both vibe and hive,
+  # on one with vibe alone, on one with hive alone and on one with neither.
   sample=$(awk '/^const SAMPLE = /{ on = 1 } on { print } on && /^};$/{ exit }' "$f")
   [ "$(grep -cE '\{ id: "ch[0-9]+", terminal: "t[0-9]+", name: "(brainstorm|orchestrate): [^"]+" \}' <<< "$sample")" = 3 ] &&
     grep -qF 'name: "brainstorm: card naming" }' <<< "$sample" && grep -qF 'name: "brainstorm: new" }' <<< "$sample" &&
@@ -2156,9 +2178,9 @@ case_brainstorm_mod_asks_ocnus_and_shows_the_chat() {
   # shellcheck disable=SC2016
   grep -qxF '      .child(face(`${DASHBOARD} · ${ABOUT}`, "orchestrate"))' <<< "$code" ||
     fail "main.js does not draw the Dashboard's header, with its pills, under herdr-app check"
-  grep -qxF '  layouts: [["main", "default", "vibe"], ["main", "default", "showcase"]],' <<< "$sample" &&
+  grep -qxF '  layouts: [["main", "default", "hive", "vibe"], ["main", "default", "vibe"], ["main", "default", "hive"], ["main", "default", "showcase"]],' <<< "$sample" &&
     grep -qxF '      .children(SAMPLE.layouts.map((names) => this.header(t, elsewhere(names), false, pills({}, KINDS[0]))));' <<< "$code" ||
-    fail "main.js does not draw the header alone, on a machine with vibe and on one without, under herdr-app check"
+    fail "main.js does not draw the header alone, on machines with vibe and hive, with each alone and with neither, under herdr-app check"
   grep -qxF '    if (!find(layout(), CHAT)) return block;' <<< "$code" ||
     fail "main.js does not draw its header alone on a layout with no block for the chat"
   grep -qxF '    if (!find(layout(), CHAT)) return [elsewhere(layouts()), false];' <<< "$code" ||
