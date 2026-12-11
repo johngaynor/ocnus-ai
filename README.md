@@ -14,6 +14,7 @@ The words these docs use, such as step, phase and harness, are in [GLOSSARY.md](
 
 ## Status
 
+- [Linear requests](guide/linear-requests.md)
 - [Skills](guide/skills.md)
 - [What a machine needs](guide/what-a-machine-needs.md)
 - [What is still off](guide/what-is-still-off.md)

@@ -42,26 +42,46 @@ linear_tools() {
 #   linear_post <key> <query> [<the query's variables, as JSON>]
 # The key goes to curl on stdin, as a line of its config: other programs on
 # the machine can read a command's arguments, and cannot read its stdin. It
-# stops, as die does, only when the question cannot be put together or Linear
-# cannot be reached. What Linear answered is for the caller to judge.
+# stops, as die does, only when the question cannot be put together, Linear
+# cannot be reached, or Linear's rate limit holds. What Linear answered is
+# for the caller to judge, but for its refusal for the rate limit: then it
+# notes until when the limit holds and stops, saying so with the reset time,
+# and until then it stops so before it asks, sending Linear nothing
+# (linear-limit.sh).
 linear_post() {
-  local key=$1 query=$2 vars=${3:-} body out code=0 said
+  local key=$1 query=$2 vars=${3:-} body out code=0 said reset headers status
+  local -a dump=()
+  reset=$(linear_limited_until)
+  [ -z "$reset" ] || die "$(linear_limit_said "$reset")"
   [ -n "$vars" ] || vars='{}'
   body=$(jq -cn --arg q "$query" --argjson v "$vars" '{query: $q, variables: $v}') ||
     die "could not put a question to Linear together."
+  # Linear's headers, which say when its rate limit resets. With no file to
+  # save them in, a limit is held for LINEAR_LIMIT_WAIT.
+  headers=$(mktemp 2>/dev/null) || headers=''
+  [ -z "$headers" ] || dump=(--dump-header "$headers")
   # --disable has to be curl's first argument. It keeps a person's ~/.curlrc
   # from changing how Linear's answers are read, as -init /dev/null does for
   # sqlite3 in handoff.sh: a --fail or --include there would make a rejected
   # key look like the network, or a good answer unreadable. The key's own
-  # --config - is still read.
+  # --config - is still read. --dump-header goes before --data-binary, since
+  # the tests read the question between --data-binary and --write-out.
   out=$(printf 'header = "Authorization: %s"\n' "$key" |
     curl --disable --silent --show-error --max-time "$LINEAR_WAIT" --config - \
-      --header 'Content-Type: application/json' --data-binary "$body" \
+      --header 'Content-Type: application/json' ${dump[@]+"${dump[@]}"} --data-binary "$body" \
       --write-out '\n%{http_code}' "$LINEAR_URL" 2>&1) || code=$?
   if [ "$code" -ne 0 ]; then
+    [ -z "$headers" ] || rm -f "$headers"
     said=$(printf '%s\n' "$out" | grep -m 1 '^curl: ') || said=
     die "could not reach Linear${said:+ ($said)}. Check the network, then run this again."
   fi
+  status=${out##*$'\n'}
+  if linear_limit_answer "$status" "${out%$'\n'*}"; then
+    reset=$(linear_limit_hold "${headers:-/dev/null}")
+    [ -z "$headers" ] || rm -f "$headers"
+    die "$(linear_limit_said "$reset")"
+  fi
+  [ -z "$headers" ] || rm -f "$headers"
   printf '%s' "$out"
 }
 
