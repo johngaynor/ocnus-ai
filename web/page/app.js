@@ -170,7 +170,7 @@ import { LOG_MS, cardList, cardParts, cardsBySpace, hashOf, partsView, targetOf 
 import { SCREEN_MS, screenOf, tellOf } from "./view.js";
 import { ACTS, actKey, goneActs } from "./view.js";
 import { pageTitle } from "./view.js";
-import { awayOf, heldAway, holdsHere } from "./view.js";
+import { awayOf, heldAway, holdersOf, holdsHere } from "./view.js";
 import { HOST_MS, hostStrip } from "./view.js";
 import { MACHINES_MS, machineLinks } from "./view.js";
 import { WIDE, noCard } from "./view.js";
@@ -619,7 +619,7 @@ function parts() {
 // changed, so that a box being typed in is left alone. When it has, each box
 // gets its own words back, and the one being typed in its caret.
 function drawList(all) {
-  const html = list(all.asks, all.titles, given, confirming, away(), [...reading.off, ...all.off]);
+  const html = list(all.asks, all.titles, given, confirming, away(), [...reading.off, ...all.off], holdersOf(away(), all));
   if (html === shown) return;
   const el = document.getElementById("list");
   const active = document.activeElement;
@@ -651,14 +651,16 @@ function draw() {
 
 // A question ocnus no longer lists, in a space whose questions it read, on
 // any machine read, takes what became of its answer, and its own words,
-// with it (view.js's gone). One
+// with it (view.js's gone), each card's holder known as every machine read
+// says (view.js's holdersOf). One
 // still being sent keeps it until its answer has ended, and so does each
 // question of a space ocnus could not list this time, which may still wait,
 // and an answer ocnus refused for a card another machine holds, since what
 // it said shows in the card's place (view.js's heldAway).
 function forget() {
-  const far = away();
-  const all = merged(parts(), machine).asks;
+  const m = merged(parts(), machine);
+  const far = holdersOf(away(), m);
+  const all = m.asks;
   for (const key of gone(all, given.keys())) {
     const st = given.get(key);
     if (st.state !== "sending" && !(st.state === "failed" && (heldAway(key, st, far) || cardsRead <= st.cardsAfter))) given.delete(key);
@@ -790,11 +792,12 @@ function drawCards() {
   const far = away();
   const all = merged(parts(), machine);
   const spaces = cardsBySpace(all.log, all.cards, order, all.away, all.asks);
-  for (const key of goneActs(spaces, acting, far)) if (cardsRead > (acting.get(key).cardsAfter ?? -1)) acting.delete(key);
+  const held = holdersOf(far, all);
+  for (const key of goneActs(spaces, acting, held)) if (cardsRead > (acting.get(key).cardsAfter ?? -1)) acting.delete(key);
   const status = byId("cards-status");
   status.textContent = logProblem ? `Could not read where the cards stand: ${logProblem}` : log || cards ? "" : "Reading…";
   status.className = logProblem ? "part-status problem" : "part-status";
-  const html = log || cards ? cardList(spaces, acting, far, open, [...reading.off, ...all.off]) : "";
+  const html = log || cards ? cardList(spaces, acting, held, open, [...reading.off, ...all.off]) : "";
   if (html !== cardsShown) {
     byId("card-list").innerHTML = html;
     cardsShown = html;
@@ -803,7 +806,7 @@ function drawCards() {
   if (open) {
     const id = open.card.toUpperCase();
     const row = spaces.find((p) => p.space === open.space)?.rows.find((r) => r.id.toUpperCase() === id) ?? null;
-    const notHere = new Map([...far, ...all.held]);
+    const notHere = new Map([...held, ...all.held]);
     const parts = cardParts(open, row, detail, brief, Date.now(), notHere);
     openAway = notHere.has(`${open.space}/${id}`);
     if (openAway) viewWaits = true;

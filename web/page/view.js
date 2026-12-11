@@ -171,6 +171,19 @@ export function heldAway(key, st, away) {
   return away.get(`${space}/${up(card)}`)?.machine !== (has(st.elsewhere) ? st.elsewhere : null);
 }
 
+// Every card a machine holds, by "<space>/<card ID>", the ID in capitals,
+// {machine, released}, as each machine the page reads says, for heldAway:
+// those the page's own cards give (awayOf), `away`, and those merged, `m`,
+// gives, a card a machine not read holds (its away) and one another machine
+// read holds (its held), but for a card no machine holds. So a card of a
+// space only another machine has, which the page's own cards never list, is
+// known by the holder that machine's cards give.
+export function holdersOf(away, m) {
+  const all = new Map(away ?? []);
+  for (const from of [m?.away, m?.held]) for (const [key, v] of from ?? []) if (has(v?.machine)) all.set(key, v);
+  return all;
+}
+
 // Every space's questions, in one list, each with its space.
 export function questionsOf(asks) {
   return spacesOf(asks).flatMap((p) =>
@@ -422,22 +435,23 @@ export function entry(q, title, st = null, confirming = null) {
 // machine holds (awayOf), `away`, are left out; but where ocnus refused an
 // answer to one, as when that machine took the card after the page last
 // read it, what it said shows in their place, with the card, so that it
-// says which machine holds the card (heldAway). Another machine's questions
-// (merged's elsewhere) are left as merged gave them, and take what became of
-// their answers as the page's own do, but for what heldAway shows in the
-// card's place.
-export function list(asks, titles, given = new Map(), confirming = new Map(), away = new Map(), off = []) {
+// says which machine holds the card (heldAway), by `held`, every card a
+// machine holds as every machine read says (holdersOf), or `away` when none
+// is given. Another machine's questions (merged's elsewhere) are left as
+// merged gave them, and take what became of their answers as the page's own
+// do, but for what heldAway shows in the card's place.
+export function list(asks, titles, given = new Map(), confirming = new Map(), away = new Map(), off = [], held = away) {
   const offs = offLines(off);
   const failed = failedOf(asks).map((p) =>
     `<p class="error">${p.machine ? `<span class="machine">${escape(p.machine)}</span> ` : ""}` +
     `<span class="space">${escape(p.space)}</span> ${escape(p.error)}</p>`);
-  const refused = [...(given ?? [])].filter(([key, st]) => heldAway(key, st, away)).map(([key, st]) => {
+  const refused = [...(given ?? [])].filter(([key, st]) => heldAway(key, st, held)).map(([key, st]) => {
     const [space, card] = key.split("/");
     return `<p class="said away"><span class="space">${escape(space)}</span> <span class="card">${escape(card)}</span> ${escape(st.said)}</p>`;
   });
   const entries = ordered(questionsOf(asks).filter((q) => inList(q, away))).map((q) => {
     const st = given?.get(keyOf(q)) ?? null;
-    return entry(q, titleOf(titles, q), heldAway(keyOf(q), st, away) ? null : st, confirming?.get(keyOf(q)) ?? null);
+    return entry(q, titleOf(titles, q), heldAway(keyOf(q), st, held) ? null : st, confirming?.get(keyOf(q)) ?? null);
   });
   if (!offs.length && !failed.length && !refused.length && !entries.length) return '<p class="nothing">Nothing needs you.</p>';
   return [...offs, ...failed, ...refused, ...entries].join("\n");
@@ -907,8 +921,9 @@ export const actKey = (space, id) => `${space}/${up(id)}`;
 // The keys, of those `acting` has, whose start, resume or close failed and
 // whose card's row no longer offers it, so that what ocnus said is let go
 // once it no longer stands beside its button. What was said of a card
-// another machine holds (heldAway), `away`, which has no row, is kept, since
-// it says which machine holds the card (cardList).
+// another machine holds (heldAway), by `away`, every card a machine holds as
+// every machine read says (holdersOf), which has no row, is kept, since it
+// says which machine holds the card (cardList).
 export function goneActs(spaces, acting, away = new Map()) {
   const offered = new Set(spaces.flatMap((s) => s.rows.flatMap((r) => actsOf(r).map((a) => `${actKey(r.space, r.id)} ${a}`))));
   return [...acting].filter(([key, a]) => a?.state === "failed" && !offered.has(`${key} ${a.act}`) && !heldAway(key, a, away))
@@ -965,7 +980,8 @@ function cardRow(r, acting, open = null) {
 // is no card anywhere. Above them, a line for each machine the page does not
 // read, or whose read failed, `off` (offLines). `acting` is what
 // app.js keeps of each card's last start, resume or close (actsHtml). A
-// card another machine holds (awayOf), `away`, has no row; but where ocnus
+// card another machine holds, by `away`, every card a machine holds as every
+// machine read says (holdersOf), has no row of the page's own; but where ocnus
 // refused a start, a resume or a close of one, as when that machine took
 // the card after the page last read it, what it said shows under the
 // space's name, with the card, so that it says which machine holds it

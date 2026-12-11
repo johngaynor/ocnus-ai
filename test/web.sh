@@ -3531,9 +3531,9 @@ case_web_page_posts_an_answer_and_reads_again() {
     'if (was === "sending" || was === "sent") return;' 'given.set(key, { state: "sending", label });' \
     'given.set(key, { state: "sent", label });' \
     'given.set(key, { state: "failed", label, said: e?.message ?? String(e), cardsAfter: cardsBegun,' \
-    'list(all.asks, all.titles, given, confirming, away(), [...reading.off, ...all.off])' 'button[data-answer]' 'addEventListener("submit"' 'e.preventDefault();' \
+    'list(all.asks, all.titles, given, confirming, away(), [...reading.off, ...all.off], holdersOf(away(), all))' 'button[data-answer]' 'addEventListener("submit"' 'e.preventDefault();' \
     'drafts.set(keyOfArticle(article), e.target.value)' 'timer = setTimeout(readAsks, 0);' \
-    'const all = merged(parts(), machine).asks;' 'for (const key of gone(all, given.keys())) {' \
+    'const far = holdersOf(away(), m);' 'for (const key of gone(all, given.keys())) {' \
     'if (st.state !== "sending" && !(st.state === "failed" && (heldAway(key, st, far) || cardsRead <= st.cardsAfter))) given.delete(key);' \
     'for (const key of gone(all, drafts.keys())) drafts.delete(key);'; do
     case $app in *"$want"*) ;; *) fail "app.js does not have: $want" ;; esac
@@ -6135,7 +6135,10 @@ case_web_page_reads_every_machines_cards_every_5_seconds() {
 # refuses, saying so, shows what was said once, in the card's place at the
 # top, and keeps it while mac-c holds the card. A close of ABC-5 that mac-b
 # refuses shows what was said once, beside its row, and it goes once the row
-# no longer offers Close.
+# no longer offers Close. Start under mac-b's row of site/WEB-7, of a space
+# only mac-b has, carries mac-b; once mac-b refuses it, saying mac-c has
+# taken the card, and mac-b's next cards say so, the row is gone, and what
+# was said shows under site's name, and stays.
 case_web_page_acts_on_another_machines_card() {
   local out
   [ -n "$NODE" ] || { fail "there is no node on the PATH the tests started with, and it takes one to run app.js"; return; }
@@ -6149,6 +6152,9 @@ case_web_page_acts_on_another_machines_card() {
     const logOf = (close) => ({ spaces: [{ ...B.log.spaces[0], cards: B.log.spaces[0].cards.map((c) => (c.card === "ABC-5" ? { ...c, close } : c)) }] });
     let bLog = logOf(true);
     let closeFails = false;
+    const site = (machine) => ({ space: "site", machine: "mac-b", statuses: [{ name: "Backlog", type: "backlog", cards: [
+      { space: "site", id: "WEB-7", title: "Dark mode", holder: holder(machine) }] }] });
+    let bCards = B.cards;
     let release = () => {};
     let gate = null;
     const fails = (status, error, more = {}) => ({ ok: false, status, headers: { get: () => null }, json: async () => ({ error, ...more }) });
@@ -6161,6 +6167,7 @@ case_web_page_acts_on_another_machines_card() {
         }
         if (card === "ABC-9") return fails(502, "ABC-9 is held by mac-c in Linear, so this machine leaves it alone.");
         if (closeFails && path === "/api/close") return fails(502, "ABC-5 has no session to close on mac-b.");
+        if (card === "WEB-7") return fails(502, "WEB-7 is held by mac-c in Linear, so this machine leaves it alone.");
         return { ok: true, status: 200, headers: { get: () => null }, json: async () => ({ said: "Done." }) };
       }
       reads.push(path);
@@ -6170,7 +6177,7 @@ case_web_page_acts_on_another_machines_card() {
       const body = path === "/api/machine" ? { machine: "mac-a", shares: 2 }
         : path === "/api/machines" ? { machines: [{ machine: "mac-b", url: at("mac-b"), serving: true, shares: 2 }] }
           : path === "/api/asks" ? A.asks : path === "/api/cards" ? A.cards : path === "/api/log" ? A.log
-            : path === "/api/asks?machine=mac-b" ? bAsks : path === "/api/cards?machine=mac-b" ? B.cards
+            : path === "/api/asks?machine=mac-b" ? bAsks : path === "/api/cards?machine=mac-b" ? bCards
               : path === "/api/log?machine=mac-b" ? bLog : {};
       return { ok: true, status: 200, headers, json: async () => body };
     };
@@ -6237,7 +6244,22 @@ case_web_page_acts_on_another_machines_card() {
     await timer("readLog")[0]();
     await timer("readTitles")[0]();
     await settle();
-    console.log(times(els["card-list"].innerHTML, "no session to close"), close());' "$TMP/page/app.js" 2>&1) ||
+    console.log(times(els["card-list"].innerHTML, "no session to close"), close());
+    bCards = { spaces: [...B.cards.spaces, site("mac-b")] };
+    await timer("readTitles")[0]();
+    await settle();
+    console.log((els["card-list"].innerHTML.match(/<button type="button" class="answer[^"]*" data-act="start" data-space="site" data-card="WEB-7"[^>]*>/) ?? ["none"])[0]);
+    tap("card-list", { act: "start", space: "site", card: "WEB-7", machine: "mac-b" });
+    await settle();
+    bCards = { spaces: [...B.cards.spaces, site("mac-c")] };
+    await timer("readTitles")[0]();
+    await timer("readLog")[0]();
+    await settle();
+    await timer("readTitles")[0]();
+    await settle();
+    const cardsHtml = els["card-list"].innerHTML;
+    console.log(posts.at(-1), "|", (cardsHtml.match(/<p class="said away">.*?<\/p>/) ?? ["none"])[0], times(cardsHtml, "held by mac-c"),
+      cardsHtml.includes("data-card=\"WEB-7\" data-machine"));' "$TMP/page/app.js" 2>&1) ||
     { fail "app.js did not run: $out"; return; }
   [ "$(sed -n 1p <<< "$out")" = 'true true <button type="button" class="answer" data-act="close" data-space="shop" data-card="ABC-5" data-machine="mac-b">Close</button>' ] ||
     fail "mac-b's question has no buttons carrying mac-b, or mac-b's row of ABC-5 no Close carrying mac-b: $out"
@@ -6259,6 +6281,10 @@ case_web_page_acts_on_another_machines_card() {
     fail "what mac-b said of a close it refused does not show once, beside its row, with Close back: $out"
   [ "$(sed -n 10p <<< "$out")" = '0 none' ] ||
     fail "what mac-b said of a close it refused does not go once the row no longer offers Close: $out"
+  [ "$(sed -n 11p <<< "$out")" = '<button type="button" class="answer" data-act="start" data-space="site" data-card="WEB-7" data-machine="mac-b">' ] ||
+    fail "mac-b's row of a card of a space only mac-b has does not offer Start carrying mac-b: $out"
+  [ "$(sed -n 12p <<< "$out")" = '/api/start {"space":"site","card":"WEB-7","machine":"mac-b"} | <p class="said away"><span class="id">WEB-7</span> WEB-7 is held by mac-c in Linear, so this machine leaves it alone.</p> 1 false' ] ||
+    fail "what mac-b said of a start of a card mac-c took, in a space only mac-b has, does not stay under the space's name once the row is gone: $out"
 }
 
 # The npm package has web/, which ocnus web serves from on an install from
