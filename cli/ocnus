@@ -82,9 +82,11 @@ Usage:
                                        is too, and put that label on a card with no Flow label;
                                        --no-focus: open its tab without Herdr showing it, as a
                                        start from a chat does without it)
-  ocnus task start <space> <card> [--type <type> --title <title>] [<repo>[:<group>[,<group>...]] ...]
+  ocnus task start <space> <card> [--type <type> --title <title>] [--no-focus] [<repo>[:<group>[,<group>...]] ...]
                                        start the work: a worktree per repo, opened as a tab
-                                       where the agent builds the card
+                                       where the agent builds the card (--no-focus: open its tab
+                                       without Herdr showing it, as the chain does, and as a
+                                       start from a card's agent does without it)
   ocnus task ready <space>             start every card of the space's Linear teams that is ready:
                                        in Todo, with a Specification and a Plan, and with every
                                        card that blocks it done (ocnus's watch runs it for every

@@ -35,10 +35,12 @@
 # `task start <space> <card>`, the command the human would run, so it gets
 # what any card gets: a branch cut from each repo's default branch as it is on
 # origin now, which is after the merge, a tab that runs its build phase, and a
-# start row. A ready card that was sliced starts through each of its
-# sub-issues that is not started, done or canceled, as sdlc-breakdown starts
-# them, and `task start` holds each one that a card not done yet blocks, such
-# as a slice it needs, which starts once that card is done.
+# start row. It runs it with --no-focus, so that the tab opens behind what
+# Herdr shows, and Herdr stays on the space the human is in. A ready card
+# that was sliced starts through each of its sub-issues that is not started,
+# done or canceled, as sdlc-breakdown starts them, and `task start` holds
+# each one that a card not done yet blocks, such as a slice it needs, which
+# starts once that card is done.
 #
 # Every other card that waits is named, with why it was not started. At a
 # merge, each start and each card not started goes on the merge's flags, so
@@ -335,8 +337,9 @@ chain_merged() {
 # Given the card whose merge freed them, it tells the human about each card
 # another card still holds (chain_tell), and says so at the end of its line:
 #   ABC-124 was not started: ABC-122, in In Review, still blocks it (a comment on it in Linear says so)
-# A card is started with `task start <space> <card>`, run as its own command,
-# as the human would run it, so that a start that stops does not stop this.
+# A card is started with `task start <space> <card> --no-focus`, run as its
+# own command, as the human would run it, so that a start that stops does
+# not stop this. --no-focus opens its tab behind what Herdr shows.
 # All it prints goes to stderr, for whoever is watching, and a start that
 # stops is a card not started, with why. `task start` reads the card again,
 # and holds it when a card that blocks it is not done after all. A card is
@@ -450,8 +453,12 @@ chain_start() {
     fi
     say "Starting $start in '$space'$of" >&2
     rc=0
-    # Nothing it runs may read the list of cards this loop is reading.
-    out=$("$REPO/cli/ocnus" task start "$space" "$start" </dev/null 2>&1) || rc=$?
+    # Nothing it runs may read the list of cards this loop is reading. With
+    # --no-focus, since nobody asked for this tab at this moment: it opens
+    # behind what Herdr shows, so that Herdr stays on the space the human is
+    # in, at a merge, at the catch-up and when `task ready` starts cards in
+    # several spaces at once.
+    out=$("$REPO/cli/ocnus" task start "$space" "$start" --no-focus </dev/null 2>&1) || rc=$?
     [ -z "$out" ] || printf '%s\n' "$out" >&2
     if [ "$rc" = 0 ]; then
       say "$start was started$of"

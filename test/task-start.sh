@@ -358,6 +358,70 @@ JSON
   done
 }
 
+# Run in a card's agent's terminal, labelled with its space and card, as a
+# write-up agent runs it once the card is approved, `task start` opens the
+# build tab behind what Herdr shows, as --no-focus does, though the agent left
+# the option out: nothing is selected, and the tab opens in the space's own
+# Herdr space with focus false, its agent running. So does --no-focus, as the
+# chain gives it, from a terminal hc does not know. When Herdr has no space
+# open for the space, each makes one with focus false, and the tab goes in
+# the one made. Before LAB-596 both had Herdr show the card's space.
+case_task_start_from_an_agent_keeps_the_shown_space() {
+  task_demo api
+  local card from flag open want labels row out task
+  while read -r card from flag open want; do
+    [ "$flag" != - ] || flag=''
+    row="$card from $from${flag:+ with $flag}, the space $open"
+    labels=''
+    [ "$from" != agent ] || labels="{\"ocnus.space\":\"demo\",\"ocnus.card\":\"$card\",\"ocnus.tab\":\"$card\"}"
+    from_terminal "$labels"
+    [ "$open" = open ] || rm "$TMP/herdr-ls.json"
+    linear_answers "$(card_answer "$card" X feat)"
+    linear_afresh
+    out=$(HC_TERMINAL_ID=tc "$E" task start demo "$card" $flag </dev/null 2>&1) || { fail "$row: exited non-zero: $out"; continue; }
+    ! grep -q '^do space\.select' "$TMP/herdr-calls.log" || fail "$row: selected a space: $(cat "$TMP/herdr-calls.log")"
+    if [ "$open" = open ]; then
+      ! grep -q '^do space\.new' "$TMP/herdr-calls.log" || fail "$row: made a second space: $(cat "$TMP/herdr-calls.log")"
+    else
+      [ "$(grep '^do space\.new' "$TMP/herdr-calls.log")" = "do space.new {\"name\":\"demo\",\"folder\":\"$P/demo\",\"focus\":false}" ] ||
+        fail "$row: did not make the space's Herdr space once, with focus false: $(cat "$TMP/herdr-calls.log")"
+    fi
+    task=$(printf '%s' "$card" | tr '[:upper:]' '[:lower:]')-x
+    [ "$(last_call)" = "$(start_tab "$task" "$T/$task/api" "ocnus task build demo $card" "$want")" ] ||
+      fail "$row: did not open the build tab last, in $want with focus false: $(last_call)"
+  done <<'ROWS'
+ABC-1 agent - open spcmine
+ABC-2 a-terminal-hc-does-not-know --no-focus open spcmine
+ABC-3 agent - not-open spnew
+ABC-4 a-terminal-hc-does-not-know --no-focus not-open spnew
+ROWS
+}
+
+# Run in a terminal of your own, `task start` has Herdr show the card's space
+# and its build tab, as it always has: from a Herdr terminal that is no
+# card's agent's, as a shell tab is, and from a terminal hc does not know,
+# it selects the space's Herdr space and opens the tab with no focus false.
+case_task_start_from_a_terminal_of_your_own_shows_the_tab() {
+  task_demo api
+  local card labels row out
+  for card in ABC-1 ABC-2; do
+    labels=''
+    [ "$card" != ABC-1 ] || labels='{"herdr.space":"spcmine","herdr.tab":"tb1"}'
+    row="$card from '$labels'"
+    from_terminal "$labels"
+    linear_answers "$(card_answer "$card" X feat)"
+    linear_afresh
+    out=$(HC_TERMINAL_ID=tc "$E" task start demo "$card" </dev/null 2>&1) || { fail "$row: exited non-zero: $out"; continue; }
+    grep -qxF 'do space.select {"id":"spcmine"}' "$TMP/herdr-calls.log" ||
+      fail "$row: did not select the space: $(cat "$TMP/herdr-calls.log")"
+    case $(last_call) in
+      *'"focus":false'*) fail "$row: opened the tab with focus false: $(last_call)" ;;
+      "do tab.new "*) ;;
+      *) fail "$row: the tab was not opened last: $(last_call)" ;;
+    esac
+  done
+}
+
 # An app that answers with no layout, as with its window closed, is no reason
 # to stop: herdr-core runs the agent.
 case_task_start_runs_with_the_app_closed() {

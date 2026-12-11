@@ -295,6 +295,19 @@ in_chat() {
   [ -n "$chat" ]
 }
 
+# Whether this runs in a card's agent's terminal, as in_chat asks of a chat's:
+# every agent's terminal carries the ocnus.card label (agent_labels),
+# whatever its phase, as a write-up agent's does when it runs `task start`
+# once its card is approved. It fails with no terminal, no answer from hc, or
+# no such label, as in a terminal of the human's own.
+in_agent() {
+  local card=''
+  [ -n "${HC_TERMINAL_ID:-}" ] || return 1
+  card=$(hc_cmd get "$HC_TERMINAL_ID" --json 2>/dev/null |
+    jq -r '.labels["ocnus.card"] // empty' 2>/dev/null) || return 1
+  [ -n "$card" ]
+}
+
 # Print the id of the Herdr space that a space's new agent terminal goes in,
 # for its herdr.space label: the one the space's terminals are already in, so
 # that the Herdr app shows them together. It is the herdr.space of a live
@@ -342,7 +355,13 @@ json_value() {
 # `task new --no-focus` sets it, Herdr keeps showing what it shows: the
 # space is found, or made with focus false (herdr_space_behind, in
 # space.sh), and tab.new opens the tab in it, named by its id, with focus
-# false too. While the app does not answer, herdr-core starts the terminal
+# false too. A tab nobody asked for at that moment opens so: `task start`
+# sets it with --no-focus, which the chain gives every start it runs
+# (chain_start, in chain.sh), and when run in a card's agent's terminal
+# (in_agent), as a write-up agent runs it once its card is approved, and
+# `task new` sets it in a chat's (in_chat).
+#
+# While the app does not answer, herdr-core starts the terminal
 # itself, with ocnus's labels and Herdr's own two, herdr.space and
 # herdr.tab, which make the app show it as a tab of that space once it is
 # opened (see Herdr's AGENTS.md). Its command is the
@@ -1221,8 +1240,18 @@ task_ready() {
 }
 
 # What `task start` takes after the card.
-START_ARGS='[--type <type> --title <title>] [<repo>[:<group>[,<group>...]] ...]'
+START_ARGS='[--type <type> --title <title>] [--no-focus] [<repo>[:<group>[,<group>...]] ...]'
 
+# With --no-focus, the build tab opens without Herdr showing it, nor the
+# space it is in, and Herdr keeps showing what it shows (open_agent_tab),
+# for a start nobody asked for at that moment: the chain gives it every
+# start it runs, at a merge, at the catch-up and above a slice past its
+# review step (chain_start, in chain.sh). Run in a card's agent's terminal
+# (in_agent), as a write-up agent runs it once its card is approved, from
+# the tab, the Dashboard, Needs you or the web page, or by itself with the
+# breakdown approval off, the tab opens so with or without --no-focus. Run
+# anywhere else, as in a terminal of the human's own, Herdr shows the space
+# and the tab as before.
 task_start() {
   local name=${1:-} card=${2:-} dir branch task usage given_type='' given_title='' typed=0 titled=0 note
   local targets=()
@@ -1253,6 +1282,7 @@ task_start() {
         fi
         shift 2
         ;;
+      --no-focus) AGENT_FOCUS=0; shift ;;
       --*) die "unknown option for task start: $1. Usage: $usage" ;;
       *) targets+=("$1"); shift ;;
     esac
@@ -1265,6 +1295,9 @@ task_start() {
   # The task's agent runs in a herdr-core terminal, with the Herdr app open
   # or not, so herdr-core has to be running before anything is made.
   core_ready
+  # A card's agent that starts the build phase keeps Herdr where it is,
+  # though it left --no-focus out. hc is asked once herdr-core runs.
+  if [ "$AGENT_FOCUS" = 1 ] && in_agent; then AGENT_FOCUS=0; fi
 
   # Check everything before making anything.
   local all=() repos=() repo i tdir
