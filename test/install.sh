@@ -494,20 +494,20 @@ case_vibe_layout_places_ocnus_mods() {
     *) fail "herdr/layouts/vibe.svg does not open with <svg: $(head -c 40 "$ROOT/herdr/layouts/vibe.svg")" ;; esac
 }
 
-# ocnus has three layouts: default; showcase, which places every mod ocnus
-# links; and vibe, with its picture for Herdr's Settings. The package ships
-# herdr/ whole, so what the repo holds is what the package holds, and install
-# links those four files alone. status lists each as linked, as Herdr's Layout
-# dropdown lists each layout Herdr holds.
+# ocnus has four layouts: default; gym, with its picture for Herdr's
+# Settings; showcase, which places every mod ocnus links; and vibe, with its
+# picture too. The package ships herdr/ whole, so what the repo holds is what
+# the package holds, and install links those six files alone. status lists
+# each as linked, as Herdr's Layout dropdown lists each layout Herdr holds.
 case_the_repo_ships_its_layouts() {
-  local want='default.json showcase.json vibe.json vibe.svg ' f out
+  local want='default.json gym.json gym.svg showcase.json vibe.json vibe.svg ' f out
   [ "$(ls -A "$ROOT/herdr/layouts" | tr '\n' ' ')" = "$want" ] ||
-    fail "herdr/layouts does not hold default.json, showcase.json, vibe.json and vibe.svg alone: $(ls -A "$ROOT/herdr/layouts" | tr '\n' ' ')"
+    fail "herdr/layouts does not hold default.json, gym.json, gym.svg, showcase.json, vibe.json and vibe.svg alone: $(ls -A "$ROOT/herdr/layouts" | tr '\n' ' ')"
   rm -rf "$REPO/herdr/layouts"
   cp -R "$ROOT/herdr/layouts" "$REPO/herdr/layouts"
   "$E" install >/dev/null || fail "install exited non-zero"
   [ "$(ls -A "$APP/layouts" | tr '\n' ' ')" = "$want" ] ||
-    fail "install did not leave default.json, showcase.json, vibe.json and vibe.svg alone in Herdr's layouts: $(ls -A "$APP/layouts" | tr '\n' ' ')"
+    fail "install did not leave default.json, gym.json, gym.svg, showcase.json, vibe.json and vibe.svg alone in Herdr's layouts: $(ls -A "$APP/layouts" | tr '\n' ' ')"
   out=$("$E" status 2>&1)
   for f in $want; do
     is_link_to "$APP/layouts/$f" "$REPO/herdr/layouts/$f" || fail "layouts/$f is not linked"
@@ -565,7 +565,7 @@ case_install_links_a_layouts_picture() {
 # --- leaving layouts out ----------------------------------------------------
 
 # ocnus's own layouts in the case's repo, in place of its default and test:
-# default, showcase, and vibe with its picture.
+# default, gym with its picture, showcase, and vibe with its picture.
 ship_layouts() {
   rm -rf "$REPO/herdr/layouts"
   cp -R "$ROOT/herdr/layouts" "$REPO/herdr/layouts"
@@ -589,20 +589,20 @@ herdr_layouts() {
   done
 }
 
-# install --leave-out vibe links default and showcase, and neither vibe's
+# install --leave-out vibe links default, gym and showcase, and neither vibe's
 # layout nor its picture. --leave-out none links them again.
 case_install_leaves_a_layout_out() {
   local out f
   ship_layouts
   out=$("$E" install --leave-out vibe < /dev/null 2>&1) || fail "install --leave-out vibe exited non-zero: $out"
-  for f in default.json showcase.json; do
+  for f in default.json gym.json gym.svg showcase.json; do
     is_link_to "$APP/layouts/$f" "$REPO/herdr/layouts/$f" || fail "install --leave-out vibe did not link layouts/$f: $out"
   done
   not_in_herdr vibe.json "install --leave-out vibe"
   not_in_herdr vibe.svg "install --leave-out vibe"
   case $out in *"  left out vibe"*) ;; *) fail "install --leave-out vibe did not say vibe is left out: $out" ;; esac
   out=$("$E" install --leave-out none < /dev/null 2>&1) || fail "install --leave-out none exited non-zero: $out"
-  for f in default.json showcase.json vibe.json vibe.svg; do
+  for f in default.json gym.json gym.svg showcase.json vibe.json vibe.svg; do
     is_link_to "$APP/layouts/$f" "$REPO/herdr/layouts/$f" || fail "install --leave-out none did not link layouts/$f: $out"
   done
   case $out in *"  linked   layouts/vibe.json"*"  linked   layouts/vibe.svg"*) ;;
@@ -795,7 +795,7 @@ case_install_shows_a_checklist_of_the_layouts() {
   [ "$(checklist_shown)" = 3 ] || fail "the checklist did not show three times: $(cat "$TMP/terminal")"
   [ "$(grep -cE "^ +$(checklist_number default) \[x\] default \(always installed: it holds ocnus's panels\)$" "$TMP/terminal")" = 3 ] ||
     fail "the checklist did not show default ticked and always installed each time: $(cat "$TMP/terminal")"
-  for l in showcase vibe; do
+  for l in gym showcase vibe; do
     [ "$(grep -cE "^ +$(checklist_number "$l") \[x\] $l$" "$TMP/terminal")" = 3 ] ||
       fail "the checklist did not show $l ticked each time: $(cat "$TMP/terminal")"
   done
@@ -804,9 +804,9 @@ case_install_shows_a_checklist_of_the_layouts() {
   done
   grep -qF "default is always installed, since it holds ocnus's panels, so it cannot be unticked." "$TMP/terminal" ||
     fail "the checklist did not refuse default's number: $(cat "$TMP/terminal")"
-  grep -qF "'nope' is not a layout's number. The checklist takes a number from 1 to 3, or Enter." "$TMP/terminal" ||
+  grep -qF "'nope' is not a layout's number. The checklist takes a number from 1 to 4, or Enter." "$TMP/terminal" ||
     fail "the checklist did not refuse an answer that is not a number, saying what it takes: $(cat "$TMP/terminal")"
-  for l in default.json showcase.json vibe.json vibe.svg; do
+  for l in default.json gym.json gym.svg showcase.json vibe.json vibe.svg; do
     is_link_to "$APP/layouts/$l" "$REPO/herdr/layouts/$l" || fail "the checklist confirmed did not link layouts/$l: $(cat "$TMP/terminal")"
   done
   [ "$(layouts_off)" = null ] || fail "a checklist confirmed as it showed kept a choice: $(layouts_off)"

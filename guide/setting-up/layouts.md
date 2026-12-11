@@ -1,6 +1,6 @@
 # Setting up a machine: the layouts
 
-ocnus ships three Herdr layouts, `default`, `showcase` and `vibe`, and `ocnus install` links each one into Herdr's layouts folder, with its picture where it has one, so that Herdr's Layout dropdown lists it.
+ocnus ships four Herdr layouts, `default`, `gym`, `showcase` and `vibe`, and `ocnus install` links each one into Herdr's layouts folder, with its picture where it has one, so that Herdr's Layout dropdown lists it.
 You can leave out the ones you do not use, so that the dropdown holds only the rest.
 In a terminal, `ocnus install` asks which with a checklist, and `--leave-out` names them anywhere, as when `install` is piped.
 
@@ -11,8 +11,9 @@ Run in a terminal with no `--leave-out`, `ocnus install` shows a checklist of th
 ```
 Choose which of ocnus's Herdr layouts install links:
    1 [x] default (always installed: it holds ocnus's panels)
-   2 [x] showcase
-   3 [ ] vibe
+   2 [x] gym
+   3 [x] showcase
+   4 [ ] vibe
 Type a layout's number to tick or untick it, or press Enter to link the ticked ones:
 ```
 

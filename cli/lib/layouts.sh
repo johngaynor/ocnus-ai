@@ -1,7 +1,7 @@
 # Which of ocnus's Herdr layouts are left out of Herdr. Sourced by
 # cli/ocnus.
 #
-# A layout is a .json in herdr/layouts, named by its stem: default,
+# A layout is a .json in herdr/layouts, named by its stem: default, gym,
 # showcase, vibe. Its picture is the .svg of the same name beside it.
 # `ocnus install --leave-out <layout>,...` leaves those layouts out, and
 # `--leave-out none` leaves none out (layouts_flag). The choice is kept in
