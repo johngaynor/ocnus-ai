@@ -32,12 +32,24 @@
 // slices are done comes from the parent `task ls` gives each of its open
 // slices, with its subIssues and done.
 //
-// It shows this machine's work alone: the questions and the rows of the
-// cards come from this machine's own store, and it leaves out those of a
-// card that another machine holds in Linear, or has released there, as
-// `task ls` gives each card's holder (awayOf), which ocnus on this machine
-// leaves alone (holder_check, in cli/lib/linear-holder.sh). A card's view
-// of such a card says only which machine holds it.
+// Its questions are every machine's: the page's own machine's, and those of
+// each other machine whose page serves on the tailnet and shares its work
+// as this page reads it (readable), which the page's server relays from
+// that machine's own server (server.mjs), merged into one list (merged),
+// each naming its machine once there is more than one. Each machine's
+// questions of a card that another machine holds are left out, by that
+// machine's own cards (awayOf). Another machine's question shows what it
+// asks, and says to answer it on that machine's page, with nothing that
+// answers it here. A machine found that is not read, or whose read failed,
+// has a line at the top of the list (offLines): out of reach, or which
+// machine's ocnus to update.
+//
+// Its cards are this machine's alone: the rows of the cards come from this
+// machine's own store, and it leaves out those of a card that another
+// machine holds in Linear, or has released there, as `task ls` gives each
+// card's holder (awayOf), which ocnus on this machine leaves alone
+// (holder_check, in cli/lib/linear-holder.sh). A card's view of such a card
+// says only which machine holds it.
 
 // How often app.js reads the questions again, so that one asked or answered
 // anywhere shows within 10 seconds, and the cards' titles and the open cards;
@@ -127,9 +139,11 @@ export function questionsOf(asks) {
       .map((q) => ({ ...q, space: String(q.space ?? p.space ?? "") })));
 }
 
-// The spaces whose questions could not be listed, each {space, error}.
+// The spaces whose questions could not be listed, each {space, error}, and
+// its machine, when merged gave it one.
 export function failedOf(asks) {
-  return spacesOf(asks).filter((p) => p.error).map((p) => ({ space: String(p.space ?? ""), error: String(p.error) }));
+  return spacesOf(asks).filter((p) => p.error)
+    .map((p) => ({ space: String(p.space ?? ""), error: String(p.error), ...(has(p.machine) ? { machine: p.machine } : {}) }));
 }
 
 // Most urgent first: every question but the merges, then the merges, each
@@ -290,10 +304,15 @@ function status(st) {
     : `<p class="status sent">✓ Sent: ${escape(st.label)}</p>`;
 }
 
-// The heading: how many questions wait, in every space, but those of a card
-// another machine holds (awayOf), `away`.
+// Whether a question shows in the list: another machine's (merged), whose
+// machine's cards merged left out those of, or one of the page's own that is
+// not of a card another machine holds (awayOf), `away`.
+const inList = (q, away) => q.elsewhere === true || !isAway(keyOf(q), away);
+
+// The heading: how many questions wait, in every space and on every machine
+// read, but those of a card another machine holds (inList).
 export function heading(asks, away = new Map()) {
-  const n = questionsOf(asks).filter((q) => !isAway(keyOf(q), away)).length;
+  const n = questionsOf(asks).filter((q) => inList(q, away)).length;
   if (!n) return "Nothing needs you";
   return n === 1 ? "1 question waits on you" : `${n} questions wait on you`;
 }
@@ -312,25 +331,40 @@ function askAgent(q) {
   return "";
 }
 
-// One question: its space, its card's ID and title, its kind, its step, how
-// long it has waited, where its card's agent is, its text, its summary when
-// it has one, then what answers it. Its article carries its space, card and
-// id, for app.js to send an answer with. `st` is what became of its answer,
+// Where another machine's question is answered, in place of what answers
+// it: on that machine's own page, which its button at the top of this page
+// opens (machineLinks).
+const elsewhereLine = (q) =>
+  `<p class="later elsewhere">Answer it on ${escape(q.machine)}'s page, which its button at the top of this page goes to.</p>`;
+
+// One question: its machine, when merged named one, its space, its card's ID
+// and title, its kind, its step, how long it has waited, where its card's
+// agent is, its text, its summary when it has one, then what answers it.
+// Its article carries its space, card and id, for app.js to send an answer
+// with, and its machine, when it has one. `st` is what became of its answer,
 // as app.js keeps it, or null: while one is sent, and once ocnus has taken
 // it, that shows in place of what answers it, which takes no second answer;
 // when ocnus refused it, or it could not be sent, what was said shows above
 // what answers it, so that it can be answered again. `confirming` is the
 // option of CONFIRM whose confirm is open, as app.js keeps it, or null:
 // while it is, and the question has that confirm, the confirm shows in place
-// of what answers it.
+// of what answers it. Another machine's question (merged's elsewhere) takes
+// no answer here: it says to answer it on its machine's page in place of
+// what answers it, whatever `st` and `confirming` are.
 export function entry(q, title, st = null, confirming = null) {
   const kind = WORDS.has(q.kind) ? q.kind : "other";
-  const taken = st?.state === "sending" || st?.state === "sent";
-  const open = !taken && controls(q).confirms.some(([, o]) => o === confirming);
+  const elsewhere = q.elsewhere === true;
+  const taken = !elsewhere && (st?.state === "sending" || st?.state === "sent");
+  const open = !elsewhere && !taken && controls(q).confirms.some(([, o]) => o === confirming);
   const agent = askAgent(q);
+  const machine = has(q.machine) ? q.machine : null;
+  let answering = taken ? "" : open ? confirmOf(q, confirming) : answers(q);
+  if (elsewhere) answering = elsewhereLine(q);
   return [
-    `<article class="ask ${kind}" data-space="${escape(q.space)}" data-card="${escape(q.card)}" data-question="${escape(q.id)}">`,
-    `<p class="where"><span class="space">${escape(q.space)}</span> <span class="card">${escape(q.card)}</span>`,
+    `<article class="ask ${kind}" data-space="${escape(q.space)}" data-card="${escape(q.card)}" data-question="${escape(q.id)}"` +
+      `${machine ? ` data-machine="${escape(machine)}"` : ""}>`,
+    `<p class="where">${machine ? `<span class="machine">${escape(machine)}</span> ` : ""}` +
+      `<span class="space">${escape(q.space)}</span> <span class="card">${escape(q.card)}</span>`,
     title ? ` <span class="title">${escape(title)}</span>` : "",
     "</p>",
     `<p class="meta"><span class="kind">${escape(WORDS.get(q.kind) ?? q.kind)}</span>`,
@@ -341,31 +375,149 @@ export function entry(q, title, st = null, confirming = null) {
     `<p class="text">${escape(q.text)}</p>`,
     q.summary ? `<p class="summary">${escape(q.summary)}</p>` : "",
     taken ? status(st) : "",
-    !taken && st?.state === "failed" ? `<p class="said">${escape(st.said)}</p>` : "",
-    taken ? "" : open ? confirmOf(q, confirming) : answers(q),
+    !elsewhere && !taken && st?.state === "failed" ? `<p class="said">${escape(st.said)}</p>` : "",
+    answering,
     "</article>",
   ].join("");
 }
 
-// The whole list: each space that could not be listed, with what ocnus said
-// for it, then every question, most urgent first, each with what became of
-// its answer in `given`, and the confirm open for it in `confirming`, each by
-// keyOf, or one line when nothing waits. The questions of a card another
+// The whole list: a line for each machine the page does not read, or whose
+// read failed, `off` (offLines), each space that could not be listed, with
+// its machine when it has one and what ocnus said for it, then every
+// question, most urgent first, each with what became of its answer in
+// `given`, and the confirm open for it in `confirming`, each by keyOf, or
+// one line when nothing waits. The page's own questions of a card another
 // machine holds (awayOf), `away`, are left out; but where ocnus refused an
 // answer to one, as when that machine took the card after the page last
 // read it, what it said shows in their place, with the card, so that it
-// says which machine holds the card.
-export function list(asks, titles, given = new Map(), confirming = new Map(), away = new Map()) {
+// says which machine holds the card. Another machine's questions (merged's
+// elsewhere) are left as merged gave them, and take nothing of `given` or
+// `confirming`, since they are answered on their own machine's page.
+export function list(asks, titles, given = new Map(), confirming = new Map(), away = new Map(), off = []) {
+  const offs = offLines(off);
   const failed = failedOf(asks).map((p) =>
-    `<p class="error"><span class="space">${escape(p.space)}</span> ${escape(p.error)}</p>`);
+    `<p class="error">${p.machine ? `<span class="machine">${escape(p.machine)}</span> ` : ""}` +
+    `<span class="space">${escape(p.space)}</span> ${escape(p.error)}</p>`);
   const refused = [...(given ?? [])].filter(([key, st]) => st?.state === "failed" && isAway(key, away)).map(([key, st]) => {
     const [space, card] = key.split("/");
     return `<p class="said away"><span class="space">${escape(space)}</span> <span class="card">${escape(card)}</span> ${escape(st.said)}</p>`;
   });
-  const entries = ordered(questionsOf(asks).filter((q) => !isAway(keyOf(q), away))).map((q) =>
-    entry(q, titleOf(titles, q), given?.get(keyOf(q)) ?? null, confirming?.get(keyOf(q)) ?? null));
-  if (!failed.length && !refused.length && !entries.length) return '<p class="nothing">Nothing needs you.</p>';
-  return [...failed, ...refused, ...entries].join("\n");
+  const entries = ordered(questionsOf(asks).filter((q) => inList(q, away))).map((q) => (q.elsewhere === true
+    ? entry(q, titleOf(titles, q))
+    : entry(q, titleOf(titles, q), given?.get(keyOf(q)) ?? null, confirming?.get(keyOf(q)) ?? null)));
+  if (!offs.length && !failed.length && !refused.length && !entries.length) return '<p class="nothing">Nothing needs you.</p>';
+  return [...offs, ...failed, ...refused, ...entries].join("\n");
+}
+
+// --- every machine's questions -------------------------------------------------
+
+// How a machine's page's server shares its work with another machine's page,
+// as its /api/machine gives it and `ocnus web machines` passes it on
+// (server.mjs's SHARES): 1, its questions and its cards, which the page's
+// own server relays. The page reads only another machine that gives the
+// same.
+export const SHARES = 1;
+
+const byName = (a, b) => (a.machine < b.machine ? -1 : a.machine > b.machine ? 1 : 0);
+
+// The other machines the page reads, from what /api/machines gives,
+// `machines` {machines: [{machine, url, serving, shares}]}, by name, but the
+// page's own, `me`, whose own server's /api/machine gave `own` as its shares:
+// {read, off}. read is the name of each machine whose page serves and shares
+// its work as this page reads it (SHARES), so long as the page's own server
+// relays as this page reads, giving SHARES too. off is each other machine
+// found, {machine, reach, error}, error what its line at the top of the list
+// says (offLines): one whose page does not serve, which is out of reach, with
+// reach false; while the page's own server does not relay as this page
+// reads, each other one, saying to restart ocnus web on the page's own
+// machine, as a server started before ocnus update gives no shares and
+// passes on no read, or, when the server is the newer, to reload the page,
+// as one left open while its server was updated and restarted needs, or to
+// restart ocnus web when that does not do, as when ocnus was updated to an
+// older one under a server still running;
+// and one whose ocnus shares its work another way, which says which
+// machine's ocnus to update and its ocnus web to restart, since ocnus update
+// leaves a server running as it was: its own, when it gives no shares or
+// fewer, as an ocnus from before does, or this page's, when it gives more.
+// Neither when /api/machines has not been read, or its read failed.
+export function readable(machines, me, own = SHARES) {
+  const all = isObject(machines) && Array.isArray(machines.machines) ? machines.machines : [];
+  const here = has(me) ? me : "this machine";
+  const read = [];
+  const off = [];
+  for (const m of all.filter((m) => isObject(m) && has(m.machine) && m.machine !== me).sort(byName)) {
+    if (m.serving !== true) {
+      off.push({ machine: m.machine, reach: false, error: `${m.machine} is out of reach: its page is not serving.` });
+    } else if (own !== SHARES) {
+      off.push({ machine: m.machine, reach: true, error: Number.isFinite(own) && own > SHARES
+        ? `Could not read ${m.machine}'s questions: this page's server is newer than the page, so reload the page to see them here, or restart ocnus web on ${here} if it is still so.`
+        : `Could not read ${m.machine}'s questions: this page's server was started before ocnus update, so restart ocnus web on ${here} to see them here.` });
+    } else if (m.shares === SHARES) {
+      read.push(m.machine);
+    } else if (Number.isFinite(m.shares) && m.shares > SHARES) {
+      off.push({ machine: m.machine, reach: true,
+        error: `${m.machine}'s ocnus shares its questions in a newer way than this page reads: update ocnus on ${here} and restart its ocnus web to see them here.` });
+    } else {
+      off.push({ machine: m.machine, reach: true,
+        error: `${m.machine}'s ocnus is too old to share its questions with this page: update ocnus on ${m.machine} and restart its ocnus web to see them here.` });
+    }
+  }
+  return { read, off };
+}
+
+// Every machine's questions in one list, from what each machine's reads
+// gave, `parts`, each {machine, asks, cards, error, reach}: the page's own
+// machine's, `me`, and each other's that the page reads (readable). asks and
+// cards are what its /api/asks and /api/cards gave last, or null before
+// they are read, and error what its last read that failed met, or none,
+// with reach false when the machine was out of reach. {asks, titles, off}:
+// - asks, in the shape `task asks --all --json` gives, every machine's
+//   spaces, the page's own first, without each machine's questions of a card
+//   that another machine holds, by that machine's own cards (awayOf);
+// - titles, each card's title from every machine's cards (titlesOf), the
+//   page's own first, so that list and heading go on working as they are;
+// - off, each other machine whose read failed, {machine, reach, error}, for
+//   its line (offLines): one out of reach, which has no questions, and one
+//   whose read failed otherwise, which keeps the questions read last.
+// With more than one machine, each question, and each space that could not
+// be listed, carries its machine, and another machine's question is marked
+// elsewhere, so that the list says to answer it on that machine's page
+// (entry). With the page's own machine alone, the list is as before. The
+// page's own reads that failed are the page's to say, not off's.
+export function merged(parts, me) {
+  const all = (Array.isArray(parts) ? parts : []).filter(isObject);
+  const isElsewhere = (part) => has(part.machine) && part.machine !== me;
+  const several = all.length > 1;
+  const spaces = [];
+  const titles = new Map();
+  const off = [];
+  for (const part of [...all.filter((p) => !isElsewhere(p)), ...all.filter(isElsewhere)]) {
+    const elsewhere = isElsewhere(part);
+    if (elsewhere && has(part.error)) {
+      off.push({ machine: part.machine, reach: part.reach !== false,
+        error: part.reach === false ? part.error : `Could not read ${part.machine}'s questions: ${part.error}` });
+    }
+    if (elsewhere && part.reach === false) continue;
+    for (const [key, title] of titlesOf(part.cards)) if (!titles.has(key)) titles.set(key, title);
+    const away = awayOf(part.cards, part.machine);
+    const named = several && has(part.machine) ? { machine: part.machine } : {};
+    for (const p of spacesOf(part.asks)) {
+      const questions = (Array.isArray(p.questions) ? p.questions : [])
+        .filter((q) => q && typeof q === "object")
+        .map((q) => ({ ...q, space: String(q.space ?? p.space ?? ""), ...named, ...(elsewhere ? { elsewhere: true } : {}) }))
+        .filter((q) => !isAway(keyOf(q), away));
+      spaces.push({ ...p, ...named, questions });
+    }
+  }
+  return { asks: { spaces }, titles, off };
+}
+
+// A line for each machine the page does not read, or whose read failed, as
+// readable and merged give them, `off` {machine, reach, error}: what error
+// says, which names the machine, marked away for one out of reach.
+export function offLines(off) {
+  return (Array.isArray(off) ? off : []).filter((o) => isObject(o) && has(o.error)).map((o) =>
+    `<p class="unread${o.reach === false ? " away" : ""}"${has(o.machine) ? ` data-machine="${escape(o.machine)}"` : ""}>${escape(o.error)}</p>`);
 }
 
 // --- the cards ---------------------------------------------------------------

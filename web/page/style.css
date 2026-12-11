@@ -295,6 +295,15 @@ main li,
   font-weight: 600;
 }
 
+/* The machine a question is of, before its space, once the list holds more
+   than one machine's questions, in the colour of the machine's name at the
+   top of the page; and before a space that could not be listed. */
+.where .machine,
+.error .machine {
+  font-weight: 600;
+  color: var(--working);
+}
+
 .meta {
   font-size: 14px;
   color: var(--muted);
@@ -342,6 +351,19 @@ main li,
 
 .error .space {
   font-weight: 600;
+}
+
+/* A line at the top of the list for each machine the page does not read,
+   or whose read failed, which names it: muted, and one out of reach in the
+   colour of a card that waits, since the page cannot read it until it is
+   back. */
+.unread {
+  margin: 0;
+  color: var(--muted);
+}
+
+.unread.away {
+  color: var(--blocked);
 }
 
 .nothing {
