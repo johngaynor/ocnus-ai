@@ -577,9 +577,13 @@ function actsHtml(r, acting) {
 // A card's row, a button that opens its view, carrying its space and ID for
 // app.js, and beside it, under it, the buttons that start, resume or close
 // its card (actsHtml), since a button cannot hold another. A card built on
-// another's row is further in.
-function cardRow(r, acting) {
-  return `<li><button type="button" class="card-row${r.depth > 0 ? " under" : ""}" data-space="${escape(r.space)}" data-card="${escape(r.id)}">` +
+// another's row is further in. The row of the card whose view is open,
+// `open` {space, card}, is marked, for a wide window, where the view shows
+// beside the list (WIDE).
+function cardRow(r, acting, open = null) {
+  const opened = Boolean(open) && open.space === r.space && up(open.card) === up(r.id);
+  return `<li><button type="button" class="card-row${r.depth > 0 ? " under" : ""}${opened ? " open" : ""}"` +
+    `${opened ? ' aria-current="true"' : ""} data-space="${escape(r.space)}" data-card="${escape(r.id)}">` +
     `<span class="card-name"><span class="id">${escape(r.id)}</span>${r.title ? ` <span class="title">${escape(r.title)}</span>` : ""}</span>` +
     `<span class="line">${lineOf(r)}</span></button>${actsHtml(r, acting)}</li>`;
 }
@@ -591,20 +595,35 @@ function cardRow(r, acting) {
 // card another machine holds (awayOf), `away`, has no row; but where ocnus
 // refused a start, a resume or a close of one, as when that machine took
 // the card after the page last read it, what it said shows under the
-// space's name, with the card, so that it says which machine holds it.
-export function cardList(spaces, acting = new Map(), away = new Map()) {
+// space's name, with the card, so that it says which machine holds it. The
+// row of the card whose view is open, `open` {space, card}, or none, is
+// marked (cardRow).
+export function cardList(spaces, acting = new Map(), away = new Map(), open = null) {
   if (!spaces.length) return '<p class="nothing">No open cards.</p>';
   return spaces.map((s) => [
     `<section class="space-cards"><h3 class="space-name">${escape(s.space)}</h3>`,
     ...s.errors.map((e) => `<p class="error">${escape(e)}</p>`),
     ...[...acting].filter(([key, a]) => a?.state === "failed" && isAway(key, away) && key.startsWith(`${s.space}/`))
       .map(([key, a]) => `<p class="said away"><span class="id">${escape(key.slice(s.space.length + 1))}</span> ${escape(a.said)}</p>`),
-    s.rows.length ? `<ul class="cards">${s.rows.map((r) => cardRow(r, acting)).join("")}</ul>` : s.errors.length ? "" : '<p class="nothing">No open cards.</p>',
+    s.rows.length ? `<ul class="cards">${s.rows.map((r) => cardRow(r, acting, open)).join("")}</ul>` : s.errors.length ? "" : '<p class="nothing">No open cards.</p>',
     "</section>",
   ].join("")).join("\n");
 }
 
 // --- a card's view --------------------------------------------------------------
+
+// The window the page shows two sides in, from 1024 pixels wide, as on a
+// laptop: the questions and the cards on the left, and the open card's view
+// on the right, each scrolling on its own. style.css's @media block lays
+// them out with this query, and app.js reads it with matchMedia, to leave
+// the questions and the cards showing beside the view. Below it, as on a
+// phone, the page is one column, and a card's view takes their place.
+export const WIDE = "(min-width: 1024px)";
+
+// What the right side shows in a wide window while no card is open.
+export function noCard() {
+  return '<p class="note pick">Pick a card to see its view here.</p>';
+}
 
 // A card's address in the page, which the browser's back and forward go
 // through, as #card/<space>/<card>, and the card an address names,

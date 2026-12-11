@@ -15,6 +15,7 @@ ocnus space automerge my-space [--json]
 - A space that has never set it has it off, and so does one whose file holds anything but `on`.
 - A space that does not exist, or a word other than `on`, `off` or `--json`, is refused, and nothing is written.
 - A worktree's copy of ocnus runs `space automerge <name>`, alone or with `--json`, and refuses `on` and `off`, since they change the space.
+- **In Herdr, the settings popup shows auto merge in each space and turns it on or off** with a click, through these commands, and so does the Auto merge chip on `vibe`'s wide strip (see [The `agent-settings` mod](../../herdr/guide/mods/agent-settings.md)).
 
 ## When ocnus merges
 
