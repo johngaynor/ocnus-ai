@@ -224,6 +224,7 @@ A space whose hand-offs or cards could not be read shows what ocnus said for it 
 Above the board there is a pill for each space.
 Tap one or more to show only those spaces' cards, and tap a pill again to drop its space.
 With no pill picked, the board shows every space's cards.
+A space you picked that leaves the page, as when the only machine that has it goes out of reach, counts for nothing until it is back, so with none of the spaces you picked on the page, the board shows every space's cards.
 The pills picked last while the page is open, as List and Board do.
 
 The board moves no card: no card can be dragged to another column, since ocnus's flow moves a card from step to step.

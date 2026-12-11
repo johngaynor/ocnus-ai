@@ -357,8 +357,10 @@ const isWide = () => Boolean(wide?.matches);
 // width says, a board in a wide window and a list in a narrow one, so that
 // a window that crosses WIDE switches them with it (isBoard). The spaces
 // whose pills are picked, whose cards alone the board shows, or every
-// space's while none is. Both last for the page's life, and a reload forgets
-// them.
+// space's while none of them is on the page (view.js's cardBoard). A space
+// that leaves the page, as when the machine that has it goes out of reach,
+// stays picked, so that it is shown picked again once it is back. Both last
+// for the page's life, and a reload forgets them.
 let mode = null;
 const picked = new Set();
 const isBoard = () => (mode ?? (isWide() ? "board" : "list")) === "board";

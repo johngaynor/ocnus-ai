@@ -1040,12 +1040,16 @@ function boardCard(r, column, acting, open) {
 // and how many cards it holds, which shows even with none. Each card is in
 // the column of the step it stands on (columnOf), each space's in the list's
 // order, the spaces in theirs. Only the spaces in `picked` show, or every
-// space while none is picked. It moves no card: nothing on it can be
-// dragged.
+// space while none is picked. A picked space that is not among `spaces`, as
+// one only a machine out of reach has, counts for nothing, as it has no
+// pill to show it picked or to unpick it, so that the board never filters
+// by a space no pill shows: with none of the picked spaces among them, every
+// space shows. It moves no card: nothing on it can be dragged.
 export function cardBoard(spaces, acting = new Map(), away = new Map(), picked = new Set(), open = null, off = []) {
   const offs = offLines(off);
   if (!spaces.length) return [...offs, '<p class="nothing">No open cards.</p>'].join("\n");
-  const shown = picked.size ? spaces.filter((s) => picked.has(s.space)) : spaces;
+  const chosen = spaces.filter((s) => picked.has(s.space));
+  const shown = chosen.length ? chosen : spaces;
   const said = shown.map((s) => [s, spaceSaid(s, acting, away)]).filter(([, lines]) => lines.length)
     .map(([s, lines]) => `<section class="space-cards"><h3 class="space-name">${escape(s.space)}</h3>${lines.join("")}</section>`);
   const columns = COLUMNS.map((column) => {

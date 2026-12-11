@@ -6139,6 +6139,10 @@ case_web_page_shows_the_cards_as_a_board() {
 # while it is picked (view.js's spacePills). With no pill picked, the board
 # shows every space's cards; with shop picked, only shop's, and not what is
 # said of another space; and with shop and site picked, both spaces' cards.
+# A picked space the page no longer has, as one only a machine out of reach
+# has, counts for nothing, with no pill pressed for it: picked alone, the
+# board shows every space's cards, as with none picked, and picked with
+# shop, shop's alone.
 case_web_page_filters_the_board_by_space() {
   local out
   out=$(view_order_js "$CARDS_SAMPLE"'
@@ -6147,7 +6151,9 @@ case_web_page_filters_the_board_by_space() {
       .map((x) => `${x[1]}:${x[2]}`).join(" ");
     const shown = (picked) => [...cardBoard(spaces, new Map(), new Map(), picked).matchAll(/class="board-card[^"]*" data-space="([^"]+)" data-card="([^"]+)"/g)]
       .map((x) => `${x[1]}/${x[2]}`).sort().join(" ");
-    for (const picked of [new Set(), new Set(["shop"]), new Set(["shop", "site"])]) console.log(`${pills(picked)} | ${shown(picked)}`);
+    for (const picked of [new Set(), new Set(["shop"]), new Set(["shop", "site"]), new Set(["lab"]), new Set(["shop", "lab"])]) {
+      console.log(`${pills(picked)} | ${shown(picked)}`);
+    }
     console.log(cardBoard(spaces).includes("could not read the hand-offs"), cardBoard(spaces, new Map(), new Map(), new Set(["shop"])).includes("could not read the hand-offs"));') ||
     { fail "$out"; return; }
   [ "$(sed -n 1p <<< "$out")" = 'shop:false site:false notes:false | shop/ABC-1 shop/ABC-12 shop/ABC-2 shop/ABC-3 shop/ABC-4 shop/ABC-5 shop/ABC-6 shop/ABC-9 site/WEB-7' ] ||
@@ -6156,7 +6162,11 @@ case_web_page_filters_the_board_by_space() {
     fail "with shop picked, its pill is not pressed, or the board shows other spaces' cards: $(sed -n 2p <<< "$out")"
   [ "$(sed -n 3p <<< "$out")" = 'shop:true site:true notes:false | shop/ABC-1 shop/ABC-12 shop/ABC-2 shop/ABC-3 shop/ABC-4 shop/ABC-5 shop/ABC-6 shop/ABC-9 site/WEB-7' ] ||
     fail "with shop and site picked, their pills are not pressed, or the board does not show both spaces' cards: $(sed -n 3p <<< "$out")"
-  [ "$(sed -n 4p <<< "$out")" = 'true false' ] || fail "what is said of a space that is not picked shows on the board: $(sed -n 4p <<< "$out")"
+  [ "$(sed -n 4p <<< "$out")" = "$(sed -n 1p <<< "$out")" ] ||
+    fail "with only a space the page no longer has picked, the board does not show every space's cards, with no pill pressed: $(sed -n 4p <<< "$out")"
+  [ "$(sed -n 5p <<< "$out")" = "$(sed -n 2p <<< "$out")" ] ||
+    fail "with shop and a space the page no longer has picked, the board does not show shop's cards alone: $(sed -n 5p <<< "$out")"
+  [ "$(sed -n 6p <<< "$out")" = 'true false' ] || fail "what is said of a space that is not picked shows on the board: $(sed -n 6p <<< "$out")"
 }
 
 # The page's app.js, run in node in a narrow window (page_js), opens on the
