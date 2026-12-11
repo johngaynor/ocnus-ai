@@ -113,6 +113,13 @@ Each says what goes wrong, what to do instead, and the commit that paid for it, 
   Send text that has to arrive as typed, such as `/exit`, a line typed into a tab's shell or the human's answer, with `hc_send_command` in `cli/lib/common.sh`, which drops `HC_TERMINAL_ID`, and keep `hc_cmd send` for a message in words from ocnus itself.
   (ef9df1b, 8b40605)
 
+- **hc reads text that starts with a dash as its options.**
+  `hc send <terminal> <text>` takes a text that starts with `-` for options: it refuses `- fix the test` as an option it does not know, and takes `--help` for its own, printing its help, typing nothing and exiting 0.
+  `task tell` refused a message written as a list, and said that a message of `--help` was typed though nothing was, and `task answer` refused an answer written as a list.
+  It passes while the words are plain, and the hc stand-in in `test/helpers/herdr.sh` reads no options, so no case saw it.
+  Send the human's own words after `--`, as `task_tell` in `cli/lib/tell.sh` and `answer_send` in `cli/lib/asks.sh` do with `hc_send_command "$t" -- <words>`, and a case checks that the `--` is there, as `case_task_tell_types_the_words_as_typed` in `test/task-tell.sh` does.
+  (67bb8c0)
+
 - **hc says a Claude Code agent is working for as long as a background shell its session started still runs.**
   Claude Code reports working to hc until that shell ends, even once the agent has ended its turn, so code that waits on hc for the turn to end waits as long as the shell runs, which may be for ever.
   The close that parks a card waited with `hc wait` on an agent that had asked the human and ended its turn: LAB-448 read as working for over two hours, and was never parked.

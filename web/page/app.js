@@ -102,6 +102,17 @@
 // sideways, and a tap or a selection in a part that did not change is not
 // lost to a redraw.
 //
+// Under the terminal, while it shows a screen, a form sends the agent the
+// human's message (view.js's TELL_FORM): Send posts it to /api/tell, which
+// types it into the agent's tab as if typed there, for the Mac's own login
+// alone, and the screen is read again once it has ended. The form says it
+// is being sent, then that it was sent, with its text, or what was said
+// when it was not, the message staying in the box to send again. What is
+// typed in it is kept for each card until it is sent, as a question's own
+// words are (drafts), so that the form keeps it when the view is drawn anew.
+// The form shows no more than the terminal does: not while no agent runs,
+// nor on a device the server refuses the screen to.
+//
 // Beside a card's row, Start, Resume and Close, where the card list offers
 // them (view.js's actsOf), post the card to /api/start, /api/resume or
 // /api/close, which run `ocnus task new`, `task resume` and `task close` as
@@ -114,7 +125,7 @@
 import * as order from "./order.js";
 import { ASKS_MS, CARDS_MS, gone, heading, list, titlesOf } from "./view.js";
 import { LOG_MS, cardList, cardParts, cardsBySpace, hashOf, partsView, targetOf } from "./view.js";
-import { SCREEN_MS, screenOf } from "./view.js";
+import { SCREEN_MS, screenOf, tellOf } from "./view.js";
 import { ACTS, actKey, goneActs } from "./view.js";
 import { pageTitle } from "./view.js";
 import { awayOf, isAway } from "./view.js";
@@ -226,6 +237,20 @@ let screenAgain = false; // read it again once the read under way ends
 // the box the view drew last.
 let screenSaid;
 let screenText;
+// What became of the human's message to the open card's agent, as view.js's
+// tellOf takes it, {state: "sending" | "sent" | "failed", text, error}, or
+// null before one is sent; what the form under its terminal says of it, as
+// tellOf gave it, undefined until it is put in the form the view drew last;
+// and that form's textarea, which is given the card's unsent message once it
+// is new.
+let told = null;
+let tellSaid;
+let tellBox = null;
+// The message typed in each card's form and not sent yet, by "<space>/<card
+// ID>", the ID in capitals, so that a form drawn anew gets it back, as drafts
+// keeps a question's own words.
+const messages = new Map();
+const messageKey = (at) => `${at.space}/${at.card.toUpperCase()}`;
 
 // Whether the window is wide, from view.js's WIDE, where the card's view
 // shows beside the questions and the cards, or null in a window with no
@@ -570,11 +595,75 @@ function drawScreen() {
     said.innerHTML = shown.said;
     screenSaid = shown.said;
   }
+  const form = byId("tell");
   if (shown.text !== screenText) {
     pre.textContent = shown.text ?? "";
     pre.hidden = shown.text === null;
+    if (form) form.hidden = shown.text === null;
     screenText = shown.text;
   }
+  drawTell();
+}
+
+// What the form under the open card's terminal says of the message sent
+// last (view.js's tellOf), put in #tell-said only when it has changed, with
+// Send taking no tap while one is being sent. A form drawn anew, as when
+// the whole view is put in the page again, gets the card's unsent message
+// back in its textarea.
+function drawTell() {
+  const box = byId("tell-text");
+  const send = byId("tell-send");
+  const said = byId("tell-said");
+  if (!open || !box || !send || !said) return;
+  if (box !== tellBox) {
+    box.value = messages.get(messageKey(open)) ?? "";
+    tellBox = box;
+    tellSaid = undefined;
+  }
+  const shown = tellOf(told);
+  if (shown.said !== tellSaid) {
+    said.innerHTML = shown.said;
+    tellSaid = shown.said;
+  }
+  send.disabled = shown.sending;
+}
+
+// Send the open card's agent the message in the form under its terminal, by
+// posting it to /api/tell, which types it into the agent's tab as if typed
+// there, one at a time. The form says it is being sent, and Send takes no
+// tap, until the server has answered: then it says it was sent, with its
+// text, and the box is emptied, unless what is in it has changed since; or
+// it says what ocnus or the server said, and the message stays in the box
+// to send again. The screen is read again once it has ended, to show the
+// agent taking it. What ends for a card no longer open is dropped, but for
+// its message, which is no longer kept once it was sent.
+async function tell() {
+  const box = byId("tell-text");
+  if (!open || !box || told?.state === "sending") return;
+  const at = open;
+  const text = String(box.value ?? "").trim();
+  if (!text) return;
+  told = { state: "sending", text, error: null };
+  drawTell();
+  let next;
+  try {
+    await read("/api/tell", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ space: at.space, card: at.card, text }),
+    });
+    next = { state: "sent", text, error: null };
+    const key = messageKey(at);
+    if (String(messages.get(key) ?? "").trim() === text) messages.delete(key);
+    const now = open === at ? byId("tell-text") : null;
+    if (now && String(now.value ?? "").trim() === text) now.value = "";
+  } catch (e) {
+    next = { state: "failed", text, error: e?.message ?? String(e) };
+  }
+  if (open !== at) return;
+  told = next;
+  drawTell();
+  readScreen();
 }
 
 // Where the cards stand, every LOG_MS, from when the last read started, or
@@ -720,6 +809,7 @@ function show(at) {
     detail = null;
     brief = null;
     screen = null;
+    told = null;
     viewShown = null;
     partsShown = null;
     clearTimeout(screenTimer);
@@ -848,6 +938,16 @@ byId("card").addEventListener("click", (e) => {
     readCard();
     readBrief(true);
   }
+});
+// The form under the terminal sends its message, and what is typed in it is
+// kept for its card until it is sent.
+byId("card").addEventListener("submit", (e) => {
+  if (e.target?.id !== "tell") return;
+  e.preventDefault();
+  tell();
+});
+byId("card").addEventListener("input", (e) => {
+  if (open && e.target?.id === "tell-text") messages.set(messageKey(open), e.target.value);
 });
 window.addEventListener("popstate", () => show(targetOf(location.hash)));
 

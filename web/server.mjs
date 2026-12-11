@@ -86,6 +86,24 @@
 //     takes its card as a start, a resume and a close do, below: while one of
 //     them or another answer runs for the card, it is refused with 409, and
 //     while it runs, they are.
+//   - POST /api/tell, with the JSON {space, card, text}: runs `ocnus task
+//     tell <space> <card> <text>` on the same copy, with no shell and the
+//     text as one argument, line breaks and all, which types the human's
+//     message into the card's agent's tab, as if typed there. It answers the
+//     Mac's own login alone (macOwn), as /api/screen does, since a message
+//     can make an agent do anything it is allowed to: any other request gets
+//     403 and why, having run nothing. It refuses as /api/answer does a
+//     request from another site's page, one that is not JSON, one over 64
+//     KB, a card that is no card's ID, an empty text and one holding a
+//     control character, with a 4xx and why, having run no task tell. It
+//     waits for task tell as /api/answer waits for task answer, up to 2
+//     minutes, as hc holds a send back for up to a minute while someone has
+//     a draft in the agent's tab, and answers 200 and {"said": "<what ocnus
+//     said>"} once the agent's terminal took the message, and 502 with what
+//     it said when it took none, as while the agent waits on a prompt in its
+//     tab. It takes its card as an answer does, so that while a start, a
+//     resume, a close or an answer runs for the card, it is refused with
+//     409, and while it runs, they are.
 //   - POST /api/start, /api/resume and /api/close, each with the JSON
 //     {space, card}: run the card list's commands on the same copy, as the
 //     card list runs them on the Dashboard, with no shell: `ocnus task new
@@ -128,21 +146,23 @@
 //   - A request has to name this server in its Host: the tailnet name it was
 //     given, or 127.0.0.1 or localhost at its port. Another name gets 403,
 //     so that a site whose name is made to lead to 127.0.0.1 cannot reach it.
-//   - A POST, an answer, a start, a resume or a close, has to be sent as JSON,
-//     which no form of another site can send, and its Origin, when it has
-//     one, as a browser gives every POST, has to be this server at the name
-//     its Host gives: https at the tailnet name, or http at 127.0.0.1 or
-//     localhost and the port. Another Origin gets 403 and runs nothing.
+//   - A POST, an answer, a message, a start, a resume or a close, has to be
+//     sent as JSON, which no form of another site can send, and its Origin,
+//     when it has one, as a browser gives every POST, has to be this server
+//     at the name its Host gives: https at the tailnet name, or http at
+//     127.0.0.1 or localhost and the port. Another Origin gets 403 and runs
+//     nothing.
 //
-// Only the agent's terminal, /api/screen, has a gate of its own: the Mac's
-// own login (macOwn). tailscale serve adds the header Tailscale-User-Login,
-// the login of the user whose device sent the request, to each request it
-// passes on, having dropped any copy the device sent, and sends none for a
-// tagged device. It sets X-Forwarded-For to the device's address on the
-// tailnet whatever the device sent, so a request it passed on always has it,
-// though its Host may be whatever the device gave, 127.0.0.1 among them. So
-// a request made on the Mac itself is one to 127.0.0.1 or localhost at the
-// port with neither header.
+// Only the agent's terminal, /api/screen, and a message to the agent,
+// /api/tell, have a gate of their own: the Mac's own login (macOwn).
+// tailscale serve adds the header Tailscale-User-Login, the login of the
+// user whose device sent the request, to each request it passes on, having
+// dropped any copy the device sent, and sends none for a tagged device. It
+// sets X-Forwarded-For to the device's address on the tailnet whatever the
+// device sent, so a request it passed on always has it, though its Host may
+// be whatever the device gave, 127.0.0.1 among them. So a request made on
+// the Mac itself is one to 127.0.0.1 or localhost at the port with neither
+// header.
 
 import http from "node:http";
 import { execFile } from "node:child_process";
@@ -185,6 +205,9 @@ const MACHINE_ROUTE = "/api/machine";
 const HOST_ROUTE = "/api/host";
 // The route that answers a question, with `ocnus task answer`.
 const ANSWER = "/api/answer";
+// The route that types the human's message into a card's agent's tab, with
+// `ocnus task tell`, which answers the Mac's own login alone (macOwn).
+const TELL = "/api/tell";
 // The routes of one card, which name its space and its card in the query:
 // what the card's view reads, its brief, and what its agent's terminal shows,
 // which answers the Mac's own login alone (macOwn).
@@ -233,10 +256,10 @@ const ACTIONS = new Map([
       : c?.close === true ? null : `${card} has no session to close now: the log gives it no Close.`),
   }],
 ]);
-// The cards a start, a resume, a close or an answer runs for now, by
-// "<space>/<card ID>", the ID in capitals, each with what runs, as "a start"
-// or "an answer": from the request that took it until its ocnus has ended,
-// however long after its answer that is.
+// The cards a start, a resume, a close, an answer or a message runs for now,
+// by "<space>/<card ID>", the ID in capitals, each with what runs, as "a
+// start" or "an answer": from the request that took it until its ocnus has
+// ended, however long after its answer that is.
 const acting = new Map();
 // A card's ID, as CARD_RE in cli/lib/task.sh has it, and a question's id, as
 // `task asks` gives it: digits, or p and letters and digits for a permission
@@ -251,7 +274,8 @@ const MACHINE_NAME = /^[A-Za-z0-9._-]{1,40}$/;
 // the card's open pull requests, and a permission prompt's allow from now
 // on, which adds the rules its suggestions name. view.js has them too.
 const CONFIRM = new Set(["merge", "allow from now on"]);
-// A control character `task answer` refuses: any but a tab or a line break.
+// A control character `task answer` and `task tell` refuse: any but a tab or
+// a line break.
 const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f]/;
 // How often to see whether `ocnus web` is still there, to end with it.
 const PARENT_MS = 2000;
@@ -337,16 +361,17 @@ function macOwn(req, host, port) {
   return [`${HOST}:${port}`, `localhost:${port}`].includes(host) && login === undefined && req.headers[FORWARDED] === undefined;
 }
 
-// Why a request that is not the Mac's own (macOwn) gets no terminal, as the
+// Why a request that is not the Mac's own (macOwn) is refused what only the
+// Mac's own login does, `does`, as "sees the agent's terminal", as the
 // card's view shows it.
-function notMacOwn(req) {
+function notMacOwn(req, does) {
   const login = req.headers[LOGIN_HEADER];
   const why = typeof login === "string" && login !== ""
     ? (LOGIN === "" ? `Tailscale gave ocnus web no login for the Mac, and this device is signed in as ${login}`
       : `this device is signed in to the tailnet as ${login}`)
     : req.headers[FORWARDED] !== undefined ? "this request came through the tailnet with no login, as from a tagged device"
       : "this request came with no login";
-  return `only the Mac, or a device signed in to the tailnet with the Mac's own Tailscale login, sees the agent's terminal, and ${why}.`;
+  return `only the Mac, or a device signed in to the tailnet with the Mac's own Tailscale login, ${does}, and ${why}.`;
 }
 
 async function handle(req, res, port, running) {
@@ -356,11 +381,12 @@ async function handle(req, res, port, running) {
   if (path.startsWith("/api/")) {
     if (req.headers[HEADER] !== "1") return json(res, 403, { error: "a request to /api/ has to carry the header X-Ocnus-Web: 1." });
     if (path === ANSWER) return answerRoute(req, res, host);
+    if (path === TELL) return tellRoute(req, res, host, port);
     if (ACTIONS.has(path)) return actionRoute(req, res, host, path);
     if (!ROUTES.has(path) && ![CARD_ROUTE, BRIEF, SCREEN, MACHINE_ROUTE, HOST_ROUTE].includes(path)) return json(res, 404, { error: `there is no ${path}.` });
     if (req.method !== "GET") return json(res, 405, { error: `${path} answers GET alone.` }, { Allow: "GET" });
     if (path === MACHINE_ROUTE) return json(res, 200, { machine: MACHINE });
-    if (path === SCREEN && !macOwn(req, host, port)) return json(res, 403, { error: notMacOwn(req) });
+    if (path === SCREEN && !macOwn(req, host, port)) return json(res, 403, { error: notMacOwn(req, "sees the agent's terminal") });
     if (path === CARD_ROUTE || path === BRIEF || path === SCREEN) return cardRoute(req, res, path, running);
     const work = path === HOST_ROUTE ? readings : () => run(ROUTES.get(path), RUN_TIMEOUT_MS).then(jsonOf);
     const { status, body } = await once(path, running, work);
@@ -485,6 +511,31 @@ async function answerRoute(req, res, host) {
     const unknown = await unknownSpace(asked.space, " Nothing was sent.");
     if (unknown) return json(res, unknown.status, { error: unknown.error });
     const r = await run(["task", "answer", asked.space, asked.card, asked.question, asked.answer], ANSWER_TIMEOUT_MS);
+    if (r.error !== undefined) return json(res, 502, { error: r.error });
+    return json(res, 200, { said: r.stdout.trim() });
+  } finally {
+    acting.delete(key);
+  }
+}
+
+// POST /api/tell: type the human's message into the card's agent's tab with
+// `ocnus task tell`, for the Mac's own login alone (macOwn), checked before
+// anything else of the request is read, once the request has passed every
+// check an answer passes, while nothing else runs for the card, and say what
+// ocnus said. The card is taken as an answer takes it, and let go once task
+// tell has ended, which run() sees to within ANSWER_TIMEOUT_MS.
+async function tellRoute(req, res, host, port) {
+  if (!macOwn(req, host, port)) return json(res, 403, { error: `${notMacOwn(req, "sends a card's agent a message")} Nothing was typed.` });
+  const text = await posted(req, res, host, TELL, "a message", "Nothing was typed.");
+  if (text === null) return;
+  const told = messageOf(text);
+  if (typeof told === "string") return json(res, 400, { error: told });
+  const key = take(told.space, told.card, "a message");
+  if (typeof key !== "string") return json(res, 409, { error: `${key.error} Nothing was typed.` });
+  try {
+    const unknown = await unknownSpace(told.space, " Nothing was typed.");
+    if (unknown) return json(res, unknown.status, { error: unknown.error });
+    const r = await run(["task", "tell", told.space, told.card, told.text], ANSWER_TIMEOUT_MS);
     if (r.error !== undefined) return json(res, 502, { error: r.error });
     return json(res, 200, { said: r.stdout.trim() });
   } finally {
@@ -713,4 +764,24 @@ function questionOf(text) {
     answer = plain;
   }
   return { space: v.space, card: v.card, question: v.question, answer };
+}
+
+// The space, the card and the message a message's body gives, {space, card,
+// text}, the text without the spaces and line breaks around it, or what is
+// wrong with it, as text.
+function messageOf(body) {
+  let v;
+  try {
+    v = JSON.parse(body);
+  } catch {
+    return "what was sent is not JSON. Nothing was typed.";
+  }
+  if (!v || typeof v !== "object" || Array.isArray(v) || !["space", "card", "text"].every((f) => typeof v[f] === "string")) {
+    return 'a message gives "space", "card" and "text", each as text. Nothing was typed.';
+  }
+  if (!CARD.test(v.card)) return `'${v.card}' is not a card ID like ABC-122. Nothing was typed.`;
+  const text = v.text.trim();
+  if (!text) return "the message is empty. Nothing was typed.";
+  if (CONTROL.test(text)) return "the message has a control character in it. Give plain text. Nothing was typed.";
+  return { space: v.space, card: v.card, text };
 }

@@ -791,6 +791,24 @@ main li,
   border-radius: 6px;
 }
 
+/* The form under the agent's terminal that sends it a message: built as a
+   question's box for the human's own words is (.words), its text at 16
+   pixels, so that a phone does not zoom in on it, and Send at least 44
+   pixels high, to tap, with what became of the message sent last under it,
+   its text keeping its line breaks and wrapping long words. */
+.tell textarea {
+  font-size: 16px;
+}
+
+.tell .answer {
+  min-height: 44px;
+}
+
+.tell .sent {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .label {
   font-weight: 600;
 }

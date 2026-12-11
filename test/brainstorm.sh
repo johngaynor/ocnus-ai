@@ -922,7 +922,7 @@ case_brainstorm_tells_the_chat_its_space() {
     --arg web "--add-dir=$HOME/Dev/web" --arg set "--settings={\"statusLine\":{\"type\":\"command\",\"command\":\"$(CHAT_LINE | sed 's/"/\\"/g')\"}}" '
     ["/bin/zsh", "-lic", "exec \"$@\"", "/bin/zsh", "env", "-u", "ANTHROPIC_API_KEY", "-u", "ANTHROPIC_AUTH_TOKEN",
      "-u", "CLAUDE_CODE_AGENT", "-u", "OCNUS_CARD", "-u", "OCNUS_SPACE", "claude", $prompt, $api, $web,
-     "--disallowedTools=Edit,Write,NotebookEdit,Bash(ocnus task close:*),Bash(ocnus task resume:*),Bash(ocnus task restart:*),Bash(ocnus task answer:*),Bash(ocnus task shells:*)", $set]')
+     "--disallowedTools=Edit,Write,NotebookEdit,Bash(ocnus task close:*),Bash(ocnus task resume:*),Bash(ocnus task restart:*),Bash(ocnus task answer:*),Bash(ocnus task shells:*),Bash(ocnus task tell:*)", $set]')
   [ "$(hc_run_argv)" = "$want" ] || fail "the chat's command is not as wanted: $(hc_run_argv)"
 }
 
@@ -972,7 +972,7 @@ case_brainstorm_tells_the_dashboards_chat_every_space() {
     --arg set "--settings={\"statusLine\":{\"type\":\"command\",\"command\":\"$(CHAT_LINE | sed 's/"/\\"/g')\"}}" '
     ["/bin/zsh", "-lic", "exec \"$@\"", "/bin/zsh", "env", "-u", "ANTHROPIC_API_KEY", "-u", "ANTHROPIC_AUTH_TOKEN",
      "-u", "CLAUDE_CODE_AGENT", "-u", "OCNUS_CARD", "-u", "OCNUS_SPACE", "claude", $prompt, $api, $web, $ops,
-     "--disallowedTools=Edit,Write,NotebookEdit,Bash(ocnus task close:*),Bash(ocnus task resume:*),Bash(ocnus task restart:*),Bash(ocnus task answer:*),Bash(ocnus task shells:*)", $set]')
+     "--disallowedTools=Edit,Write,NotebookEdit,Bash(ocnus task close:*),Bash(ocnus task resume:*),Bash(ocnus task restart:*),Bash(ocnus task answer:*),Bash(ocnus task shells:*),Bash(ocnus task tell:*)", $set]')
   [ "$(hc_run_argv)" = "$want" ] || fail "the chat's command is not as wanted: $(hc_run_argv)"
   # With no space, it says how to make one.
   rm -rf "$P"/* "$TMP/hc-run.json"
@@ -1513,10 +1513,10 @@ case_brainstorm_docs_say_the_chat_comments_relates_and_searches() {
 
 # Only an Orchestrate chat manages a card's session: a Brainstorm chat's
 # claude, a space's and the Dashboard's, is denied the commands that close,
-# resume or restart a card's session, answer its agent or end a shell it
-# left running, as rules of its Bash tool beside the tools that change
-# files, and an Orchestrate chat's, a space's and the Dashboard's, the
-# tools that change files alone.
+# resume or restart a card's session, answer its agent, send it a message
+# or end a shell it left running, as rules of its Bash tool beside the
+# tools that change files, and an Orchestrate chat's, a space's and the
+# Dashboard's, the tools that change files alone.
 case_brainstorm_denies_the_session_commands_to_brainstorm_alone() {
   chat_demo
   local kind whose got want
@@ -1528,7 +1528,7 @@ case_brainstorm_denies_the_session_commands_to_brainstorm_alone() {
       got=$(jq -r '.[(index("--") + 1):][] | select(startswith("--disallowedTools="))' "$TMP/hc-run.json" 2>&1)
       want='--disallowedTools=Edit,Write,NotebookEdit'
       [ "$kind" = orchestrate ] ||
-        want="$want,Bash(ocnus task close:*),Bash(ocnus task resume:*),Bash(ocnus task restart:*),Bash(ocnus task answer:*),Bash(ocnus task shells:*)"
+        want="$want,Bash(ocnus task close:*),Bash(ocnus task resume:*),Bash(ocnus task restart:*),Bash(ocnus task answer:*),Bash(ocnus task shells:*),Bash(ocnus task tell:*)"
       [ "$got" = "$want" ] || fail "the $kind chat for $whose is denied '$got', not '$want'"
     done
   done
@@ -1537,23 +1537,28 @@ case_brainstorm_denies_the_session_commands_to_brainstorm_alone() {
 # Each Brainstorm prompt, a space's and the Dashboard's, says the chat
 # closes no card's session, resumes or restarts none, and answers no agent,
 # even when the human tells it to, and that the Orchestrate chat beside it
-# does, and names none of those commands but to say it runs none of them. A
-# space's chat still starts a card with `ocnus task new`, and the
-# Dashboard's starts none, but has the Orchestrate chat start it.
+# does; that it sends no card's agent a message, which the human sends from
+# the card's view on the web page; and names none of those commands but to
+# say it runs none of them. A space's chat still starts a card with
+# `ocnus task new`, and the Dashboard's starts none, but has the Orchestrate
+# chat start it.
 case_brainstorm_prompts_leave_sessions_to_the_orchestrate_chat() {
   local prompt f text rest want cmd
   local rule="You close no card's session, resume or restart none, end no shell its agent left running, and answer no agent's question, even when the human tells you to"
   local none='run none of `ocnus task close`, `ocnus task resume`, `ocnus task restart`, `ocnus task shells` or `ocnus task answer`'
+  local tell="You send no card's agent a message either, even when the human tells you to: the human sends one from the card's view on the web page"
+  local no_tell='run no `ocnus task tell`'
   for prompt in brainstorm brainstorm-dashboard; do
     f=$ROOT/prompts/$prompt.md
     [ -f "$f" ] || { fail "there is no prompts/$prompt.md"; continue; }
     text=$(tr '\n' ' ' < "$f")
     for want in "$rule" 'Orchestrate chat beside you does, under the Orchestrate pill over this chat' \
-        'When the human asks you for one of them, tell them so' "$none"; do
+        'When the human asks you for one of them, tell them so' "$none" "$tell" "$no_tell"; do
       case $text in *"$want"*) ;; *) fail "prompts/$prompt.md does not say '$want'" ;; esac
     done
     rest=${text/"$none"/}
-    for cmd in close resume restart shells answer; do
+    rest=${rest/"$no_tell"/}
+    for cmd in close resume restart shells answer tell; do
       case $rest in *"ocnus task $cmd"*) fail "prompts/$prompt.md names ocnus task $cmd but to say it runs none" ;; esac
     done
   done
@@ -1566,7 +1571,8 @@ case_brainstorm_prompts_leave_sessions_to_the_orchestrate_chat() {
 
 # The docs say the same: the Brainstorm chat's one file, for a space's chat
 # and the Dashboard's, that it closes, resumes, restarts and answers nothing,
-# that the Orchestrate chat does, and the rules Claude Code is given for it;
+# that the Orchestrate chat does, that it sends no card's agent a message,
+# and the rules Claude Code is given for it;
 # and the glossary's Brainstorm chat entry, that neither chat does, and that
 # the Orchestrate chat does.
 case_brainstorm_docs_leave_sessions_to_the_orchestrate_chat() {
@@ -1576,7 +1582,9 @@ case_brainstorm_docs_leave_sessions_to_the_orchestrate_chat() {
     for want in '**It closes, resumes, restarts and answers nothing**, even when you tell it to' \
         "are the Orchestrate chat's, under the pill beside it" \
         'Claude Code refuses it `ocnus task close`, `ocnus task resume`, `ocnus task restart`, `ocnus task answer` and `ocnus task shells`' \
-        '`--disallowedTools=Edit,Write,NotebookEdit,Bash(ocnus task close:*),Bash(ocnus task resume:*),Bash(ocnus task restart:*),Bash(ocnus task answer:*),Bash(ocnus task shells:*)`' \
+        "Nor does it send a card's agent a message, which you send from the card's view on the web page" \
+        'Claude Code refuses it `ocnus task tell` too' \
+        '`--disallowedTools=Edit,Write,NotebookEdit,Bash(ocnus task close:*),Bash(ocnus task resume:*),Bash(ocnus task restart:*),Bash(ocnus task answer:*),Bash(ocnus task shells:*),Bash(ocnus task tell:*)`' \
         "**It closes, resumes, restarts and answers nothing either**, as a space's Brainstorm chat: the Dashboard's Orchestrate chat does"; do
       case $text in *"$want"*) ;; *) fail "$doc does not say '$want'" ;; esac
     done

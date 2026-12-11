@@ -779,15 +779,30 @@ const SEEN = new Map([
   ["error", "stopped on an error"],
 ]);
 
+// The form that types the human's message into the agent's tab, through
+// app.js's tell and /api/tell, built as a question's box for the human's
+// own words is: its textarea, #tell-text, Send, #tell-send, and what became
+// of the message sent last, #tell-said, which app.js fills (tellOf). It is
+// in the terminal's box, under the screen (SCREEN_BOX), drawn hidden, and
+// app.js's drawScreen shows it only while the box shows a screen: so not
+// while no agent runs in the card's tab, nor while the server refused the
+// screen, as it does for a device that is not the Mac's own, which it
+// refuses a message too.
+const TELL_FORM = '<form class="words tell" id="tell" hidden>' +
+  '<textarea name="message" id="tell-text" rows="2" aria-label="A message to its agent" placeholder="A message to its agent, as if typed in its tab"></textarea>' +
+  '<button type="submit" class="answer" id="tell-send">Send</button><div id="tell-said"></div></form>';
+
 // The box of the agent's terminal in a card's view, which cardView draws
 // empty, whatever the screen, so that the view's HTML does not change as the
 // screen does. app.js's drawScreen fills it, and fills it again at each
 // read: what is said of the terminal in #screen-said, and the screen in the
-// <pre> #screen-text, as text, which it shows once there is one. So the
-// <pre> stays the same element from one read to the next, scrolled sideways
-// as far as it was, and nothing else in the view is drawn again for a read.
+// <pre> #screen-text, as text, which it shows once there is one, with the
+// form under it that sends the agent a message (TELL_FORM). So the <pre>
+// stays the same element from one read to the next, scrolled sideways as
+// far as it was, nothing else in the view is drawn again for a read, and
+// what is typed in the form is left as it was.
 const SCREEN_BOX = '<section class="box terminal"><h3>Its terminal</h3><div id="screen-said"></div>' +
-  '<pre class="screen" id="screen-text" hidden></pre></section>';
+  `<pre class="screen" id="screen-text" hidden></pre>${TELL_FORM}</section>`;
 
 // What the open card's agent's terminal shows, as /api/screen gives it from
 // `task screen --json`, `screen` as app.js keeps it, {state: "read" |
@@ -814,6 +829,20 @@ export function screenOf(screen, now = Date.now()) {
   }
   if (s) head += '<p class="note">Its agent is not running, so it has no terminal to show.</p>';
   return { said: head, text: null };
+}
+
+// What became of the human's message to the open card's agent, `told` as
+// app.js keeps it, {state: "sending" | "sent" | "failed", text, error}, or
+// null before one is sent, as the form under its terminal shows it
+// (TELL_FORM): {said, sending}. `said` is the HTML under Send: that it is
+// being sent, that it was sent, with its text, or what ocnus or the server
+// said when it was not, the message being kept in the box then to send
+// again. `sending` is true while it is being sent, when Send takes no tap.
+export function tellOf(told) {
+  if (!told) return { said: "", sending: false };
+  if (told.state === "sending") return { said: '<p class="note">Sending…</p>', sending: true };
+  if (told.state === "sent") return { said: `<p class="note sent">✓ Sent: ${escape(told.text)}</p>`, sending: false };
+  return { said: said(told.error), sending: false };
 }
 
 // The parts of a card's view, `at` {space, card}, in order, each [name,

@@ -130,6 +130,11 @@ Usage:
   ocnus task shells <space> <card> --end <pid>
                                        end one shell that list has, and what runs under it, and
                                        nothing else, unless the agent's turn is known to go on
+  ocnus task tell <space> <card> <text>
+                                       type the message into the card's agent's tab, as if typed
+                                       there, and press Enter, while the agent is idle, done or
+                                       working, and type nothing while it waits on a prompt or a
+                                       dialog, has hit an error or is not running
   ocnus task handover <space> <card>   hand a card over to another machine, in its write-up phase
                                        or in its build phase, while it waits on its merge too: put
                                        its agent's session away once its turn ends, push a build

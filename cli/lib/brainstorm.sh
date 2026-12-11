@@ -179,9 +179,13 @@ BRAINSTORM_UNTITLED='Claude Code'
 BRAINSTORM_NO_TOOLS=Edit,Write,NotebookEdit
 # The commands that close, resume or restart a card's session, answer its
 # agent or end a shell it left running (shells.sh), which only an
-# Orchestrate chat runs, so a Brainstorm chat has not got them either:
-# claude's rules for its Bash tool, each the start of a command line.
-BRAINSTORM_NO_SESSIONS='Bash(ocnus task close:*),Bash(ocnus task resume:*),Bash(ocnus task restart:*),Bash(ocnus task answer:*),Bash(ocnus task shells:*)'
+# Orchestrate chat runs, and the one that sends its agent a message
+# (tell.sh), which the human sends from the card's view on the web page, so
+# a Brainstorm chat has not got them either: claude's rules for its Bash
+# tool, each the start of a command line. A chat's run leaves out what
+# would have task tell take it for an agent's session (BRAINSTORM_NOT_AGENT),
+# so this is what refuses it task tell.
+BRAINSTORM_NO_SESSIONS='Bash(ocnus task close:*),Bash(ocnus task resume:*),Bash(ocnus task restart:*),Bash(ocnus task answer:*),Bash(ocnus task shells:*),Bash(ocnus task tell:*)'
 # What would have `task answer` take a chat for an agent ocnus started
 # (answer_from_agent, in asks.sh), which env leaves out of a chat's run, so
 # that an Orchestrate chat answers an agent however it was started.
