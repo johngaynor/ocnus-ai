@@ -364,9 +364,15 @@ const isOpen = (at) => Boolean(open && at && open.space === at.space && open.car
 // that machine, X-Ocnus-Relay, has to give SHARES as its server's shares,
 // X-Ocnus-Shares, and one that ends well has to carry the mark: otherwise it
 // is an Error whose shares are the server's, or 0 for one with no mark, as a
-// server from before the relay answers, with its own machine's. An answer
-// that failed with no mark, as a proxy gives while the server restarts, is
-// a read that failed, as any other.
+// server from before the relay answers, with its own machine's. One refused
+// with 400 and no mark is that of a server started before ocnus update that
+// does not pass this read on, as LAB-610's refuses /api/card and /api/brief
+// for another machine while it relays the questions, the cards and the log
+// with the same shares: an Error that says to restart ocnus web, since the
+// page reads another machine only from a name its server's /api/machines
+// gave, which the server's own refusal of a bad name never meets. Any other
+// answer that failed with no mark, as a proxy gives while the server
+// restarts, is a read that failed, as any other.
 async function read(path, init = {}, from = null) {
   let r;
   try {
@@ -382,6 +388,11 @@ async function read(path, init = {}, from = null) {
       e.shares = Number.isFinite(theirs) ? theirs : 0;
       throw e;
     }
+  }
+  if (from !== null && !marked && r.status === 400) {
+    const e = new Error(`this page's server was started before ocnus update, so it does not pass this read on to ${from}: restart ocnus web on ${machine ?? "this machine"} to see it here.`);
+    e.status = r.status;
+    throw e;
   }
   const body = await r.json().catch(() => null);
   if (!r.ok) {

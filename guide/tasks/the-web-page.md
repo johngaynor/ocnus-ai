@@ -243,6 +243,7 @@ Its address names the machine, as `#card/<machine>/<space>/<card>`, so the addre
 Its terminal, and the box that messages its agent, show on that machine's own page alone, which its button at the top of the page goes to, and the view says so in the terminal's place.
 The page never reads its terminal, since only the Mac's own login sees it, and a read passed on through this machine would carry this machine's login in place of the device's.
 An address that names a machine the page does not read, such as one out of reach, shows Cards, the card's space and ID, and that its view shows on that machine's own page, and reads nothing of the card.
+While this machine's `ocnus web` still runs a server started before `ocnus update`, which passes on the questions, the cards and where they stand but not a card's view, each part of the view says to restart `ocnus web` on this machine.
 
 The view of a card another machine holds, opened at an address that names no machine, as from before, shows Cards, its space and ID, and which machine holds it, or has released it, and nothing more.
 It reads nothing of the card: not its text, its brief or its agent's terminal.

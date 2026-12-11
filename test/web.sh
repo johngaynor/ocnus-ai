@@ -6062,7 +6062,11 @@ case_web_page_reads_every_machines_cards_every_5_seconds() {
 # again, and the browser's back goes to the list. The page opened at
 # #card/mac-b/shop/ABC-5 reads and shows the same, and at the address of a
 # machine it does not read, mac-z, of ABC-7, which no machine holds, it says
-# so and reads nothing of the card.
+# so and reads nothing of the card. Under a page's server started before
+# ocnus update, which relays the questions, the cards and the log with the
+# same shares but refuses a card's view and its brief for mac-b with 400 and
+# no mark, the view says to restart ocnus web on mac-a, in place of what the
+# server said.
 case_web_page_opens_another_machines_card() {
   local out code
   [ -n "$NODE" ] || { fail "there is no node on the PATH the tests started with, and it takes one to run app.js"; return; }
@@ -6073,8 +6077,13 @@ case_web_page_opens_another_machines_card() {
     globalThis.fetch = async (path) => {
       reads.push(path);
       const fromB = /[?&]machine=mac-b(&|$)/.test(path);
+      const refused = process.argv[3] === "old" && fromB && /^\/api\/(card|brief)\?/.test(path);
       const mark = { "x-ocnus-relay": "mac-b", "x-ocnus-shares": "2" };
-      const headers = { get: (h) => (fromB ? mark[h.toLowerCase()] ?? null : null) };
+      const headers = { get: (h) => (fromB && !refused ? mark[h.toLowerCase()] ?? null : null) };
+      if (refused) {
+        return { ok: false, status: 400, headers,
+          json: async () => ({ error: "only GET /api/asks, /api/cards and /api/log are read for another machine, so GET /api/card for mac-b is refused." }) };
+      }
       const body = path === "/api/machine" ? { machine: "mac-a", shares: 2 }
         : path === "/api/machines" ? { machines: [{ machine: "mac-b", url: at("mac-b"), serving: true, shares: 2 }] }
           : path === "/api/asks" ? A.asks : path === "/api/cards" ? A.cards : path === "/api/log" ? A.log
@@ -6134,6 +6143,9 @@ case_web_page_opens_another_machines_card() {
       mark();
       await click("card", { back: "" });
       console.log(els.card.hidden, els.list.hidden, location.hash === "", viewed());
+    } else if (process.argv[3] === "old") {
+      const said = [...view().matchAll(/restart ocnus web on mac-a to see it here\./g)].length;
+      console.log(viewed(), "|", said, view().includes("only GET /api/asks"));
     } else {
       console.log(els.card.hidden, "|", viewed());
       console.log(shows(), "|", note());
@@ -6155,6 +6167,9 @@ case_web_page_opens_another_machines_card() {
   [ "$(sed -n 1p <<< "$out")" = 'false | none false' ] || fail "the page opened at the address of a machine it does not read reads the card: $out"
   [ "$(sed -n 2p <<< "$out")" = "false | false | none | false | This page does not read mac-z, so ABC-7&#39;s view shows on mac-z&#39;s own page." ] ||
     fail "the page opened at the address of a machine it does not read does not say so: $out"
+  out=$("$NODE" --input-type=module -e "$code" "$TMP/page/app.js" '#card/mac-b/shop/ABC-5' old 2>&1) || { fail "app.js did not run: $out"; return; }
+  [ "$out" = '/api/brief?space=shop&card=ABC-5&machine=mac-b /api/card?space=shop&card=ABC-5&machine=mac-b false | 3 false' ] ||
+    fail "under a server from before ocnus update that refuses mac-b's card, the view does not say to restart ocnus web on mac-a: $out"
 }
 
 # The npm package has web/, which ocnus web serves from on an install from
