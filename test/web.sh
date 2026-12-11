@@ -49,7 +49,9 @@ web_repo() {
 # tailscale, at $TMP/bin/tailscale or the path given, whose files are in the
 # folder given, or $TMP, as another machine's would be. Its status --json
 # gives the state as BackendState and the name as Self's DNSName, which
-# Tailscale ends with a dot; with the state -, it fails as tailscale does
+# Tailscale ends with a dot, and the login the machine is signed in with,
+# owner@example.com, as the LoginName of the user that Self's UserID names in
+# User, as Tailscale gives them; with the state -, it fails as tailscale does
 # when its daemon is not running. Its serve writes its process to serve.pid
 # in its folder and runs until it is killed, or, while serve-fails in its
 # folder holds a message, prints it and exits 1, as Tailscale's serve does
@@ -62,7 +64,8 @@ stub_tailscale() {
     rm -f "$dir/tailscale-status.json"
   else
     jq -n --arg s "$1" --arg n "${2:-}" \
-      '{BackendState: $s, Self: (if $n == "" then {} else {DNSName: $n} end)}' > "$dir/tailscale-status.json"
+      '{BackendState: $s, Self: ((if $n == "" then {} else {DNSName: $n} end) + {UserID: 7001}),
+        User: {"7001": {ID: 7001, LoginName: "owner@example.com", DisplayName: "Owner"}}}' > "$dir/tailscale-status.json"
   fi
   mkdir -p "$(dirname "$at")"
   { printf '#!/usr/bin/env bash\nT=%q\n' "$dir"; cat <<'EOF'; } | stand_in "$at"
@@ -378,15 +381,16 @@ answer_spaces() {
   printf 'Sent your answer to the agent.\n' > "$TMP/ocnus-says.task-answer"
 }
 
-# start_server: web/server.mjs, started on its own on any free port, running the
-# stand-in ocnus, for the tailnet name mac.example.ts.net and the machine
-# mac-a. Its process is in $TMP/server.pid and its port in $SERVER_PORT.
-# Fails the case, saying why, when it does not say it listens within 10
-# seconds. Not in a subshell: the server ends once the process that started
-# it has, as it does once ocnus web has.
+# start_server [<login>]: web/server.mjs, started on its own on any free port,
+# running the stand-in ocnus, for the tailnet name mac.example.ts.net, the
+# machine mac-a and the Mac's Tailscale login, owner@example.com, or the one
+# given, which may be empty. Its process is in $TMP/server.pid and its port in
+# $SERVER_PORT. Fails the case, saying why, when it does not say it listens
+# within 10 seconds. Not in a subshell: the server ends once the process that
+# started it has, as it does once ocnus web has.
 start_server() {
   "$NODE" "$REPO/web/server.mjs" --port 0 --ocnus "$TMP/bin/ocnus-for-web" --host mac.example.ts.net --machine mac-a \
-    > "$TMP/server.out" 2> "$TMP/server.err" &
+    --login "${1-owner@example.com}" > "$TMP/server.out" 2> "$TMP/server.err" &
   echo "$!" > "$TMP/server.pid"
   web_waits 100 grep -q '^listening ' "$TMP/server.out" ||
     { fail "the server did not say it listens: $(cat "$TMP/server.out" "$TMP/server.err")"; return 1; }
@@ -599,10 +603,12 @@ case_web_serves_the_page_at_the_tailnet_address_until_stopped() {
 # and --port gives another. A port that is not a number from 0 to 65535, or
 # anything else on the line, is refused, and nothing is started. Each server
 # is given the path of the cli/ocnus that started it, to run for the page,
-# the tailnet name, which its requests have to name, and the machine's name,
-# which the page shows.
+# the tailnet name, which its requests have to name, the machine's name,
+# which the page shows, and the login the Mac is signed in to Tailscale with,
+# as its status gives it, the one login the server shows an agent's terminal,
+# which is empty when the status gives none.
 case_web_runs_the_server_on_the_port_it_is_given() {
-  local port args
+  local port args login
   web_repo || return
   stub_node
   stub_tailscale Running mac.example.ts.net.
@@ -610,12 +616,20 @@ case_web_runs_the_server_on_the_port_it_is_given() {
     : > "$TMP/node-calls.log"
     : > "$TMP/tailscale-calls.log"
     rm -f "$TMP/serve.pid"
-    if [ "$port" = 4317 ]; then start_web; else start_web --port "$port"; fi
+    login=owner@example.com
+    if [ "$port" = 4317 ]; then
+      start_web
+    else
+      jq 'del(.User)' "$TMP/tailscale-status.json" > "$TMP/status.new" && mv "$TMP/status.new" "$TMP/tailscale-status.json"
+      login=''
+      start_web --port "$port"
+    fi
     web_waits 100 web_said 'https://mac.example.ts.net/' ||
       { fail "did not print the address for $port: $(cat "$TMP/web.out")"; web_cleanup; return; }
     tailscale_serving || { fail "tailscale serve was not started for $port: $(tailscale_calls)"; web_cleanup; return; }
-    [ "$(node_calls)" = "$REPO/web/server.mjs --port $port --ocnus $REPO/cli/ocnus --host mac.example.ts.net --machine mac-a" ] ||
-      fail "did not start the server with port $port, its ocnus, the tailnet name and the machine's name: $(node_calls)"
+    [ "$(node_calls)" = "$REPO/web/server.mjs --port $port --ocnus $REPO/cli/ocnus --host mac.example.ts.net --machine mac-a --login $login" ] ||
+      fail "did not start the server with port $port, its ocnus, the tailnet name, the machine's name and the login '$login': $(node_calls)"
+    [ "$(grep -c '^status --json$' "$TMP/tailscale-calls.log")" = 1 ] || fail "did not read Tailscale's status once: $(tailscale_calls)"
     grep -qx "serve --https=443 http://127.0.0.1:$port" "$TMP/tailscale-calls.log" ||
       fail "tailscale serve was not given port $port: $(tailscale_calls)"
     stop_web
@@ -1696,11 +1710,12 @@ case_web_server_reads_the_cards_and_a_card() {
   web_cleanup
 }
 
-# GET /api/card and /api/brief refuse, with what was wrong, a card that is
-# not a card's ID, which runs nothing, and a space `space ls --json` does not
-# list, which runs nothing but that space ls. Without the page's header, or
-# as anything but a GET, they are refused and run nothing. When space ls
-# fails, they say what it said, and run nothing more.
+# GET /api/card, /api/brief and /api/screen refuse, with what was wrong, a
+# card that is not a card's ID, which runs nothing, and a space `space ls
+# --json` does not list, which runs nothing but that space ls. Without the
+# page's header, or as anything but a GET, they are refused and run nothing.
+# When space ls fails, they say what it said, and run nothing more. Each
+# request is made on the Mac itself, which /api/screen answers.
 case_web_server_refuses_a_card_it_cannot_read() {
   local out path q h
   web_repo || return
@@ -1708,7 +1723,7 @@ case_web_server_refuses_a_card_it_cannot_read() {
   answer_spaces
   start_server || { web_cleanup; return; }
 
-  for path in /api/card /api/brief; do
+  for path in /api/card /api/brief /api/screen; do
     for q in '?space=shop' '?space=shop&card=' '?space=shop&card=ABC' '?space=shop&card=ABC-3%3Brm' '?space=shop&card=-3' \
       '?space=shop&card=ABC-3x' '?space=shop&card=%C3%84BC-3'; do
       : > "$TMP/ocnus-args.log"
@@ -1738,6 +1753,86 @@ case_web_server_refuses_a_card_it_cannot_read() {
       fail "$path does not say what a failed space ls said: $out"
     [ "$(ocnus_args)" = '[space][ls][--json]' ] || fail "$path ran more than space ls once it failed: $(ocnus_args)"
     rm -f "$TMP/ocnus-fails.space-ls"
+  done
+  [ ! -s "$TMP/server.err" ] || fail "the server printed on stderr: $(cat "$TMP/server.err")"
+  web_cleanup
+}
+
+# What `task screen <space> <card> --json` gives for ABC-3's agent, which the
+# stand-in ocnus prints for it.
+SCREEN_JSON='{"space":"shop","card":"ABC-3","tab":"abc-3-notes","terminal":"t4","seen":"working","text":"✻ Running the tests…\n❯ "}'
+
+# GET /api/screen runs `task screen <space> <card> --json` once `space ls
+# --json` lists the space, and gives what it printed, for a request that is
+# the Mac's own: one tailscale serve passed on from a device signed in to the
+# tailnet with the Mac's own login, which the server was given, at the
+# tailnet's name, with the address serve forwards for, and one made on the
+# Mac itself, at 127.0.0.1 or localhost and the port, with neither the header
+# of a login nor X-Forwarded-For. When task screen fails, the answer is 502
+# with what it said.
+case_web_server_reads_a_cards_screen() {
+  local out row headers
+  web_repo || return
+  stub_ocnus_for_web
+  answer_spaces
+  printf '%s\n' "$SCREEN_JSON" > "$TMP/ocnus-says.task-screen"
+  start_server || { web_cleanup; return; }
+  for row in 'the tailnet, with the Mac'"'"'s login|Host: mac.example.ts.net|Tailscale-User-Login: owner@example.com|X-Forwarded-For: 100.64.0.7' \
+    'the Mac itself, at 127.0.0.1' "the Mac itself, at localhost|Host: localhost:$SERVER_PORT"; do
+    headers=()
+    [ "${row#*|}" = "$row" ] || IFS='|' read -ra headers <<< "${row#*|}"
+    : > "$TMP/ocnus-args.log"
+    out=$(web_ask GET "$SERVER_PORT" '/api/screen?space=shop&card=ABC-3' 'X-Ocnus-Web: 1' ${headers[@]+"${headers[@]}"})
+    [ "$(answer_status "$out")" = 200 ] && [ "$(answer_body "$out")" = "$SCREEN_JSON" ] ||
+      fail "/api/screen from ${row%%|*} did not give what task screen printed: $out"
+    case $(answer_headers "$out") in *'"application/json'*) ;; *) fail "/api/screen is not JSON: $out" ;; esac
+    [ "$(ocnus_args)" = '[space][ls][--json]
+[task][screen][shop][ABC-3][--json]' ] ||
+      fail "/api/screen from ${row%%|*} did not run task screen for the card once ocnus listed its space: $(ocnus_args)"
+  done
+  printf "ocnus: Herdr's hc could not read the screen of t4\n" > "$TMP/ocnus-fails.task-screen"
+  out=$(web_ask GET "$SERVER_PORT" '/api/screen?space=shop&card=ABC-3' 'X-Ocnus-Web: 1')
+  [ "$(answer_status "$out")" = 502 ] && [ "$(answer_body "$out" | jq -r .error)" = "Herdr's hc could not read the screen of t4" ] ||
+    fail "a screen ocnus could not read does not give 502 and what it said: $out"
+  [ ! -s "$TMP/server.err" ] || fail "the server printed on stderr: $(cat "$TMP/server.err")"
+  web_cleanup
+}
+
+# GET /api/screen gives the terminal to the Mac's own login alone: a request
+# from another login, with an empty one, through the tailnet with no login,
+# as tailscale serve sends one from a tagged device, at 127.0.0.1 as its
+# Host, at the tailnet's name with neither header, at 127.0.0.1 with another
+# login, and, from a server given no login, as when Tailscale gave ocnus web
+# none, at the tailnet's name with any login, gets 403 with why, and runs
+# no ocnus, not even space ls.
+case_web_server_gives_the_screen_to_the_macs_own_login_alone() {
+  local out row headers why started=-
+  web_repo || return
+  stub_ocnus_for_web
+  answer_spaces
+  printf '%s\n' "$SCREEN_JSON" > "$TMP/ocnus-says.task-screen"
+  for row in 'owner@example.com|another login|this device is signed in to the tailnet as someone@example.com|Host: mac.example.ts.net|Tailscale-User-Login: someone@example.com|X-Forwarded-For: 100.64.0.8' \
+    'owner@example.com|an empty login|this request came through the tailnet with no login, as from a tagged device|Host: mac.example.ts.net|Tailscale-User-Login: |X-Forwarded-For: 100.64.0.8' \
+    'owner@example.com|a tagged device, at 127.0.0.1|this request came through the tailnet with no login, as from a tagged device|X-Forwarded-For: 100.64.0.9' \
+    'owner@example.com|the tailnet name with neither header|this request came with no login|Host: mac.example.ts.net' \
+    'owner@example.com|127.0.0.1 with another login|this device is signed in to the tailnet as someone@example.com|Tailscale-User-Login: someone@example.com' \
+    '|no login given to the server|Tailscale gave ocnus web no login for the Mac, and this device is signed in as owner@example.com|Host: mac.example.ts.net|Tailscale-User-Login: owner@example.com|X-Forwarded-For: 100.64.0.7' \
+    '|no login given to the server, and an empty one|this request came with no login|Host: mac.example.ts.net|Tailscale-User-Login: '; do
+    IFS='|' read -ra headers <<< "$row"
+    why=${headers[2]}
+    # A server for each login, started as the rows come to it.
+    if [ "$started" != "${headers[0]}" ]; then
+      web_cleanup
+      started=${headers[0]}
+      start_server "$started" || { web_cleanup; return; }
+    fi
+    headers=("${headers[@]:3}")
+    : > "$TMP/ocnus-args.log"
+    out=$(web_ask GET "$SERVER_PORT" '/api/screen?space=shop&card=ABC-3' 'X-Ocnus-Web: 1' ${headers[@]+"${headers[@]}"})
+    [ "$(answer_status "$out")" = 403 ] || fail "/api/screen from $(cut -d'|' -f2 <<< "$row") was not refused: $out"
+    [ "$(answer_body "$out" | jq -r .error)" = "only the Mac, or a device signed in to the tailnet with the Mac's own Tailscale login, sees the agent's terminal, and $why." ] ||
+      fail "/api/screen from $(cut -d'|' -f2 <<< "$row") did not say why it was refused: $out"
+    [ -z "$(ocnus_args)" ] || fail "/api/screen from $(cut -d'|' -f2 <<< "$row") ran ocnus: $(ocnus_args)"
   done
   [ ! -s "$TMP/server.err" ] || fail "the server printed on stderr: $(cat "$TMP/server.err")"
   web_cleanup
@@ -2579,11 +2674,14 @@ case_web_page_posts_an_answer_and_reads_again() {
 # What answers a question is 16 pixels, so that a phone does not zoom in on
 # the box for the human's own words, and at least 44 pixels high, to tap, and
 # so is a card's row, and a button to another machine's page, and those
-# buttons wrap onto more lines. The cards and a card's view are columns of their own,
+# buttons wrap onto more lines. The agent's terminal in a card's view keeps
+# each of its lines, of 110 columns as of fewer, and scrolls sideways within
+# itself, in a box that grows no wider than the page, so that the page does
+# not scroll sideways. The cards and a card's view are columns of their own,
 # below the questions, and a part the page hides shows nothing, whatever its
 # rule says.
 case_web_page_fits_a_phone() {
-  local html css rule
+  local html css rule out
   html=$(cat "$WEB/page/index.html")
   case $html in
     *'<meta name="viewport" content="width=device-width, initial-scale=1">'*) ;;
@@ -2614,6 +2712,20 @@ case_web_page_fits_a_phone() {
       *) fail "$rule does not wrap the buttons to the other machines' pages onto more lines" ;;
     esac
   done
+  rule=$(awk '/^\.screen \{/,/^\}/' "$WEB/page/style.css")
+  case $rule in
+    *'overflow-x: auto;'*'white-space: pre;'*) ;;
+    *) fail "the agent's screen does not scroll sideways within itself, its lines as they are: $rule" ;;
+  esac
+  case $(awk '/^\.ask,$/,/^\}/' "$WEB/page/style.css") in
+    *'.box {'*'min-width: 0;'*) ;;
+    *) fail "a box, the agent's terminal's among them, may grow wider than the page" ;;
+  esac
+  out=$(view_js '
+    const line = "x".repeat(110);
+    const html = screenOf({ state: "read", data: { seen: "idle", text: `${line}\n${line}` }, at: null });
+    console.log(html.includes(`<pre class="screen">${line}\n${line}</pre>`));') || { fail "$out"; return; }
+  [ "$out" = true ] || fail "a terminal 110 columns wide is not drawn as it is, in the <pre> that scrolls sideways: $out"
   rule=$(awk '/^\.test-run \{/,/^\}/' "$WEB/page/style.css")
   case $rule in
     *'flex-wrap: wrap;'*'overflow-wrap: anywhere;'*) ;;
@@ -2938,7 +3050,7 @@ case_web_page_reads_the_cards_every_5_seconds() {
 # The page's app.js, run in node on a stand-in page and server: it lists the
 # cards from /api/log and /api/cards, and reads the log again within 5
 # seconds, so that a card's move to another step shows; a tap on a card reads
-# /api/card and /api/brief for it, puts its address in the page's history
+# /api/card, /api/brief and /api/screen for it, puts its address in the page's history
 # and shows its view in place of the questions and the cards; Refresh reads
 # the card again and asks for a new brief, with refresh=1; Cards goes back to
 # the list; and the browser's going forward to a card's address opens it.
@@ -3010,14 +3122,167 @@ case_web_page_opens_a_card_and_goes_back() {
   [ "$(sed -n 1p <<< "$out")" = '/api/cards /api/log' ] || fail "the page does not read the log and the cards: $out"
   [ "$(sed -n 2p <<< "$out")" = 'true true true false false' ] || fail "the page does not list the cards, or read the log again within 5 seconds: $out"
   [ "$(sed -n 3p <<< "$out")" = true ] || fail "a card's move to another step does not show at the next read of the log: $out"
-  [ "$(sed -n 4p <<< "$out")" = '/api/brief?space=shop&card=ABC-5 /api/card?space=shop&card=ABC-5' ] || fail "a tap on a card does not read its view: $out"
+  [ "$(sed -n 4p <<< "$out")" = '/api/brief?space=shop&card=ABC-5 /api/card?space=shop&card=ABC-5 /api/screen?space=shop&card=ABC-5' ] ||
+    fail "a tap on a card does not read its view: $out"
   [ "$(sed -n 5p <<< "$out")" = '#card/shop/ABC-5 false true true' ] || fail "a tap on a card does not show its view alone, at its address: $out"
   [ "$(sed -n 6p <<< "$out")" = true ] || fail "the card's view does not show its brief, events, text and where it stands: $out"
   [ "$(sed -n 7p <<< "$out")" = '/api/brief?space=shop&card=ABC-5&refresh=1 /api/card?space=shop&card=ABC-5' ] ||
     fail "Refresh does not read the card again and ask for a new brief: $out"
   [ "$(sed -n 8p <<< "$out")" = 'true false false true 0' ] || fail "Cards does not go back to the list: $out"
-  [ "$(sed -n 9p <<< "$out")" = '/api/brief?space=shop&card=ABC-2 /api/card?space=shop&card=ABC-2 false' ] ||
+  [ "$(sed -n 9p <<< "$out")" = '/api/brief?space=shop&card=ABC-2 /api/card?space=shop&card=ABC-2 /api/screen?space=shop&card=ABC-2 false' ] ||
     fail "going forward to a card's address does not open it: $out"
+}
+
+# What a card's view shows of its agent's terminal (view.js's screenOf), under
+# the card's head and above its brief: the screen as `task screen` gives it,
+# escaped, in a <pre>, under what the agent is doing and how long ago it was
+# read; that its agent is not running, with no <pre>, for a card with no
+# agent in its tab; the server's why alone, with no <pre>, when it refused
+# the screen with 403; and what was said when a read failed, over the screen
+# read last. The page's app.js, run in node on a stand-in page and server,
+# reads /api/screen as the card opens, again SCREEN_MS later, which is 5
+# seconds or less, and at once when the page shows again, and draws each
+# screen it reads, so that a change in the agent's tab shows within 10
+# seconds with no reload. It passes a 403's why to the view, drops what comes
+# for a card no longer open, and reads no screen once the view is closed.
+case_web_page_shows_the_agents_screen_and_reads_it_every_5_seconds() {
+  local out
+  [ -n "$NODE" ] || { fail "there is no node on the PATH the tests started with, and it takes one to run app.js"; return; }
+  out=$(view_js '
+    const now = Date.parse("2026-12-08T10:50:00Z");
+    const data = { space: "shop", card: "ABC-5", tab: "abc-5-five", terminal: "t4", seen: "working", text: "✻ <b>Running</b> & \"tests\"\n❯ " };
+    console.log(SCREEN_MS <= 5000);
+    console.log(screenOf({ state: "read", data, at: "2026-12-08T10:49:58Z" }, now));
+    console.log(screenOf({ state: "read", data: { ...data, tab: null, terminal: null, seen: "none", text: null }, at: "2026-12-08T10:49:58Z" }, now));
+    console.log(screenOf({ state: "refused", data: null, error: "only the Mac sees <it>." }, now));
+    console.log(screenOf({ state: "failed", data: { ...data, seen: "blocked" }, at: "2026-12-08T10:48:00Z", error: "could not <read>" }, now));
+    console.log(screenOf({ state: "failed", data: null, at: null, error: "the server answered 502." }, now));
+    console.log(screenOf(null, now));
+    const html = cardView({ space: "shop", card: "ABC-5" }, null, null, null, now, new Map(), { state: "read", data, at: "2026-12-08T10:49:58Z" });
+    console.log(html.indexOf("</header>") < html.indexOf("<section class=\"box terminal\">"),
+      html.indexOf("<section class=\"box terminal\">") < html.indexOf("<section class=\"box brief\">"));') || { fail "$out"; return; }
+  [ "$(sed -n 1p <<< "$out")" = true ] || fail "the screen is not read every 5 seconds or less: $out"
+  [ "$(sed -n 2,3p <<< "$out")" = '<section class="box terminal"><h3>Its terminal</h3><p class="note">Its agent is working · read just now</p><pre class="screen">✻ &#60;b&#62;Running&#60;/b&#62; &#38; &#34;tests&#34;
+❯ </pre></section>' ] || fail "the agent's screen does not show, escaped, in a <pre>, with what it is doing: $(sed -n 2,3p <<< "$out")"
+  [ "$(sed -n 4p <<< "$out")" = '<section class="box terminal"><h3>Its terminal</h3><p class="note">Its agent is not running, so it has no terminal to show.</p></section>' ] ||
+    fail "a card with no agent running does not say so, with no terminal: $(sed -n 4p <<< "$out")"
+  [ "$(sed -n 5p <<< "$out")" = '<section class="box terminal"><h3>Its terminal</h3><p class="said">only the Mac sees &#60;it&#62;.</p></section>' ] ||
+    fail "a screen the server refused does not show why alone: $(sed -n 5p <<< "$out")"
+  [ "$(sed -n 6,7p <<< "$out")" = '<section class="box terminal"><h3>Its terminal</h3><p class="said">could not &#60;read&#62;</p><p class="note">Its agent is blocked, waiting on you · read 2m ago</p><pre class="screen">✻ &#60;b&#62;Running&#60;/b&#62; &#38; &#34;tests&#34;
+❯ </pre></section>' ] || fail "a read that failed does not say so over the screen read last: $(sed -n 6,7p <<< "$out")"
+  [ "$(sed -n 8p <<< "$out")" = '<section class="box terminal"><h3>Its terminal</h3><p class="said">the server answered 502.</p></section>' ] ||
+    fail "a first read that failed does not say what was said: $(sed -n 8p <<< "$out")"
+  [ "$(sed -n 9p <<< "$out")" = '<section class="box terminal"><h3>Its terminal</h3><p class="note">Reading its terminal…</p></section>' ] ||
+    fail "a screen not read yet does not say it is being read: $(sed -n 9p <<< "$out")"
+  [ "$(sed -n 10p <<< "$out")" = 'true true' ] || fail "the terminal is not under the card's head and above its brief: $out"
+
+  page_code
+  out=$("$NODE" --input-type=module -e "$CARDS_SAMPLE$CARD_SAMPLE"'
+    import { pathToFileURL } from "node:url";
+    const reads = [];
+    let text = "first screen";
+    let answer = null;
+    let held = null;
+    globalThis.fetch = async (path) => {
+      reads.push(path);
+      if (path.startsWith("/api/screen?")) {
+        if (held) await held;
+        if (answer) return answer;
+        const card = new URLSearchParams(path.split("?")[1]).get("card");
+        const body = { space: "shop", card, tab: "t", terminal: "t4", seen: "working", text: `${card}: ${text}` };
+        return { ok: true, status: 200, json: async () => body };
+      }
+      const body = path === "/api/asks" ? { spaces: [] } : path === "/api/cards" ? cards : path === "/api/log" ? log
+        : path.startsWith("/api/card?") ? card : path.startsWith("/api/brief?") ? brief : null;
+      return { ok: true, status: 200, json: async () => body };
+    };
+    const timers = [];
+    globalThis.setTimeout = (f, ms) => { timers.push([f, ms]); return timers.length; };
+    globalThis.clearTimeout = () => {};
+    globalThis.HTMLTextAreaElement = class {};
+    const on = {};
+    const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, contains: () => false, querySelectorAll: () => [],
+      addEventListener: (type, f) => { on[`${id} ${type}`] = f; } });
+    const els = Object.fromEntries(["machine", "machines", "host", "heading", "status", "list", "cards", "cards-status", "card-list", "card"].map((id) => [id, el(id)]));
+    els.card.hidden = true;
+    const docOn = {};
+    globalThis.document = { getElementById: (id) => els[id], activeElement: null, visibilityState: "visible",
+      addEventListener: (type, f) => { docOn[type] = f; } };
+    const winOn = {};
+    globalThis.window = { addEventListener: (type, f) => { winOn[type] = f; }, scrollTo: () => {} };
+    globalThis.location = { hash: "", pathname: "/", search: "" };
+    globalThis.history = { state: null,
+      pushState: (s, _t, url) => { history.state = s; location.hash = url; },
+      replaceState: (s, _t, url) => { history.state = s; location.hash = String(url).startsWith("#") ? url : ""; },
+      back: () => { history.state = null; location.hash = ""; winOn.popstate({}); } };
+    const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); };
+    const click = async (id, data) => {
+      const b = { dataset: data };
+      b.closest = () => b;
+      on[`${id} click`]({ target: b });
+      await settle();
+    };
+    const screens = () => reads.filter((p) => p.startsWith("/api/screen?"));
+    const shownScreen = () => (els.card.innerHTML.match(/<pre class="screen">([^<]*)<\/pre>/) ?? [])[1] ?? "none";
+    const lastTimer = () => timers.filter(([f]) => f.name === "readScreen").pop();
+    await import(pathToFileURL(process.argv[1]).href);
+    await settle();
+    console.log(screens().length, lastTimer() === undefined);
+    await click("card-list", { space: "shop", card: "ABC-5" });
+    console.log(screens().join(" "), shownScreen(), els.card.innerHTML.indexOf("box terminal") < els.card.innerHTML.indexOf("box brief"));
+    const timer = lastTimer();
+    console.log(timer[1] > 0 && timer[1] <= 5000);
+    text = "second screen";
+    await timer[0]();
+    await settle();
+    console.log(screens().length, shownScreen());
+    text = "third screen";
+    docOn.visibilitychange();
+    await settle();
+    console.log(screens().length, shownScreen());
+    answer = { ok: false, status: 403, json: async () => ({ error: "only the Mac, or a device signed in to the tailnet with the Mac&#39;s own login, sees it." }) };
+    await lastTimer()[0]();
+    await settle();
+    console.log(shownScreen(), els.card.innerHTML.includes("<p class=\"said\">only the Mac, or a device signed in to the tailnet with the Mac&#38;#39;s own login, sees it.</p>"));
+    answer = { ok: true, status: 200, json: async () => ({ space: "shop", card: "ABC-5", tab: null, terminal: null, seen: "none", text: null }) };
+    await lastTimer()[0]();
+    await settle();
+    console.log(shownScreen(), els.card.innerHTML.includes("Its agent is not running"));
+    answer = null;
+    let release;
+    held = new Promise((r) => { release = r; });
+    lastTimer()[0]();
+    await settle();
+    await click("card", { back: "" });
+    location.hash = "#card/shop/ABC-2";
+    winOn.popstate({});
+    await settle();
+    held = null;
+    release();
+    await settle();
+    const now = lastTimer();
+    console.log(shownScreen(), now[1]);
+    await now[0]();
+    await settle();
+    console.log(screens().slice(-2).join(" "), shownScreen());
+    await click("card", { back: "" });
+    const before = screens().length;
+    await lastTimer()[0]();
+    docOn.visibilitychange();
+    await settle();
+    console.log(screens().length - before, els.card.hidden);' "$TMP/page/app.js" 2>&1) || { fail "app.js did not run: $out"; return; }
+  [ "$(sed -n 1p <<< "$out")" = '0 true' ] || fail "the page read a screen with no card open: $out"
+  [ "$(sed -n 2p <<< "$out")" = '/api/screen?space=shop&card=ABC-5 ABC-5: first screen true' ] ||
+    fail "a card's view does not read its agent's screen as it opens, and show it above its brief: $out"
+  [ "$(sed -n 3p <<< "$out")" = true ] || fail "the screen is not read again within 5 seconds: $out"
+  [ "$(sed -n 4p <<< "$out")" = '2 ABC-5: second screen' ] || fail "a change in the agent's tab does not show at the next read: $out"
+  [ "$(sed -n 5p <<< "$out")" = '3 ABC-5: third screen' ] || fail "the screen is not read at once when the page shows again: $out"
+  [ "$(sed -n 6p <<< "$out")" = 'none true' ] || fail "a screen the server refused does not show why, with no terminal: $out"
+  [ "$(sed -n 7p <<< "$out")" = 'none true' ] || fail "a card with no agent running does not say so, with no terminal: $out"
+  [ "$(sed -n 8p <<< "$out")" = 'none 0' ] || fail "what came for a card no longer open was not dropped, or the open one not read at once: $out"
+  [ "$(sed -n 9p <<< "$out")" = '/api/screen?space=shop&card=ABC-5 /api/screen?space=shop&card=ABC-2 ABC-2: third screen' ] ||
+    fail "the card opened while a read for another ran does not show its own screen: $out"
+  [ "$(sed -n 10p <<< "$out")" = '0 true' ] || fail "the page read a screen once the card's view was closed: $out"
 }
 
 # --- starting, resuming and closing a card -------------------------------------

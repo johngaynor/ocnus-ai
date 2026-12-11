@@ -74,6 +74,15 @@
 // opened agent does: once as it opens, and again on Refresh, which asks for
 // a new brief, a model call. Cards goes back to the list.
 //
+// The view also shows what the card's agent's terminal shows, from
+// /api/screen (view.js's screenOf): read as the card opens, every SCREEN_MS
+// from when the last read started while its view is open, and at once when
+// the page shows again, so that a change in the agent's tab shows within 10
+// seconds. What comes for a card no longer open is dropped. A read that
+// fails keeps the screen read last, under what was said; one the server
+// refused, as it does for a device that is not the Mac's own, shows why, with
+// no screen.
+//
 // Beside a card's row, Start, Resume and Close, where the card list offers
 // them (view.js's actsOf), post the card to /api/start, /api/resume or
 // /api/close, which run `ocnus task new`, `task resume` and `task close` as
@@ -86,6 +95,7 @@
 import * as order from "./order.js";
 import { ASKS_MS, CARDS_MS, gone, heading, list, titlesOf } from "./view.js";
 import { LOG_MS, cardList, cardView, cardsBySpace, hashOf, targetOf } from "./view.js";
+import { SCREEN_MS } from "./view.js";
 import { ACTS, actKey, goneActs } from "./view.js";
 import { pageTitle } from "./view.js";
 import { awayOf, isAway } from "./view.js";
@@ -183,8 +193,16 @@ let open = null;
 let detail = null;
 let brief = null;
 let viewShown = null;
+// What /api/screen gave for the open card, as view.js's screenOf takes it,
+// {state: "read" | "failed" | "refused", data, at, error}, or null until
+// its first read has ended, and the reads of it, one at a time.
+let screen = null;
+let screenTimer = null;
+let screenBusy = false;
+let screenAgain = false; // read it again once the read under way ends
 
-// What the server answers at path, as JSON, or an Error with what it said.
+// What the server answers at path, as JSON, or an Error with what it said,
+// and the status it answered with as its status.
 async function read(path, init = {}) {
   let r;
   try {
@@ -193,7 +211,11 @@ async function read(path, init = {}) {
     throw new Error(`could not reach the page's server: ${e?.message ?? e}`);
   }
   const body = await r.json().catch(() => null);
-  if (!r.ok) throw new Error(body?.error ?? `the server answered ${r.status}.`);
+  if (!r.ok) {
+    const e = new Error(body?.error ?? `the server answered ${r.status}.`);
+    e.status = r.status;
+    throw e;
+  }
   return body;
 }
 
@@ -457,7 +479,7 @@ function drawCards() {
   if (open) {
     const id = open.card.toUpperCase();
     const row = spaces.find((p) => p.space === open.space)?.rows.find((r) => r.id.toUpperCase() === id) ?? null;
-    const view = cardView(open, row, detail, brief, Date.now(), far);
+    const view = cardView(open, row, detail, brief, Date.now(), far, screen);
     if (view !== viewShown) {
       byId("card").innerHTML = view;
       viewShown = view;
@@ -564,21 +586,61 @@ async function readBrief(refresh) {
   drawCards();
 }
 
+// What the open card's agent's terminal shows, from /api/screen, every
+// SCREEN_MS from when the last read started, or at once when it took longer,
+// or when it was asked for while it ran, for as long as a card's view is
+// open. What comes for a card no longer open is dropped, and the open one is
+// read at once. A read that failed keeps the screen read last, and the 403
+// of a request the server refused takes its why, with no screen.
+async function readScreen() {
+  if (!open) return;
+  if (screenBusy) {
+    screenAgain = true;
+    return;
+  }
+  screenBusy = true;
+  clearTimeout(screenTimer);
+  const at = open;
+  const start = Date.now();
+  let next;
+  try {
+    next = { state: "read", data: await read(`/api/screen?${query(at)}`), at: new Date().toISOString(), error: null };
+  } catch (e) {
+    next = e?.status === 403 ? { state: "refused", data: null, at: null, error: e.message }
+      : { state: "failed", data: screen?.data ?? null, at: screen?.at ?? null, error: e?.message ?? String(e) };
+  } finally {
+    screenBusy = false;
+  }
+  const again = screenAgain || open !== at;
+  screenAgain = false;
+  if (open === at) {
+    screen = next;
+    drawCards();
+  }
+  if (!open) return;
+  clearTimeout(screenTimer);
+  screenTimer = setTimeout(readScreen, again ? 0 : Math.max(0, SCREEN_MS - (Date.now() - start)));
+}
+
 // Show the card's view, `at` {space, card}, or the questions and the cards
-// for null. A card opened anew starts at the top, and its view is read.
+// for null. A card opened anew starts at the top, and its view is read, its
+// agent's terminal again and again while it is open.
 function show(at) {
   const same = Boolean(open && at && open.space === at.space && open.card === at.card);
   if (!same) {
     open = at;
     detail = null;
     brief = null;
+    screen = null;
     viewShown = null;
+    clearTimeout(screenTimer);
   }
   drawCards();
   if (at && !same) {
     window.scrollTo(0, 0);
     readCard();
     readBrief(false);
+    readScreen();
   }
 }
 
@@ -689,6 +751,7 @@ document.addEventListener("visibilitychange", () => {
     readLog();
     readHost();
     readMachines();
+    readScreen();
   }
 });
 

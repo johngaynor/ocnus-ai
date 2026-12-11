@@ -5,7 +5,8 @@
 // `ocnus task ls --all --json`, with what answers each question; every
 // space's open cards, from that and `ocnus task log --all --json`; and a
 // card's view, from `task log`, `task events` and `linear read` for the card
-// and its `task brief`; beside a card's row, what starts, resumes or closes
+// and its `task brief` and what its agent's terminal shows, from `task
+// screen`; beside a card's row, what starts, resumes or closes
 // it; the strip under the machine's name, its CPU and memory, as the
 // server reads them, and its test runs from `ocnus tests ls --json`; and the
 // buttons beside the name that go to the other machines' pages, from
@@ -748,15 +749,54 @@ function linearOf(detail) {
   return `<section class="box linear"><div class="box-head"><h3>In Linear</h3>${link}</div>${body}</section>`;
 }
 
+// How often app.js reads the open card's agent's terminal again, so that a
+// change in its tab shows within 10 seconds.
+export const SCREEN_MS = 5000;
+
+// What the agent is doing, after "Its agent is", as `task screen` gives it
+// in seen, the word card_seen gives (cli/lib/agents.sh).
+const SEEN = new Map([
+  ["idle", "idle"], ["done", "done with its turn"], ["working", "working"], ["blocked", "blocked, waiting on you"],
+  ["error", "stopped on an error"],
+]);
+
+// What the open card's agent's terminal shows, as /api/screen gives it from
+// `task screen --json`, `screen` as app.js keeps it, {state: "read" |
+// "failed" | "refused", data, at, error}, or null until the first read has
+// ended, and `now` the time how long ago it was read is told from. It is the
+// screen as text, escaped, in a <pre> that scrolls sideways within itself,
+// under what the agent is doing and how long ago it was read; or that its
+// agent is not running, with no <pre>, when no agent runs in its tab; or,
+// for a request the server refused, as it does for a device that is not the
+// Mac's own, the server's why alone, with no <pre>. A read that failed says
+// what was said, over the screen read last, which says how long ago that was.
+export function screenOf(screen, now = Date.now()) {
+  let body;
+  if (!screen) body = '<p class="note">Reading its terminal…</p>';
+  else if (screen.state === "refused") body = said(screen.error);
+  else {
+    const s = isObject(screen.data) ? screen.data : null;
+    body = screen.state === "failed" ? said(screen.error) : "";
+    if (s && typeof s.text === "string") {
+      const read = ago(screen.at, now);
+      body += `<p class="note">Its agent is ${escape(SEEN.get(s.seen) ?? "doing what Herdr cannot tell")}` +
+        `${read ? ` · read ${escape(read)}` : ""}</p><pre class="screen">${escape(s.text)}</pre>`;
+    } else if (s) body += '<p class="note">Its agent is not running, so it has no terminal to show.</p>';
+  }
+  return `<section class="box terminal"><h3>Its terminal</h3>${body}</section>`;
+}
+
 // A card's view, `at` {space, card}: Cards, which goes back to the list, the
 // card, with where it stands as its row in the list says, `row`, or null;
-// its brief; what its agent did; and its text from Linear. `detail` is what
-// /api/card gave, and `brief` what /api/brief gave, each as app.js keeps it,
-// {state: "reading" | "read" | "failed", data, error}, or null before it is
-// asked for, and `now` the time the brief's age is told from. A card another
-// machine holds (awayOf), `away`, shows Cards, its space and ID, and which
-// machine holds it, and nothing more.
-export function cardView(at, row, detail, brief, now = Date.now(), away = new Map()) {
+// what its agent's terminal shows; its brief; what its agent did; and its
+// text from Linear. `detail` is what /api/card gave, and `brief` what
+// /api/brief gave, each as app.js keeps it, {state: "reading" | "read" |
+// "failed", data, error}, or null before it is asked for, `now` the time the
+// brief's age and the terminal's are told from, and `screen` what
+// /api/screen gave, as screenOf takes it. A card another machine holds
+// (awayOf), `away`, shows Cards, its space and ID, and which machine holds
+// it, and nothing more.
+export function cardView(at, row, detail, brief, now = Date.now(), away = new Map(), screen = null) {
   const held = away?.get(`${at.space}/${up(at.card)}`);
   if (held) {
     const says = held.released
@@ -779,6 +819,7 @@ export function cardView(at, row, detail, brief, now = Date.now(), away = new Ma
     title ? `<h2 class="card-title">${escape(title)}</h2>` : "",
     row ? `<p class="line">${lineOf(row)}</p>` : "",
     "</header>",
+    screenOf(screen, now),
     briefOf(brief, now),
     didOf(detail),
     linearOf(detail),

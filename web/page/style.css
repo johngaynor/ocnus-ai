@@ -690,9 +690,9 @@ main li,
 }
 
 /* A card's view, in place of the questions and the cards: Cards, which goes
-   back, the card and where it stands, then a box each for its brief, what
-   its agent did, step by step, and its text from Linear, which keeps its
-   line breaks and wraps long words. */
+   back, the card and where it stands, then a box each for what its agent's
+   terminal shows, its brief, what its agent did, step by step, and its text
+   from Linear, which keeps its line breaks and wraps long words. */
 
 .opened {
   display: flex;
@@ -754,6 +754,23 @@ main li,
 .note {
   font-size: 14px;
   color: var(--muted);
+}
+
+/* What the agent's terminal shows, as Herdr draws it: in monospace, each line
+   as it is, never wrapped, so that a terminal about 110 columns wide keeps
+   its shape, and scrolling sideways within itself, so that it does not make
+   the page scroll sideways on a phone. It takes the page's own colours, in
+   light and dark alike. */
+.screen {
+  margin: 0;
+  padding: 8px;
+  overflow-x: auto;
+  white-space: pre;
+  font: 12px/1.35 ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
 }
 
 .label {
