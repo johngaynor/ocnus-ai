@@ -265,9 +265,15 @@ Cards, once the window is narrower, goes back to the list, past each card you op
   Send types what is in it into the agent's tab, as if you typed it there, line breaks and all, and presses Enter, as [`task tell`](task-tell.md) does, and the terminal is read again once it has ended.
   The agent takes it as it takes what you type in its tab: as a message from you, queued until its turn ends when it is working.
   The box says it is sending it, then that it was sent, with its text, and empties.
-  When it cannot be typed, as while the agent waits on a prompt or a dialog in its tab, has hit an error, or is not running, nothing is typed, the box says why, and the message stays in it to send again.
+  An agent that hit an error, such as a lost connection, takes it too, since Claude Code leaves its session at its prompt after an API error, so the message starts a new turn.
+  When it cannot be typed, as while the agent waits on a prompt or a dialog in its tab, or is not running, nothing is typed, the box says why, and the message stays in it to send again.
   What you type in it is kept for its card until it is sent, and a read of the terminal leaves the box as it is.
   It shows only where the terminal does: not for a card with no agent running in its tab, nor on a device signed in with another login, or a tagged device, which the server refuses a message too.
+- **Retry, for an agent that hit an error:** while the terminal says its agent stopped on an error, a Retry button shows by Send.
+  A tap on it types `continue` into the agent's tab, as Send would, and leaves what you typed in the box as it is.
+  It says it is sending, with Retry and Send taking no tap, then that `continue` was sent, and the terminal read again shows the agent working, when Retry goes.
+  When nothing could be typed, as when the agent is no longer running, it says why, and Retry comes back.
+  It is offered for every error, though one such as being logged out of Claude needs you at the Mac, and shows only where the terminal does.
 - **Its brief:** the task, what has happened so far and what its agent is doing now, as [`task brief`](task-brief.md) gives it, with how long ago it was made.
   The page asks for it as the card opens, which gives the brief ocnus kept, when there is one.
   Refresh makes a new one, a model call that can take a minute, and reads the rest of the view again.
@@ -281,7 +287,7 @@ A part that could not be read shows what ocnus said, and the rest of the view st
 A tap on another machine's row opens the card's view as that machine has it, with that machine's name before its space and ID: where it stands, its brief, what its agent did and its text from Linear, each read from that machine's own server, which the page's server passes the read on to.
 Refresh makes a new brief on that machine.
 Its address names the machine, as `#card/<machine>/<space>/<card>`, so the address opens the card again, read from that machine, and the browser's back goes to the list.
-Its terminal, and the box that messages its agent, show on that machine's own page alone, which its button at the top of the page goes to, and the view says so in the terminal's place.
+Its terminal, the box that messages its agent and Retry show on that machine's own page alone, which its button at the top of the page goes to, and the view says so in the terminal's place.
 The page never reads its terminal, since only the Mac's own login sees it, and a read passed on through this machine would carry this machine's login in place of the device's.
 An address that names a machine the page does not read, such as one out of reach, shows Cards, the card's space and ID, and that its view shows on that machine's own page, and reads nothing of the card.
 While this machine's `ocnus web` still runs a server started before `ocnus update`, which passes on the questions, the cards and where they stand but not a card's view, each part of the view says to restart `ocnus web` on this machine.
@@ -348,7 +354,7 @@ Once it has ended, the page reads every machine's questions, or every machine's 
   When the page's server cannot connect to it within 3 seconds, the question or the row says that the machine is out of reach and that nothing was sent, with its buttons back.
   A machine that connected but has not answered in time, 10 seconds after its own limit, may have done it all the same, and the question or the row says so.
   Once the page reads that machine again and finds it out of reach, its questions and cards give way to its line at the top, as for any machine out of reach.
-- **A message to another machine's agent, and its terminal, stay on that machine's own page,** since they answer that Mac's own login alone (see [Who can open it](#who-can-open-it)).
+- **A message to another machine's agent, Retry included, and its terminal, stay on that machine's own page,** since they answer that Mac's own login alone (see [Who can open it](#who-can-open-it)).
 
 ## What it needs
 

@@ -4172,8 +4172,8 @@ case_web_page_shows_the_agents_screen_and_reads_it_every_5_seconds() {
   [ "$(sed -n 7p <<< "$out")" = '{"said":"<p class=\"note\">Reading its terminal…</p>","text":null}' ] ||
     fail "a screen not read yet does not say it is being read: $(sed -n 7p <<< "$out")"
   [ "$(sed -n 8p <<< "$out")" = 'true true' ] || fail "the terminal is not under the card's head and above its brief: $out"
-  [ "$(sed -n 9p <<< "$out")" = '<section class="box terminal"><h3>Its terminal</h3><div id="screen-said"></div><pre class="screen" id="screen-text" hidden></pre><form class="words tell" id="tell" hidden><textarea name="message" id="tell-text" rows="2" aria-label="A message to its agent" placeholder="A message to its agent, as if typed in its tab"></textarea><button type="submit" class="answer" id="tell-send">Send</button><div id="tell-said"></div></form></section>' ] ||
-    fail "the card's view does not draw the terminal's box empty, with the form that sends a message hidden, for the page to fill: $(sed -n 9p <<< "$out")"
+  [ "$(sed -n 9p <<< "$out")" = '<section class="box terminal"><h3>Its terminal</h3><div id="screen-said"></div><pre class="screen" id="screen-text" hidden></pre><form class="words tell" id="tell" hidden><textarea name="message" id="tell-text" rows="2" aria-label="A message to its agent" placeholder="A message to its agent, as if typed in its tab"></textarea><button type="submit" class="answer" id="tell-send">Send</button><button type="button" class="answer" id="retry" hidden>Retry</button><div id="tell-said"></div></form></section>' ] ||
+    fail "the card's view does not draw the terminal's box empty, with the form that sends a message and Retry hidden, for the page to fill: $(sed -n 9p <<< "$out")"
 
   page_code
   out=$("$NODE" --input-type=module -e "$CARDS_SAMPLE$CARD_SAMPLE"'
@@ -4457,6 +4457,151 @@ case_web_page_sends_a_message_from_a_cards_view() {
   [ "$(sed -n '7,$p' <<< "$out")" = '2 true false <p class="note sent">✓ Sent: Run the tests again,
 then stop.</p> false "" 1' ] ||
     fail "a message the server took does not say it was sent, with its text, empty the box and read the screen again: $out"
+}
+
+# Retry in a card's view, for an agent that hit an error. The page's app.js,
+# run in node on a stand-in page and server, as in
+# case_web_page_sends_a_message_from_a_cards_view: while ABC-5's screen says
+# its agent is idle, Retry is hidden, and once a read of it says error,
+# Retry shows by the form, which shows too, and Send types a message into
+# that agent as into an idle one. A tap on Retry posts continue to
+# /api/tell for the card, leaving what is typed in the box as it is, and
+# says it is being sent, with Retry and Send taking no tap and a second tap
+# posting nothing, until the server has answered. When the server answers
+# 502, the form says what ocnus said, with Retry back. When it takes it,
+# the form says continue was sent, the screen is read again, and once it
+# says the agent is working, Retry goes. A screen the server refused, as it
+# does a device that is not the Mac's own, shows no Retry, whatever the
+# screen said before.
+case_web_page_retries_an_agent_that_hit_an_error_from_its_view() {
+  local out
+  [ -n "$NODE" ] || { fail "there is no node on the PATH the tests started with, and it takes one to run app.js"; return; }
+  page_code
+  out=$("$NODE" --input-type=module -e "$CARDS_SAMPLE$CARD_SAMPLE"'
+    import { pathToFileURL } from "node:url";
+    const reads = [];
+    const posts = [];
+    let told = null;
+    let held = null;
+    let seen = "idle";
+    let refused = false;
+    globalThis.fetch = async (path, init = {}) => {
+      reads.push(path);
+      if (path === "/api/tell") {
+        posts.push(init.body);
+        if (held) await held;
+        return { ok: told.status === 200, status: told.status, json: async () => told.body };
+      }
+      if (path.startsWith("/api/screen?")) {
+        if (refused) return { ok: false, status: 403, json: async () => ({ error: "only the Mac sees it." }) };
+        const card = new URLSearchParams(path.split("?")[1]).get("card");
+        const body = { space: "shop", card, tab: "t", terminal: "t4", seen, text: `${card}: its screen, ${seen}` };
+        return { ok: true, status: 200, json: async () => body };
+      }
+      const body = path === "/api/asks" ? { spaces: [] } : path === "/api/cards" ? cards : path === "/api/log" ? log
+        : path.startsWith("/api/card?") ? card : path.startsWith("/api/brief?") ? brief : null;
+      return { ok: true, status: 200, json: async () => body };
+    };
+    const timers = [];
+    globalThis.setTimeout = (f, ms) => { timers.push([f, ms]); return timers.length; };
+    globalThis.clearTimeout = () => {};
+    globalThis.HTMLTextAreaElement = class {};
+    const on = {};
+    const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, scrollTop: 0, contains: () => false,
+      querySelectorAll: () => [], addEventListener: (type, f) => { on[`${id} ${type}`] = f; } });
+    const els = Object.fromEntries(["machine", "machines", "host", "heading", "status", "list", "cards", "cards-status", "card-list", "card"].map((id) => [id, el(id)]));
+    els.card.hidden = true;
+    const holds = (target) => {
+      let inner = "";
+      Object.defineProperty(target, "innerHTML", { get: () => inner, set: (v) => {
+        inner = v;
+        for (const [, inside] of v.matchAll(/id="([^"]+)"/g)) {
+          els[inside] = holds({ id: inside, textContent: "", hidden: v.includes(`id="${inside}" hidden`), value: "", disabled: false });
+        }
+      } });
+      return target;
+    };
+    holds(els.card);
+    globalThis.document = { getElementById: (id) => els[id], activeElement: null, visibilityState: "visible", addEventListener: () => {} };
+    const winOn = {};
+    globalThis.window = { addEventListener: (type, f) => { winOn[type] = f; }, scrollTo: () => {} };
+    globalThis.location = { hash: "", pathname: "/", search: "" };
+    globalThis.history = { state: null,
+      pushState: (s, _t, url) => { history.state = s; location.hash = url; },
+      replaceState: (s, _t, url) => { history.state = s; location.hash = String(url).startsWith("#") ? url : ""; },
+      back: () => { history.state = null; location.hash = ""; winOn.popstate({}); } };
+    const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); };
+    const lastTimer = () => timers.filter(([f]) => f.name === "readScreen").pop();
+    const reread = async () => { await lastTimer()[0](); await settle(); };
+    const retry = async () => {
+      const b = els.retry;
+      b.closest = () => b;
+      on["card click"]({ target: b });
+      await settle();
+    };
+    const type = (text) => {
+      els["tell-text"].value = text;
+      on["card input"]({ target: els["tell-text"] });
+    };
+    const send = () => on["card submit"]({ target: els.tell, preventDefault: () => {} });
+    const screens = () => reads.filter((p) => p.startsWith("/api/screen?")).length;
+    const shown = () => [els.retry.hidden, els.retry.disabled, els.tell.hidden, els["tell-said"].innerHTML, els["tell-send"].disabled,
+      JSON.stringify(els["tell-text"].value)].join(" ");
+    await import(pathToFileURL(process.argv[1]).href);
+    await settle();
+    on["card-list click"]({ target: { dataset: { space: "shop", card: "ABC-5" }, closest() { return this; } } });
+    await settle();
+    console.log(els["screen-text"].textContent, shown());
+
+    seen = "error";
+    await reread();
+    console.log(els["screen-text"].textContent, els["screen-said"].innerHTML.includes("stopped on an error"), shown());
+
+    told = { status: 200, body: { said: "ABC-5&#39;s agent&#39;s terminal, t4 in the tab t, took the message." } };
+    type("Go on.");
+    send();
+    await settle();
+    console.log(posts.length, posts[0], shown());
+
+    told = { status: 502, body: { error: "ABC-5&#39;s agent is not running: its tab t holds its own shell alone. Nothing was typed." } };
+    let release;
+    held = new Promise((r) => { release = r; });
+    type("half typed");
+    const before = screens();
+    await retry();
+    await retry();
+    console.log(posts.length, shown());
+    held = null;
+    release();
+    await settle();
+    console.log(posts[1], shown(), screens() - before);
+
+    told = { status: 200, body: { said: "ABC-5&#39;s agent&#39;s terminal, t4 in the tab t, took the message." } };
+    seen = "working";
+    const again = screens();
+    await retry();
+    console.log(posts.length, posts[2], shown(), screens() - again, els["screen-said"].innerHTML.includes("Its agent is working"));
+
+    seen = "error";
+    await reread();
+    const was = els.retry.hidden;
+    refused = true;
+    await reread();
+    console.log(was, els.retry.hidden, els.tell.hidden);' "$TMP/page/app.js" 2>&1) || { fail "app.js did not run: $out"; return; }
+  [ "$(sed -n 1p <<< "$out")" = 'ABC-5: its screen, idle true false false  false ""' ] ||
+    fail "the view of a card whose agent is idle shows Retry, or no form: $out"
+  [ "$(sed -n 2p <<< "$out")" = 'ABC-5: its screen, error true false false false  false ""' ] ||
+    fail "the view of a card whose agent hit an error does not show Retry and the form: $out"
+  [ "$(sed -n 3p <<< "$out")" = '1 {"space":"shop","card":"ABC-5","text":"Go on."} false false false <p class="note sent">✓ Sent: Go on.</p> false ""' ] ||
+    fail "Send does not post a message for an agent that hit an error to /api/tell, as for an idle one: $out"
+  [ "$(sed -n 4p <<< "$out")" = '2 false true false <p class="note">Sending…</p> true "half typed"' ] ||
+    fail "Retry being sent does not say so, with Retry and Send taking no tap, or a second tap posted again: $out"
+  [ "$(sed -n 5p <<< "$out")" = '{"space":"shop","card":"ABC-5","text":"continue"} false false false <p class="said">ABC-5&#38;#39;s agent is not running: its tab t holds its own shell alone. Nothing was typed.</p> false "half typed" 1' ] ||
+    fail "Retry does not post continue for the card, or one the server refused does not say why, with Retry back, the box as typed and the screen read again: $out"
+  [ "$(sed -n 6p <<< "$out")" = '3 {"space":"shop","card":"ABC-5","text":"continue"} true false false <p class="note sent">✓ Sent: continue</p> false "half typed" 1 true' ] ||
+    fail "Retry the server took does not say continue was sent, read the screen again and go once the agent works, with the box as typed: $out"
+  [ "$(sed -n 7p <<< "$out")" = 'false true true' ] ||
+    fail "a screen the server refused shows Retry: $out"
 }
 
 # page_js <wide|narrow> <address> <checks>: what node prints for the checks,
@@ -6506,7 +6651,7 @@ case_web_page_opens_another_machines_card() {
   out=$("$NODE" --input-type=module -e "$code" "$TMP/page/app.js" "" 2>&1) || { fail "app.js did not run: $out"; return; }
   [ "$(sed -n 1p <<< "$out")" = '#card/mac-b/shop/ABC-5 false | /api/brief?space=shop&card=ABC-5&machine=mac-b /api/card?space=shop&card=ABC-5&machine=mac-b false' ] ||
     fail "a tap on mac-b's row does not open its view at its address with mac-b, read from mac-b, or reads its terminal: $out"
-  [ "$(sed -n 2p <<< "$out")" = "true | true | Its terminal, and the box that messages its agent, show on mac-b's own page. | false" ] ||
+  [ "$(sed -n 2p <<< "$out")" = "true | true | Its terminal, the box that messages its agent and Retry show on mac-b's own page. | false" ] ||
     fail "the view of mac-b's card does not name mac-b and show what mac-b gave, or does not say its terminal and box are on mac-b's page: $out"
   [ "$(sed -n 3p <<< "$out")" = '/api/brief?space=shop&card=ABC-5&machine=mac-b&refresh=1 /api/card?space=shop&card=ABC-5&machine=mac-b false' ] ||
     fail "Refresh does not ask mac-b for a new brief and the card again: $out"
@@ -6514,7 +6659,7 @@ case_web_page_opens_another_machines_card() {
   out=$("$NODE" --input-type=module -e "$code" "$TMP/page/app.js" '#card/mac-b/shop/ABC-5' 2>&1) || { fail "app.js did not run: $out"; return; }
   [ "$(sed -n 1p <<< "$out")" = 'false | /api/brief?space=shop&card=ABC-5&machine=mac-b /api/card?space=shop&card=ABC-5&machine=mac-b false' ] ||
     fail "the page opened at #card/mac-b/shop/ABC-5 does not read its view from mac-b, or reads its terminal: $out"
-  [ "$(sed -n 2p <<< "$out")" = "true | true | Its terminal, and the box that messages its agent, show on mac-b's own page. | false | none" ] ||
+  [ "$(sed -n 2p <<< "$out")" = "true | true | Its terminal, the box that messages its agent and Retry show on mac-b's own page. | false | none" ] ||
     fail "the page opened at #card/mac-b/shop/ABC-5 does not show mac-b's view of it: $out"
   out=$("$NODE" --input-type=module -e "$code" "$TMP/page/app.js" '#card/mac-z/shop/ABC-7' 2>&1) || { fail "app.js did not run: $out"; return; }
   [ "$(sed -n 1p <<< "$out")" = 'false | none false' ] || fail "the page opened at the address of a machine it does not read reads the card: $out"

@@ -45,17 +45,20 @@ TELL_LINES=$(printf '%s\n%s' '- Run the tests again, then say what failed: $HOME
 # for it, the terminal there, what hc says it is doing, then the message.
 TELL_ROWS="define|ABC-122|t1|idle|--help
 build|abc-122-fix-it|t2|done|  Carry on with item 3.
-build|abc-122-fix-it|t2|working|Stop after this test run."
+build|abc-122-fix-it|t2|working|Stop after this test run.
+define|ABC-122|t1|error|Go on."
 
-# A card's agent that is idle, done with its turn or working, in the
-# write-up tab or in the task's tab: `task tell` types the message into its
-# terminal with hc send, as one argument after --, so that a message that
-# starts with a dash, as --help does, is hc's text and not its option,
-# trimmed of the spaces around it, without the HC_TERMINAL_ID of the
-# terminal it runs in, so that the agent takes it as typed in its tab and
-# not as that terminal's message, and with no --force, and says that the
-# terminal took it. A message with a line break in it goes the same way, as
-# one argument, line break and all.
+# A card's agent that is idle, done with its turn, working or stopped on an
+# error, in the write-up tab or in the task's tab: `task tell` types the
+# message into its terminal with hc send, as one argument after --, so that
+# a message that starts with a dash, as --help does, is hc's text and not
+# its option, trimmed of the spaces around it, without the HC_TERMINAL_ID
+# of the terminal it runs in, so that the agent takes it as typed in its tab
+# and not as that terminal's message, and with no --force, and says that
+# the terminal took it. An agent stopped on an error takes it as one at its
+# prompt does, since Claude Code leaves the session there after an API
+# error. A message with a line break in it goes the same way, as one
+# argument, line break and all.
 case_task_tell_types_the_words_as_typed() {
   local step tab t state text sent out
   space_made demo
@@ -91,7 +94,7 @@ case_task_tell_types_the_words_as_typed() {
 # and the message `task tell demo` is given, - for none, then what it says.
 # The agent is idle in ABC-122's tab, unless the row's setup, which the case
 # reads from the row's name, has it otherwise: blocked on a permission
-# prompt, hit an error, with no tab of ABC-122's open, with its terminal
+# prompt, with no tab of ABC-122's open, with its terminal
 # holding its own shell alone, running a program that reports no status,
 # with Herdr not running, so that neither herdr-core nor the Herdr app lists
 # the space's tabs, with a `task close` waiting to put its session away, or
@@ -100,7 +103,6 @@ case_task_tell_types_the_words_as_typed() {
 # an agent's session. Each exits non-zero and says why, hc is asked to send
 # nothing, but for the send it refuses, and no message is recorded.
 TELL_REFUSED="blocked|ABC-122|Go on.|ocnus: ABC-122's agent waits on a prompt or a dialog in its tab: answer that first. Nothing was typed.
-error|ABC-122|Go on.|ocnus: ABC-122's agent hit an error in its tab, so nothing was typed. Look in its tab.
 closed|ABC-122|Go on.|ocnus: ABC-122's agent is not running: no tab of ABC-122's is open in the space for 'demo'. Nothing was typed.
 shell|ABC-122|Go on.|ocnus: ABC-122's agent is not running: its tab ABC-122 holds its own shell alone. Nothing was typed.
 no status|ABC-122|Go on.|ocnus: what ABC-122's agent is doing is not known: its tab ABC-122 runs a program that reports no status, or hc cannot answer for it. Nothing was typed.
@@ -126,7 +128,6 @@ case_task_tell_types_nothing_it_cannot_deliver() {
     hc_term t1 idle
     case $row in
       blocked) hc_term t1 blocked permission ;;
-      error) hc_term t1 error ;;
       closed) core_terminals ABC-9:t2 ;;
       shell) hc_term t1 none '' shell ;;
       'no status') hc_term t1 none ;;
