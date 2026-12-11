@@ -148,8 +148,21 @@ $(digest_code days.js)"
   [ -n "$runner" ] || { fail "main.js has no ocnus(args)"; return; }
   rest=$(printf '%s\n' "$code" | awk '/^  async ocnus\(args\) \{/{ on = 1 } !on { print } on && /^  }/{ on = 0 }')
   case $rest in *'exec('*) fail "the section runs a command outside ocnus(): $(printf '%s\n' "$rest" | grep -F 'exec(')" ;; esac
-  runs=$(printf '%s\n' "$runner" | grep -o 'exec([^,]*' | grep -vx 'exec(tried' | grep -vx 'exec(this\.cmd' | grep -vx 'exec("readlink"')
+  runs=$(printf '%s\n' "$runner" | grep -o 'exec([^,]*' | grep -vx 'exec(ENV' | grep -vx 'exec("readlink"')
   [ -z "$runs" ] || fail "ocnus() runs something other than ocnus: $runs"
+  # It runs ocnus through env, naming itself as the caller of the Linear
+  # requests ocnus sends, which `linear usage` counts them under, and takes
+  # env's word that it could not run ocnus as exec's own, to try the linked
+  # copy.
+  for want in 'const ENV = "/usr/bin/env";' \
+    'const CALLER = MOD;'; do
+    grep -qF -- "$want" "$f" || fail "main.js does not have: $want"
+  done
+  for want in 'const r = await exec(ENV, [`OCNUS_CALLER=${CALLER}`, cmd, ...args]' \
+    'if ((r.code === 126 || r.code === 127) && r.stderr.startsWith("env: ")) throw new Error(r.stderr.trim());' \
+    'return viaEnv(this.cmd);'; do
+    case $runner in *"$want"*) ;; *) fail "ocnus() does not have: $want" ;; esac
+  done
   from=$(digest_code main.js | sed -n 's/^import .* from "\(.*\)";$/\1/p' | LC_ALL=C sort | tr '\n' ' ')
   [ "$from" = './days.js gpui-base gpui-kit herdr ' ] ||
     fail "main.js imports from something other than Herdr's modules and days.js: $from"

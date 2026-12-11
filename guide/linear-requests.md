@@ -52,11 +52,14 @@ It ends by saying when Linear's rate limit holds ocnus until, while it does.
 `ocnus linear usage --json` gives the same for programs: `total`, `callers` and `commands`, `remaining` and `resets`, and `limited_until`, each time in seconds since the epoch, or `null` when it is not known.
 It reads the file alone, asks Linear nothing and changes nothing, so a worktree's copy of ocnus may run it.
 
-The caller is `OCNUS_CALLER`, which ocnus sets for each one it starts, so that every command it runs is counted under it:
+The caller is `OCNUS_CALLER`, which ocnus sets for each one it starts, and the Herdr mods and the web page set as they run ocnus, so that every command it runs is counted under it:
 
 - `agent:` and its card, for a card's agent, which `task new`, `task build`, `task resume` and `task restart` start.
 - `chat:` and its kind, `brainstorm`, `orchestrate` or `admin`, for a chat.
 - `watch`, for ocnus's watch on the merges and the commands it runs; an agent the watch starts is counted under its own card.
+- `cards`, `card-list`, `needs-you` and `digest`, for the Herdr mod of that name, which names itself as it runs ocnus.
+- `dashboard`, for a Herdr mod's read of every space's cards, `task ls --all`, which the Dashboard shows.
+- `web`, for the web page: each command its server runs on this machine, which for a page that shows another machine's work is that machine's server's to count.
 - `other`, for anything else, such as a command you run yourself.
 
 The command is the first two words of the ocnus command line, such as `linear read` or `task ls`, or the first alone when the second is a flag.

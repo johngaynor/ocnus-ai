@@ -29,6 +29,11 @@ const READ_MS = 60000;
 const MOD = "digest";
 // How this mod's own link into the repo that ships it ends.
 const LINKED_AT = "/herdr/mods/digest";
+// Who this mod's runs of ocnus send their Linear requests as, which `ocnus
+// linear usage` counts them under (OCNUS_CALLER, see guide/linear-requests.md).
+// Herdr's exec takes no environment, so ocnus runs through env, which sets it.
+const CALLER = MOD;
+const ENV = "/usr/bin/env";
 // The popup: wide enough for a card's ID, a title and its space on one
 // line, and tall enough for about nine cards before it scrolls.
 const WIDTH = 420;
@@ -156,16 +161,24 @@ export default class Digest extends View {
   // copy this mod is linked from: Herdr may have been started without the
   // user's PATH. `task digest` only reads, so twice is safe.
   async ocnus(args) {
+    // ocnus, through env, as the caller. env exits 127 when it finds no such
+    // command, and 126 when it cannot run it, saying so, where exec would have
+    // rejected for the command itself: so does this.
+    const viaEnv = async (cmd) => {
+      const r = await exec(ENV, [`OCNUS_CALLER=${CALLER}`, cmd, ...args], { timeout: TIMEOUT_MS });
+      if ((r.code === 126 || r.code === 127) && r.stderr.startsWith("env: ")) throw new Error(r.stderr.trim());
+      return r;
+    };
     const tried = this.cmd;
     try {
-      return await exec(tried, args, { timeout: TIMEOUT_MS });
+      return await viaEnv(tried);
     } catch (e) {
       if (tried !== "ocnus") throw e;
       const link = await exec("readlink", [`${appHome()}/mods/${MOD}`]);
       const to = link.stdout.trim();
       if (link.code !== 0 || !to.endsWith(LINKED_AT)) throw e;
       this.cmd = `${to.slice(0, -LINKED_AT.length)}/cli/ocnus`;
-      return exec(this.cmd, args, { timeout: TIMEOUT_MS });
+      return viaEnv(this.cmd);
     }
   }
 
