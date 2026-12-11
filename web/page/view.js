@@ -56,9 +56,11 @@
 // (holder_check, in cli/lib/linear-holder.sh), so a card that a machine read
 // holds comes from that machine alone, and one that a machine not read
 // holds is not listed. An open card no machine holds, such as one in
-// Backlog, is listed once, named by no machine, with Start only where the
-// page's own machine lists it. Another machine's row offers what the card
-// list would offer it, each button carrying the machine it runs on, which
+// Backlog, is listed once, named by no machine, with a Start that asks
+// which of the machines that list it to start it on, each with the space it
+// lists it under, the page's own first, and Cancel, which starts nothing
+// (pickOf); with the page's own machine alone, Start starts it there at
+// once. Another machine's row offers what the card list would offer it, each button carrying the machine it runs on, which
 // app.js sends, so that the page's server passes it on to that machine's
 // own server, which runs it there (actsOf). A tap on it opens the
 // card's view as that machine has it, read from there through the page's
@@ -603,8 +605,9 @@ export function merged(parts, me) {
 // open card no machine holds is listed once, under the space of the first
 // machine that lists it, with machine null and listed, each machine that
 // lists it, {machine, space}, in the same order, and elsewhere when the
-// page's own machine is not among them, so that it offers no Start, and its
-// view says which machines list it (held); its log
+// page's own machine is not among them, so that its view says which
+// machines list it (held), and its Start asks which of them to start it on
+// (pickOf); its log
 // row is that of the first of them whose log has it, with that machine, so
 // that its row's Resume and Close run there. The spaces
 // of one name are one, the page's own first, and each that could not be
@@ -784,9 +787,9 @@ function slicesOf(p) {
 // status's type in Linear, and whether `task ls` says it is approved (waits)
 // or held. With more than one machine (merged), it carries too the machine
 // that holds the card, or null for a card no machine holds, with listed, the
-// machines that list it, which a Start runs on; whether it is elsewhere,
-// another machine's, or listed by none but others, which offers no Start;
-// and logMachine, the machine its log row is from, which a Resume and a
+// machines that list it, each {machine, space}, which a Start asks which
+// to run on (pickOf); whether it is elsewhere, another machine's, or listed
+// by none but others; and logMachine, the machine its log row is from, which a Resume and a
 // Close run on.
 function rowOf(space, id, k, c, depth, on, slices, qs) {
   const card = k?.card ?? c;
@@ -900,13 +903,14 @@ export const ACTS = new Map([["start", ["Start", "Starting…"]], ["resume", ["R
 // would write an approved card up again; resume, for a parked card, which a
 // click on its row resumes in the card list; and close, where the log says
 // the card can be closed. Another machine's row is offered the same, each
-// run on that machine (machineOf). Only a row of a card no machine holds
-// that the page's own machine does not list, elsewhere with no machine
-// (rowOf), has no Start, since which machine starts it is not known.
+// run on that machine (machineOf). A row of a card no machine holds is
+// offered Start whichever machines list it, which asks which of them to
+// start it on (picksOf); only one that names no machine to start it on, as
+// none does, has no Start, since which machine starts it is not known.
 export function actsOf(r) {
-  const unheld = r.elsewhere && !has(r.machine);
+  const nowhere = r.elsewhere && !has(r.machine) && !picksOf(r).length;
   return [
-    !r.running && !r.parked && !r.held && NOT_STARTED.has(r.type) && !r.waits && !unheld ? "start" : null,
+    !r.running && !r.parked && !r.held && NOT_STARTED.has(r.type) && !r.waits && !nowhere ? "start" : null,
     r.parked ? "resume" : null,
     r.close ? "close" : null,
   ].filter(Boolean);
@@ -916,7 +920,8 @@ export function actsOf(r) {
 // app.js to send: for a start, the machine that holds the card; for a
 // resume or a close, the machine its log row is from, which has its session,
 // or the one that holds it when there is no log row; or null with one
-// machine alone, where it runs on the page's own.
+// machine alone, where it runs on the page's own, and for the start of a
+// card no machine holds, whose machine is picked (pickOf).
 export function machineOf(r, act) {
   const m = act === "start" ? r.machine : r.logMachine ?? r.machine;
   return has(m) ? m : null;
@@ -925,6 +930,50 @@ export function machineOf(r, act) {
 // The key by which app.js keeps what became of a start, a resume or a close
 // of a card: "<space>/<card ID>", the ID in capitals.
 export const actKey = (space, id) => `${space}/${up(id)}`;
+
+// The machines a row of a card no machine holds may be started on, with
+// more than one machine read (merged): each that lists it, {machine,
+// space}, with the space it lists it under, the page's own first, then by
+// name, as merged gives them; none for any other row, whose Start starts at
+// once.
+export function picksOf(r) {
+  if (has(r?.machine) || !Array.isArray(r?.listed)) return [];
+  return r.listed.filter((l) => has(l?.machine) && has(l?.space));
+}
+
+// Whether a row's Start asks which machine to start its card on (pickOf),
+// as one of a card no machine holds does with more than one machine read.
+export const pickable = (r) => actsOf(r).includes("start") && picksOf(r).length > 0;
+
+// The pick of the machine to start a row's card on, `r`, in place of its
+// buttons while it is open, laid out as the confirm of a merge is
+// (confirmOf): "Start <ID> on:", then a button for each machine that lists
+// it (picksOf), carrying the start, the space that machine lists it under,
+// the card's ID and the machine, for app.js to post, with the row's key
+// (actKey), which app.js keeps the start by, then Cancel, which closes the
+// pick and starts nothing. `acting` is what app.js keeps of each card's last
+// start, resume or close (actsHtml): while one runs, every button takes no
+// tap, and the machine's button of this card's start reads Starting…, and
+// pulses.
+export function pickOf(r, acting = new Map()) {
+  const key = actKey(r.space, r.id);
+  const mine = acting?.get(key) ?? null;
+  const busy = [...(acting ?? [])].some(([, a]) => a?.state === "running");
+  const off = busy ? " disabled" : "";
+  const [, going] = ACTS.get("start");
+  const buttons = picksOf(r).map((l) => {
+    const under = mine?.state === "running" && mine.act === "start" && mine.machine === l.machine;
+    return `<button type="button" class="answer${under ? " going" : ""}" data-act="start" data-space="${escape(l.space)}"` +
+      ` data-card="${escape(r.id)}" data-machine="${escape(l.machine)}" data-key="${escape(key)}"${off}>` +
+      `${under ? going : escape(l.machine)}</button>`;
+  }).join("");
+  return [
+    '<div class="pick">',
+    `<p class="picking">Start ${escape(r.id)} on:</p>`,
+    `<div class="buttons">${buttons}<button type="button" class="answer" data-unpick=""${off}>Cancel</button></div>`,
+    "</div>",
+  ].join("");
+}
 
 // The keys, of those `acting` has, whose start, resume or close failed and
 // whose card's row no longer offers it, so that what ocnus said is let go
@@ -946,21 +995,28 @@ export function goneActs(spaces, acting, away = new Map()) {
 // key (actKey): {act, state: "running" | "failed", said}. One runs at a
 // time: while one is under way, its button reads what it is doing, and pulses,
 // and every button takes no tap. A Close reads Closing… too, with no tap, while the
-// log says a close waits for its card.
-function actsHtml(r, acting) {
+// log says a close waits for its card. The Start of a card no machine holds,
+// with more than one machine read (pickable), carries data-pick and no
+// machine, so that app.js opens its pick in place of starting it; while
+// its pick is open, `picking` being the row's key (actKey), as app.js keeps
+// it, the pick shows in place of the buttons (pickOf).
+function actsHtml(r, acting, picking = null) {
   const acts = actsOf(r);
   if (!acts.length) return "";
-  const mine = acting.get(actKey(r.space, r.id)) ?? null;
+  const key = actKey(r.space, r.id);
+  const mine = acting.get(key) ?? null;
   const busy = [...acting.values()].some((a) => a?.state === "running");
+  const said = mine?.state === "failed" && acts.includes(mine.act) ? `<p class="said">${escape(mine.said)}</p>` : "";
+  const pick = pickable(r);
+  if (pick && picking === key) return `<div class="acts${r.depth > 0 ? " under" : ""}">${said}${pickOf(r, acting)}</div>`;
   const buttons = acts.map((act) => {
     const [label, going] = ACTS.get(act);
     const under = (mine?.state === "running" && mine.act === act) || (act === "close" && r.closing);
     const on = machineOf(r, act);
     return `<button type="button" class="answer${under ? " going" : ""}" data-act="${act}" data-space="${escape(r.space)}" data-card="${escape(r.id)}"` +
-      `${on ? ` data-machine="${escape(on)}"` : ""}` +
+      `${on ? ` data-machine="${escape(on)}"` : ""}${pick && act === "start" ? ' data-pick=""' : ""}` +
       `${busy || under ? " disabled" : ""}>${under ? going : label}</button>`;
   }).join("");
-  const said = mine?.state === "failed" && acts.includes(mine.act) ? `<p class="said">${escape(mine.said)}</p>` : "";
   return `<div class="acts${r.depth > 0 ? " under" : ""}">${said}<div class="buttons">${buttons}</div></div>`;
 }
 
@@ -970,12 +1026,13 @@ function actsHtml(r, acting) {
 // its card (actsHtml), since a button cannot hold another. A card built on
 // another's row is further in. The row of the card whose view is open,
 // `open` {space, card}, is marked, for a wide window, where the view shows
-// beside the list (WIDE).
-function cardRow(r, acting, open = null) {
+// beside the list (WIDE). `picking` is the key of the row whose pick of
+// the machine to start its card on is open, or null (actsHtml).
+function cardRow(r, acting, open = null, picking = null) {
   const opened = isOpenRow(r, open);
   return `<li><button type="button" class="card-row${r.depth > 0 ? " under" : ""}${opened ? " open" : ""}"` +
     `${opened ? ' aria-current="true"' : ""}${cardData(r)}>${cardName(r)}` +
-    `<span class="line">${lineOf(r)}</span></button>${actsHtml(r, acting)}</li>`;
+    `<span class="line">${lineOf(r)}</span></button>${actsHtml(r, acting, picking)}</li>`;
 }
 
 // Whether a card's row, `r`, is of the card whose view is open, `open`
@@ -1022,14 +1079,16 @@ function spaceSaid(s, acting, away) {
 // space's name, with the card, so that it says which machine holds it
 // (heldAway). The
 // row of the card whose view is open, `open` {space, card}, or none, is
-// marked (cardRow).
-export function cardList(spaces, acting = new Map(), away = new Map(), open = null, off = []) {
+// marked (cardRow), and the row whose pick of the machine to start its
+// card on is open, by its key, `picking`, or none, shows the pick in place
+// of its buttons (pickOf).
+export function cardList(spaces, acting = new Map(), away = new Map(), open = null, off = [], picking = null) {
   const offs = offLines(off);
   if (!spaces.length) return [...offs, '<p class="nothing">No open cards.</p>'].join("\n");
   return [...offs, ...spaces.map((s) => [
     `<section class="space-cards"><h3 class="space-name">${escape(s.space)}</h3>`,
     ...spaceSaid(s, acting, away),
-    s.rows.length ? `<ul class="cards">${s.rows.map((r) => cardRow(r, acting, open)).join("")}</ul>` : s.errors.length ? "" : '<p class="nothing">No open cards.</p>',
+    s.rows.length ? `<ul class="cards">${s.rows.map((r) => cardRow(r, acting, open, picking)).join("")}</ul>` : s.errors.length ? "" : '<p class="nothing">No open cards.</p>',
     "</section>",
   ].join(""))].join("\n");
 }
@@ -1076,18 +1135,20 @@ export function spacePills(spaces, picked = new Set()) {
 // A card on the board, in the column `column`: a button that opens its view,
 // as its row in the list does, with its name (cardName), its space, and
 // where it stands (lineOf), its step left out in a column that does not show
-// it, and under it the buttons that start, resume or close it (actsHtml).
-// The card whose view is open, `open` {space, card}, is marked as its row is.
-function boardCard(r, column, acting, open) {
+// it, and under it the buttons that start, resume or close it, or the pick
+// of the machine to start it on while `picking` is its key, as under its row
+// (actsHtml). The card whose view is open, `open` {space, card}, is marked
+// as its row is.
+function boardCard(r, column, acting, open, picking = null) {
   const opened = isOpenRow(r, open);
   return `<li><button type="button" class="board-card${opened ? " open" : ""}"${opened ? ' aria-current="true"' : ""}${cardData(r)}>` +
     `${cardName(r)}<span class="board-space">${escape(r.space)}</span>` +
-    `<span class="line">${lineOf(column.showsStep ? r : { ...r, stand: null })}</span></button>${actsHtml({ ...r, depth: 0 }, acting)}</li>`;
+    `<span class="line">${lineOf(column.showsStep ? r : { ...r, stand: null })}</span></button>${actsHtml({ ...r, depth: 0 }, acting, picking)}</li>`;
 }
 
 // Every space's cards as a board, from the same spaces, `spaces`, as
-// cardsBySpace gives them, and the same `acting`, `away`, `open` and `off`
-// as cardList takes: above it, the line of each machine the page does not
+// cardsBySpace gives them, and the same `acting`, `away`, `open`, `off` and
+// `picking` as cardList takes: above it, the line of each machine the page does not
 // read (offLines), and under the name of each space that has any, what is
 // said of it (spaceSaid); then a column for each of COLUMNS, with its name
 // and how many cards it holds, which shows even with none. Each card is in
@@ -1098,7 +1159,7 @@ function boardCard(r, column, acting, open) {
 // pill to show it picked or to unpick it, so that the board never filters
 // by a space no pill shows: with none of the picked spaces among them, every
 // space shows. It moves no card: nothing on it can be dragged.
-export function cardBoard(spaces, acting = new Map(), away = new Map(), picked = new Set(), open = null, off = []) {
+export function cardBoard(spaces, acting = new Map(), away = new Map(), picked = new Set(), open = null, off = [], picking = null) {
   const offs = offLines(off);
   if (!spaces.length) return [...offs, '<p class="nothing">No open cards.</p>'].join("\n");
   const chosen = spaces.filter((s) => picked.has(s.space));
@@ -1108,7 +1169,7 @@ export function cardBoard(spaces, acting = new Map(), away = new Map(), picked =
   const columns = COLUMNS.map((column) => {
     const rows = shown.flatMap((s) => s.rows.filter((r) => columnOf(r.stand) === column));
     return `<section class="board-column"><h3 class="board-heading">${escape(column.name)} <span class="count">${rows.length}</span></h3>` +
-      `${rows.length ? `<ul class="cards">${rows.map((r) => boardCard(r, column, acting, open)).join("")}</ul>` : ""}</section>`;
+      `${rows.length ? `<ul class="cards">${rows.map((r) => boardCard(r, column, acting, open, picking)).join("")}</ul>` : ""}</section>`;
   });
   return [...offs, ...said, `<div class="board">${columns.join("")}</div>`].join("\n");
 }

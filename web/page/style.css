@@ -676,6 +676,30 @@ main li,
   margin: 6px 0 0;
 }
 
+/* The pick of the machine to start a card no machine holds on, in place of
+   its row's buttons, laid out as the confirm of a merge is: "Start <ID>
+   on:", then a button for each machine that lists it, and Cancel. */
+
+.pick {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 6px 0 0;
+  padding: 10px 12px;
+  background: var(--bg);
+  border: 1px solid var(--blocked);
+  border-radius: 8px;
+}
+
+.picking {
+  margin: 0;
+  font-weight: 600;
+}
+
+.pick .buttons {
+  margin: 4px 0 0;
+}
+
 .answer.going:disabled {
   opacity: 1;
   animation: pulse 1.2s ease-in-out infinite;
