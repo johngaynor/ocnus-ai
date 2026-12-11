@@ -7,15 +7,17 @@ Shared setup for the [Herdr](https://herdr.dev) desktop app: mods (panels) and l
 | Path | What it is |
 |---|---|
 | [`layouts/default.json`](guide/layouts/default.md) | Herdr's own layout with ocnus's panels. |
+| [`layouts/gym.json`](guide/layouts/gym.md) | agent-gym's 3D gym floor alone, with every agent running in Herdr as a lifter on it, to keep up on screen. |
 | [`layouts/hive.json`](guide/layouts/hive.md) | A copy of `vibe` that later cards will change while `vibe` stays as it is. |
 | [`layouts/showcase.json`](guide/layouts/showcase.md) | For seeing each mod working before you choose what to put in a layout of your own: it places every mod ocnus ships. |
 | [`layouts/vibe.json`](guide/layouts/vibe.md) | Three columns side by side, each the window's full height, for steering every agent without reading code. |
 | [`mods/agent-settings/`](guide/mods/agent-settings.md) | The settings button, a cog at the right end of the tab bar, or of the banner strip on `vibe`, where the strip shows each profile's model and effort too when it has room, and the popup it opens. |
-| [`mods/brainstorm/`](guide/mods/brainstorm.md) | The header of the chat place on `vibe`, whose pills pick the space's Brainstorm or Orchestrate chats, which Herdr's agent block under it shows. |
+| [`mods/brainstorm/`](guide/mods/brainstorm.md) | The header of the chat place on `vibe`, whose pills pick the space's Brainstorm, Orchestrate or Admin chats, which Herdr's agent block under it shows. |
 | [`mods/card-list/`](guide/mods/card-list.md) | The card list: the cards of the space that is showing, in three views. |
 | [`mods/cards/`](guide/mods/cards.md) | The open Linear cards of the space that is showing, under their statuses. |
 | [`mods/cpu/`](guide/mods/cpu.md) | Live CPU usage with a scrolling history. |
 | [`mods/digest/`](guide/mods/digest.md) | The Shipped section: how many cards shipped today in every space, and a popup that shows a day's digest of what shipped, with a link to each pull request, and steps between the days. |
+| [`mods/gym/`](guide/mods/gym.md) | The gym floor, ported from agent-gym: every agent running in Herdr, in any space, as a pixel-art lifter that lifts while its agent is working, shows a bubble while it waits on you and a check once it is done, and carries its card ID. |
 | [`mods/layout-switch/`](guide/mods/layout-switch.md) | A dropdown that shows the current layout and switches to another. |
 | [`mods/memory/`](guide/mods/memory.md) | Live memory use with a scrolling history, like the CPU mod's. |
 | [`mods/names/`](guide/mods/names.md) | Gives the spaces and tabs the app takes in from herdr-core, for agents started while the app was closed, the names ocnus gave them. |
@@ -71,6 +73,7 @@ Shared setup for the [Herdr](https://herdr.dev) desktop app: mods (panels) and l
 
 ## The Brainstorm chat
 
+- [Tasks: the Admin chat](../guide/tasks/the-admin-chat.md)
 - [Tasks: the Brainstorm chat](../guide/tasks/the-brainstorm-chat.md)
 - [Tasks: the Orchestrate chat](../guide/tasks/the-orchestrate-chat.md)
 
