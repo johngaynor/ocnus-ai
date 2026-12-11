@@ -2,7 +2,7 @@
 # Where an ocnus agent's turn is, for `task close` (cli/lib/turns.sh).
 # Claude Code runs it from the turn hooks that every agent `task new`,
 # `task build`, `task resume` and `task restart` start is given (turn_hooks):
-#   turn-mark <start|go|stop> <file>
+#   turn-mark <start|go|stop|fail> <file>
 # It writes the whole file as one line, "<mark> <time> <terminal>", with the
 # time in whole seconds since 1970 and the herdr-core terminal the agent runs
 # in, from HC_TERMINAL_ID: start as a session starts, is resumed or is
@@ -14,29 +14,72 @@
 # that a reader never finds it half written, and only while the file's
 # folder is there, so that once the folder is gone nothing makes it again.
 #
-# It never reads its stdin, where Claude Code gives a hook the prompt, the
-# reply, or what a tool was called with, so none of it can reach the file.
-# It prints nothing, since what a SessionStart or UserPromptSubmit hook
-# prints goes into the agent's context, and it always exits 0, since a
-# PreToolUse hook that exits 2 stops the tool.
+# fail is for a turn that ended on an API error, Claude Code's StopFailure:
+# it writes the file stop, as stop does, so that every reader of it reads
+# the turn as ended, and beside it <file>.error, "<type> <time> <terminal>",
+# with the same time and terminal, for ocnus's watch to retry the agent
+# (retry.sh). The type is the error field of the JSON Claude Code gives the
+# hook on stdin, such as server_error or rate_limit, and unknown when there
+# is none or it is not a word of lower-case letters and underscores. stop
+# removes <file>.error and the count of retries beside it, <file>.retries,
+# since a turn that ends without an error starts the retries afresh.
+#
+# It reads its stdin for fail alone, and keeps only the error's type from
+# it, never the prompt, the reply, or what a tool was called with, so none
+# of it can reach a file. It prints nothing, since what a SessionStart or
+# UserPromptSubmit hook prints goes into the agent's context, and it always
+# exits 0, since a PreToolUse hook that exits 2 stops the tool.
 use strict;
 use warnings;
 
 open STDERR, '>', '/dev/null';
 open STDOUT, '>', '/dev/null';
-open STDIN, '<', '/dev/null';
+
+# The error's type from the hook's JSON on stdin, or unknown.
+sub error_type {
+  my $type = 'unknown';
+  eval {
+    require JSON::PP;
+    my ($in, $got) = ('', 0);
+    binmode STDIN;
+    while (length($in) < 4194304 && ($got = read(STDIN, $in, 65536, length($in)))) {}
+    my $hook = JSON::PP->new->decode($in);
+    my $error = ref $hook eq 'HASH' ? $hook->{error} : undef;
+    $type = $error if defined $error && !ref $error &&
+      $error =~ /\A[abcdefghijklmnopqrstuvwxyz_]{1,40}\z/;
+    1;
+  };
+  return $type;
+}
+
+# Write the line $2 as the whole of the file $1, by a file beside it renamed
+# over it.
+sub write_line {
+  my ($file, $line) = @_;
+  my $new = "$file.new.$$";
+  if (open(my $out, '>', $new)) {
+    my $ok = print $out $line;
+    $ok = close($out) && $ok;
+    unlink $new unless $ok && rename($new, $file);
+  }
+}
+
 eval {
   my ($mark, $file) = @ARGV;
-  if (defined $mark && defined $file && $mark =~ /\A(?:start|go|stop)\z/ &&
+  my $type = defined $mark && $mark eq 'fail' ? error_type() : '';
+  open STDIN, '<', '/dev/null';
+  if (defined $mark && defined $file && $mark =~ /\A(?:start|go|stop|fail)\z/ &&
       $file =~ m{\A(.*)/[^/]+\z} && -d $1) {
     my $terminal = $ENV{HC_TERMINAL_ID};
     $terminal = '' unless defined $terminal && $terminal =~ m{\A[A-Za-z0-9._/-]{1,64}\z};
-    my $new = "$file.new.$$";
-    if (open(my $out, '>', $new)) {
-      my $ok = printf $out "%s %d%s\n", $mark, time(), ($terminal eq '' ? '' : " $terminal");
-      $ok = close($out) && $ok;
-      unlink $new unless $ok && rename($new, $file);
+    my $at = time();
+    my $tail = sprintf "%d%s\n", $at, ($terminal eq '' ? '' : " $terminal");
+    if ($mark eq 'fail') {
+      write_line("$file.error", "$type $tail");
+      $mark = 'stop';
     }
+    write_line($file, "$mark $tail");
+    unlink "$file.error", "$file.retries" if $mark eq 'stop' && $type eq '';
   }
   1;
 };

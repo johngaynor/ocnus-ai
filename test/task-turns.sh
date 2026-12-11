@@ -14,14 +14,14 @@ turn_hooks_in() { hooks_in | grep -F "'$REPO/cli/turn-mark'" | sort; }
 
 # The turn hooks of the card $1 of demo in the phase $2, as turn_hooks_in
 # prints them: start as a session starts, is resumed or is cleared, go as it
-# is compacted, a prompt is taken and a tool is called, and stop as a turn
-# ends, on an error or not.
+# is compacted, a prompt is taken and a tool is called, stop as a turn
+# ends, and fail as one ends on an error.
 want_turn_hooks() {
   local start go stop
   start=$(turn_line start demo "$1" "$2") go=$(turn_line go demo "$1" "$2") stop=$(turn_line stop demo "$1" "$2")
   printf '%s\n' "PreToolUse * command $go" "SessionStart startup|resume|clear command $start" \
     "SessionStart compact command $go" "Stop - command $stop" \
-    "StopFailure - command $stop" "UserPromptSubmit - command $go" | sort
+    "StopFailure - command $(turn_line fail demo "$1" "$2")" "UserPromptSubmit - command $go" | sort
 }
 
 # Fail unless the turn file $1 is one line, the mark $2, a time in whole
@@ -74,6 +74,11 @@ case_task_new_and_task_build_give_the_turn_hooks() {
   cmd=$(tab_argv | jq -r '.[]' | sed -n 's/^--settings=//p' | jq -r '.hooks.Stop[0].hooks[0].command')
   HC_TERMINAL_ID=t1 sh -c "$cmd" < /dev/null || fail "the Stop turn hook exited non-zero"
   turn_is "$f" stop "$before" "$(/bin/date +%s)" t1 "the turn ended"
+  cmd=$(tab_argv | jq -r '.[]' | sed -n 's/^--settings=//p' | jq -r '.hooks.StopFailure[0].hooks[0].command')
+  printf '%s' '{"hook_event_name":"StopFailure","error":"rate_limit"}' |
+    HC_TERMINAL_ID=t1 sh -c "$cmd" || fail "the StopFailure turn hook exited non-zero"
+  turn_is "$f" stop "$before" "$(/bin/date +%s)" t1 "the turn ended on an error"
+  case $(cat "$f.error" 2>&1) in "rate_limit "*" t1") ;; *) fail "the StopFailure turn hook wrote no .error: $(cat "$f.error" 2>&1)" ;; esac
   # The build agent, for the build phase's file.
   agent_stub claude
   mkdir -p "$P/demo/tasks/abc-1-x/api"
@@ -86,10 +91,11 @@ case_task_new_and_task_build_give_the_turn_hooks() {
 # turn-mark writes the whole turn file, the mark, the time in whole seconds
 # and the terminal its agent runs in, HC_TERMINAL_ID, replacing what was
 # there, and leaves nothing else in its folder, for each of its marks:
-# start, go and stop. With no HC_TERMINAL_ID, or one that is not a
-# terminal's address, it names no terminal. It never reads
-# its stdin, where Claude Code gives a hook what the tool was called with,
-# prints nothing, since what some hooks print goes into the agent's context,
+# start, go, stop and fail, which writes stop, and the error's type alone
+# in the .error file beside it, which stop removes with the .retries. With
+# no HC_TERMINAL_ID, or one that is not a terminal's address, it names no
+# terminal. It never reads its stdin but for fail's type, where Claude Code
+# gives a hook what the tool was called with, prints nothing, since what some hooks print goes into the agent's context,
 # and exits 0 whatever happens, since a hook that exits 2 stops the tool. A
 # mark it does not know is not written, and once the folder has gone it
 # writes nothing, and makes no folder.
@@ -105,9 +111,31 @@ case_turn_mark_writes_the_whole_turn_file() {
   [ -z "$out" ] || fail "printed something: $out"
   turn_is "$f" go "$before" "$after" t7 go
   ! grep -q hunter2 "$f" || fail "wrote what the tool was called with: $(cat "$f")"
+  # fail, for a turn that ended on an API error: the turn file says stop,
+  # and the .error beside it the error's type from the hook's JSON, alone,
+  # with the same time and terminal; a type missing, not a string or not a
+  # word of lower-case letters and underscores is unknown.
+  local hook want stop err
+  for hook in '{"session_id":"s1","hook_event_name":"StopFailure","error":"server_error","error_details":"hunter2","last_assistant_message":"hunter2"}|server_error' \
+      '{"error":"rate_limit"}|rate_limit' '{"error":"Rate-Limit"}|unknown' '{"error":"rm -rf ~"}|unknown' \
+      '{"error":{"type":"server_error"}}|unknown' '{"hook_event_name":"StopFailure"}|unknown' '["server_error"]|unknown' \
+      'not json|unknown' '|unknown'; do
+    want=${hook##*|} hook=${hook%|*}
+    out=$(printf '%s' "$hook" | HC_TERMINAL_ID=t7 "$REPO/cli/turn-mark" fail "$f" 2>&1) || fail "exited non-zero for fail ($hook): $out"
+    [ -z "$out" ] || fail "printed something for fail ($hook): $out"
+    turn_is "$f" stop "$before" "$(/bin/date +%s)" t7 "fail ($hook)"
+    read -r _ stop _ < "$f"
+    err=$(cat "$f.error" 2>&1)
+    [ "$err" = "$want $stop t7" ] || fail "the .error is not '$want $stop t7' ($hook): $err"
+  done
+  ! grep -q hunter2 "$f" "$f.error" || fail "wrote what the hook was given: $(cat "$f" "$f.error")"
+  printf '2 %s\n' "$before" > "$f.retries"
+  out=$(HC_TERMINAL_ID=t7 "$REPO/cli/turn-mark" go "$f" </dev/null 2>&1) || fail "exited non-zero for go after fail: $out"
+  [ -e "$f.error" ] && [ -e "$f.retries" ] || fail "go removed the .error or the .retries: $(ls -A "$dir")"
   out=$(HC_TERMINAL_ID=t7 "$REPO/cli/turn-mark" stop "$f" </dev/null 2>&1) || fail "exited non-zero for stop: $out"
   [ -z "$out" ] || fail "printed something for stop: $out"
   turn_is "$f" stop "$before" "$(/bin/date +%s)" t7 "stop after go"
+  [ ! -e "$f.error" ] && [ ! -e "$f.retries" ] || fail "stop did not remove the .error and the .retries: $(ls -A "$dir")"
   out=$(HC_TERMINAL_ID=t7 "$REPO/cli/turn-mark" start "$f" </dev/null 2>&1) || fail "exited non-zero for start: $out"
   [ -z "$out" ] || fail "printed something for start: $out"
   turn_is "$f" start "$before" "$(/bin/date +%s)" t7 "start after stop"

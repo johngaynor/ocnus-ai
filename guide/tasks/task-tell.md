@@ -31,6 +31,8 @@ ocnus task tell <space> <card> <text>
   A message it typed nothing for is not recorded.
   When the store cannot be written, it says so in a note, and still exits 0, since the message was typed all the same.
 
+ocnus's watch sends its retries to an agent that hit an API error waiting can fix the same way, and records each as a message from ocnus's watch, which `task log` shows as `sent to the agent by ocnus's watch, retry 1 of 3`, and `--json` gives as the message's `sender`, which is `null` for yours (see [Tasks: retrying an agent that hit an error](retries.md)).
+
 A message can make the agent do anything it is allowed to, so the web page's server sends one only from the Mac's own Tailscale login, or from the Mac itself (see [Tasks: the web page](the-web-page.md)).
 
 ## In a worktree
