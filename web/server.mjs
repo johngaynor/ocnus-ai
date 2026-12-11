@@ -134,9 +134,10 @@
 //     minutes for a close, as the card list waits, with 504 and that it may
 //     still be going; ocnus is left to end, for up to 10 minutes, and the
 //     card stays taken until it has.
-//   - GET /api/asks?machine=<name> and /api/cards?machine=<name>: another
-//     machine's questions or cards, for the page's one list of every
-//     machine's questions (the relay). A machine that is missing, or names
+//   - GET /api/asks?machine=<name>, /api/cards?machine=<name> and
+//     /api/log?machine=<name>: another machine's questions, cards or log, for
+//     the page's one list of every machine's questions and its one list of
+//     every machine's cards (the relay). A machine that is missing, or names
 //     this one, is read here, as above. Another is looked up in what `ocnus
 //     web machines --json` gave last, or, when that names no such machine,
 //     in what a run of it gives now, and its address is only ever taken from
@@ -240,13 +241,13 @@ const MACHINE_ROUTE = "/api/machine";
 // up in.
 const MACHINES_ROUTE = "/api/machines";
 // How this server shares this machine's work with another machine's page,
-// which /api/machine gives: 1, its questions and its cards, by the relay
-// (relayRoute). view.js has it too, and reads only a machine that gives the
-// same.
-const SHARES = 1;
+// which /api/machine gives: 2, its questions, its cards and its log, by the
+// relay (relayRoute), where 1 was its questions and its cards alone. view.js
+// has it too, and reads only a machine that gives the same.
+const SHARES = 2;
 // The routes the relay reads for another machine, which the request names in
 // its query's machine.
-const RELAYED = new Set(["/api/asks", "/api/cards"]);
+const RELAYED = new Set(["/api/asks", "/api/cards", "/api/log"]);
 // The headers each answer of the relay carries: the machine it was for,
 // which a server from before the relay never sends, and SHARES.
 const RELAY_HEADER = "X-Ocnus-Relay";
@@ -449,7 +450,7 @@ async function handle(req, res, port, running) {
     if (other !== null) {
       if (typeof other !== "string") return json(res, 400, other);
       if (req.method !== "GET" || !RELAYED.has(path)) {
-        return json(res, 400, { error: `only GET /api/asks and /api/cards are read for another machine, so ${req.method} ${path} for ${other} is refused. Nothing was run.` });
+        return json(res, 400, { error: `only GET /api/asks, /api/cards and /api/log are read for another machine, so ${req.method} ${path} for ${other} is refused. Nothing was run.` });
       }
       return relayRoute(res, path, other, running);
     }
@@ -645,8 +646,8 @@ async function machinesKnown(name, running) {
   return { status: 400, error: `no machine called ${name} has been found on the tailnet, so nothing was asked of it.` };
 }
 
-// GET /api/asks or /api/cards for another machine, `name`: what that
-// machine answered at the address web machines gives it, as it is, its
+// GET /api/asks, /api/cards or /api/log for another machine, `name`: what
+// that machine answered at the address web machines gives it, as it is, its
 // status and its body, through once, keyed by the route and the machine.
 async function relayRoute(res, path, name, running) {
   const mark = { [RELAY_HEADER]: name, [SHARES_HEADER]: String(SHARES) };
