@@ -16,14 +16,18 @@
 //     status's type is `started`.
 //   - The graph shows the cards in flight, and the cards in a status of type
 //     `unstarted` with an open blocker, one not `completed` or `canceled`,
-//     in flight.
+//     in flight. With the Backlog control on, the option `backlog`, it also
+//     shows the cards not in flight in a status of type `backlog` or
+//     `triage`, each marked faint.
 //   - A card goes in the lane of the machine that holds it. A card no
 //     machine holds that has not started goes in the lane of the machine
-//     that holds its first open blocker, this machine's first. Every other
-//     card goes in No machine.
+//     that holds its first open blocker, this machine's first. A faint card
+//     with no open blocker goes in Incoming. Every other card goes in No
+//     machine.
 //   - The lanes come top to bottom: this machine's, always, even with no
 //     card, then the other machines' by name, then No machine, when it has
-//     a card. With no name for this machine, the machines come by name.
+//     a card, then Incoming, when it has a card. With no name for this
+//     machine, the machines come by name.
 //   - In a lane, a card's layer is one more than its deepest open blocker in
 //     that lane, so that the cards that wait sit below what they wait on.
 //     Each layer starts a row of its own, its cards in flight first, then by
@@ -43,8 +47,14 @@ const LANE_GAP_PX = 10;
 const PER_ROW = 2;
 // The lane of the cards no machine holds, and its title.
 export const NO_MACHINE = "No machine";
+// The lane of the faint cards that wait on nothing, and its title.
+export const INCOMING = "Incoming";
 
 const CLOSED = new Set(["completed", "canceled"]);
+// The types of status whose cards the Backlog control adds.
+const INCOMING_TYPES = new Set(["backlog", "triage"]);
+// The key of the Incoming lane among the machines' names.
+const IN = Symbol(INCOMING);
 
 // The machine that holds the card `k`, as `task ls` gives its holder, or null
 // when none does: no holder, or one that has released it.
@@ -75,14 +85,16 @@ function cardOrder(a, b) {
 }
 
 // The graph of `listing`, as `task ls <space> --json` prints it, with `me`,
-// this machine's name, or null:
+// this machine's name, or null, and `backlog`, whether the Backlog control
+// is on, off by default:
 //   { lanes: [{ machine, title, word, count, y, h }], nodes: [{ id, title,
-//     step, started, flight, lane, layer, row, col, x, w, y, h }], h }
-// A lane's machine is null for No machine, its word "this machine" for this
-// machine's, and its count how many of its cards show. A node's lane is the
-// index of its lane, its step the holder's step or null, and started whether
-// its status's type is `started`. The listing is left as it is.
-export function graphOf(listing, { me = null } = {}) {
+//     step, started, flight, faint, lane, layer, row, col, x, w, y, h }], h }
+// A lane's machine is null for No machine and for Incoming, its word "this
+// machine" for this machine's, and its count how many of its cards show. A
+// node's lane is the index of its lane, its step the holder's step or null,
+// started whether its status's type is `started`, and faint whether the
+// Backlog control added it. The listing is left as it is.
+export function graphOf(listing, { me = null, backlog = false } = {}) {
   const cards = new Map();
   for (const s of Array.isArray(listing?.statuses) ? listing.statuses : []) {
     for (const k of Array.isArray(s?.cards) ? s.cards : []) {
@@ -96,22 +108,29 @@ export function graphOf(listing, { me = null } = {}) {
   const blockers = (c) => (Array.isArray(c.k.blockedBy) ? c.k.blockedBy : [])
     .filter((b) => typeof b?.id === "string" && !CLOSED.has(b.status?.type))
     .map((b) => b.id.toUpperCase());
-  const shown = [...cards.values()].filter((c) => flying.has(c.id)
+  // The cards the Backlog control adds, by ID.
+  const faint = new Set(backlog === true
+    ? [...cards.values()].filter((c) => !flying.has(c.id) && INCOMING_TYPES.has(c.type)).map((c) => c.id)
+    : []);
+  const shown = [...cards.values()].filter((c) => flying.has(c.id) || faint.has(c.id)
     || (c.type === "unstarted" && blockers(c).some((b) => flying.has(b))));
 
-  // Each card's lane, by its machine's name, or null for No machine.
+  // Each card's lane, by its machine's name, or null for No machine, or IN
+  // for Incoming.
   const laneOf = new Map();
   for (const c of shown) {
     let m = holderOf(c.k);
     if (m === null && c.type !== "started") {
       const held = blockers(c).map((b) => (cards.has(b) ? holderOf(cards.get(b).k) : null)).filter((x) => x !== null);
       m = held.includes(me) ? me : held[0] ?? null;
+      if (m === null && faint.has(c.id) && blockers(c).length === 0) m = IN;
     }
     laneOf.set(c.id, m);
   }
-  const machines = [...new Set([...laneOf.values()].filter((m) => m !== null && m !== me))].sort();
+  const machines = [...new Set([...laneOf.values()].filter((m) => typeof m === "string" && m !== me))].sort();
   const names = [...(typeof me === "string" && me !== "" ? [me] : []), ...machines];
   if ([...laneOf.values()].includes(null)) names.push(null);
+  if ([...laneOf.values()].includes(IN)) names.push(IN);
 
   // A card's layer: one more than its deepest open blocker in its lane.
   const layers = new Map();
@@ -145,7 +164,7 @@ export function graphOf(listing, { me = null } = {}) {
         nodes.push({
           id: c.k.id, title: typeof c.k.title === "string" ? c.k.title : "",
           step: h && typeof h.step === "string" && h.step !== "" ? h.step : null,
-          started: c.type === "started", flight: flying.has(c.id),
+          started: c.type === "started", flight: flying.has(c.id), faint: faint.has(c.id),
           lane, layer, row: r, col,
           x: (col * 100) / PER_ROW, w: 100 / PER_ROW,
           y: y + HEAD_PX + r * (NODE_PX + ROW_GAP_PX), h: NODE_PX,
@@ -155,7 +174,8 @@ export function graphOf(listing, { me = null } = {}) {
     }
     const h = HEAD_PX + row * (NODE_PX + ROW_GAP_PX) + LANE_PAD_PX;
     lanes.push({
-      machine: name, title: name ?? NO_MACHINE, word: name !== null && name === me ? "this machine" : "",
+      machine: typeof name === "string" ? name : null, title: name === IN ? INCOMING : name ?? NO_MACHINE,
+      word: name !== null && name === me ? "this machine" : "",
       count: mine.length, y, h,
     });
     y += h + LANE_GAP_PX;

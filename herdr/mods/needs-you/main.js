@@ -21,6 +21,12 @@
 // read fails, Nothing needs you. shows with what `task ls` said under it.
 // The Dashboard keeps its one line.
 //
+// Above the lanes, the Backlog control, Off · On, off by default, adds the
+// space's cards in Backlog and Triage, drawn fainter: each in the lane of
+// the machine that holds what it waits on, or in a lane of its own,
+// Incoming, when it waits on nothing. The choice is kept for each space,
+// between starts of Herdr, in localStorage under "graph" (loadGraph).
+//
 // A merge also says what its card cost. `task asks` gives the merge, in
 // used, its card's total as `ocnus task log <space>` words it, such as 1.2M
 // tokens, ≈$3.10 at API prices, and this draws that text as it is, after
@@ -139,6 +145,8 @@ const SPINNER = "mods/workspace-chrome/spinner.svg";
 const NOT_A_SPACE = "This space is not an ocnus space.";
 const OLD_CLI = "This ocnus cannot list the questions. Run: ocnus update";
 const NOTHING = "Nothing needs you.";
+// How faint the graph draws a card the Backlog control added.
+const FAINT = 0.45;
 // What the graph says in place of the cards when `task ls` printed no list.
 const NO_LISTING = "ocnus task ls gave no list of the cards.";
 // What the opened agent says with an ocnus from before it.
@@ -206,9 +214,13 @@ const ALL = Symbol("every space");
 // a Todo card it holds, and ABC-32, waiting on it, and with ABC-33, a Todo
 // card no machine holds, waiting on ABC-30; mac-studio, with a card in
 // review and one whose title is cut short; and No machine, with a card
-// mac-studio released and a started card no machine holds. A Backlog card
-// and a Todo card that waits on nothing in flight are not drawn. Then it
-// draws the graph's face for a read of the cards that failed.
+// mac-studio released and a started card no machine holds. The graph has
+// the Backlog control on, so it also draws, fainter, ABC-60, a Backlog card
+// that waits on ABC-31, in mac-mini's lane, ABC-63, a Backlog card that
+// waits on the started card no machine holds, in No machine, and ABC-62, a
+// Triage card that waits on nothing, in Incoming. A Todo card that waits on
+// nothing in flight is not drawn. Then it draws the graph's face for a read
+// of the cards that failed.
 const SAMPLE = {
   space: "demo",
   questions: [
@@ -309,8 +321,14 @@ const SAMPLE = {
   },
   graph: {
     listing: { space: "demo", machine: "mac-mini", statuses: [
+      { name: "Triage", type: "triage", cards: [
+        { id: "ABC-62", title: "A customer's report, not yet looked at", blockedBy: [], holder: null },
+      ] },
       { name: "Backlog", type: "backlog", cards: [
-        { id: "ABC-60", title: "Not in flight, so not in the graph", blockedBy: [], holder: null },
+        { id: "ABC-60", title: "Refunds to store credit", holder: null,
+          blockedBy: [{ id: "ABC-31", status: { name: "Todo", type: "unstarted" } }] },
+        { id: "ABC-63", title: "Gift cards at checkout", holder: null,
+          blockedBy: [{ id: "ABC-51", status: { name: "In Progress", type: "started" } }] },
       ] },
       { name: "Todo", type: "unstarted", cards: [
         { id: "ABC-31", title: "Refunds for a part of an order", holder: { machine: "mac-mini", released: false, step: "breakdown" },
@@ -514,6 +532,26 @@ function parse(text) {
   }
 }
 
+// The graph's controls for each space, kept between starts of Herdr in
+// localStorage under "graph": { <space>: { backlog } }. A space with no
+// entry has them off.
+function loadGraph() {
+  try {
+    const all = JSON.parse(localStorage.getItem("graph") ?? "{}");
+    if (!all || typeof all !== "object" || Array.isArray(all)) return {};
+    return Object.fromEntries(Object.entries(all).filter(([, v]) => v && typeof v === "object" && !Array.isArray(v)));
+  } catch {
+    return {};
+  }
+}
+function saveGraph(all) {
+  try {
+    localStorage.setItem("graph", JSON.stringify(all));
+  } catch {
+    // Not kept: the choice holds until Herdr starts again.
+  }
+}
+
 // What a failed command said, without the name it starts its errors with.
 const said = (r) => (r.stderr || r.stdout).trim().replace(/^ocnus: /, "");
 // An ocnus from before `task asks` answers with its usage line, not JSON.
@@ -640,6 +678,8 @@ export default class NeedsYou extends View {
     // list the cards, or null.
     this.listing = null;
     this.listingWhy = null;
+    // The graph's controls for each space, as loadGraph() keeps them.
+    this.graphs = loadGraph();
     // What became of each click, by question (keyOf): sending, sent, or
     // failed with what ocnus said. Kept until ocnus no longer lists the
     // question.
@@ -896,11 +936,27 @@ export default class NeedsYou extends View {
   }
 
   // The graph of the cards of `space`, from what `task ls` printed last, with
-  // this machine's name as it gives it, or null before it has been read.
+  // this machine's name as it gives it and the space's Backlog control, or
+  // null before it has been read.
   cardsGraph(space) {
     const listing = this.listingOf(space);
     if (!listing) return null;
-    return graphOf(listing, { me: typeof listing.machine === "string" ? listing.machine : null });
+    return graphOf(listing, {
+      me: typeof listing.machine === "string" ? listing.machine : null, backlog: this.backlogOf(space),
+    });
+  }
+
+  // Whether the Backlog control of `space` is on: off until it is turned on.
+  backlogOf(space) {
+    return this.graphs[space]?.backlog === true;
+  }
+
+  // Turns the Backlog control of `space` on or off, keeps the choice between
+  // starts of Herdr, and draws the graph again with it.
+  setBacklog(space, on, cx) {
+    this.graphs = { ...this.graphs, [space]: { ...this.graphs[space], backlog: on === true } };
+    saveGraph(this.graphs);
+    this.redraw(cx);
   }
 
   // The card that Herdr's shared value ocnus.open names, as {space, card},
@@ -1199,7 +1255,8 @@ export default class NeedsYou extends View {
         this.titlesOf(space).get(String(q.card ?? "").toUpperCase()) ?? null]);
     const drawn = JSON.stringify([this.key, this.space, this.error, this.board
       ? this.board.map((p) => [p.space, p.error ?? null, shown(p.space, p.questions)])
-      : shown(this.space, this.questions), this.listingWhyOf(this.space), this.cardsGraph(this.space)]);
+      : shown(this.space, this.questions), this.listingWhyOf(this.space), this.backlogOf(this.space),
+      this.cardsGraph(this.space)]);
     if (drawn !== this.drawn) {
       this.drawn = drawn;
       cx.notify();
@@ -1345,14 +1402,16 @@ export default class NeedsYou extends View {
     if (sample) {
       const boardTitles = (s) => new Map(Object.entries(SAMPLE.boardTitles[s] ?? {}));
       items = [...entries(), line(NOT_A_SPACE, t.dim), line(OLD_CLI, t.blocked), line(NOTHING, t.dim),
-        ...this.graph(graphOf(SAMPLE.graph.listing, { me: SAMPLE.graph.listing.machine }), null, line, t),
+        ...this.graph(graphOf(SAMPLE.graph.listing, { me: SAMPLE.graph.listing.machine, backlog: true }), null, line, t,
+          true, null),
         ...this.graph(null, SAMPLE.graph.error, line, t),
         ...this.boardItems(SAMPLE.board, boardTitles, answers, line, t), ...this.samples(titles, answers, t)];
     } else if (!fresh) items = [line("Reading…", t.dim)];
     else if (this.error) items = [line(this.error, t.blocked)];
     else if (board) items = this.boardItems(board, (s) => this.titlesOf(s), answers, line, t);
     else if (!space) items = [line(NOT_A_SPACE, t.dim)];
-    else if (!questions?.length) items = this.graph(this.cardsGraph(space), this.listingWhyOf(space), line, t);
+    else if (!questions?.length) items = this.graph(this.cardsGraph(space), this.listingWhyOf(space), line, t,
+      this.backlogOf(space), (on, cx) => this.setBacklog(space, on, cx));
     else items = entries();
     // How many questions wait: in the space, or on the Dashboard in every space.
     const waiting = board ? board.reduce((n, p) => n + (p.questions?.length ?? 0), 0) : questions?.length ?? 0;
@@ -1365,11 +1424,14 @@ export default class NeedsYou extends View {
   }
 
   // What shows in a space while no question waits: the graph `g` of its
-  // cards, as graphOf() in graph.js gives it, each lane a band with its
-  // header and each card placed where it says; or, when `task ls` could not
-  // list the cards, Nothing needs you. and what it said, `why`; or Nothing
-  // needs you. alone until the cards have been read.
-  graph(g, why, line, t) {
+  // cards, as graphOf() in graph.js gives it, under the Backlog control,
+  // set to `backlog`, each lane a band with its header and each card placed
+  // where it says, a card the control added drawn fainter; or, when `task
+  // ls` could not list the cards, Nothing needs you. and what it said,
+  // `why`; or Nothing needs you. alone until the cards have been read. A
+  // click on the control's other side calls pick(on, cx), unless pick is
+  // null, as in the sample.
+  graph(g, why, line, t, backlog = false, pick = null) {
     if (why) return [line(NOTHING, t.dim), line(why, t.blocked)];
     if (!g) return [line(NOTHING, t.dim)];
     const lanes = g.lanes.map((lane, i) => div().id(`graph-lane-${i}`).absolute().left(0).w_full()
@@ -1380,6 +1442,7 @@ export default class NeedsYou extends View {
         .child(div().flex_none().text_color(t.dim).child(String(lane.count)))));
     const nodes = g.nodes.map((n) => div().id(`graph-card-${n.id}`).absolute()
       .left(`${n.x.toFixed(3)}%`).w(`${n.w.toFixed(3)}%`).top(n.y).h(n.h).px(6)
+      .when(n.faint, (el) => el.opacity(FAINT))
       .child(v_flex().size_full().px(8).py(5).gap(2).rounded(8).bg(t.background).border_1()
         .border_color(n.flight ? t.working + "88" : t.border)
         .child(h_flex().gap(6).items_center().text_size(11.5)
@@ -1388,7 +1451,24 @@ export default class NeedsYou extends View {
           .when(n.started, (el) => el.child(div().flex_none().text_color(t.done).child("started"))))
         .child(div().id(`graph-title-${n.id}`).w_full().truncate().text_size(12)
           .text_color(n.flight ? t.foreground : t.dim).tooltip(n.title).child(n.title))));
-    return [div().id("needs-you-graph").flex_none().w_full().relative().h(g.h).children(lanes).children(nodes)];
+    return [this.backlogRow(backlog, pick, t),
+      div().id("needs-you-graph").flex_none().w_full().relative().h(g.h).children(lanes).children(nodes)];
+  }
+
+  // The Backlog control, above the graph's lanes: Backlog, then Off · On, the
+  // side it is set to marked. A click on the other side calls pick(on, cx);
+  // with no pick neither can be clicked.
+  backlogRow(backlog, pick, t) {
+    const side = (on, label) => div().id(`graph-backlog-${label.toLowerCase()}`).flex_none().h_full().px(10)
+      .flex().items_center().rounded(3).text_color(on === backlog ? t.foreground : t.muted)
+      .when(on === backlog, (el) => el.bg(t.selected))
+      .when(on !== backlog && pick !== null, (el) => el.cursor_pointer()
+        .hover((h) => h.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => pick(on, cx)))
+      .child(label);
+    return h_flex().id("graph-backlog").flex_none().gap(8).items_center().text_size(12)
+      .child(div().flex_none().text_color(t.muted).child("Backlog"))
+      .child(h_flex().h(24).flex_none().p(2).gap(2).rounded(5).border_1().border_color(t.input).bg(t.raised)
+        .child(side(false, "Off")).child(side(true, "On")));
   }
 
   // The list on the Dashboard: each space's questions, most urgent first as
