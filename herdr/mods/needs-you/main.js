@@ -102,7 +102,7 @@ import { exec, spaces, panes, terminals, theme, window, checking, appHome, share
 import { opened, place, shut, nextCard, pullName } from "./opened.js";
 import { commands, opened as spaceOpened } from "./show.js";
 import { stillFolded, standsAlone, tabTerminal } from "./fold.js";
-import { graphOf, HEAD_PX } from "./graph.js";
+import { graphOf, HEAD_PX, PAD_PX } from "./graph.js";
 
 // How often to see whether another space is showing, or Herdr's tabs in it
 // have changed. A change in them is read at once, so a question shows within
@@ -140,12 +140,17 @@ const BRIEF_TIMEOUT_MS = 180000;
 // How this mod's own link into the repo that ships it ends.
 const LINKED_AT = "/herdr/mods/needs-you";
 const SPINNER = "mods/workspace-chrome/spinner.svg";
+// The heads of the graph's arrows, Herdr's own chevrons, ARROW_PX square.
+const ARROW_DOWN = "mods/workspace-chrome/chevron-down.svg";
+const ARROW_LEFT = "mods/workspace-chrome/chevron-left.svg";
+const ARROW_PX = 14;
 
 // The lines that stand in place of the questions.
 const NOT_A_SPACE = "This space is not an ocnus space.";
 const OLD_CLI = "This ocnus cannot list the questions. Run: ocnus update";
 const NOTHING = "Nothing needs you.";
-// How faint the graph draws a card the Backlog control added.
+// How faint the graph draws a card the Backlog control added, and the stub
+// of a blocker it does not otherwise show.
 const FAINT = 0.45;
 // What the graph says in place of the cards when `task ls` printed no list.
 const NO_LISTING = "ocnus task ls gave no list of the cards.";
@@ -213,14 +218,22 @@ const ALL = Symbol("every space");
 // this machine, mac-mini, with a chain of three, ABC-30 in flight, ABC-31,
 // a Todo card it holds, and ABC-32, waiting on it, and with ABC-33, a Todo
 // card no machine holds, waiting on ABC-30; mac-studio, with a card in
-// review and one whose title is cut short; and No machine, with a card
-// mac-studio released and a started card no machine holds. The graph has
-// the Backlog control on, so it also draws, fainter, ABC-60, a Backlog card
-// that waits on ABC-31, in mac-mini's lane, ABC-63, a Backlog card that
-// waits on the started card no machine holds, in No machine, and ABC-62, a
-// Triage card that waits on nothing, in Incoming. A Todo card that waits on
-// nothing in flight is not drawn. Then it draws the graph's face for a read
-// of the cards that failed.
+// review, one whose title is cut short, and ABC-42, a Todo card it holds;
+// and No machine, with a card mac-studio released and a started card no
+// machine holds. The graph has the Backlog control on, so it also draws,
+// fainter, ABC-60, a Backlog card that waits on ABC-31, in mac-mini's lane,
+// ABC-63, a Backlog card that waits on the started card no machine holds,
+// in No machine, and ABC-62, a Triage card that waits on nothing, in
+// Incoming. Its arrows: ABC-30 to ABC-31 and ABC-31 to ABC-32 drop straight
+// down, ABC-30 to ABC-32 skips a layer and ABC-30 to ABC-33 goes to the
+// other column, both through the gutter, and ABC-31 to ABC-42 crosses
+// lanes, out through the gap beside ABC-33, as ABC-40 to ABC-42 changes
+// column in mac-studio's lane. ABC-61, a Todo card that waits on nothing in
+// flight, is not drawn as a card, but ABC-33 waits on it, so it is a stub
+// at the top of mac-mini's lane, as OPS-7, a card of another team that
+// ABC-51 waits on, is at the top of No machine's. Then it draws a space
+// where no card blocks another, its cards in their lanes with no arrows,
+// and the graph's face for a read of the cards that failed.
 const SAMPLE = {
   space: "demo",
   questions: [
@@ -334,10 +347,16 @@ const SAMPLE = {
         { id: "ABC-31", title: "Refunds for a part of an order", holder: { machine: "mac-mini", released: false, step: "breakdown" },
           blockedBy: [{ id: "ABC-30", status: { name: "In Progress", type: "started" } }] },
         { id: "ABC-32", title: "Refunds show on the customer's receipt", holder: null,
-          blockedBy: [{ id: "ABC-31", status: { name: "Todo", type: "unstarted" } }] },
+          blockedBy: [{ id: "ABC-31", status: { name: "Todo", type: "unstarted" } },
+            { id: "ABC-30", status: { name: "In Progress", type: "started" } }] },
         { id: "ABC-33", title: "Email the customer when an order ships", holder: null,
           blockedBy: [{ id: "ABC-30", status: { name: "In Progress", type: "started" } },
-            { id: "ABC-12", status: { name: "Done", type: "completed" } }] },
+            { id: "ABC-12", status: { name: "Done", type: "completed" } },
+            { id: "ABC-61", status: { name: "Todo", type: "unstarted" } }] },
+        { id: "ABC-42", title: "Import orders from a warehouse's CSV",
+          holder: { machine: "mac-studio", released: false, step: "refresh" },
+          blockedBy: [{ id: "ABC-40", status: { name: "In Review", type: "started" } },
+            { id: "ABC-31", status: { name: "Todo", type: "unstarted" } }] },
         { id: "ABC-61", title: "Waits on nothing in flight, so not in the graph", holder: null, blockedBy: [] },
       ] },
       { name: "In Progress", type: "started", cards: [
@@ -347,10 +366,20 @@ const SAMPLE = {
           holder: { machine: "mac-studio", released: false, step: "review" }, blockedBy: [] },
         { id: "ABC-50", title: "Released for another machine", holder: { machine: "mac-studio", released: true, step: "build" },
           blockedBy: [] },
-        { id: "ABC-51", title: "Started in Linear, with no task", holder: null, blockedBy: [] },
+        { id: "ABC-51", title: "Started in Linear, with no task", holder: null,
+          blockedBy: [{ id: "OPS-7", status: { name: "In Progress", type: "started" } }] },
       ] },
       { name: "In Review", type: "started", cards: [
         { id: "ABC-40", title: "Export orders as CSV", holder: { machine: "mac-studio", released: false, step: "pr" }, blockedBy: [] },
+      ] },
+    ] },
+    quiet: { space: "demo", machine: "mac-mini", statuses: [
+      { name: "In Progress", type: "started", cards: [
+        { id: "ABC-70", title: "Gift cards at the checkout", holder: { machine: "mac-mini", released: false, step: "build" },
+          blockedBy: [] },
+        { id: "ABC-71", title: "A size guide on each product", holder: { machine: "mac-mini", released: false, step: "review" },
+          blockedBy: [] },
+        { id: "ABC-72", title: "Orders by region", holder: { machine: "mac-studio", released: false, step: "pr" }, blockedBy: [] },
       ] },
     ] },
     error: "could not reach Linear (curl: (6) Could not resolve host: api.linear.app). Check the network, then run this again.",
@@ -1404,6 +1433,7 @@ export default class NeedsYou extends View {
       items = [...entries(), line(NOT_A_SPACE, t.dim), line(OLD_CLI, t.blocked), line(NOTHING, t.dim),
         ...this.graph(graphOf(SAMPLE.graph.listing, { me: SAMPLE.graph.listing.machine, backlog: true }), null, line, t,
           true, null),
+        ...this.graph(graphOf(SAMPLE.graph.quiet, { me: SAMPLE.graph.quiet.machine }), null, line, t, false, null, "quiet"),
         ...this.graph(null, SAMPLE.graph.error, line, t),
         ...this.boardItems(SAMPLE.board, boardTitles, answers, line, t), ...this.samples(titles, answers, t)];
     } else if (!fresh) items = [line("Reading…", t.dim)];
@@ -1425,23 +1455,28 @@ export default class NeedsYou extends View {
 
   // What shows in a space while no question waits: the graph `g` of its
   // cards, as graphOf() in graph.js gives it, under the Backlog control,
-  // set to `backlog`, each lane a band with its header and each card placed
-  // where it says, a card the control added drawn fainter; or, when `task
-  // ls` could not list the cards, Nothing needs you. and what it said,
-  // `why`; or Nothing needs you. alone until the cards have been read. A
-  // click on the control's other side calls pick(on, cx), unless pick is
-  // null, as in the sample.
-  graph(g, why, line, t, backlog = false, pick = null) {
+  // set to `backlog`, each lane a band with its header, each card placed
+  // where it says, a card the control added drawn fainter, a stub, a faint
+  // node, for each blocker the graph does not otherwise show, and an arrow
+  // from each blocker to each card it blocks, its segments 1px lines and
+  // its head a chevron; or, when `task ls` could not list the cards,
+  // Nothing needs you. and what it said, `why`; or Nothing needs you. alone
+  // until the cards have been read. A click on the control's other side
+  // calls pick(on, cx), unless pick is null, as in the sample. The cards and
+  // the arrows sit in a layer that leaves the gutter on its right,
+  // `g.gutter` px, for the arrows' tracks. `name` starts each id, so that
+  // the sample can draw two graphs.
+  graph(g, why, line, t, backlog = false, pick = null, name = "graph") {
     if (why) return [line(NOTHING, t.dim), line(why, t.blocked)];
     if (!g) return [line(NOTHING, t.dim)];
-    const lanes = g.lanes.map((lane, i) => div().id(`graph-lane-${i}`).absolute().left(0).w_full()
+    const lanes = g.lanes.map((lane, i) => div().id(`${name}-lane-${i}`).absolute().left(0).w_full()
       .top(lane.y).h(lane.h).rounded(10).bg(t.surface).border_1().border_color(t.border)
       .child(h_flex().h(HEAD_PX).px(10).gap(6).items_center().text_size(11.5)
         .child(div().flex_1().min_w(0).truncate().font_semibold().text_color(t.muted).child(lane.title))
         .when(lane.word !== "", (el) => el.child(div().flex_none().text_color(t.dim).child(lane.word)))
         .child(div().flex_none().text_color(t.dim).child(String(lane.count)))));
-    const nodes = g.nodes.map((n) => div().id(`graph-card-${n.id}`).absolute()
-      .left(`${n.x.toFixed(3)}%`).w(`${n.w.toFixed(3)}%`).top(n.y).h(n.h).px(6)
+    const nodes = g.nodes.filter((n) => !n.stub).map((n) => div().id(`${name}-card-${n.id}`).absolute()
+      .left(`${n.x.toFixed(3)}%`).w(`${n.w.toFixed(3)}%`).top(n.y).h(n.h).px(PAD_PX)
       .when(n.faint, (el) => el.opacity(FAINT))
       .child(v_flex().size_full().px(8).py(5).gap(2).rounded(8).bg(t.background).border_1()
         .border_color(n.flight ? t.working + "88" : t.border)
@@ -1449,23 +1484,45 @@ export default class NeedsYou extends View {
           .child(div().flex_none().font_medium().text_color(n.flight ? t.foreground : t.muted).child(n.id))
           .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(n.step ?? ""))
           .when(n.started, (el) => el.child(div().flex_none().text_color(t.done).child("started"))))
-        .child(div().id(`graph-title-${n.id}`).w_full().truncate().text_size(12)
+        .child(div().id(`${name}-title-${n.id}`).w_full().truncate().text_size(12)
           .text_color(n.flight ? t.foreground : t.dim).tooltip(n.title).child(n.title))));
-    return [this.backlogRow(backlog, pick, t),
-      div().id("needs-you-graph").flex_none().w_full().relative().h(g.h).children(lanes).children(nodes)];
+    // A stub: the blocker's ID, and its machine when one holds it.
+    const stubs = g.nodes.filter((n) => n.stub).map((n) => div().id(`${name}-stub-${n.id}`).absolute()
+      .left(`${n.x.toFixed(3)}%`).w(`${n.w.toFixed(3)}%`).top(n.y).h(n.h).px(PAD_PX).opacity(FAINT)
+      .child(h_flex().size_full().px(8).gap(6).items_center().rounded(8).border_1().border_color(t.border)
+        .text_size(11.5).tooltip(n.title || n.id)
+        .child(div().flex_none().font_medium().text_color(t.muted).child(n.id))
+        .child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(n.machine ?? ""))));
+    // A segment runs from x1 to x2, each [p, d]: the outer div spans the
+    // percents, and the line in it is moved on by the px.
+    const at = (p) => `${p.toFixed(3)}%`;
+    const segs = g.edges.flatMap((e) => e.segs.map((s) => div().absolute().left(at(s.x1[0])).right(at(100 - s.x2[0]))
+      .top(s.y1).h(s.y2 - s.y1 + 1)
+      .child(div().absolute().top(0).h_full().left(s.x1[1]).right(-s.x2[1] - 1).bg(t.muted))));
+    // The head's chevron, placed so that its point is the edge's tip.
+    const heads = g.edges.map((e) => {
+      const { x, y, dir } = e.head;
+      const down = dir === "down";
+      return div().absolute().left(at(x[0])).w(0).top(down ? y - ARROW_PX * 0.625 : y - ARROW_PX / 2).h(ARROW_PX)
+        .child(svg(down ? ARROW_DOWN : ARROW_LEFT).absolute().top(0)
+          .left(down ? x[1] - ARROW_PX / 2 : x[1] - ARROW_PX * 0.375).size(ARROW_PX).text_color(t.muted));
+    });
+    return [this.backlogRow(backlog, pick, t, name),
+      div().id(`needs-you-${name}`).flex_none().w_full().relative().h(g.h).children(lanes)
+        .child(div().absolute().top(0).left(0).right(g.gutter).h(g.h).children(segs).children(stubs).children(nodes).children(heads))];
   }
 
   // The Backlog control, above the graph's lanes: Backlog, then Off · On, the
   // side it is set to marked. A click on the other side calls pick(on, cx);
-  // with no pick neither can be clicked.
-  backlogRow(backlog, pick, t) {
-    const side = (on, label) => div().id(`graph-backlog-${label.toLowerCase()}`).flex_none().h_full().px(10)
+  // with no pick neither can be clicked. `name` starts each id, as in graph().
+  backlogRow(backlog, pick, t, name = "graph") {
+    const side = (on, label) => div().id(`${name}-backlog-${label.toLowerCase()}`).flex_none().h_full().px(10)
       .flex().items_center().rounded(3).text_color(on === backlog ? t.foreground : t.muted)
       .when(on === backlog, (el) => el.bg(t.selected))
       .when(on !== backlog && pick !== null, (el) => el.cursor_pointer()
         .hover((h) => h.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => pick(on, cx)))
       .child(label);
-    return h_flex().id("graph-backlog").flex_none().gap(8).items_center().text_size(12)
+    return h_flex().id(`${name}-backlog`).flex_none().gap(8).items_center().text_size(12)
       .child(div().flex_none().text_color(t.muted).child("Backlog"))
       .child(h_flex().h(24).flex_none().p(2).gap(2).rounded(5).border_1().border_color(t.input).bg(t.raised)
         .child(side(false, "Off")).child(side(true, "On")));
