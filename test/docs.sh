@@ -1007,8 +1007,8 @@ case_the_orchestrate_chat_is_in_the_docs() {
     fail "there is no $doc"
   fi
   text=$(tr '\n' ' ' < "$ROOT/herdr/guide/mods/brainstorm.md")
-  case $text in *'two pills, `Brainstorm` and `Orchestrate`'*) ;;
-    *) fail "herdr/guide/mods/brainstorm.md does not name the two pills" ;; esac
+  case $text in *'three pills, `Brainstorm`, `Orchestrate` and `Admin`'*) ;;
+    *) fail "herdr/guide/mods/brainstorm.md does not name the three pills" ;; esac
   case $text in *"the row has the Dashboard's own Orchestrate chats, which \`ocnus orchestrate --dashboard\` finds or starts"*) ;;
     *) fail "herdr/guide/mods/brainstorm.md does not say the Dashboard has Orchestrate chats" ;; esac
   grep -qF "the \`Orchestrate\` pill has the Dashboard's own Orchestrate chats" "$ROOT/herdr/guide/the-dashboard.md" ||
@@ -1024,6 +1024,59 @@ case_the_orchestrate_chat_is_in_the_docs() {
   glossary=$(awk '/^## / { on = ($0 == "## Dashboard") } on' "$ROOT/GLOSSARY.md" | tr '\n' ' ')
   case $glossary in *'ocnus orchestrate --dashboard'*) ;;
     *) fail "the glossary's Dashboard does not name its Orchestrate chats: $glossary" ;; esac
+}
+
+# The Admin chat has its guide, Tasks: the Admin chat, with its line in the
+# Tasks group of README.md and in The Brainstorm chat group of
+# herdr/README.md. The guide names both forms of `ocnus admin`, the five
+# things the chat asks before, that a message sent to it from Herdr mobile
+# runs with full permissions, Claude Code's warning on bypass mode, which
+# the human accepts in the chat's tab, and the setting that keeps the chat
+# from starting in bypass mode. The brainstorm mod's guide names the Admin
+# pill and the Dashboard's Admin chats, the Dashboard's guide its Admin
+# pill, and the glossary has an Admin chat entry, which says what it may do
+# and what it asks first, and names it in the Dashboard's entry.
+case_the_admin_chat_is_in_the_docs() {
+  local doc=guide/tasks/the-admin-chat.md text glossary want readme group
+  for readme in README.md:Tasks 'herdr/README.md:The Brainstorm chat'; do
+    group=${readme#*:} readme=${readme%%:*}
+    want="- [Tasks: the Admin chat]($(readme_link "$readme" "$doc"))"
+    grep -qxF -- "$want" <<< "$(group_lines "$ROOT/$readme" "$group")" ||
+      fail "$readme's $group group does not have the line: $want"
+  done
+  if text=$(tr '\n' ' ' < "$ROOT/$doc" 2>/dev/null); then
+    for want in '# Tasks: the Admin chat' 'ocnus admin <space> [--new | --close <chat> | --show <chat>] [--json]' \
+        'ocnus admin --dashboard [--new | --close <chat> | --show <chat>] [--json]' \
+        '`--permission-mode=bypassPermissions`' '`ocnus.brainstorm.kind=admin`' '`prompts/admin.md`' \
+        '**It asks you first before what can'"'"'t be undone.**' 'every time, even when you have just told it to' \
+        'with `ocnus task answer` and `merge`' '`ocnus task close --task`' 'deletes files' \
+        "pushes to a repo's default branch" 'force-pushes' 'does it only once you say yes to that question' \
+        "The space's repos are the copies every task's worktree is made from, so a change the chat leaves on a repo's default branch reaches the next task's worktree" \
+        '**A message sent to it from Herdr mobile runs with full permissions.**' \
+        'Claude Code shows a warning the first time a session on the machine starts with `--permission-mode=bypassPermissions`' \
+        'Accept it there, in the chat'"'"'s tab: ocnus does not accept it on your behalf.' \
+        'Declining it ends that chat' '`permissions.disableBypassPermissionsMode`' \
+        "## The Dashboard's Admin chats" '`prompts/admin-dashboard.md`' '`admin-_dashboard`'; do
+      case $text in *"$want"*) ;; *) fail "$doc does not say: $want" ;; esac
+    done
+  else
+    fail "there is no $doc"
+  fi
+  text=$(tr '\n' ' ' < "$ROOT/herdr/guide/mods/brainstorm.md")
+  case $text in *"the row has the Dashboard's own Admin chats, which \`ocnus admin --dashboard\` finds or starts"*) ;;
+    *) fail "herdr/guide/mods/brainstorm.md does not say the Dashboard has Admin chats" ;; esac
+  grep -qF "The \`Admin\` pill has the Dashboard's own Admin chats" "$ROOT/herdr/guide/the-dashboard.md" ||
+    fail "herdr/guide/the-dashboard.md does not say what the Admin pill shows on the Dashboard"
+  glossary=$(awk '/^## / { on = ($0 == "## Admin chat") } on' "$ROOT/GLOSSARY.md" | tr '\n' ' ')
+  [ -n "$glossary" ] || { fail "the glossary has no Admin chat entry"; return; }
+  for want in 'work that does not fit the card flow' '`ocnus admin`' '`prompts/admin.md`' 'every tool and no permission prompts' \
+      'asks the human in the chat first, every time, before it merges a pull request, throws a task away, deletes files, pushes to a repo'"'"'s default branch or force-pushes' \
+      'ocnus admin --dashboard' "every space's repos"; do
+    case $glossary in *"$want"*) ;; *) fail "the glossary's Admin chat does not say '$want': $glossary" ;; esac
+  done
+  glossary=$(awk '/^## / { on = ($0 == "## Dashboard") } on' "$ROOT/GLOSSARY.md" | tr '\n' ' ')
+  case $glossary in *'ocnus admin --dashboard'*) ;;
+    *) fail "the glossary's Dashboard does not name its Admin chats: $glossary" ;; esac
 }
 
 # `ocnus help` prints the command list, then a blank line and one line that

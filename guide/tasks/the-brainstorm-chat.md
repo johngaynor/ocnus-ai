@@ -2,9 +2,9 @@
 
 Each space has one or more Brainstorm chats: Claude chats of its own, each its own conversation, outside the card flow, where you think out loud, ask about the space's code, have every card searched for one that exists already, have an idea made into a Linear card, have any card not in flight changed, commented on or related to others, and have a card started.
 On the `vibe` layout they are in the chat place, under the card list, as a row of tabs, and you type to the one that shows and read its answers there.
-Beside them, each space has one or more Orchestrate chats, which say what is stuck in the space and why, and close, resume or restart a card's session and answer its agent when you tell them to or say yes to what they offer, and two pills over the row, Brainstorm and Orchestrate, pick which kind's row shows (see [Tasks: the Orchestrate chat](the-orchestrate-chat.md)).
+Beside them, each space has one or more Orchestrate chats, which say what is stuck in the space and why, and close, resume or restart a card's session and answer its agent when you tell them to or say yes to what they offer, and one or more Admin chats, which have every tool and no permission prompts, for work that does not fit a card, and three pills over the row, Brainstorm, Orchestrate and Admin, pick which kind's row shows (see [Tasks: the Orchestrate chat](the-orchestrate-chat.md) and [Tasks: the Admin chat](the-admin-chat.md)).
 The Dashboard has Brainstorm chats of its own, which are no space's: each knows every space, and makes a card in the space you say (see [The Dashboard's chats](#the-dashboards-chats)).
-It has Orchestrate chats of its own beside them, under the same two pills, which say what is stuck in every space (see [The Dashboard's Orchestrate chats](the-orchestrate-chat.md#the-dashboards-orchestrate-chats)).
+It has Orchestrate chats of its own beside them, under the same three pills, which say what is stuck in every space (see [The Dashboard's Orchestrate chats](the-orchestrate-chat.md#the-dashboards-orchestrate-chats)), and Admin chats of its own, which may work in every space's repos (see [The Dashboard's Admin chats](the-admin-chat.md#the-dashboards-admin-chats)).
 
 ```sh
 ocnus brainstorm <space> [--new | --close <chat> | --show <chat>] [--json]
@@ -19,10 +19,10 @@ ocnus linear search --all <word>...
 ```
 
 - **It starts by itself.**
-  The `brainstorm` mod draws the place's header: its two pills, `Brainstorm` and `Orchestrate`, then, while the chat shows under them, the space and what the picked kind may do, for Brainstorm `Claude · thinks out loud, makes, changes and starts cards`.
+  The `brainstorm` mod draws the place's header: its three pills, `Brainstorm`, `Orchestrate` and `Admin`, then, while the chat shows under them, the space and what the picked kind may do, for Brainstorm `Claude · thinks out loud, makes, changes and starts cards`.
   For the space that is showing, it runs `ocnus brainstorm <space> --json`, which finds the space's chats in herdr-core, or starts one there when none is running, and lists each, in the order of their tabs, with its ID, its terminal and its name, and which one shows, as `{"space":"demo","kind":"brainstorm","picked":"brainstorm","showing":"ch…","chats":[{"id":"ch…","terminal":"t9","name":"brainstorm: new"}]}`.
   `kind` is the kind of chat it lists, and `picked` the kind whose pill is picked, or `null` before any of the space's chats has shown.
-  Then it runs `ocnus orchestrate <space> --json`, which does the same for the space's Orchestrate chats.
+  Then it runs `ocnus orchestrate <space> --json`, which does the same for the space's Orchestrate chats, and `ocnus admin <space> --json`, which does the same for its Admin chats.
   The mod asks again when another space is shown, every 6 seconds after, and at once when Herdr no longer lists one of the chats' terminals live.
   So a chat starts the first time the space is shown, with no command or click, and again within seconds once the last one has ended, such as when you `/exit` it.
 - **Several chats, in tabs.**
@@ -60,7 +60,7 @@ ocnus linear search --all <word>...
   Herdr turns core keep on for a terminal it takes into a tab, which would bring a bare shell back under the chat's label after a restart, so `ocnus brainstorm` turns it off again each time it finds the chat.
   A chat that has ended, with ×, with `/exit` or with its Herdr tab closed, is gone with its conversation, and the one started in its place is new.
   `ocnus brainstorm` keeps a record of each space's open chats in its hand-off store, in the order they started, with each one's kind, its number, the Claude session it started with, the boot of the machine it last ran under and its topic's title, and which chat was shown last, so that each answer lists the same chats, in the same order, with the same numbers and names and the same one showing.
-  `ocnus orchestrate` keeps its chats in the same record, each with its kind, and its chats' terminals have the same labels, with `ocnus.brainstorm.kind=orchestrate` beside them, which tells the kinds apart: a chat whose terminal has no kind label is a Brainstorm chat, as each was before there were kinds.
+  `ocnus orchestrate` and `ocnus admin` keep their chats in the same record, each with its kind, and their chats' terminals have the same labels, with `ocnus.brainstorm.kind=orchestrate` or `ocnus.brainstorm.kind=admin` beside them, which tells the kinds apart: a chat whose terminal has no kind label is a Brainstorm chat, as each was before there were kinds.
   A record made before there were kinds is made again the first time either command reads it, with each of its rows as a Brainstorm chat's, in its place.
   A chat is started before it is recorded, so a record whose chat no longer runs is of one that has ended, and is dropped, unless a restart of the machine ended it.
 - **It comes back after a restart.**
@@ -74,7 +74,7 @@ ocnus linear search --all <word>...
   Each chat's tab is new, in the open Herdr space whose folder is the space's, or, with none open, in the one the space's terminals are in already, or else in a new one.
   The label `ocnus.tab=brainstorm: new` has the `names` mod name a new chat's tab `brainstorm: new`.
   While `vibe` shows the space, the `brainstorm` mod keeps each chat's tab named as the chat is: whenever a tab's name is not its chat's, as when the chat has just taken its topic, it renames the tab with `tab.rename`.
-  So Herdr's tab bar shows each chat's name, and so does Herdr mobile, which shows under the space's name the name of the tab each terminal is in: a card's agent's tab is named after its card, and a chat's starts with `brainstorm:`, or an Orchestrate chat's with `orchestrate:`.
+  So Herdr's tab bar shows each chat's name, and so does Herdr mobile, which shows under the space's name the name of the tab each terminal is in: a card's agent's tab is named after its card, and a chat's starts with `brainstorm:`, an Orchestrate chat's with `orchestrate:` and an Admin chat's with `admin:`.
   The app keeps that line on each terminal as the label `where`, `<space> / <tab>`, which `hc get <terminal> --json` shows.
   A name you give a chat's tab by hand is put back the same way, and so is `Brainstorm`, the name of the tab of a chat started before chats were named `brainstorm:`, which keeps running with its conversation.
   A chat that runs in no tab, as one started before the chat had a tab, is moved into one with its conversation: each time `ocnus brainstorm` finds it so, it gives it the labels of a new tab.
@@ -170,12 +170,12 @@ ocnus linear search --all <word>...
   The rest of the layout works as before.
 - **A worktree's copy of ocnus refuses each of these commands**: `brainstorm` starts a chat and records the chats it finds, with `--new` or `--close` starts or ends one, and with `--show` records which one shows, `linear new` makes a card, `linear edit` changes one, `linear type` sets one's type, `linear comment` comments on one, and `linear relate` relates one to others.
   It runs `linear search`, which only reads.
-  It refuses `brainstorm --dashboard` too, with each of those, and `orchestrate`, as it refuses `brainstorm`.
+  It refuses `brainstorm --dashboard` too, with each of those, and `orchestrate` and `admin`, as it refuses `brainstorm`.
 
 ## The Dashboard's chats
 
 While the Dashboard shows on `vibe`, the chat place has the Dashboard's own chats in its row of tabs, and the header says `Dashboard` where it says a space's name (see [The Dashboard](../../herdr/guide/the-dashboard.md)).
-Its header has the same two pills as a space's, `Brainstorm` over the Dashboard's Brainstorm chats, which this section is about, and `Orchestrate` over its Orchestrate chats (see [The Dashboard's Orchestrate chats](the-orchestrate-chat.md#the-dashboards-orchestrate-chats)).
+Its header has the same three pills as a space's, `Brainstorm` over the Dashboard's Brainstorm chats, which this section is about, `Orchestrate` over its Orchestrate chats (see [The Dashboard's Orchestrate chats](the-orchestrate-chat.md#the-dashboards-orchestrate-chats)), and `Admin` over its Admin chats (see [The Dashboard's Admin chats](the-admin-chat.md#the-dashboards-admin-chats)).
 They work as a space's do: one starts by itself when none is running, a click on a tab shows its chat, `+` starts another, and × ends one for good.
 
 - **The mod runs `ocnus brainstorm --dashboard`.**
