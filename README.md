@@ -75,6 +75,7 @@ The words these docs use, such as step, phase and harness, are in [GLOSSARY.md](
 - [Tasks: `task report`](guide/tasks/task-report.md)
 - [Tasks: `task restart`](guide/tasks/task-restart.md)
 - [Tasks: `task resume`](guide/tasks/task-resume.md)
+- [Tasks: `task screen`](guide/tasks/task-screen.md)
 - [Tasks: `task shells`](guide/tasks/task-shells.md)
 - [Tasks: `task start`](guide/tasks/task-start.md)
 - [Tasks: `task take`](guide/tasks/task-take.md)

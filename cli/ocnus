@@ -120,6 +120,10 @@ Usage:
   ocnus task restart <space> <card>    end the card's Claude Code session in its tab once its agent's
                                        turn has ended, and start a fresh session there on the
                                        profile its phase has now, carrying on from its latest hand-off
+  ocnus task screen <space> <card> [--json]
+                                       print what the card's agent's terminal shows now, as text,
+                                       with where the agent is and what it is doing, or say that
+                                       no agent of the card's runs
   ocnus task shells <space> <card> [--json]
                                        list the Bash shells the card's agent has running, each with
                                        how long it has run and its command, and say whether its turn

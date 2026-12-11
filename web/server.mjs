@@ -9,11 +9,15 @@
 // a Node before 20.19 or 22.7 and warns on a later one, from a clone, whose
 // package.json has no "type".
 //
-//   node web/server.mjs --port <port> --ocnus <path of cli/ocnus> --host <this machine's name on the tailnet> --machine <this machine's name>
+//   node web/server.mjs --port <port> --ocnus <path of cli/ocnus> --host <this machine's name on the tailnet> --machine <this machine's name> --login <the Mac's Tailscale login>
 //
 // Port 0 takes any free port. The machine's name is the one `ocnus install`
 // gave it (cli/lib/machine.sh), which the page shows, so that pages from two
-// machines are not taken for each other. Its first line of output is
+// machines are not taken for each other. The login is the one the Mac is
+// signed in to Tailscale with, as `tailscale status --json` gives it, which
+// ocnus web reads (web_login, in cli/lib/web.sh), and may be empty, or not
+// given, when Tailscale gives none: then only the Mac itself sees an agent's
+// terminal (/api/screen, below). Its first line of output is
 // `listening 127.0.0.1 <port>` once it listens, or `failed <why>` when it
 // cannot, and it writes nothing more there: what goes wrong later goes to
 // stderr.
@@ -53,8 +57,16 @@
 //     A command that exits non-zero with its answer on stdout as a JSON
 //     object, as task brief --json does with why there is no brief, gave
 //     that answer, which is passed through, here and in /api/card's parts.
-//     Both take only a space that `ocnus space ls --json` lists and a card
-//     that is a card's ID, and refuse anything else with a 4xx and why,
+//   - GET /api/screen?space=<space>&card=<card>: what `ocnus task screen
+//     <space> <card> --json` prints, what the card's agent's terminal shows
+//     now, for the card's view. It answers the Mac's own login alone
+//     (macOwn): a request that tailscale serve passed on from a device signed
+//     in to the tailnet with the login --login gave, or one made on the Mac
+//     itself. Any other gets 403 and why, having run nothing, since a
+//     terminal can show what the page shows nowhere else, such as a file's
+//     contents. When ocnus fails, 502 and what it said.
+//     All three take only a space that `ocnus space ls --json` lists and a
+//     card that is a card's ID, and refuse anything else with a 4xx and why,
 //     having run nothing but that space ls. One run of each, for a card and
 //     for a refresh or not, answers every request for it that comes while it
 //     runs.
@@ -108,7 +120,7 @@
 //     and herdr/mods/memory/, so that the page writes this machine's figures
 //     as Herdr writes them, with the same code.
 //
-// The tailnet is the only gate, so the server keeps any other site out:
+// The tailnet is the gate, so the server keeps any other site out:
 //   - Every /api/ request has to carry the header X-Ocnus-Web: 1, and the
 //     server sends no CORS headers, so a page of another site that a device
 //     on the tailnet has open cannot send one. One without it gets 403 and
@@ -121,6 +133,16 @@
 //     one, as a browser gives every POST, has to be this server at the name
 //     its Host gives: https at the tailnet name, or http at 127.0.0.1 or
 //     localhost and the port. Another Origin gets 403 and runs nothing.
+//
+// Only the agent's terminal, /api/screen, has a gate of its own: the Mac's
+// own login (macOwn). tailscale serve adds the header Tailscale-User-Login,
+// the login of the user whose device sent the request, to each request it
+// passes on, having dropped any copy the device sent, and sends none for a
+// tagged device. It sets X-Forwarded-For to the device's address on the
+// tailnet whatever the device sent, so a request it passed on always has it,
+// though its Host may be whatever the device gave, 127.0.0.1 among them. So
+// a request made on the Mac itself is one to 127.0.0.1 or localhost at the
+// port with neither header.
 
 import http from "node:http";
 import { execFile } from "node:child_process";
@@ -164,11 +186,18 @@ const HOST_ROUTE = "/api/host";
 // The route that answers a question, with `ocnus task answer`.
 const ANSWER = "/api/answer";
 // The routes of one card, which name its space and its card in the query:
-// what the card's view reads, and its brief.
+// what the card's view reads, its brief, and what its agent's terminal shows,
+// which answers the Mac's own login alone (macOwn).
 const CARD_ROUTE = "/api/card";
 const BRIEF = "/api/brief";
+const SCREEN = "/api/screen";
 // The header every /api/ request carries, as Node names it, and its value.
 const HEADER = "x-ocnus-web";
+// The headers tailscale serve adds to each request it passes on, as Node
+// names them: the login of the user whose device sent it, which it sends no
+// copy of for a tagged device, and the device's address on the tailnet.
+const LOGIN_HEADER = "tailscale-user-login";
+const FORWARDED = "x-forwarded-for";
 const RUN_TIMEOUT_MS = 30000; // task ls waits up to 20s on Linear
 const ANSWER_TIMEOUT_MS = 120000; // as the Needs you mod gives task answer
 const BRIEF_TIMEOUT_MS = 180000; // as the Needs you mod gives task brief, a model call
@@ -245,6 +274,8 @@ const PORT = /^[0-9]{1,5}$/.test(given("--port") ?? "") ? Number(given("--port")
 const OCNUS = given("--ocnus");
 const NAME = String(given("--host") ?? "").toLowerCase();
 const MACHINE = MACHINE_NAME.test(given("--machine") ?? "") ? given("--machine") : "";
+// The Mac's own Tailscale login, or empty, when ocnus web gave none.
+const LOGIN = String(given("--login") ?? "");
 
 // The first line of output, then the exit code, once it is written: a pipe's
 // output is written later on macOS, and an exit at once would lose it.
@@ -294,6 +325,30 @@ function ours(host, port) {
   return [NAME, `${NAME}:443`, `${HOST}:${port}`, `localhost:${port}`].includes(host);
 }
 
+// Whether a request is the Mac's own, as its Host, `host`, and its headers
+// say: one tailscale serve passed on from a device signed in to the tailnet
+// with the Mac's own login, LOGIN, when ocnus web gave one; or one made on the
+// Mac itself, to 127.0.0.1 or localhost at the port, with neither the header
+// of a login nor X-Forwarded-For, which tailscale serve sets on every request
+// it passes on.
+function macOwn(req, host, port) {
+  const login = req.headers[LOGIN_HEADER];
+  if (LOGIN !== "" && login === LOGIN) return true;
+  return [`${HOST}:${port}`, `localhost:${port}`].includes(host) && login === undefined && req.headers[FORWARDED] === undefined;
+}
+
+// Why a request that is not the Mac's own (macOwn) gets no terminal, as the
+// card's view shows it.
+function notMacOwn(req) {
+  const login = req.headers[LOGIN_HEADER];
+  const why = typeof login === "string" && login !== ""
+    ? (LOGIN === "" ? `Tailscale gave ocnus web no login for the Mac, and this device is signed in as ${login}`
+      : `this device is signed in to the tailnet as ${login}`)
+    : req.headers[FORWARDED] !== undefined ? "this request came through the tailnet with no login, as from a tagged device"
+      : "this request came with no login";
+  return `only the Mac, or a device signed in to the tailnet with the Mac's own Tailscale login, sees the agent's terminal, and ${why}.`;
+}
+
 async function handle(req, res, port, running) {
   const host = String(req.headers.host ?? "").toLowerCase();
   if (!ours(host, port)) return json(res, 403, { error: `this server answers to ${NAME} alone, not to ${host || "no name"}.` });
@@ -302,10 +357,11 @@ async function handle(req, res, port, running) {
     if (req.headers[HEADER] !== "1") return json(res, 403, { error: "a request to /api/ has to carry the header X-Ocnus-Web: 1." });
     if (path === ANSWER) return answerRoute(req, res, host);
     if (ACTIONS.has(path)) return actionRoute(req, res, host, path);
-    if (!ROUTES.has(path) && ![CARD_ROUTE, BRIEF, MACHINE_ROUTE, HOST_ROUTE].includes(path)) return json(res, 404, { error: `there is no ${path}.` });
+    if (!ROUTES.has(path) && ![CARD_ROUTE, BRIEF, SCREEN, MACHINE_ROUTE, HOST_ROUTE].includes(path)) return json(res, 404, { error: `there is no ${path}.` });
     if (req.method !== "GET") return json(res, 405, { error: `${path} answers GET alone.` }, { Allow: "GET" });
     if (path === MACHINE_ROUTE) return json(res, 200, { machine: MACHINE });
-    if (path === CARD_ROUTE || path === BRIEF) return cardRoute(req, res, path, running);
+    if (path === SCREEN && !macOwn(req, host, port)) return json(res, 403, { error: notMacOwn(req) });
+    if (path === CARD_ROUTE || path === BRIEF || path === SCREEN) return cardRoute(req, res, path, running);
     const work = path === HOST_ROUTE ? readings : () => run(ROUTES.get(path), RUN_TIMEOUT_MS).then(jsonOf);
     const { status, body } = await once(path, running, work);
     res.writeHead(status, { ...SAFE, "Content-Type": "application/json; charset=utf-8" });
@@ -561,9 +617,11 @@ function readings() {
   }));
 }
 
-// GET /api/card and /api/brief: what the card's view reads, or its brief,
-// once the card is a card's ID and `space ls` lists the space. /api/card
-// answers 200 with each command's output, or what it said, by its name.
+// GET /api/card, /api/brief and /api/screen: what the card's view reads,
+// its brief, or what its agent's terminal shows, once the card is a card's
+// ID and `space ls` lists the space. /api/card answers 200 with each
+// command's output, or what it said, by its name. handle has let only the
+// Mac's own request through to /api/screen (macOwn).
 async function cardRoute(req, res, path, running) {
   const query = new URLSearchParams(String(req.url ?? "").split("?").slice(1).join("?"));
   const space = query.get("space") ?? "";
@@ -578,6 +636,9 @@ async function cardRoute(req, res, path, running) {
     key = `${path} ${space} ${card}${refresh ? " refresh" : ""}`;
     const args = ["task", "brief", space, card, "--json", ...(refresh ? ["--refresh"] : [])];
     work = () => run(args, BRIEF_TIMEOUT_MS).then(jsonOf);
+  } else if (path === SCREEN) {
+    key = `${path} ${space} ${card}`;
+    work = () => run(["task", "screen", space, card, "--json"], RUN_TIMEOUT_MS).then(jsonOf);
   } else {
     key = `${path} ${space} ${card}`;
     work = () => Promise.all([

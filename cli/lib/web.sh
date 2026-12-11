@@ -7,7 +7,9 @@
 # and in its title, so that pages from two machines are not taken for each
 # other; Tailscale, running and signed in, with a name for this machine on
 # the tailnet; and node. Then it starts web/server.mjs, bound to 127.0.0.1
-# alone, so that no other machine on the local network can reach it, and
+# alone, so that no other machine on the local network can reach it, with
+# the login the Mac is signed in to Tailscale with, the one login whose
+# devices the server shows an agent's terminal, and
 # `tailscale serve` in the foreground as its child, which puts the server at
 # https://<this machine's name on the tailnet>/ for the tailnet's devices
 # alone, so that two machines on one tailnet each serve at their own name. A
@@ -66,10 +68,12 @@ WEB_HOLD_TENTHS=20
 WEB_ARG_PORT=''
 
 # What web_ready found: this machine's name, Tailscale's command, this
-# machine's name on the tailnet, and node.
+# machine's name on the tailnet, the login it is signed in to Tailscale with,
+# or empty, and node.
 WEB_MACHINE=''
 WEB_TS=''
 WEB_NAME=''
+WEB_LOGIN=''
 WEB_NODE=''
 
 # What cmd_web has started, for web_stop: the server's process, the serve's,
@@ -218,15 +222,15 @@ web_tailscale() {
   printf '%s\n' "$app"
 }
 
-# web_name <tailscale>: this machine's name on the tailnet, without the dot
-# that ends it, as the page's address needs it, or stop, saying which of
-# Tailscale's states keeps it from serving: not running, not signed in, or
-# with no name. What `tailscale status --json` says is read whatever its exit
-# code, since it prints the state and exits non-zero when stopped or signed
-# out, and nothing it can read when its daemon is not running at all.
+# web_name <tailscale> <status>: this machine's name on the tailnet, without
+# the dot that ends it, as the page's address needs it, or stop, saying which
+# of Tailscale's states keeps it from serving: not running, not signed in, or
+# with no name. <status> is what `tailscale status --json` printed, read
+# whatever its exit code, since it prints the state and exits non-zero when
+# stopped or signed out, and nothing it can read when its daemon is not
+# running at all.
 web_name() {
-  local ts=$1 status='' state='' name=''
-  status=$("$ts" status --json 2>/dev/null) || true
+  local ts=$1 status=$2 state='' name=''
   state=$(jq -r 'if type == "object" then .BackendState // "" else "" end' <<< "$status" 2>/dev/null) || state=''
   case $state in
     Running) ;;
@@ -248,6 +252,16 @@ web_name() {
       die "Tailscale is running, but gives this machine no name on the tailnet that an address can use, so ocnus web served nothing. Turn on MagicDNS for the tailnet, then run ocnus web again." ;;
   esac
   printf '%s\n' "$name"
+}
+
+# web_login <status>: the login this machine is signed in to Tailscale with,
+# as its user's LoginName in what `tailscale status --json` printed, the
+# status web_name read, or nothing when it gives none. tailscale serve gives
+# the same login in the header Tailscale-User-Login of each request from a
+# device signed in with it, which is how the server tells the Mac's own
+# devices (web/server.mjs).
+web_login() {
+  jq -r '(.User? // {})[(.Self.UserID? // "" | tostring)].LoginName? // "" | strings' <<< "$1" 2>/dev/null || true
 }
 
 # web_end <process>: end it, with TERM, and wait for it, for 5 seconds at most
@@ -303,15 +317,18 @@ web_args() {
 # WEB_MACHINE, WEB_TS, WEB_NAME and WEB_NODE, or stop, saying what is
 # missing: the machine's name, jq, Tailscale, running and with a name for
 # this machine, node, and web/server.mjs. `ocnus web` and `ocnus web start`
-# both run it.
+# both run it. Tailscale's status is read once, for the name and the login.
 web_ready() {
+  local status=''
   # Before Tailscale is asked anything: with no name, nothing is served.
   WEB_MACHINE=$(machine_name) ||
     die "this machine has no name yet, and the page names the machine that serves it, so ocnus web served nothing. Run ocnus install in a terminal to give it one, then run ocnus web again."
   command -v jq >/dev/null 2>&1 || die "jq is not installed, and ocnus web needs it to read what Tailscale says. Install it, then run ocnus web again."
   WEB_TS=$(web_tailscale) ||
     die "Tailscale is not installed: there is no tailscale command on the PATH, and none at ${OCNUS_TAILSCALE_APP:-$WEB_TAILSCALE_APP}, so ocnus web served nothing. Install it from https://tailscale.com/download, sign in, then run ocnus web again."
-  WEB_NAME=$(web_name "$WEB_TS") || exit 1
+  status=$("$WEB_TS" status --json 2>/dev/null) || true
+  WEB_NAME=$(web_name "$WEB_TS" "$status") || exit 1
+  WEB_LOGIN=$(web_login "$status")
   WEB_NODE=$(command -v node) ||
     die "node is not installed, and ocnus web needs it to serve the page, so it served nothing. Install Node, then run ocnus web again."
   [ -f "$REPO/web/server.mjs" ] ||
@@ -417,7 +434,8 @@ cmd_web() {
   # The server says on its first line that it listens, and on which port, or
   # why it could not. It writes nothing more there, and the pipe is kept
   # open until the end, so that it never writes to a closed one.
-  "$WEB_NODE" "$REPO/web/server.mjs" --port "$port" --ocnus "$REPO/cli/ocnus" --host "$WEB_NAME" --machine "$WEB_MACHINE" > "$WEB_SCRATCH/said" &
+  "$WEB_NODE" "$REPO/web/server.mjs" --port "$port" --ocnus "$REPO/cli/ocnus" --host "$WEB_NAME" --machine "$WEB_MACHINE" \
+    --login "$WEB_LOGIN" > "$WEB_SCRATCH/said" &
   WEB_SERVER=$!
   exec 3< "$WEB_SCRATCH/said"
   IFS= read -r -t "$WEB_START_S" line <&3 || true

@@ -88,6 +88,20 @@
 // card opened beside it (back). A window with no matchMedia counts as
 // narrow.
 //
+// The view also shows what the card's agent's terminal shows, from
+// /api/screen (view.js's screenOf): read as the card opens, every SCREEN_MS
+// from when the last read started while its view is open, and at once when
+// the page shows again, so that a change in the agent's tab shows within 10
+// seconds. What comes for a card no longer open is dropped. A read that
+// fails keeps the screen read last, under what was said; one the server
+// refused, as it does for a device that is not the Mac's own, shows why, with
+// no screen. A read puts nothing in the page but the terminal's box, and in
+// it only the part that changed, and nothing puts the box in again while its
+// card is open, since the view's other parts are put in alone as they change
+// (drawCards). So the <pre> of the screen stays where it was scrolled
+// sideways, and a tap or a selection in a part that did not change is not
+// lost to a redraw.
+//
 // Beside a card's row, Start, Resume and Close, where the card list offers
 // them (view.js's actsOf), post the card to /api/start, /api/resume or
 // /api/close, which run `ocnus task new`, `task resume` and `task close` as
@@ -99,7 +113,8 @@
 // log and the cards are read again as soon as one has ended.
 import * as order from "./order.js";
 import { ASKS_MS, CARDS_MS, gone, heading, list, titlesOf } from "./view.js";
-import { LOG_MS, cardList, cardView, cardsBySpace, hashOf, targetOf } from "./view.js";
+import { LOG_MS, cardList, cardParts, cardsBySpace, hashOf, partsView, targetOf } from "./view.js";
+import { SCREEN_MS, screenOf } from "./view.js";
 import { ACTS, actKey, goneActs } from "./view.js";
 import { pageTitle } from "./view.js";
 import { awayOf, isAway } from "./view.js";
@@ -192,12 +207,25 @@ let machinesShown = null;
 
 // The card whose view is open, {space, card}, or null, and what was read for
 // it, its text, log and events and its brief, each {state, data, error}, as
-// view.js's cardView takes them, and the view's HTML as it was last put in
-// the page.
+// view.js's cardParts takes them, and the view's HTML as it was last put in
+// the page, with its parts, as cardParts gave them.
 let open = null;
 let detail = null;
 let brief = null;
 let viewShown = null;
+let partsShown = null;
+// What /api/screen gave for the open card, as view.js's screenOf takes it,
+// {state: "read" | "failed" | "refused", data, at, error}, or null until
+// its first read has ended, and the reads of it, one at a time.
+let screen = null;
+let screenTimer = null;
+let screenBusy = false;
+let screenAgain = false; // read it again once the read under way ends
+// What the terminal's box shows, as screenOf gave it: the HTML above the
+// screen, and the screen's text or null, each undefined until it is put in
+// the box the view drew last.
+let screenSaid;
+let screenText;
 
 // Whether the window is wide, from view.js's WIDE, where the card's view
 // shows beside the questions and the cards, or null in a window with no
@@ -208,7 +236,8 @@ const isWide = () => Boolean(wide?.matches);
 // Whether `at` {space, card} is the card whose view is open.
 const isOpen = (at) => Boolean(open && at && open.space === at.space && open.card === at.card);
 
-// What the server answers at path, as JSON, or an Error with what it said.
+// What the server answers at path, as JSON, or an Error with what it said,
+// and the status it answered with as its status.
 async function read(path, init = {}) {
   let r;
   try {
@@ -217,7 +246,11 @@ async function read(path, init = {}) {
     throw new Error(`could not reach the page's server: ${e?.message ?? e}`);
   }
   const body = await r.json().catch(() => null);
-  if (!r.ok) throw new Error(body?.error ?? `the server answered ${r.status}.`);
+  if (!r.ok) {
+    const e = new Error(body?.error ?? `the server answered ${r.status}.`);
+    e.status = r.status;
+    throw e;
+  }
   return body;
 }
 
@@ -467,7 +500,13 @@ const byId = (id) => document.getElementById(id);
 // is open: in place of the questions and the cards in a narrow window, and
 // beside them in a wide one, where the view's place says to pick a card
 // while none is open. Each is put in the page only when it has changed, so
-// that a tap is not lost to a redraw.
+// that a tap is not lost to a redraw: of the view, only the parts that
+// changed, each in its own element (view.js's partsView), while the same
+// card's view has the same parts, as its head does at each read of the log
+// while its agent works. So the terminal's box is never put in again while
+// its card is open, and its <pre> stays scrolled sideways as far as it was.
+// The whole view is put in for another card, or for other parts, as when
+// another machine comes to hold the card.
 function drawCards() {
   const far = away();
   const spaces = cardsBySpace(log, cards, order, far, asks);
@@ -481,21 +520,61 @@ function drawCards() {
     cardsShown = html;
   }
   const beside = isWide();
-  let view = null;
   if (open) {
     const id = open.card.toUpperCase();
     const row = spaces.find((p) => p.space === open.space)?.rows.find((r) => r.id.toUpperCase() === id) ?? null;
-    view = cardView(open, row, detail, brief, Date.now(), far);
+    const parts = cardParts(open, row, detail, brief, Date.now(), far);
+    const view = partsView(parts);
+    if (view !== viewShown) {
+      const was = partsShown?.at === open && partsShown.parts.length === parts.length &&
+        parts.every(([name], i) => name === partsShown.parts[i][0]) ? partsShown.parts : null;
+      const boxes = was ? parts.map(([name]) => byId(`view-${name}`)) : [];
+      if (was && boxes.every(Boolean)) {
+        parts.forEach(([, html], i) => {
+          if (html !== was[i][1]) boxes[i].innerHTML = html;
+        });
+      } else {
+        byId("card").innerHTML = view;
+        screenSaid = undefined;
+        screenText = undefined;
+      }
+      viewShown = view;
+      partsShown = { at: open, parts };
+    }
+    drawScreen();
   } else if (beside) {
-    view = noCard();
-  }
-  if (view !== null && view !== viewShown) {
-    byId("card").innerHTML = view;
-    viewShown = view;
+    const view = noCard();
+    if (view !== viewShown) {
+      byId("card").innerHTML = view;
+      viewShown = view;
+      partsShown = null;
+    }
   }
   byId("list").hidden = Boolean(open) && !beside;
   byId("cards").hidden = Boolean(open) && !beside;
   byId("card").hidden = !open && !beside;
+}
+
+// What the open card's agent's terminal shows, in the box of it that the
+// card's view drew (view.js's SCREEN_BOX): what is said of it, and the
+// screen, as text, in its <pre>, shown once there is one. Each is put there
+// only when it has changed, and nothing else in the view is drawn again, so
+// the <pre> stays the same element, scrolled sideways as far as it was. A
+// view with no such box, as a card another machine holds has, takes nothing.
+function drawScreen() {
+  const said = byId("screen-said");
+  const pre = byId("screen-text");
+  if (!open || !said || !pre) return;
+  const shown = screenOf(screen, Date.now());
+  if (shown.said !== screenSaid) {
+    said.innerHTML = shown.said;
+    screenSaid = shown.said;
+  }
+  if (shown.text !== screenText) {
+    pre.textContent = shown.text ?? "";
+    pre.hidden = shown.text === null;
+    screenText = shown.text;
+  }
 }
 
 // Where the cards stand, every LOG_MS, from when the last read started, or
@@ -594,16 +673,56 @@ async function readBrief(refresh) {
   drawCards();
 }
 
+// What the open card's agent's terminal shows, from /api/screen, every
+// SCREEN_MS from when the last read started, or at once when it took longer,
+// or when it was asked for while it ran, for as long as a card's view is
+// open. What comes for a card no longer open is dropped, and the open one is
+// read at once. A read that failed keeps the screen read last, and the 403
+// of a request the server refused takes its why, with no screen.
+async function readScreen() {
+  if (!open) return;
+  if (screenBusy) {
+    screenAgain = true;
+    return;
+  }
+  screenBusy = true;
+  clearTimeout(screenTimer);
+  const at = open;
+  const start = Date.now();
+  let next;
+  try {
+    next = { state: "read", data: await read(`/api/screen?${query(at)}`), at: new Date().toISOString(), error: null };
+  } catch (e) {
+    next = e?.status === 403 ? { state: "refused", data: null, at: null, error: e.message }
+      : { state: "failed", data: screen?.data ?? null, at: screen?.at ?? null, error: e?.message ?? String(e) };
+  } finally {
+    screenBusy = false;
+  }
+  const again = screenAgain || open !== at;
+  screenAgain = false;
+  if (open === at) {
+    screen = next;
+    drawScreen();
+  }
+  if (!open) return;
+  clearTimeout(screenTimer);
+  screenTimer = setTimeout(readScreen, again ? 0 : Math.max(0, SCREEN_MS - (Date.now() - start)));
+}
+
 // Show the card's view, `at` {space, card}, or the questions and the cards
 // for null. A card opened anew starts at the top, in the window and, where
-// it scrolls on its own beside the list, in its side, and its view is read.
+// it scrolls on its own beside the list, in its side, and its view is read,
+// its agent's terminal again and again while it is open.
 function show(at) {
   const same = isOpen(at);
   if (!same) {
     open = at;
     detail = null;
     brief = null;
+    screen = null;
     viewShown = null;
+    partsShown = null;
+    clearTimeout(screenTimer);
   }
   drawCards();
   if (at && !same) {
@@ -611,6 +730,7 @@ function show(at) {
     byId("card").scrollTop = 0;
     readCard();
     readBrief(false);
+    readScreen();
   }
 }
 
@@ -744,6 +864,7 @@ document.addEventListener("visibilitychange", () => {
     readLog();
     readHost();
     readMachines();
+    readScreen();
   }
 });
 
