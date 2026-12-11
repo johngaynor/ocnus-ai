@@ -15,9 +15,11 @@
 // the profile's name, the box of its model and the box of its effort, each
 // box with its ▾, with a gap between each two; the cog's button, then the
 // room after it at the strip's right end, as on default's tab bar; and on
-// wide, in place of the cog, a chip for each setting, 88px wide and 30px
+// wide, in place of the cog, a chip for each setting, 88px wide and 24px
 // tall, with 4px between two of them across and down, in a grid of 3
-// columns and 3 rows, which has room for nine.
+// columns and 4 rows, which has room for twelve. In a chip, a 1px border,
+// then 3px of padding at each end, the chip's name, 2px, and the value, with
+// 2px of padding each side of it.
 export const STRIP = {
   line: 1,
   margin: 8,
@@ -30,10 +32,14 @@ export const STRIP = {
   cog: 44,
   end: 10,
   chip: 88,
-  chipRow: 30,
+  chipRow: 24,
   chipGap: 4,
   columns: 3,
-  chipRows: 3,
+  chipRows: 4,
+  chipBorder: 1,
+  chipPad: 3,
+  chipInGap: 2,
+  valuePad: 2,
 };
 
 // A profile's row, end to end.
@@ -45,6 +51,12 @@ export const tall = (rows) => (rows > 0 ? rows * STRIP.row + (rows - 1) * STRIP.
 // The grid of chips, side to side and top to bottom.
 export const GRID = STRIP.columns * STRIP.chip + (STRIP.columns - 1) * STRIP.chipGap;
 export const GRID_TALL = STRIP.chipRows * STRIP.chipRow + (STRIP.chipRows - 1) * STRIP.chipGap;
+
+// The room a chip leaves its name beside a value this many px wide: the
+// chip, less its border and its padding at each end, the gap after the name,
+// and the value with its padding.
+export const chipName = (value) =>
+  STRIP.chip - 2 * STRIP.chipBorder - 2 * STRIP.chipPad - STRIP.chipInGap - (Number(value) + 2 * STRIP.valuePad);
 
 // The faces, from the one that needs the least room to the one that needs
 // the most.

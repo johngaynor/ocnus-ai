@@ -33,6 +33,6 @@ ocnus approval --rebuild on    # have it ask you again
   ```
 
   `task handoff` refuses that line while the rebuild approval is on, on a first send-back and on one after the third, so a send-back the setting did not approve cannot be logged as one (see [Hand-offs: the setting's approvals](../../herdr/guide/hand-offs/setting-approvals.md)).
-- **In Herdr, the settings button does not show it.**
-  Turn it on or off with these commands.
+- **In Herdr, the settings button shows it**, as the Rebuild approval row of its popup, right after the Breakdown approval row, and on `vibe`'s strip as the Rebuild chip, right after the Breakdown chip (see [The `agent-settings` mod](../../herdr/guide/mods/agent-settings.md)).
+  A click turns it on or off, with `ocnus approval --rebuild on|off`.
 - **In a worktree**, `./cli/ocnus approval`, alone or with `--json`, reads as the installed copy does; `--rebuild on` and `--rebuild off` are refused.

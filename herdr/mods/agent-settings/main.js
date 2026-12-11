@@ -12,21 +12,21 @@
 // fit.js, from the strip's width, which the tests run with node.
 //
 // The popup shows the model and effort each of ocnus's agent profiles
-// runs on, then the breakdown approval, whether the watch starts blocked
-// cards, archiving, how the test runs use the processors, which account
+// runs on, then the breakdown approval, the rebuild approval, whether the
+// watch starts blocked cards, archiving, how the test runs use the processors, which account
 // the agents run on, whether a slice starts on the slice below's pull
 // request, whether the host is recorded and what `ocnus update`
 // installs, then whether auto merge is on in each space. What the profiles are,
 // what each is set to, and which models and efforts there are to choose
 // from, are the ocnus command's to say: `ocnus profile ls --json`. A
 // change is made with `ocnus profile set <profile> <model|effort>
-// <value>`, which refuses a value it does not take. Each of the other eight
+// <value>`, which refuses a value it does not take. Each of the other nine
 // is read with its own command's --json and set with that command, as
 // SETTINGS lists. Auto merge is set for each space, not for the machine: the
 // spaces are listed with `ocnus space ls --json`, and each one's is read with
 // `ocnus space automerge <name> --json` and set with that command, from the
 // entry spaces.js makes for it in SETTINGS' shape. On a wide strip it is the
-// ninth chip, which toggles with one space, and with several shows how many
+// tenth chip, which toggles with one space, and with several shows how many
 // have it on and opens a popup with a row for each. This mod draws what ocnus
 // answers and holds no rules of its own: it reads no file, so it and the
 // command cannot disagree.
@@ -56,12 +56,12 @@ const DIVIDER = 9; // the line between the profiles and the settings, with its m
 const ERROR_LINE = 36; // one line of what ocnus said, with its margin and padding
 const WIDTH = 330;
 // Tall enough to show the header, the four profiles, the divider, the
-// eight settings and the rows of as many spaces as shownSpaces() makes room
+// nine settings and the rows of as many spaces as shownSpaces() makes room
 // for, `spaces`, without scrolling, with one line of error below them:
-// thirteen rows and the spaces', the 1px gap between each two of the body's
-// children, fourteen with no space, and the popup's padding, 4px at the top
+// fourteen rows and the spaces', the 1px gap between each two of the body's
+// children, fifteen with no space, and the popup's padding, 4px at the top
 // and at the bottom. With more spaces than it has room for, the body scrolls.
-const HEIGHT = (spaces) => (13 + spaces) * ROW + DIVIDER + (13 + spaces) * 1 + ERROR_LINE + 2 * 4;
+const HEIGHT = (spaces) => (14 + spaces) * ROW + DIVIDER + (14 + spaces) * 1 + ERROR_LINE + 2 * 4;
 // The popup with the choices for one of a profile's values, as a click on
 // its box in the strip opens it: the header and a row for each choice, the
 // gaps, one line of error and the padding. It is narrower, as its rows are.
@@ -88,13 +88,25 @@ const SETTINGS = [
   {
     key: "approval",
     name: "Breakdown approval",
-    chip: "Approval",
+    chip: "Breakdown",
     hint: "Whether breakdown asks you to approve each card. Off, it approves a card it has no doubt about and starts its build phase",
     read: ["approval", "--json"],
     value: (got) => got?.approval?.breakdown,
     values: [
       { is: true, label: "on", set: ["approval", "--breakdown", "on"] },
       { is: false, label: "off", set: ["approval", "--breakdown", "off"] },
+    ],
+  },
+  {
+    key: "rebuild",
+    name: "Rebuild approval",
+    chip: "Rebuild",
+    hint: "Whether the review step asks you before it sends the work back to the build step a second and a third time. Off, it sends the work back without asking, but still asks you before a fourth time",
+    read: ["approval", "--json"],
+    value: (got) => got?.approval?.rebuild,
+    values: [
+      { is: true, label: "on", set: ["approval", "--rebuild", "on"] },
+      { is: false, label: "off", set: ["approval", "--rebuild", "off"] },
     ],
   },
   {
@@ -205,7 +217,7 @@ const SAMPLE = {
   efforts: ["low", "medium", "high", "xhigh", "max"],
   spaces: ["ocnus", "shop", "web"],
   values: {
-    approval: true, chain: true, archive: false, tests: "share", billing: "subscription", stack: false, host: "off", channel: "release",
+    approval: true, rebuild: true, chain: true, archive: false, tests: "share", billing: "subscription", stack: false, host: "off", channel: "release",
     "automerge:ocnus": true, "automerge:shop": false, "automerge:web": false,
   },
 };
@@ -436,14 +448,15 @@ export default class AgentSettings extends View {
     if (checking()) {
       // Every face, so that a check draws each of them once: the tab bar's
       // button; the strip with the profiles and the chips, with no space,
-      // with one, with three, with one of three unread, and with a setting
-      // unread and the spaces unlisted, with the profiles, with the cog
-      // alone, and with what ocnus said when it could not read them; the
+      // with one, with three, with one of three unread, and with two
+      // settings unread and the spaces unlisted, with the profiles, with the
+      // cog alone, and with what ocnus said when it could not read them; the
       // popup, with a refusal, with a profile's choices and a read going on,
-      // with the tests setting unread, with three spaces, one unread, with
-      // the settings alone, as the strip opens it for one value, and with
-      // the spaces alone, as the Auto merge chip opens it.
-      const { tests: _unread, ...some } = SAMPLE.values;
+      // with the rebuild approval and the tests setting unread, with three
+      // spaces, one unread, with the settings alone, as the strip opens it
+      // for one value, and with the spaces alone, as the Auto merge chip
+      // opens it.
+      const { rebuild: _rebuild, tests: _unread, ...some } = SAMPLE.values;
       const { "automerge:web": _web, ...spaceUnread } = SAMPLE.values;
       const one = SAMPLE.spaces.slice(0, 1).map(automergeSetting);
       const three = SAMPLE.spaces.map(automergeSetting);
@@ -583,14 +596,14 @@ export default class AgentSettings extends View {
     const now = setting.values.find((v) => v.is === current);
     const other = setting.values.find((v) => v.is !== current);
     const known = Boolean(now);
-    return h_flex().id(`${key}-chip-${setting.key}`).w(STRIP.chip).h(STRIP.chipRow).flex_none().px(5).gap(4)
+    return h_flex().id(`${key}-chip-${setting.key}`).w(STRIP.chip).h(STRIP.chipRow).flex_none().px(STRIP.chipPad).gap(STRIP.chipInGap)
       .items_center().rounded(5).border_1().border_color(t.input).bg(t.raised).text_size(11)
       .tooltip(setting.hint)
       .when(busy || !known, (el) => el.opacity(0.5))
       .when(known && !busy, (el) => el.cursor_pointer().hover((h) => h.bg(t.hover))
         .on_click((_e, cx) => this.toggle(setting, other, cx)))
       .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(setting.chip))
-      .child(div().flex_none().px(3).rounded(3).text_color(t.foreground)
+      .child(div().flex_none().px(STRIP.valuePad).rounded(3).text_color(t.foreground)
         .when(known, (el) => el.bg(t.selected))
         .child(known ? now.short ?? now.label : "—"));
   }
@@ -601,14 +614,14 @@ export default class AgentSettings extends View {
   // is every chip while a change is going on. A click does what mergeChip()
   // says, unless a change is going on.
   mergeChipOf(merge, s, key, t) {
-    return h_flex().id(`${key}-chip-automerge`).w(STRIP.chip).h(STRIP.chipRow).flex_none().px(5).gap(4)
+    return h_flex().id(`${key}-chip-automerge`).w(STRIP.chip).h(STRIP.chipRow).flex_none().px(STRIP.chipPad).gap(STRIP.chipInGap)
       .items_center().rounded(5).border_1().border_color(t.input).bg(t.raised).text_size(11)
       .tooltip(merge.hint)
       .when(s.busy || !merge.known, (el) => el.opacity(0.5))
       .when(Boolean(merge.click) && !s.busy, (el) => el.cursor_pointer().hover((h) => h.bg(t.hover))
         .on_click((_e, cx) => this.mergeClick(merge, s.spaces, cx)))
       .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(merge.chip))
-      .child(div().flex_none().px(3).rounded(3).text_color(t.foreground)
+      .child(div().flex_none().px(STRIP.valuePad).rounded(3).text_color(t.foreground)
         .when(merge.known, (el) => el.bg(t.selected))
         .child(merge.shows));
   }

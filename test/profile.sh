@@ -1955,8 +1955,9 @@ case_layouts_place_agent_settings() {
 }
 
 # The mod holds no rules: it reads what ocnus lists, choices included,
-# and the breakdown approval, the chain, archiving, the tests setting, billing,
-# stacking, host recording and the update channel, each with its own --json,
+# and the breakdown approval and the rebuild approval, both with `approval
+# --json`, the chain, archiving, the tests setting, billing, stacking, host
+# recording and the update channel, each with its own --json,
 # and the spaces, with `space ls --json`, and each one's auto merge, with
 # `space automerge <name> --json`, whose entries spaces.js makes, and changes
 # a value with ocnus. It reads no file: the settings file is ocnus's to read
@@ -1982,6 +1983,7 @@ case_agent_settings_mod_asks_ocnus() {
   for want in '"profile", "ls", "--json"' '"profile", "set"' '.models' '.efforts' \
     '["approval", "--json"]' '["linear", "archive", "--json"]' '["tests", "--json"]' \
     '["approval", "--breakdown", "on"]' '["approval", "--breakdown", "off"]' \
+    '["approval", "--rebuild", "on"]' '["approval", "--rebuild", "off"]' \
     '["linear", "archive", "on"]' '["linear", "archive", "off"]' \
     '["tests", "share"]' '["tests", "queue"]' \
     '["billing", "--json"]' '["billing", "api"]' '["billing", "subscription"]' \
@@ -2101,6 +2103,55 @@ case_agent_settings_channel_row_marks_what_channel_json_says() {
     fail "the channel is not the last entry of SETTINGS"
 }
 
+# The Rebuild approval row comes right after the Breakdown approval row, and
+# its chip, Rebuild, right after the Breakdown chip. It reads the same
+# `approval --json` as the breakdown approval, and its value() takes
+# .approval.rebuild from it, so the row marks on with no file, as `ocnus
+# approval` says. Each of its values, run as the popup and the chip run it,
+# sets the rebuild approval with `approval --rebuild`: after off, and after
+# on again, the row marks what `ocnus approval` says, and the breakdown
+# approval, turned off first, is still off. Its name says on hover that the
+# review step asks before it sends the work back a second and a third time,
+# and that off, it still asks before a fourth.
+case_agent_settings_rebuild_row_marks_what_approval_json_says() {
+  local entry keys hint step out run marked args
+  [ -n "$NODE" ] || { fail "there is no node on the PATH the tests started with, and it takes one to run the rebuild entry"; return; }
+  entry=$(setting_entry rebuild)
+  [ -n "$entry" ] || { fail "main.js's SETTINGS has no rebuild entry"; return; }
+  case $entry in *'name: "Rebuild approval",'*'chip: "Rebuild",'*) ;; *) fail "the rebuild entry is not named Rebuild approval, with the chip Rebuild: $entry" ;; esac
+  case $entry in *'read: ["approval", "--json"],'*'value: (got) => got?.approval?.rebuild,'*) ;;
+    *) fail "the rebuild entry does not read .approval.rebuild from approval --json: $entry" ;; esac
+  keys=$(awk '/^const SETTINGS = \[/{ on = 1; next } on && /^\];/{ exit } on && /^    key: "/{ sub(/^    key: "/, ""); sub(/",$/, ""); print }' "$AGENT_SETTINGS/main.js" | tr '\n' ' ')
+  case " $keys" in *" approval rebuild "*) ;; *) fail "the rebuild entry does not come right after the approval entry in SETTINGS: $keys" ;; esac
+  hint=$(printf '%s\n' "$entry" | sed -n 's/^ *hint: "\(.*\)",$/\1/p')
+  case $hint in *"a second and a third time"*"fourth"*) ;; *) fail "the rebuild entry's hint does not say it asks before a second and a third send-back, and still before a fourth: $hint" ;; esac
+  # The entry as JavaScript, which node runs: from its key to the line
+  # before the one that closes it, in braces of its own.
+  run=$(printf '%s\n' "const e = {" "$(sed '$d' <<<"$entry")" "};")
+  for step in read off on; do
+    if [ "$step" != read ]; then
+      args=$(printf '%s\n' "$run" "console.log(e.values.find((v) => v.label === \"$step\").set.join(\" \"));" | "$NODE" --input-type=module 2>&1) ||
+        { fail "could not take the rebuild entry's $step: $args"; return; }
+      # shellcheck disable=SC2086
+      out=$("$E" $args 2>&1) || { fail "$args exited non-zero: $out"; return; }
+    fi
+    out=$("$E" approval --json 2>&1) || { fail "approval --json exited non-zero: $out"; return; }
+    marked=$(printf '%s\n' "$run" "const got = e.value($out);" \
+      'console.log(e.values.filter((v) => v.is === got).map((v) => v.label).join(" ") || "none");' | "$NODE" --input-type=module 2>&1) ||
+      { fail "could not run the rebuild entry's value(): $marked"; return; }
+    if [ "$step" = read ]; then
+      [ ! -e "$(settings)" ] || fail "reading the approvals made the settings file"
+      [ "$marked" = on ] || fail "with no settings file, the row marks $marked, not on, from: $out"
+      approval_says on on
+      # The breakdown approval is off from here, and stays so.
+      "$E" approval --breakdown off >/dev/null || { fail "could not turn the breakdown approval off to start from"; return; }
+    else
+      [ "$marked" = "$step" ] || fail "after $args, the row marks $marked, not $step, from: $out"
+      approval_says off "$step"
+    fi
+  done
+}
+
 # The host row's name says, on hover, that turning recording off deletes
 # every reading, since `host off` deletes the host folder.
 case_agent_settings_host_row_warns_off_deletes_every_reading() {
@@ -2217,7 +2268,7 @@ case_agent_settings_strip_fits_its_width() {
     const banner = nodes(layout).find((n) => n.id === "ocnus-banner");
     console.log(tall(5), tall(5) <= 121 - 1, tall(1), tall(0), banner.size.px + need("medium"));') ||
     { fail "$out"; return; }
-  want='{"line":1,"margin":8,"row":20,"rowGap":2,"name":62,"model":112,"effort":70,"gap":6,"cog":44,"end":10,"chip":88,"chipRow":30,"chipGap":4,"columns":3,"chipRows":3}
+  want='{"line":1,"margin":8,"row":20,"rowGap":2,"name":62,"model":112,"effort":70,"gap":6,"cog":44,"end":10,"chip":88,"chipRow":24,"chipGap":4,"columns":3,"chipRows":4,"chipBorder":1,"chipPad":3,"chipInGap":2,"valuePad":2}
 327 true 54 true Infinity
 medium narrow narrow narrow narrow narrow narrow medium
 medium at 327 wide at 564
@@ -2232,10 +2283,11 @@ $(diff <(printf '%s\n' "$want") <(printf '%s\n' "$out"))"
 # cog: wide, from the least width wide needs, which is the sum of what it
 # draws: medium's line, rows and room around them, a second line with 8px
 # after it, the grid of chips, and the 10px at the right end, 564px. The grid
-# is 3 columns of 88px chips with 4px between, 272px, and 3 rows of 30px
-# with 4px between, 98px, which fits the strip's 121px less the line under
-# it. Its 9 places hold a chip for each of the settings main.js lists, eight
-# today, and the Auto merge chip after them, nine. With vibe's 190px banner,
+# is 3 columns of 88px chips with 4px between, 272px, and 4 rows of 24px
+# with 4px between, 108px, which fits the strip's 121px less the line under
+# it. Its 12 places hold a chip for each of the settings main.js lists, nine
+# today, and the Auto merge chip after them, ten, which 3 rows could not
+# hold. With vibe's 190px banner,
 # the right column shows the chips from 754px, which is about the 750px
 # LAB-313 asks for.
 case_agent_settings_strip_wide_fits_its_width() {
@@ -2254,13 +2306,63 @@ case_agent_settings_strip_wide_fits_its_width() {
     const banner = nodes(layout).find((n) => n.id === 'ocnus-banner');
     console.log(banner.size.px + need('wide'));") ||
     { fail "$out"; return; }
-  want='272 true 98 true true
+  want='272 true 108 true true
 564 true true
 wide medium wide
-9 true true
+10 true true
 754'
   [ "$out" = "$want" ] || fail "fit.js does not fit the chips as it should (< is wanted, > is what it gave):
 $(diff <(printf '%s\n' "$want") <(printf '%s\n' "$out"))"
+}
+
+# Each chip's name shows whole beside the widest value it shows, in the room
+# fit.js's chipName() leaves it: the chip's 88px, less its 1px border and 3px
+# padding at each end, the 2px after the name, and the value with 2px each
+# side. The widths are Geist's at 11px, which Herdr draws mods in, from the
+# advance widths of npm's geist 1.10.0, without kerning, which only narrows
+# them: Breakdown, the longest name, beside off is the closest. The table has
+# a row for each chip, SETTINGS' and Merge, and chip() and mergeChipOf() draw
+# with fit.js's sizes, at 11px.
+case_agent_settings_strip_chip_names_show_whole() {
+  local names out want part head
+  names=$(awk '/^const SETTINGS = \[/{ on = 1; next } on && /^\];/{ exit } on && /^    chip: "/{ sub(/^    chip: "/, ""); sub(/",$/, ""); print }' "$AGENT_SETTINGS/main.js" | tr '\n' ' ')
+  out=$(strip_fit_js '
+    const rows = [
+      ["Breakdown", 58.62, "off", 14.99],
+      ["Rebuild", 38.6, "off", 14.99],
+      ["Chain", 29.26, "off", 14.99],
+      ["Archiving", 48.1, "off", 14.99],
+      ["Tests", 28.0, "queue", 31.54],
+      ["Billing", 31.65, "sub", 18.59],
+      ["Stacking", 45.52, "off", 14.99],
+      ["Host", 24.18, "off", 14.99],
+      ["Channel", 42.08, "next", 23.31],
+      ["Merge", 32.69, "12/12", 27.35],
+    ];
+    console.log(rows.map((r) => r[0]).join(" "));
+    for (const [name, width, value, beside] of rows) {
+      console.log(name, value, width <= chipName(beside) ? "whole" : `cut: ${width}px in ${chipName(beside)}px`);
+    }') || { fail "$out"; return; }
+  want="${names}Merge
+Breakdown off whole
+Rebuild off whole
+Chain off whole
+Archiving off whole
+Tests queue whole
+Billing sub whole
+Stacking off whole
+Host off whole
+Channel next whole
+Merge 12/12 whole"
+  [ "$out" = "$want" ] || fail "a chip's name does not show whole beside its value, or the table does not have a row for each chip in order (< is wanted, > is what it gave):
+$(diff <(printf '%s\n' "$want") <(printf '%s\n' "$out"))"
+  for head in '  chip(setting, current, busy, key, t) {' '  mergeChipOf(merge, s, key, t) {'; do
+    part=$(settings_function "$head")
+    for want in '.w(STRIP.chip).h(STRIP.chipRow).flex_none().px(STRIP.chipPad).gap(STRIP.chipInGap)' \
+      '.border_1()' '.text_size(11)' '.child(div().flex_none().px(STRIP.valuePad)'; do
+      case $part in *"$want"*) ;; *) fail "${head#  } does not have: $want" ;; esac
+    done
+  done
 }
 
 # vibe gives the mod props { strip: true }, and the strip draws the face
@@ -2354,8 +2456,8 @@ case_agent_settings_strip_rows_set_a_profile() {
 }
 
 # On wide, the strip has a chip for each setting, in SETTINGS' order, in
-# rows of three: Approval, Chain, Archiving, Tests, Billing, Stacking, Host
-# and Channel, each with its short name, and no cog after them, since every
+# rows of three: Breakdown, Rebuild, Chain, Archiving, Tests, Billing,
+# Stacking, Host and Channel, each with its short name, and no cog after them, since every
 # setting is in the strip. A chip shows the value its setting is set to, in
 # a label of five letters at most, the short one where its label is longer,
 # and says what it does on hover, with the setting's hint, as the popup's
@@ -2365,8 +2467,8 @@ case_agent_settings_strip_chips_flip_a_setting() {
   local f=$AGENT_SETTINGS/main.js names long part want
   [ -f "$f" ] || { fail "there is no herdr/mods/agent-settings/main.js"; return; }
   names=$(awk '/^const SETTINGS = \[/{ on = 1; next } on && /^\];/{ exit } on && /^    chip: "/{ sub(/^    chip: "/, ""); sub(/",$/, ""); print }' "$f" | tr '\n' ' ')
-  [ "$names" = 'Approval Chain Archiving Tests Billing Stacking Host Channel ' ] ||
-    fail "SETTINGS' entries do not have the chip names Approval, Chain, Archiving, Tests, Billing, Stacking, Host and Channel, in that order: $names"
+  [ "$names" = 'Breakdown Rebuild Chain Archiving Tests Billing Stacking Host Channel ' ] ||
+    fail "SETTINGS' entries do not have the chip names Breakdown, Rebuild, Chain, Archiving, Tests, Billing, Stacking, Host and Channel, in that order: $names"
   long=$(awk '/^const SETTINGS = \[/{ on = 1; next } on && /^\];/{ exit }
     on && /^      \{ is: / {
       shown = $0
@@ -2410,8 +2512,8 @@ case_agent_settings_strip_chips_flip_a_setting() {
 # since the strip has no room for the popup's line of error: toggle() posts
 # what failure() made of it, or that ocnus could not run, on the strip. A
 # setting ocnus could not read shows "—", dimmed, with no click, and a
-# check draws it so, on a wide strip with the tests setting unread and the
-# spaces unlisted, and on a wide strip with no space, as it was before them.
+# check draws it so, on a wide strip with the rebuild approval and the tests
+# setting unread and the spaces unlisted, and on a wide strip with no space, as it was before them.
 case_agent_settings_strip_chip_says_a_refusal() {
   local f=$AGENT_SETTINGS/main.js part want
   [ -f "$f" ] || { fail "there is no herdr/mods/agent-settings/main.js"; return; }
@@ -2560,8 +2662,8 @@ $(diff <(printf '%s\n' "$want") <(printf '%s\n' "$out"))"
     fail "the popup's body does not scroll, so the rows of a seventh space and on cannot be reached"
 }
 
-# The ninth chip on a wide strip is Auto merge, named Merge, as short as the
-# other chips' names, after SETTINGS' eight, which mergeChip() in spaces.js
+# The tenth chip on a wide strip is Auto merge, named Merge, as short as the
+# other chips' names, after SETTINGS' nine, which mergeChip() in spaces.js
 # works out from each space's value, or from null
 # when ocnus could not list the spaces: with one space, on or off, and a
 # click sets it to the other, as the Stacking chip does; with several, how

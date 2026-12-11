@@ -81,6 +81,7 @@ Shared setup for the [Herdr](https://herdr.dev) desktop app: mods (panels) and l
 - [Setting up a machine: the breakdown approval](../guide/setting-up/breakdown-approval.md)
 - [Setting up a machine: the chain](../guide/setting-up/chain.md)
 - [Setting up a machine: the profiles](../guide/setting-up/profiles.md)
+- [Setting up a machine: the rebuild approval](../guide/setting-up/rebuild-approval.md)
 
 ## Recording the host
 
