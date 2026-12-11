@@ -55,6 +55,7 @@ No agent merges a pull request.
 When the default branch moves on after a pull request has opened, and the pull request comes to conflict with it, ocnus's watch wakes the agent, which brings it up to date without asking you.
 It merges the default branch into the task's branch, never by a rebase, runs the test areas the card's files map to, fixes what they then find, but for a test that fails the same way on the default branch, which it asks you about first, and commits the merge, and the review step checks each Done when item again and revises the card's Review.
 Then it pushes, never forced, adds a line under **Brought up to date:** to the pull request's description, saying which files conflicted and what the fix changed, and waits for you again.
+When the fix alters what a step of Try it tells you to do or see, it rewrites that step in every open pull request of the card.
 A pull request with no conflict gets no push.
 One that is only behind its default branch, which the default branch blocks until it is up to date, as `main` does in ocnus's own repo, needs nothing of the agent: ocnus's watch has GitHub merge the default branch into it, and takes that merge into the task's worktree, without waking the agent (see [Tasks: ocnus's watch on the merges](merge-watch.md)).
 Woken to make a change you asked for, or to settle a conflict, before the watch has taken such a merge, the agent takes it first, with [`task take`](task-take.md), so that its push goes through without a force.
@@ -62,7 +63,7 @@ It asks you, as `needs-human` naming the pull request and the files in conflict,
 
 To have something changed instead of merging, say what in the tab, or with `task answer` in your own words.
 The agent makes the change on the task's branch, with its test, runs the test areas the files it changed map to, then commits and pushes it, never forced, so the pull request shows it, and adds it to the pull request's description.
-When the change alters what a step of Try it tells you to do or see, it rewrites that step in the description too, so that the description and the next merge question walk through the work as it is after the change.
+When the change alters what a step of Try it tells you to do or see, it rewrites that step in every open pull request of the card too, not only the one the change went into, so that each description and the next merge question walk through the work as it is after the change.
 Then it waits for the checks on the change, and once they have passed ocnus's watch asks you again, so `task log` shows `pr` `checking`, then another `pr` `needs-human`, after your answer.
 A change that would alter what you approved on the card, such as a Done when item or a new dependency, it asks you about before it makes it.
 It takes changes only from what you say in the tab, not from GitHub review comments or CI.
@@ -74,6 +75,7 @@ The agent records what the watch saw as your answer, `check failed on GitHub, se
 It runs the failed cases' test areas on the task's branch, and on the default branch in a throwaway worktree, never in the task's worktree.
 When the card's change caused the failure, as when the case fails on the task's branch and not on the default branch, or the job's log points at what the card changed, it fixes it in the same pull request and commits the fix, then hands off `done` with `review` next, so that the review step checks the fix before anything is pushed.
 Back from the review step, it pushes, never forced, adds a line under **Fixed after a failed check:** to the pull request's description, and waits for the checks again, so that you are asked to merge only once the checks on the fix have passed.
+When the fix alters what a step of Try it tells you to do or see, it rewrites that step in every open pull request of the card.
 When the change does not explain the failure, as for a flaky case, or one that fails the same way on the default branch, it changes and pushes nothing for it, and asks you, as `needs-human`, naming the case, the job it failed in and why the change does not explain it, with the options to wait for the check to pass or to stop.
 A flaky case found this way is fixed on a card of its own, never in this card's pull request.
 When it cannot tell, it asks you the same way, saying why.

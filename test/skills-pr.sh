@@ -102,6 +102,13 @@ case_pr_opens_each_description_with_try_it() {
   done
   case $item in *'It links the card'*'**Try it:**'*'It lists each Done when item'*) ;;
     *) fail "sdlc-pr's section 4, item 3, does not put Try it between the card link and the Done when items" ;; esac
+  # Back from the review step, a merge or a fix that alters a step of Try it
+  # rewrites it in every open pull request of the card, not only the one
+  # whose branch moved.
+  case $(pr_section 4) in
+    *"**Back from the review step.**"*"When what that merge or fix changed alters what a step of Try it tells the human to do or see, rewrite that step in the Try it of every open pull request of the card"*) ;;
+    *) fail "sdlc-pr's Back from the review step leaves Try it as it was after a merge or a fix that alters a step" ;;
+  esac
   case $(pr_section 3) in *'**How a person gets a merged change and runs it.**'*'start state'*) ;;
     *) fail "sdlc-pr's section 3 does not look for how a person gets a merged change, for Try it's start state" ;; esac
   case $(sed -n '2,/^---$/p' "$skill") in *'opens with a Try it walkthrough'*) ;;
@@ -338,6 +345,14 @@ case_pr_makes_a_change_asked_for_in_the_tab() {
   esac
   grep -qE '^summary: .*Try it' <<<"$(grep -A1 -xF 'status: checking' <<<"$section")" ||
     fail "sdlc-pr's checking hand-off after a change does not end with Try it"
+  # Every pull request of the card has the same walkthrough, so the step is
+  # rewritten in each open one, not only in the one the change went into.
+  case $section in
+    *'and rewrite it the same way in every other open pull request of the card, though its branch has no new commit'*) ;;
+    *) fail "sdlc-pr's section that makes a change rewrites Try it only in the pull request the change went into" ;;
+  esac
+  grep -qF 'acme/api#141 and acme/web#88 both have step 3 of Try it as it is now' <<<"$(awk '/^## Example$/ { on = 1 } on' "$skill")" ||
+    fail "sdlc-pr's example rewrites Try it in only one of the card's pull requests after a change"
 }
 
 # Woken to make a change asked for in the tab, or to settle a conflict,
