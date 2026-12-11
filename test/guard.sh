@@ -398,29 +398,34 @@ case_guard_refuses_brainstorm() {
 # with --json or without, and for a space whose chat runs too, and so are
 # --new, --close and --show. So is each of them with --dashboard in the
 # space's place, for the Dashboard's Orchestrate chats, which makes the
-# Dashboard's folder and trusts it.
+# Dashboard's folder and trusts it. `admin` is refused the same, for the
+# Admin chats, so a worktree's copy can't start one.
 case_guard_refuses_orchestrate() {
   guard_machine
-  refused orchestrate demo
-  refused orchestrate demo --json
-  refused orchestrate demo --new
-  refused orchestrate demo --close chO --json
-  refused orchestrate demo --show chO
-  stub_core
-  printf '%s\n' '{"terminals":[{"address":"t7","state":"live","labels":{"ocnus.brainstorm":"demo","ocnus.brainstorm.chat":"chO","ocnus.brainstorm.kind":"orchestrate"}}]}' > "$TMP/hc-ls.json"
-  rm -f "$TMP/hc-calls.log"
-  refused orchestrate demo --json
-  refused orchestrate demo --new --json
-  refused orchestrate demo --close chO
-  refused orchestrate demo --show chO --json
-  refused orchestrate nope
-  # The Dashboard's Orchestrate chats, which --dashboard starts, records and
-  # ends as it does a space's.
-  refused orchestrate --dashboard
-  refused orchestrate --dashboard --json
-  refused orchestrate --dashboard --new --json
-  refused orchestrate --dashboard --close chO
-  refused orchestrate --dashboard --show chO --json
+  local kind
+  for kind in orchestrate admin; do
+    rm -f "$TMP/hc-ls.json"
+    refused "$kind" demo
+    refused "$kind" demo --json
+    refused "$kind" demo --new
+    refused "$kind" demo --close chO --json
+    refused "$kind" demo --show chO
+    stub_core
+    printf '{"terminals":[{"address":"t7","state":"live","labels":{"ocnus.brainstorm":"demo","ocnus.brainstorm.chat":"chO","ocnus.brainstorm.kind":"%s"}}]}\n' "$kind" > "$TMP/hc-ls.json"
+    rm -f "$TMP/hc-calls.log"
+    refused "$kind" demo --json
+    refused "$kind" demo --new --json
+    refused "$kind" demo --close chO
+    refused "$kind" demo --show chO --json
+    refused "$kind" nope
+    # The Dashboard's chats of the kind, which --dashboard starts, records and
+    # ends as it does a space's.
+    refused "$kind" --dashboard
+    refused "$kind" --dashboard --json
+    refused "$kind" --dashboard --new --json
+    refused "$kind" --dashboard --close chO
+    refused "$kind" --dashboard --show chO --json
+  done
 }
 
 # Saving a usage reading changes the usage file, and with its agent's words
