@@ -285,7 +285,10 @@ ocnus task handover <space> <card> --tell-agent  # tell the card's agent to stop
   The take holds it here and adds its hand-offs, of which a sub-issue held from its approval has none, then asks Linear for its open sub-issues, and starts it when it has none, whether the chain is on or off.
   A card that a card it needs still blocks is held, as `task start` holds it, with no task, and ocnus's watch here starts it once that card is done, while the chain is on.
   A start that stops, as in a space with no repos, is a note that says why and how to start the card with `task start`.
-  A card with open sub-issues does not start, since they start in its place: the take holds the card alone, and names each sub-issue, with how to take it, `task pickup <space> <sub-issue> --take`.
+  A card with open sub-issues does not start, since they start in its place: the take holds the card alone, and names each sub-issue, with how to go on with it, by who holds it in Linear.
+  One that the lost machine holds is taken with `task pickup <space> <sub-issue> --take`, as the card was.
+  One that another machine holds is left there, to hand over there, or to take with `--take` should that machine be lost too.
+  One that a machine released is picked up with `task pickup <space> <sub-issue>`, and one that no machine holds is started here with `task start`.
   When Linear cannot say whether it has any, the take says so, and to start it with `task start`, as ocnus's watch here does once it is ready while the chain is on.
 - **A slice in a [stack of slices](stacking-slices.md) is taken with every slice of its stack**, as [taking a stack from a machine that is lost](#taking-a-stack-from-a-machine-that-is-lost) says.
 - **It refuses a card in its build phase whose attachment names none of its task's repos**, and changes nothing, rather than open a session of the write-up phase for it.

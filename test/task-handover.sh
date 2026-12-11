@@ -1469,26 +1469,44 @@ case_take_says_how_to_start_an_approved_card_it_could_not() {
 # A sliced card approved on A, mac-a, is built in its open sub-issues, not
 # itself, so should mac-a be lost, B's take of the card holds it on mac-b,
 # from mac-a, and starts nothing: it makes no task for the card and opens
-# no tab, and it names each open sub-issue, here ABC-123, which mac-a holds
-# from its approval, and how to take it. The sub-issue stays with mac-a.
+# no tab, and it names each open sub-issue and how to go on with it, by who
+# holds it in Linear: ABC-123, which mac-a holds from its approval, to take
+# with --take; ABC-124, which mac-c holds and has not released, to hand
+# over there, or to take should mac-c be lost too; ABC-125, which no
+# machine holds, to start here; and ABC-126, which mac-c released, to pick
+# up. Each sub-issue stays where it is.
 case_take_of_a_sliced_card_names_its_sub_issues() {
-  approved_demo '{"ABC-123":"Backlog"}' 'ABC-123'
-  local out
+  approved_demo '{"ABC-123":"Backlog","ABC-124":"Backlog","ABC-125":"Backlog","ABC-126":"Backlog"}' 'ABC-123'
+  local out want
   tab_closed
   b_approval | jq -c '.machine = "mac-a"' > "$TMP/linear/attachment-ABC-122.json"
+  b_approval | jq -c '.machine = "mac-c"' > "$TMP/linear/attachment-ABC-124.json"
+  b_approval | jq -c '.machine = "mac-c" | .released = true' > "$TMP/linear/attachment-ABC-126.json"
   : > "$TMP/hc-calls.log"; : > "$TMP/herdr-calls.log"
   out=$(as_b task pickup demo ABC-122 --take 2>&1) || fail "the take of the sliced card exited non-zero: $out"
   case $out in
-    *'Taking ABC-122 from mac-a'*'Picked up ABC-122 from mac-a'*'note      ABC-122 was not started, since its open sub-issues start in its place: ABC-123. Take each here with: ocnus task pickup demo ABC-123 --take'*) ;;
-    *) fail "did not take the sliced card and name its sub-issue, and how to take it: $out" ;;
+    *'Taking ABC-122 from mac-a'*'Picked up ABC-122 from mac-a'*'note      ABC-122 was not started, since its open sub-issues start in its place: ABC-123, ABC-124, ABC-125, ABC-126'*) ;;
+    *) fail "did not take the sliced card and say its sub-issues start in its place: $out" ;;
   esac
+  for want in \
+    'note      ABC-123 is held by mac-a, which has not released it, as ABC-122 was: take it here with: ocnus task pickup demo ABC-123 --take' \
+    'note      ABC-124 is held by mac-c, which has not released it, so it was left there: hand it over there with: ocnus task handover <space> ABC-124, then pick it up here with: ocnus task pickup demo ABC-124. Should mac-c be lost too, take it here with: ocnus task pickup demo ABC-124 --take' \
+    'note      ABC-125 is held by no machine in Linear: start it here with: ocnus task start demo ABC-125' \
+    'note      ABC-126 was released by mac-c: pick it up here with: ocnus task pickup demo ABC-126'; do
+    case $out in *"$want"*) ;; *) fail "did not say: $want: $out" ;; esac
+  done
   case $out in *'Starting ABC-122'*) fail "started the sliced card: $out" ;; esac
   [ -z "$(ls -A "$TMP/b/spaces/demo/tasks" 2>/dev/null)" ] || fail "made a task for the sliced card: $(ls -A "$TMP/b/spaces/demo/tasks")"
   [ "$(tab_calls)" = 0 ] && [ "$(hc_runs)" = 0 ] || fail "opened a tab for the sliced card: $(hc_calls) $(tab_opened)"
   [ "$(jq -c '[.machine, .released, .from]' <<< "$(kept)")" = '["mac-b",false,"mac-a"]' ] ||
     fail "Linear does not have the sliced card held by mac-b, from mac-a: $(kept)"
   [ "$(jq -c '[.machine, .released]' <<< "$(held_meta ABC-123)")" = '["mac-a",false]' ] ||
-    fail "the take moved the sub-issue from mac-a: $(held_meta ABC-123)"
+    fail "the take moved ABC-123 from mac-a: $(held_meta ABC-123)"
+  [ "$(jq -c '[.machine, .released]' <<< "$(held_meta ABC-124)")" = '["mac-c",false]' ] ||
+    fail "the take moved ABC-124 from mac-c: $(held_meta ABC-124)"
+  [ "$(jq -c '[.machine, .released]' <<< "$(held_meta ABC-126)")" = '["mac-c",true]' ] ||
+    fail "the take changed ABC-126, which mac-c released: $(held_meta ABC-126)"
+  [ -z "$(held_meta ABC-125)" ] || fail "the take wrote an attachment for ABC-125: $(held_meta ABC-125)"
 }
 
 # --- an approved card, handed over with its sub-issues ----------------------
