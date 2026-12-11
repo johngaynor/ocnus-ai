@@ -2,7 +2,7 @@
 
 A dropdown that shows the current layout and switches to another.
 
-- **The menu lists every layout Herdr knows but `win98`**, in the order Herdr gives them: Herdr's own `main` and `terminals`, ocnus's `default`, `hive`, `showcase` and `vibe`, and any layout you make.
+- **The menu lists every layout Herdr knows but `win98`**, in the order Herdr gives them: Herdr's own `main` and `terminals`, ocnus's `default`, `gym`, `hive`, `showcase` and `vibe`, and any layout you make.
   It is as tall as the layouts it lists, a row for each.
 - **It leaves out `win98`, Herdr 98**, one of Herdr's stock layouts, which is not part of ocnus.
   It is hidden, not deleted, because Herdr writes its layout, mod and theme again on every start, so deleting them would not last.

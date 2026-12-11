@@ -287,6 +287,16 @@
           "gap": 8
         },
         {
+          "id": "gym",
+          "type": "block",
+          "content": {
+            "mod": "gym"
+          },
+          "size": {
+            "px": 320
+          }
+        },
+        {
           "id": "meters",
           "type": "row",
           "children": [
