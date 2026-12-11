@@ -12,14 +12,22 @@
 # the page, nothing starts it again until the next login or `ocnus web
 # start`. It runs `ocnus web start --at-login`, with the PATH and
 # OCNUS_HOME of the run that wrote it, its output in web-login.log in
-# ocnus's folder. That run writes a dated line there, does what `ocnus web
-# start` does (web_start, in web.sh), and ends with a line that gives its
-# exit code, which `web login on` waits for. Before it starts the page, it
-# waits for Tailscale to connect, as after a power cut that took the router
-# down too it may not have by the time the Mac logs in (web_at_login_wait),
-# and `web login on` says so rather than wait for it. With AbandonProcessGroup,
+# ocnus's folder. That run writes a dated line there, starts herdr-core when
+# it is not running (web_at_login_core), does what `ocnus web start` does
+# (web_start, in web.sh), and ends with a line that gives its exit code,
+# which `web login on` waits for. Before it starts the page, it waits for
+# Tailscale to connect, as after a power cut that took the router down too it
+# may not have by the time the Mac logs in (web_at_login_wait), and `web
+# login on` says so rather than wait for it. With AbandonProcessGroup,
 # launchd ends nothing the run started once the run exits, so that what it
-# leaves running goes on: the page leads a session of its own anyway.
+# leaves running goes on: herdr-core, and the page, which leads a session of
+# its own anyway.
+#
+# The run starts herdr-core, never the Herdr app, since herdr-core runs every
+# card's tab with the app closed. Start and Resume on the page start it
+# themselves, but ocnus's watch on the merges waits for it and never starts
+# it (merges.sh), so after a restart a card that waits on its merge would
+# not be finished until something started herdr-core.
 #
 # Rejected: having launchd run `ocnus web` itself, under KeepAlive. `web
 # stop`'s TERM makes the page exit non-zero, so launchd would start it
@@ -95,9 +103,11 @@ web_at_login_date() { date '+%Y-%m-%d %H:%M:%S %z'; }
 # web_at_login_began: for the run launchd starts at login, `ocnus web start
 # --at-login`: write the dated line that opens its part of web-login.log,
 # and have it end, however it ends, with the line that gives its exit code.
+# Then start herdr-core, before anything else, since it needs no network.
 web_at_login_began() {
   say "$(web_at_login_date)  $WEB_AT_LOGIN_BEGAN"
   trap 'web_at_login_ended "$?"' EXIT
+  web_at_login_core
 }
 web_at_login_ended() { say "$(web_at_login_date)  $WEB_AT_LOGIN_ENDED$1"; }
 
@@ -130,6 +140,16 @@ web_at_login_wait() {
     sleep "$WEB_AT_LOGIN_EVERY_S"
     ! web_serving || return 0
   done
+}
+
+# web_at_login_core: for the run at login, start herdr-core when it is not
+# running, with core_ready, as task new does, and never the Herdr app. In a
+# subshell, since core_ready stops the run when Herdr is not installed or
+# herdr-core does not start: what it said goes to web-login.log, with a line
+# that says the page starts all the same.
+web_at_login_core() {
+  ( core_ready ) && return 0
+  say "herdr-core is not running, so the page starts without it. Start and Resume on the page start herdr-core themselves, and ocnus's watch on the merges waits until it runs."
 }
 
 # web_at_login_since <log> <bytes>: what the log holds past its first <bytes>.

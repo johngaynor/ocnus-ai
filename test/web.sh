@@ -1528,6 +1528,53 @@ case_web_start_at_login_waits_for_tailscale() {
   web_cleanup
 }
 
+# The run at login, ocnus web start --at-login, makes sure herdr-core runs
+# before anything else, as task new and task resume do, and never opens the
+# Herdr app, so that Start and Resume on the page open the card's tab, and
+# ocnus's watch on the merges, which waits for herdr-core, comes back. With
+# herdr-core stopped, it starts it with hc server start, then serves the
+# page. When herdr-core does not start, as at the next login here, it says
+# why in web-login.log, and serves the page all the same.
+case_web_start_at_login_starts_herdr_core() {
+  local log out code pid from said
+  web_repo || return
+  stub_node
+  stub_tailscale Running mac.example.ts.net.
+  stub_core
+  log=$(web_login_log)
+  : > "$TMP/core-stopped"
+  web_login_on
+  out=$(cat "$TMP/login.out")
+  [ "$code" = 0 ] || { fail "web login on exited $code with herdr-core stopped: $out $(cat "$log" 2>/dev/null)"; web_cleanup; return; }
+  pid=$(jq -r '.pid // empty' "$(web_record_file)" 2>/dev/null) || pid=''
+  WEB_PIDS="$WEB_PIDS $pid"
+  grep -qx 'server start' "$TMP/hc-calls.log" 2>/dev/null || fail "the run at login did not start herdr-core: $(hc_calls)"
+  [ ! -e "$TMP/core-stopped" ] || fail "herdr-core was still stopped after the run at login: $(cat "$log")"
+  [ ! -s "$TMP/herdr-calls.log" ] || fail "the run at login called the Herdr app: $(cat "$TMP/herdr-calls.log")"
+  awk '/^Started herdr-core$/ && !h { h = NR } /Serving the questions/ && !s { s = NR } END { exit !(h && s && h < s) }' "$log" ||
+    fail "the run at login did not start herdr-core before it served the page: $(cat "$log")"
+  WEB_LOGIN_IS=on
+  web_status_is serving 4317
+  "$E" web stop >/dev/null 2>&1 || fail "web stop exited non-zero"
+  [ -z "$pid" ] || web_waits 100 web_gone "$pid" || fail "the page's run was still going after web stop"
+
+  : > "$TMP/core-stopped"
+  : > "$TMP/core-wont-start"
+  from=$(wc -c < "$log" | tr -d ' ')
+  out=$(launchd_run) || fail "the run at login exited non-zero with herdr-core not starting: $out $(cat "$log")"
+  said=$(tail -c +"$((from + 1))" "$log")
+  pid=$(jq -r '.pid // empty' "$(web_record_file)" 2>/dev/null) || pid=''
+  WEB_PIDS="$WEB_PIDS $pid"
+  case $said in *'herdr-core did not start: address already in use'*'herdr-core is not running, so the page starts without it.'*'Serving the questions'*'ended, exit 0') ;;
+    *) fail "the run at login did not say why herdr-core did not start, then serve the page: $said" ;;
+  esac
+  [ ! -s "$TMP/herdr-calls.log" ] || fail "the run at login called the Herdr app: $(cat "$TMP/herdr-calls.log")"
+  web_status_is serving 4317
+  "$E" web stop >/dev/null 2>&1 || fail "the second web stop exited non-zero"
+  [ -z "$pid" ] || web_waits 100 web_gone "$pid" || fail "the page's run was still going after the second web stop"
+  web_cleanup
+}
+
 # --- the Web section in Herdr --------------------------------------------------
 
 # The Web section, herdr/mods/web, draws what `ocnus web status --json`
