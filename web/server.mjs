@@ -151,7 +151,10 @@
 //     out of reach: <why>.", "reach": false}, and one connected to that has
 //     not answered within RUN_TIMEOUT_MS and 10s more gets 504 and that it
 //     did not answer in time. One relay of a route to a machine answers
-//     every request for it that comes while it runs.
+//     every request for it that comes while it runs. Each of these answers
+//     carries the header X-Ocnus-Relay: <machine>, so that the page can tell
+//     it from what a server from before the relay gives, which reads the
+//     route here, as though there were no query.
 //     No other route takes another machine: /api/screen and /api/tell answer
 //     the Mac's own login alone (macOwn), and a relay would carry this Mac's
 //     login in place of the device's; and an answer, a message, a start, a
@@ -242,6 +245,9 @@ const SHARES = 1;
 // The routes the relay reads for another machine, which the request names in
 // its query's machine.
 const RELAYED = new Set(["/api/asks", "/api/cards"]);
+// The header each answer of the relay carries, naming the machine it was
+// for, which a server from before the relay never sends.
+const RELAY_HEADER = "X-Ocnus-Relay";
 // The addresses the relay asks another machine at, as `ocnus web machines`
 // gives them: https at its name on the tailnet, and nothing after the slash,
 // or a server on this Mac, at 127.0.0.1 and a port, as the tests give one.
@@ -640,13 +646,14 @@ async function machinesKnown(name, running) {
 // machine answered at the address web machines gives it, as it is, its
 // status and its body, through once, keyed by the route and the machine.
 async function relayRoute(res, path, name, running) {
+  const mark = { [RELAY_HEADER]: name };
   const found = await machinesKnown(name, running);
-  if (found.error !== undefined) return json(res, found.status, { error: found.error });
+  if (found.error !== undefined) return json(res, found.status, { error: found.error }, mark);
   if (!TAILNET_PAGE.test(found.url) && !MAC_PAGE.test(found.url)) {
-    return json(res, 502, { error: `ocnus web machines gave ${name} an address the page's server does not take, ${found.url}, so nothing was asked of it.` });
+    return json(res, 502, { error: `ocnus web machines gave ${name} an address the page's server does not take, ${found.url}, so nothing was asked of it.` }, mark);
   }
   const { status, body } = await once(`${path} ${name}`, running, () => relay(found.url, path, name));
-  res.writeHead(status, { ...SAFE, "Content-Type": "application/json; charset=utf-8" });
+  res.writeHead(status, { ...SAFE, ...mark, "Content-Type": "application/json; charset=utf-8" });
   return res.end(body);
 }
 

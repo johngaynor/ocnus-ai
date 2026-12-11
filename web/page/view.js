@@ -431,7 +431,10 @@ const byName = (a, b) => (a.machine < b.machine ? -1 : a.machine > b.machine ? 1
 // reach false; while the page's own server does not relay as this page
 // reads, each other one, saying to restart ocnus web on the page's own
 // machine, as a server started before ocnus update gives no shares and
-// passes on no read, or to reload the page, when the server is the newer;
+// passes on no read, or, when the server is the newer, to reload the page,
+// as one left open while its server was updated and restarted needs, or to
+// restart ocnus web when that does not do, as when ocnus was updated to an
+// older one under a server still running;
 // and one whose ocnus shares its work another way, which says which
 // machine's ocnus to update and its ocnus web to restart, since ocnus update
 // leaves a server running as it was: its own, when it gives no shares or
@@ -447,7 +450,7 @@ export function readable(machines, me, own = SHARES) {
       off.push({ machine: m.machine, reach: false, error: `${m.machine} is out of reach: its page is not serving.` });
     } else if (own !== SHARES) {
       off.push({ machine: m.machine, reach: true, error: Number.isFinite(own) && own > SHARES
-        ? `Could not read ${m.machine}'s questions: this page is older than its server, so reload it to see them here.`
+        ? `Could not read ${m.machine}'s questions: this page's server is newer than the page, so reload the page to see them here, or restart ocnus web on ${here} if it is still so.`
         : `Could not read ${m.machine}'s questions: this page's server was started before ocnus update, so restart ocnus web on ${here} to see them here.` });
     } else if (m.shares === SHARES) {
       read.push(m.machine);
