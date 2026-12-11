@@ -5876,7 +5876,10 @@ case_web_page_merges_every_machines_cards() {
 # seconds, and draws both machines' cards under shop, each row naming the
 # machine that holds its card. A card that mac-b's next log moves to another
 # step shows so once the 5-second timer runs, with no reload. A tap on a row
-# of mac-b opens the view that says mac-b holds the card.
+# of mac-b opens the view that says mac-b holds the card, and a tap on
+# ABC-8, which no machine holds and mac-b alone lists, the view that says
+# so, and neither reads the card's view, its brief or its terminal from
+# mac-a's server. Once mac-a lists ABC-8 too, its open view is read.
 case_web_page_reads_every_machines_cards_every_5_seconds() {
   local out
   [ -n "$NODE" ] || { fail "there is no node on the PATH the tests started with, and it takes one to run app.js"; return; }
@@ -5885,13 +5888,14 @@ case_web_page_reads_every_machines_cards_every_5_seconds() {
     import { pathToFileURL } from "node:url";
     const reads = [];
     let bLog = B.log;
+    let aCards = A.cards;
     globalThis.fetch = async (path) => {
       reads.push(path);
       const mark = { "x-ocnus-relay": "mac-b", "x-ocnus-shares": "2" };
       const headers = { get: (h) => (path.endsWith("?machine=mac-b") ? mark[h.toLowerCase()] ?? null : null) };
       const body = path === "/api/machine" ? { machine: "mac-a", shares: 2 }
         : path === "/api/machines" ? { machines: [{ machine: "mac-b", url: at("mac-b"), serving: true, shares: 2 }] }
-          : path === "/api/asks" ? A.asks : path === "/api/cards" ? A.cards : path === "/api/log" ? A.log
+          : path === "/api/asks" ? A.asks : path === "/api/cards" ? aCards : path === "/api/log" ? A.log
             : path === "/api/asks?machine=mac-b" ? B.asks : path === "/api/cards?machine=mac-b" ? B.cards
               : path === "/api/log?machine=mac-b" ? bLog : path.startsWith("/api/screen?") ? { text: null } : {};
       return { ok: true, status: 200, headers, json: async () => body };
@@ -5925,19 +5929,37 @@ case_web_page_reads_every_machines_cards_every_5_seconds() {
     await timer("readLog")[0]();
     await settle();
     console.log(reads.filter((p) => p === "/api/log?machine=mac-b").length - before, line("ABC-5"));
-    const b = { dataset: { space: "shop", card: "ABC-5", machine: "mac-b" } };
-    b.closest = () => b;
-    on["card-list click"]({ target: b });
+    const note = () => (els.card.innerHTML.match(/<p class="note away">(.*?)<\/p>/) ?? [])[1] ?? "none";
+    let from = 0;
+    let timed = 0;
+    const viewed = () => [reads.slice(from).filter((p) => /^\/api\/(card|brief|screen)\?/.test(p)).join(" ") || "none",
+      timers.slice(timed).some(([f]) => f.name === "readScreen")].join(" ");
+    for (const card of ["ABC-5", "ABC-8"]) {
+      const b = { dataset: { space: "shop", card } };
+      b.closest = () => b;
+      [from, timed] = [reads.length, timers.length];
+      on["card-list click"]({ target: b });
+      await settle();
+      console.log(els.card.hidden, note(), "|", viewed());
+    }
+    aCards = { spaces: [{ ...A.cards.spaces[0], statuses: A.cards.spaces[0].statuses.map((st) => (st.name === "Backlog"
+      ? { ...st, cards: [...st.cards, { space: "shop", id: "ABC-8", title: "Eight", holder: null }] } : st)) }] };
+    [from, timed] = [reads.length, timers.length];
+    await timer("readTitles")[0]();
     await settle();
-    console.log(els.card.hidden, (els.card.innerHTML.match(/<p class="note away">(.*?)<\/p>/) ?? [])[1] ?? "none");' "$TMP/page/app.js" 2>&1) ||
+    console.log(note(), "|", viewed());' "$TMP/page/app.js" 2>&1) ||
     { fail "app.js did not run: $out"; return; }
   [ "$(sed -n 1p <<< "$out")" = 'true true' ] || fail "the page does not read its own and mac-b's log, or not every 5 seconds: $out"
   [ "$(sed -n 2p <<< "$out")" = 'mac-b/ABC-3 mac-a/ABC-1 mac-b/ABC-5 -/ABC-8 -/ABC-7' ] ||
     fail "the page does not draw both machines' cards under shop, each naming the machine that holds it: $out"
   [ "$(sed -n 3p <<< "$out")" = '1 <span class="stand">review</span> <span class="word working">Working</span> <span class="for">1s</span>' ] ||
     fail "a step mac-b's next log moves ABC-5 to does not show once the 5-second timer runs: $out"
-  [ "$(sed -n 4p <<< "$out")" = 'false mac-b holds ABC-5 in Linear, so this machine leaves it alone.' ] ||
-    fail "a tap on mac-b's row does not open the view that says mac-b holds the card: $out"
+  [ "$(sed -n 4p <<< "$out")" = 'false mac-b holds ABC-5 in Linear, so this machine leaves it alone. | none false' ] ||
+    fail "a tap on mac-b's row does not open the view that says mac-b holds the card, or reads its view from mac-a's server: $out"
+  [ "$(sed -n 5p <<< "$out")" = 'false No machine holds ABC-8, and only mac-b lists it, so this machine leaves it alone. | none false' ] ||
+    fail "a tap on a card no machine holds that mac-b alone lists does not say so, or reads its view from mac-a's server: $out"
+  [ "$(sed -n 6p <<< "$out")" = 'none | /api/card?space=shop&card=ABC-8 /api/brief?space=shop&card=ABC-8 /api/screen?space=shop&card=ABC-8 true' ] ||
+    fail "once mac-a lists ABC-8 too, its open view is not read from mac-a's server: $out"
 }
 
 # The npm package has web/, which ocnus web serves from on an install from

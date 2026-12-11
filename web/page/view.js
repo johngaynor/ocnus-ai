@@ -493,8 +493,11 @@ export function readable(machines, me, own = SHARES) {
 //   --json` give, every machine's cards, each from the machine that holds it
 //   (cardsOf), for cardsBySpace, with away, the cards it leaves out, as
 //   awayOf gives them, and held, the cards another machine read holds,
-//   {machine, released}, by "<space>/<card ID>", the ID in capitals, whose
-//   view says which machine holds it, as cardParts takes them.
+//   {machine, released}, and the open cards no machine holds that only
+//   other machines list, {machine: null, listed}, each machine that lists
+//   it, by "<space>/<card ID>", the ID in capitals, whose view says which
+//   machine holds it, or lists it, as cardParts takes them, and which
+//   app.js reads nothing of from this machine's server.
 // With more than one machine, each question, each card, and each space that
 // could not be listed or read, carries its machine, and another machine's
 // question is marked elsewhere, so that the list says to answer it on that
@@ -551,7 +554,8 @@ export function merged(parts, me) {
 // open card no machine holds is listed once, under the space of the first
 // machine that lists it, with machine null and listed, each machine that
 // lists it, {machine, space}, in the same order, and elsewhere when the
-// page's own machine is not among them, so that it offers no Start; its log
+// page's own machine is not among them, so that it offers no Start, and its
+// view says which machines list it (held); its log
 // row is that of the first of them whose log has it, elsewhere when that is
 // another machine's, so that its row offers no resume or close. The spaces
 // of one name are one, the page's own first, and each that could not be
@@ -634,7 +638,10 @@ function cardsOf(read, me) {
       put(e, k);
     }
   }
-  for (const { k } of unheld.values()) k.elsewhere = !k.listed.some((l) => l.machine === me);
+  for (const [id, { k, space }] of unheld) {
+    k.elsewhere = !k.listed.some((l) => l.machine === me);
+    if (k.elsewhere) held.set(`${space}/${id}`, { machine: null, released: false, listed: [...new Set(k.listed.map((l) => l.machine))] });
+  }
   // Each card's log row: its holder's, or for one no machine holds, that of
   // the first machine that lists it whose log has it, under its space.
   const rowed = new Set();
@@ -1179,8 +1186,10 @@ export function tellOf(told) {
 // /api/card gave, and `brief` what /api/brief gave, each as app.js keeps it,
 // {state: "reading" | "read" | "failed", data, error}, or null before it is
 // asked for, and `now` the time the brief's age is told from. A card another
-// machine holds (awayOf), `away`, has back, head, with its space and ID
-// alone, and away, which machine holds it, and nothing more. app.js puts in
+// machine holds (awayOf, or merged's held), `away`, has back, head, with its
+// space and ID alone, and away, which machine holds it, and nothing more,
+// and so does an open card no machine holds that only other machines list
+// (merged's held), whose away says which machines list it. app.js puts in
 // the page again only the parts that changed, so that the head, whose time
 // changes at each read of the log while an agent works, or the brief, whose
 // age changes each minute, is drawn again alone, and the terminal's box, and
@@ -1190,9 +1199,12 @@ export function cardParts(at, row, detail, brief, now = Date.now(), away = new M
   const where = `<p class="where"><span class="space">${escape(at.space)}</span> <span class="id">${escape(at.card)}</span></p>`;
   const held = away?.get(`${at.space}/${up(at.card)}`);
   if (held) {
-    const says = held.released
-      ? `${held.machine} has released ${up(at.card)} in Linear, and it has not been picked up here, so this machine leaves it alone.`
-      : `${held.machine} holds ${up(at.card)} in Linear, so this machine leaves it alone.`;
+    const on = Array.isArray(held.listed) ? held.listed.map(String) : [];
+    const says = held.machine === null
+      ? `No machine holds ${up(at.card)}, and only ${on.join(" and ")} ${on.length === 1 ? "lists" : "list"} it, so this machine leaves it alone.`
+      : held.released
+        ? `${held.machine} has released ${up(at.card)} in Linear, and it has not been picked up here, so this machine leaves it alone.`
+        : `${held.machine} holds ${up(at.card)} in Linear, so this machine leaves it alone.`;
     return [back, ["head", `<header class="card-head">${where}</header>`], ["away", `<p class="note away">${escape(says)}</p>`]];
   }
   const linear = partOf(detail, "linear").data;

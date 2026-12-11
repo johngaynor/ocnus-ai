@@ -155,6 +155,8 @@ An open card that no machine holds, such as one in Backlog that no machine has w
 It has Start when the page's own machine lists it, as it has on that machine's page alone, and none when only other machines list it.
 Another machine's row has no Start, Resume or Close, so you never start, resume or close a card on the wrong machine: start, resume or close it on that machine's own page, which that machine's button at the top of the page goes to.
 A tap on another machine's row opens a view that says which machine holds the card, and nothing more.
+A tap on a card no machine holds that only other machines list opens a view that says which machines list it, and nothing more.
+Neither view reads anything of the card on the page's own machine, so a tap on one runs no ocnus for it there.
 A space on another machine whose hand-offs or cards could not be read shows what that machine's ocnus said, with the machine's name.
 Until the page has read which machine holds each card, which takes a read of Linear, it leaves nothing out.
 On a machine with no name, no card is another machine's, as ocnus there asks Linear nothing of who holds a card.
@@ -235,6 +237,7 @@ Cards, once the window is narrower, goes back to the list, past each card you op
 
 A part that could not be read shows what ocnus said, and the rest of the view still shows.
 The view of a card another machine holds, opened at its address, shows Cards, its space and ID, and which machine holds it, or has released it, and nothing more.
+It reads nothing of the card: not its text, its brief or its agent's terminal.
 The view is read as it opens and on Refresh, so Refresh shows what the agent has done since.
 The terminal keeps up by itself.
 
@@ -468,4 +471,5 @@ Only an agent's terminal, and a message to its agent, have a gate of their own: 
   `view.js`'s `awayOf` takes the cards another machine holds from `/api/cards`, each card whose `holder` names a machine other than the page's, as `/api/machine` gives it, and the questions, rows and view it makes leave them out.
   `view.js`'s `readable` takes the other machines whose questions and cards the page reads from `/api/machines`, those serving whose `shares` is the page's own, while the page's own server's `/api/machine` gives the same, and `merged` puts every machine's questions into the one list, and every machine's cards into the shapes `task log` and `task ls` give, without each machine's questions and cards of a card another machine holds by that machine's own cards, each named by its machine.
   `merged` lists a card no machine holds once, with the machines that list it, the page's own first, and marks another machine's card, which the rows offer nothing for.
+  It gives too each card another machine it reads holds, and each card no machine holds that only other machines list, whose view says which machine holds or lists it, and which `app.js` reads nothing of from the page's own server.
   The buttons, rows and cards are at least 44 pixels high, and the box's text is 16 pixels, so that the phone does not zoom in on it.

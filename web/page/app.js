@@ -63,8 +63,10 @@
 //
 // A card that another machine holds in Linear, or has released there, as
 // /api/cards says, is that machine's: a card's view of one says only which
-// machine holds it (view.js's awayOf), and one held by a machine the page
-// does not read has no row, and its questions are left out. Where ocnus
+// machine holds it (view.js's awayOf), and reads nothing of it from this
+// machine's server, as an open card no machine holds that only other
+// machines list does, saying which list it, and one held by a machine the
+// page does not read has no row, and its questions are left out. Where ocnus
 // refused an answer, a start, a resume or a close because another machine
 // has taken the card since the page last read it, what it said stays on the
 // page in the card's place.
@@ -286,6 +288,12 @@ let screen = null;
 let screenTimer = null;
 let screenBusy = false;
 let screenAgain = false; // read it again once the read under way ends
+// Whether the open card is another machine's, as the cards were last drawn:
+// one another machine holds, or has released (awayOf, or merged's held),
+// or an open card no machine holds that only other machines list. Its view
+// says so, and nothing of it is read from this machine's server, as its
+// text, its brief and its terminal are this machine's alone (readView).
+let openAway = false;
 // What the terminal's box shows, as screenOf gave it: the HTML above the
 // screen, and the screen's text or null, each undefined until it is put in
 // the box the view drew last.
@@ -715,6 +723,7 @@ const byId = (id) => document.getElementById(id);
 // The whole view is put in for another card, or for other parts, as when
 // another machine comes to hold the card.
 function drawCards() {
+  let cameBack = false;
   const far = away();
   const all = merged(parts(), machine);
   const spaces = cardsBySpace(all.log, all.cards, order, all.away, all.asks);
@@ -731,7 +740,10 @@ function drawCards() {
   if (open) {
     const id = open.card.toUpperCase();
     const row = spaces.find((p) => p.space === open.space)?.rows.find((r) => r.id.toUpperCase() === id) ?? null;
-    const parts = cardParts(open, row, detail, brief, Date.now(), new Map([...far, ...all.held]));
+    const notHere = new Map([...far, ...all.held]);
+    const parts = cardParts(open, row, detail, brief, Date.now(), notHere);
+    cameBack = openAway && !notHere.has(`${open.space}/${id}`);
+    openAway = notHere.has(`${open.space}/${id}`);
     const view = partsView(parts);
     if (view !== viewShown) {
       const was = partsShown?.at === open && partsShown.parts.length === parts.length &&
@@ -761,6 +773,8 @@ function drawCards() {
   byId("list").hidden = Boolean(open) && !beside;
   byId("cards").hidden = Boolean(open) && !beside;
   byId("card").hidden = !open && !beside;
+  if (!open) openAway = false;
+  if (cameBack) readView();
 }
 
 // What the open card's agent's terminal shows, in the box of it that the
@@ -954,7 +968,7 @@ async function readBrief(refresh) {
 // read at once. A read that failed keeps the screen read last, and the 403
 // of a request the server refused takes its why, with no screen.
 async function readScreen() {
-  if (!open) return;
+  if (!open || openAway) return;
   if (screenBusy) {
     screenAgain = true;
     return;
@@ -978,19 +992,31 @@ async function readScreen() {
     screen = next;
     drawScreen();
   }
-  if (!open) return;
+  if (!open || openAway) return;
   clearTimeout(screenTimer);
   screenTimer = setTimeout(readScreen, again ? 0 : Math.max(0, SCREEN_MS - (Date.now() - start)));
 }
 
+// The open card's view, read: its text, its brief and its agent's terminal,
+// again and again while it is open, unless it is another machine's
+// (openAway), whose view reads nothing from this machine's server. One that
+// comes to be this machine's while it is open is read then (drawCards).
+function readView() {
+  if (!open || openAway) return;
+  readCard();
+  readBrief(false);
+  readScreen();
+}
+
 // Show the card's view, `at` {space, card}, or the questions and the cards
 // for null. A card opened anew starts at the top, in the window and, where
-// it scrolls on its own beside the list, in its side, and its view is read,
-// its agent's terminal again and again while it is open.
+// it scrolls on its own beside the list, in its side, and its view is read
+// (readView).
 function show(at) {
   const same = isOpen(at);
   if (!same) {
     open = at;
+    openAway = false;
     detail = null;
     brief = null;
     screen = null;
@@ -1003,9 +1029,7 @@ function show(at) {
   if (at && !same) {
     window.scrollTo(0, 0);
     byId("card").scrollTop = 0;
-    readCard();
-    readBrief(false);
-    readScreen();
+    readView();
   }
 }
 
