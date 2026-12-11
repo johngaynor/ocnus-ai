@@ -2998,15 +2998,15 @@ case_web_page_shows_a_cards_text_brief_and_what_its_agent_did() {
     console.log(none.includes("<p class=\"nothing\">No step has started.</p>"), none.includes("javascript"));
     console.log(targetOf(hashOf(at)).card, targetOf("#card/a%2Fb/X-1").space, targetOf("#x"), targetOf("#card/%E0%A4%A/X-1"), hashOf({ space: "a/b", card: "X-1" }));') ||
     { fail "$out"; return; }
-  [ "$(sed -n 1p <<< "$out")" = '<div class="opened"><button type="button" class="answer back" data-back="">← Cards</button><header class="card-head"><p class="where"><span class="space">shop</span> <span class="id">ABC-5</span></p><h2 class="card-title">Five &#60;b&#62;</h2><p class="line"><span class="stand">build</span> <span class="word working">Working</span> <span class="for">12m</span></p></header>' ] ||
+  [ "$(sed -n 1p <<< "$out")" = '<div class="opened"><div class="view-part" id="view-back"><button type="button" class="answer back" data-back="">← Cards</button></div><div class="view-part" id="view-head"><header class="card-head"><p class="where"><span class="space">shop</span> <span class="id">ABC-5</span></p><h2 class="card-title">Five &#60;b&#62;</h2><p class="line"><span class="stand">build</span> <span class="word working">Working</span> <span class="for">12m</span></p></header></div><div class="view-part" id="view-screen">' ] ||
     fail "a card's view does not open with Cards, the card and where it stands: $(sed -n 1p <<< "$out")"
   [ "$(sed -n 2p <<< "$out")" = '<section class="box brief"><div class="box-head"><h3>Brief</h3><button type="button" class="answer" data-refresh="">Refresh</button></div><p class="note">made 9m ago</p><p><span class="label">Task:</span> Build ABC-5 &#60;now&#62;.</p><p><span class="label">So far:</span> Built the server.</p><p><span class="label">Now:</span> Running the tests.</p></section>' ] ||
     fail "a card's brief does not show as it should: $(sed -n 2p <<< "$out")"
-  [ "$(sed -n 3p <<< "$out")" = '<section class="box did"><h3>What its agent did</h3><section class="step-group"><h4>plan</h4><p class="nothing">Not recorded.</p></section><section class="step-group"><h4>refresh</h4><ol class="events"><li><span class="clock">10:02</span> <span class="kind">command</span> <span class="what">Fetch origin</span></li><li class="handoff"><span class="clock">10:05</span> <span class="kind">refresh done</span> <span class="what">Nothing merged.</span></li></ol></section><section class="step-group"><h4>build <span class="under-way">under way</span></h4><ol class="events"><li><span class="clock">10:10</span> <span class="kind">edit</span> <span class="what">web/server.mjs</span></li><li class="handoff"><span class="clock">10:30</span> <span class="kind">build asked a question</span> <span class="what">Build on &#60;it&#62;?</span></li><li><span class="clock">10:35</span> <span class="kind">test run</span> <span class="what">npm test -- web: 40 passed</span></li><li class="handoff"><span class="clock">10:40</span> <span class="kind">answered</span> <span class="what">yes</span></li><li><span class="clock">10:45</span> <span class="kind">commit</span> <span class="what">abc1234 feat: &#60;x&#62;</span></li></ol></section></section>' ] ||
+  [ "$(sed -n 3p <<< "$out")" = '<section class="box did"><h3>What its agent did</h3><section class="step-group"><h4>plan</h4><p class="nothing">Not recorded.</p></section><section class="step-group"><h4>refresh</h4><ol class="events"><li><span class="clock">10:02</span> <span class="kind">command</span> <span class="what">Fetch origin</span></li><li class="handoff"><span class="clock">10:05</span> <span class="kind">refresh done</span> <span class="what">Nothing merged.</span></li></ol></section><section class="step-group"><h4>build <span class="under-way">under way</span></h4><ol class="events"><li><span class="clock">10:10</span> <span class="kind">edit</span> <span class="what">web/server.mjs</span></li><li class="handoff"><span class="clock">10:30</span> <span class="kind">build asked a question</span> <span class="what">Build on &#60;it&#62;?</span></li><li><span class="clock">10:35</span> <span class="kind">test run</span> <span class="what">npm test -- web: 40 passed</span></li><li class="handoff"><span class="clock">10:40</span> <span class="kind">answered</span> <span class="what">yes</span></li><li><span class="clock">10:45</span> <span class="kind">commit</span> <span class="what">abc1234 feat: &#60;x&#62;</span></li></ol></section></section></div><div class="view-part" id="view-linear">' ] ||
     fail "what a card's agent did is not grouped by step, oldest first, with its hand-offs: $(sed -n 3p <<< "$out")"
   [ "$(sed -n '4,$p' <<< "$out" | sed -n 1,3p)" = '<section class="box linear"><div class="box-head"><h3>In Linear</h3><a class="answer" href="https://linear.app/acme/issue/ABC-5" target="_blank" rel="noopener noreferrer">Open</a></div><p class="line">In Progress · feat · sub-issue of ABC-3 Three</p><div class="body">Line one
 
-**Done when:** &#60;x&#62; &#38; more</div><h4>Comments</h4><ol class="comments"><li><p class="by">Ann · 2026-12-08 09:00 UTC</p><div class="body">Looks &#60;good&#62;</div></li></ol></section></div>' ] ||
+**Done when:** &#60;x&#62; &#38; more</div><h4>Comments</h4><ol class="comments"><li><p class="by">Ann · 2026-12-08 09:00 UTC</p><div class="body">Looks &#60;good&#62;</div></li></ol></section></div></div>' ] ||
     fail "a card's text from Linear does not show as it should: $(sed -n '4,6p' <<< "$out")"
   [ "$(sed -n 7p <<< "$out")" = 'true 2 true false' ] || fail "a card still being read does not say so in each part: $out"
   [ "$(sed -n 8p <<< "$out")" = 'true false true true' ] || fail "a brief being made does not say so, in place of the last, or Refresh takes a tap: $out"
@@ -3147,10 +3147,13 @@ case_web_page_opens_a_card_and_goes_back() {
 # puts each screen it reads in the box's <pre> as text, so that a change in
 # the agent's tab shows within 10 seconds with no reload. A read puts
 # nothing else in the page: the view is not put in it again, and the <pre>
-# stays the same element, scrolled sideways as far as it was. A view put in
-# the page again, as by Refresh, shows the screen in its new box. It passes
-# a 403's why to the box, drops what comes for a card no longer open, and
-# reads no screen once the view is closed.
+# stays the same element, scrolled sideways as far as it was. Nor does a
+# change to another part of the view put the terminal's box in again: a new
+# brief, on Refresh, puts in the brief's part alone, and a read of the log
+# whose time for the card has moved on, as it does every second while its
+# agent works, the head's alone. It passes a 403's why to the box, drops what
+# comes for a card no longer open, shows a new card's box filled, and reads
+# no screen once the view is closed.
 case_web_page_shows_the_agents_screen_and_reads_it_every_5_seconds() {
   local out
   [ -n "$NODE" ] || { fail "there is no node on the PATH the tests started with, and it takes one to run app.js"; return; }
@@ -3215,22 +3218,24 @@ case_web_page_shows_the_agents_screen_and_reads_it_every_5_seconds() {
       addEventListener: (type, f) => { on[`${id} ${type}`] = f; } });
     const els = Object.fromEntries(["machine", "machines", "host", "heading", "status", "list", "cards", "cards-status", "card-list", "card"].map((id) => [id, el(id)]));
     els.card.hidden = true;
-    // The card element, as a browser has it: each time the view is put in
-    // it, the terminal box it draws is made anew, its <pre> empty, hidden and
-    // not scrolled, and the writes of each of its parts are counted.
-    let cardHTML = "";
-    let cardWrites = 0;
-    const part = (id, html) => {
-      const p = { textContent: "", hidden: html.includes(`id="${id}" hidden`), scrollLeft: 0, innerHTMLWrites: 0 };
+    // The card element, and each element put in it, as a browser has them:
+    // each time HTML is put in one, each element the HTML gives an id is made
+    // anew, empty, hidden when the HTML says so and not scrolled, and the
+    // writes of each element are counted by its id.
+    const writes = new Map();
+    const count = (id) => writes.get(id) ?? 0;
+    const holds = (target, id) => {
       let inner = "";
-      Object.defineProperty(p, "innerHTML", { get: () => inner, set: (v) => { inner = v; p.innerHTMLWrites += 1; } });
-      return p;
+      Object.defineProperty(target, "innerHTML", { get: () => inner, set: (v) => {
+        inner = v;
+        writes.set(id, count(id) + 1);
+        for (const [, inside] of v.matchAll(/id="([^"]+)"/g)) {
+          els[inside] = holds({ textContent: "", hidden: v.includes(`id="${inside}" hidden`), scrollLeft: 0 }, inside);
+        }
+      } });
+      return target;
     };
-    Object.defineProperty(els.card, "innerHTML", { get: () => cardHTML, set: (v) => {
-      cardHTML = v;
-      cardWrites += 1;
-      for (const id of ["screen-said", "screen-text"]) if (v.includes(`id="${id}"`)) els[id] = part(id, v); else delete els[id];
-    } });
+    holds(els.card, "card");
     const docOn = {};
     globalThis.document = { getElementById: (id) => els[id], activeElement: null, visibilityState: "visible",
       addEventListener: (type, f) => { docOn[type] = f; } };
@@ -3252,6 +3257,7 @@ case_web_page_shows_the_agents_screen_and_reads_it_every_5_seconds() {
     const shownScreen = () => !els["screen-text"] || els["screen-text"].hidden ? "none" : els["screen-text"].textContent;
     const said = () => els["screen-said"]?.innerHTML ?? "";
     const lastTimer = () => timers.filter(([f]) => f.name === "readScreen").pop();
+    const logTimer = () => timers.filter(([f]) => f.name === "readLog").pop();
     await import(pathToFileURL(process.argv[1]).href);
     await settle();
     console.log(screens().length, lastTimer() === undefined);
@@ -3260,21 +3266,28 @@ case_web_page_shows_the_agents_screen_and_reads_it_every_5_seconds() {
     const timer = lastTimer();
     console.log(timer[1] > 0 && timer[1] <= 5000);
     text = "<b>second</b> screen";
-    let pre = els["screen-text"];
+    const pre = els["screen-text"];
     pre.scrollLeft = 240;
-    let writes = cardWrites;
+    const cardWrites = count("card");
     await timer[0]();
     await settle();
-    console.log(screens().length, shownScreen(), els["screen-text"] === pre, pre.scrollLeft, pre.innerHTMLWrites, cardWrites - writes);
-    writes = cardWrites;
+    console.log(screens().length, shownScreen(), els["screen-text"] === pre, pre.scrollLeft, count("screen-text"), count("card") - cardWrites);
+    const briefWrites = count("view-brief");
     await click("card", { refresh: "" });
-    console.log(cardWrites > writes, els["screen-text"] !== pre, shownScreen(), said());
+    console.log(count("card") - cardWrites, count("view-brief") > briefWrites, count("view-screen"), els["screen-text"] === pre, pre.scrollLeft,
+      shownScreen(), said());
+    const row = log.spaces[0].cards.find((c) => c.card === "ABC-5");
+    row.for = "12m 05s";
+    if (row.agent) row.agent.for = "12m 05s";
+    const headWrites = count("view-head");
+    await logTimer()[0]();
+    await settle();
+    console.log(count("card") - cardWrites, count("view-head") - headWrites, els["view-head"].innerHTML.includes(">12m 05s<"),
+      els["screen-text"] === pre, pre.scrollLeft);
     text = "third screen";
-    pre = els["screen-text"];
-    writes = cardWrites;
     docOn.visibilitychange();
     await settle();
-    console.log(screens().length, shownScreen(), els["screen-text"] === pre, cardWrites - writes);
+    console.log(screens().length, shownScreen(), els["screen-text"] === pre, count("card") - cardWrites);
     answer = { ok: false, status: 403, json: async () => ({ error: "only the Mac, or a device signed in to the tailnet with the Mac&#39;s own login, sees it." }) };
     await lastTimer()[0]();
     await settle();
@@ -3282,7 +3295,7 @@ case_web_page_shows_the_agents_screen_and_reads_it_every_5_seconds() {
     answer = { ok: true, status: 200, json: async () => ({ space: "shop", card: "ABC-5", tab: null, terminal: null, seen: "none", text: null }) };
     await lastTimer()[0]();
     await settle();
-    console.log(shownScreen(), said().includes("Its agent is not running"), cardWrites - writes);
+    console.log(shownScreen(), said().includes("Its agent is not running"), count("card") - cardWrites);
     answer = null;
     let release;
     held = new Promise((r) => { release = r; });
@@ -3312,16 +3325,18 @@ case_web_page_shows_the_agents_screen_and_reads_it_every_5_seconds() {
   [ "$(sed -n 3p <<< "$out")" = true ] || fail "the screen is not read again within 5 seconds: $out"
   [ "$(sed -n 4p <<< "$out")" = '2 ABC-5: <b>second</b> screen true 240 0 0' ] ||
     fail "a change in the agent's tab does not show at the next read, as text, in the same <pre>, scrolled as it was, with nothing else put in the page: $out"
-  [ "$(sed -n 5p <<< "$out")" = 'true true ABC-5: <b>second</b> screen <p class="note">Its agent is working · read just now</p>' ] ||
-    fail "a view put in the page again does not show the screen in its new box: $out"
-  [ "$(sed -n 6p <<< "$out")" = '3 ABC-5: third screen true 0' ] || fail "the screen is not read at once when the page shows again: $out"
-  [ "$(sed -n 7p <<< "$out")" = 'none true' ] || fail "a screen the server refused does not show why, with no terminal: $out"
-  [ "$(sed -n 8p <<< "$out")" = 'none true 0' ] || fail "a card with no agent running does not say so, with no terminal: $out"
-  [ "$(sed -n 9p <<< "$out")" = 'none <p class="note">Reading its terminal…</p> 0' ] ||
-    fail "what came for a card no longer open was not dropped, or the open one not read at once: $out"
-  [ "$(sed -n 10p <<< "$out")" = '/api/screen?space=shop&card=ABC-5 /api/screen?space=shop&card=ABC-2 ABC-2: third screen' ] ||
+  [ "$(sed -n 5p <<< "$out")" = '0 true 0 true 240 ABC-5: <b>second</b> screen <p class="note">Its agent is working · read just now</p>' ] ||
+    fail "a new brief, on Refresh, put more of the view in the page than the brief, or moved the terminal: $out"
+  [ "$(sed -n 6p <<< "$out")" = '0 1 true true 240' ] ||
+    fail "a read of the log whose time for the card moved on put more of the view in the page than its head, or moved the terminal: $out"
+  [ "$(sed -n 7p <<< "$out")" = '3 ABC-5: third screen true 0' ] || fail "the screen is not read at once when the page shows again: $out"
+  [ "$(sed -n 8p <<< "$out")" = 'none true' ] || fail "a screen the server refused does not show why, with no terminal: $out"
+  [ "$(sed -n 9p <<< "$out")" = 'none true 0' ] || fail "a card with no agent running does not say so, with no terminal: $out"
+  [ "$(sed -n 10p <<< "$out")" = 'none <p class="note">Reading its terminal…</p> 0' ] ||
+    fail "what came for a card no longer open was not dropped, the new card's box not filled, or the open one not read at once: $out"
+  [ "$(sed -n 11p <<< "$out")" = '/api/screen?space=shop&card=ABC-5 /api/screen?space=shop&card=ABC-2 ABC-2: third screen' ] ||
     fail "the card opened while a read for another ran does not show its own screen: $out"
-  [ "$(sed -n 11p <<< "$out")" = '0 true' ] || fail "the page read a screen once the card's view was closed: $out"
+  [ "$(sed -n 12p <<< "$out")" = '0 true' ] || fail "the page read a screen once the card's view was closed: $out"
 }
 
 # --- starting, resuming and closing a card -------------------------------------
@@ -3491,9 +3506,9 @@ case_web_page_leaves_out_the_cards_another_machine_holds() {
     fail "the rows are not this machine's cards and those no machine holds, with Start for the one in Backlog: $(sed -n 5p <<< "$out")"
   [ "$(sed -n 6p <<< "$out")" = false ] || fail "the card list has a row of a card another machine holds: $out"
   [ "$(sed -n 7p <<< "$out")" = 'H-1 H-2 H-3 H-6 H-5 H-4' ] || fail "with no card away, a card is left out: $(sed -n 7p <<< "$out")"
-  [ "$(sed -n 8p <<< "$out")" = '<div class="opened"><button type="button" class="answer back" data-back="">← Cards</button><header class="card-head"><p class="where"><span class="space">shop</span> <span class="id">H-1</span></p></header><p class="note away">mac-b holds H-1 in Linear, so this machine leaves it alone.</p></div>' ] ||
+  [ "$(sed -n 8p <<< "$out")" = '<div class="opened"><div class="view-part" id="view-back"><button type="button" class="answer back" data-back="">← Cards</button></div><div class="view-part" id="view-head"><header class="card-head"><p class="where"><span class="space">shop</span> <span class="id">H-1</span></p></header></div><div class="view-part" id="view-away"><p class="note away">mac-b holds H-1 in Linear, so this machine leaves it alone.</p></div></div>' ] ||
     fail "the view of a card mac-b holds does not say so alone: $(sed -n 8p <<< "$out")"
-  [ "$(sed -n 9p <<< "$out")" = '<div class="opened"><button type="button" class="answer back" data-back="">← Cards</button><header class="card-head"><p class="where"><span class="space">shop</span> <span class="id">h-2</span></p></header><p class="note away">mac-b has released H-2 in Linear, and it has not been picked up here, so this machine leaves it alone.</p></div>' ] ||
+  [ "$(sed -n 9p <<< "$out")" = '<div class="opened"><div class="view-part" id="view-back"><button type="button" class="answer back" data-back="">← Cards</button></div><div class="view-part" id="view-head"><header class="card-head"><p class="where"><span class="space">shop</span> <span class="id">h-2</span></p></header></div><div class="view-part" id="view-away"><p class="note away">mac-b has released H-2 in Linear, and it has not been picked up here, so this machine leaves it alone.</p></div></div>' ] ||
     fail "the view of a card mac-b released does not say so alone: $(sed -n 9p <<< "$out")"
   [ "$(sed -n 10p <<< "$out")" = 'true false' ] || fail "the view of this machine's card does not show it, or one held elsewhere does: $(sed -n 10p <<< "$out")"
 }

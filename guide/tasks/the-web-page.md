@@ -167,7 +167,8 @@ Cards, at its top, goes back too.
 - **What its agent's terminal shows:** the screen of the terminal its agent runs in, as text, as [`task screen`](task-screen.md) gives it, with what the agent is doing and how long ago the screen was read.
   The page reads it as the card opens, every 5 seconds while the view is open, and at once when it shows again, so a change in the agent's tab shows within 10 seconds, with no reload.
   A terminal wider than the phone, such as one about 110 columns wide, scrolls sideways within itself, and the page does not.
-  A read puts nothing else in the page, so the terminal stays where you scrolled it, and a tap or a selection elsewhere in the view is not lost to it.
+  The terminal stays where you scrolled it while the view is open, since a read of it, or of anything else, puts in the page again only the part of the view that changed, never the terminal's box.
+  So a tap or a selection in a part that did not change is not lost to a read either.
   A card with no agent running in its tab, such as a parked card, shows no terminal, and says its agent is not running.
   Only the Mac's own Tailscale login, or the Mac itself, sees it: on any other device the view shows no terminal, and says why (see [Who can open it](#who-can-open-it)).
 - **Its brief:** the task, what has happened so far and what its agent is doing now, as [`task brief`](task-brief.md) gives it, with how long ago it was made.

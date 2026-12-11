@@ -82,9 +82,11 @@
 // fails keeps the screen read last, under what was said; one the server
 // refused, as it does for a device that is not the Mac's own, shows why, with
 // no screen. A read puts nothing in the page but the terminal's box, and in
-// it only the part that changed, so the <pre> of the screen stays where it
-// was scrolled sideways, and a tap or a selection elsewhere in the view is
-// not lost to a redraw.
+// it only the part that changed, and nothing puts the box in again while its
+// card is open, since the view's other parts are put in alone as they change
+// (drawCards). So the <pre> of the screen stays where it was scrolled
+// sideways, and a tap or a selection in a part that did not change is not
+// lost to a redraw.
 //
 // Beside a card's row, Start, Resume and Close, where the card list offers
 // them (view.js's actsOf), post the card to /api/start, /api/resume or
@@ -97,7 +99,7 @@
 // log and the cards are read again as soon as one has ended.
 import * as order from "./order.js";
 import { ASKS_MS, CARDS_MS, gone, heading, list, titlesOf } from "./view.js";
-import { LOG_MS, cardList, cardView, cardsBySpace, hashOf, targetOf } from "./view.js";
+import { LOG_MS, cardList, cardParts, cardsBySpace, hashOf, partsView, targetOf } from "./view.js";
 import { SCREEN_MS, screenOf } from "./view.js";
 import { ACTS, actKey, goneActs } from "./view.js";
 import { pageTitle } from "./view.js";
@@ -190,12 +192,13 @@ let machinesShown = null;
 
 // The card whose view is open, {space, card}, or null, and what was read for
 // it, its text, log and events and its brief, each {state, data, error}, as
-// view.js's cardView takes them, and the view's HTML as it was last put in
-// the page.
+// view.js's cardParts takes them, and the view's HTML as it was last put in
+// the page, with its parts, as cardParts gave them.
 let open = null;
 let detail = null;
 let brief = null;
 let viewShown = null;
+let partsShown = null;
 // What /api/screen gave for the open card, as view.js's screenOf takes it,
 // {state: "read" | "failed" | "refused", data, at, error}, or null until
 // its first read has ended, and the reads of it, one at a time.
@@ -471,7 +474,13 @@ const byId = (id) => document.getElementById(id);
 
 // The cards, and the card's view while one is open, in place of the
 // questions and the cards. Each is put in the page only when it has changed,
-// so that a tap is not lost to a redraw.
+// so that a tap is not lost to a redraw: of the view, only the parts that
+// changed, each in its own element (view.js's partsView), while the same
+// card's view has the same parts, as its head does at each read of the log
+// while its agent works. So the terminal's box is never put in again while
+// its card is open, and its <pre> stays scrolled sideways as far as it was.
+// The whole view is put in for another card, or for other parts, as when
+// another machine comes to hold the card.
 function drawCards() {
   const far = away();
   const spaces = cardsBySpace(log, cards, order, far, asks);
@@ -487,12 +496,23 @@ function drawCards() {
   if (open) {
     const id = open.card.toUpperCase();
     const row = spaces.find((p) => p.space === open.space)?.rows.find((r) => r.id.toUpperCase() === id) ?? null;
-    const view = cardView(open, row, detail, brief, Date.now(), far);
+    const parts = cardParts(open, row, detail, brief, Date.now(), far);
+    const view = partsView(parts);
     if (view !== viewShown) {
-      byId("card").innerHTML = view;
+      const was = partsShown?.at === open && partsShown.parts.length === parts.length &&
+        parts.every(([name], i) => name === partsShown.parts[i][0]) ? partsShown.parts : null;
+      const boxes = was ? parts.map(([name]) => byId(`view-${name}`)) : [];
+      if (was && boxes.every(Boolean)) {
+        parts.forEach(([, html], i) => {
+          if (html !== was[i][1]) boxes[i].innerHTML = html;
+        });
+      } else {
+        byId("card").innerHTML = view;
+        screenSaid = undefined;
+        screenText = undefined;
+      }
       viewShown = view;
-      screenSaid = undefined;
-      screenText = undefined;
+      partsShown = { at: open, parts };
     }
     drawScreen();
   }
@@ -666,6 +686,7 @@ function show(at) {
     brief = null;
     screen = null;
     viewShown = null;
+    partsShown = null;
     clearTimeout(screenTimer);
   }
   drawCards();

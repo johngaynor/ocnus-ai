@@ -797,44 +797,55 @@ export function screenOf(screen, now = Date.now()) {
   return { said: head, text: null };
 }
 
-// A card's view, `at` {space, card}: Cards, which goes back to the list, the
-// card, with where it stands as its row in the list says, `row`, or null;
-// the box of its agent's terminal (SCREEN_BOX), which app.js fills; its
-// brief; what its agent did; and its text from Linear. `detail` is what
-// /api/card gave, and `brief` what /api/brief gave, each as app.js keeps
-// it, {state: "reading" | "read" | "failed", data, error}, or null before it
-// is asked for, and `now` the time the brief's age is told from. A card
-// another machine holds (awayOf), `away`, shows Cards, its space and ID, and
-// which machine holds it, and nothing more.
-export function cardView(at, row, detail, brief, now = Date.now(), away = new Map()) {
+// The parts of a card's view, `at` {space, card}, in order, each [name,
+// HTML]: back, Cards, which goes back to the list; head, the card, with where
+// it stands as its row in the list says, `row`, or null; screen, the box of
+// its agent's terminal (SCREEN_BOX), which app.js fills; brief, its brief;
+// did, what its agent did; and linear, its text from Linear. `detail` is what
+// /api/card gave, and `brief` what /api/brief gave, each as app.js keeps it,
+// {state: "reading" | "read" | "failed", data, error}, or null before it is
+// asked for, and `now` the time the brief's age is told from. A card another
+// machine holds (awayOf), `away`, has back, head, with its space and ID
+// alone, and away, which machine holds it, and nothing more. app.js puts in
+// the page again only the parts that changed, so that the head, whose time
+// changes at each read of the log while an agent works, or the brief, whose
+// age changes each minute, is drawn again alone, and the terminal's box, and
+// what is tapped or selected in another part, are left as they are.
+export function cardParts(at, row, detail, brief, now = Date.now(), away = new Map()) {
+  const back = ["back", '<button type="button" class="answer back" data-back="">← Cards</button>'];
+  const where = `<p class="where"><span class="space">${escape(at.space)}</span> <span class="id">${escape(at.card)}</span></p>`;
   const held = away?.get(`${at.space}/${up(at.card)}`);
   if (held) {
     const says = held.released
       ? `${held.machine} has released ${up(at.card)} in Linear, and it has not been picked up here, so this machine leaves it alone.`
       : `${held.machine} holds ${up(at.card)} in Linear, so this machine leaves it alone.`;
-    return [
-      '<div class="opened">',
-      '<button type="button" class="answer back" data-back="">← Cards</button>',
-      `<header class="card-head"><p class="where"><span class="space">${escape(at.space)}</span> <span class="id">${escape(at.card)}</span></p></header>`,
-      `<p class="note away">${escape(says)}</p>`,
-      "</div>",
-    ].join("");
+    return [back, ["head", `<header class="card-head">${where}</header>`], ["away", `<p class="note away">${escape(says)}</p>`]];
   }
   const linear = partOf(detail, "linear").data;
   const title = has(linear?.title) ? linear.title : row?.title ?? "";
   return [
-    '<div class="opened">',
-    '<button type="button" class="answer back" data-back="">← Cards</button>',
-    `<header class="card-head"><p class="where"><span class="space">${escape(at.space)}</span> <span class="id">${escape(at.card)}</span></p>`,
-    title ? `<h2 class="card-title">${escape(title)}</h2>` : "",
-    row ? `<p class="line">${lineOf(row)}</p>` : "",
-    "</header>",
-    SCREEN_BOX,
-    briefOf(brief, now),
-    didOf(detail),
-    linearOf(detail),
-    "</div>",
-  ].join("");
+    back,
+    ["head", `<header class="card-head">${where}${title ? `<h2 class="card-title">${escape(title)}</h2>` : ""}` +
+      `${row ? `<p class="line">${lineOf(row)}</p>` : ""}</header>`],
+    ["screen", SCREEN_BOX],
+    ["brief", briefOf(brief, now)],
+    ["did", didOf(detail)],
+    ["linear", linearOf(detail)],
+  ];
+}
+
+// A card's view as HTML, from its parts as cardParts gives them: each part
+// in an element of its own, #view-<name>, which app.js puts the part in
+// again alone when it changes, and which lays out nothing (.view-part, in
+// style.css), so that the parts are laid out as if it were not there.
+export function partsView(parts) {
+  return `<div class="opened">${parts.map(([name, html]) => `<div class="view-part" id="view-${name}">${html}</div>`).join("")}</div>`;
+}
+
+// A card's view as HTML, as cardParts and partsView make it, from what
+// cardParts takes.
+export function cardView(at, row, detail, brief, now = Date.now(), away = new Map()) {
+  return partsView(cardParts(at, row, detail, brief, now, away));
 }
 
 // --- the other machines' pages -----------------------------------------------

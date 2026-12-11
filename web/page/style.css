@@ -700,6 +700,13 @@ main li,
   gap: 12px;
 }
 
+/* Each part of a card's view is in an element of its own, which app.js puts
+   the part in again alone when it changes. It lays out nothing, so the
+   parts are laid out in .opened as if it were not there. */
+.view-part {
+  display: contents;
+}
+
 .back {
   align-self: flex-start;
 }
