@@ -40,6 +40,11 @@ ocnus task close <space> <card> [--write-up] --asked <question>
   An agent that hc says is working counts as idle once its turn has ended since the card's latest hand-off, as the turn hooks of its own terminal tell it, since Claude Code says working for as long as a background shell its session started still runs (see [Tasks: the turn hooks](turn-ends.md)).
   So does one whose own turn has ended while the first subagent it started has run for 30 minutes, as one that has hung, as the subagent hooks of its own terminal tell it (see [Tasks: the subagent hooks](subagents.md#past-30-minutes)).
   The card's own Claude Code that reports no status counts as idle too once its turn hooks say it is at rest there (see [Tasks: the turn hooks](turn-ends.md#an-agent-that-reports-no-status)).
+  An agent that looks hung, working with nothing of the card's to wait on and no sign of work for 10 minutes, would never end its turn (see [Tasks: `task log`](task-log.md)).
+  So it presses Esc in that terminal, once, with `hc keys`, and says so, to end the turn, and reads the agent again.
+  Once hc says it is idle or done, or it is still working 5 seconds after Esc, the agent gets `/exit`, as one whose turn has ended does.
+  Working after Esc is that turn still ending, though the agent no longer looks hung, since Claude Code writes Esc into its transcript, a sign of work.
+  The card list's Close puts it away at once, without leaving a wait to herdr-core.
   While it is blocked on a person or hit an error, it checks every 5 seconds.
   It waits however long that takes.
 - **Then it ends the session with `/exit`**, sent with `hc send`, and checks every second, for up to 30 seconds, until the tab's own shell is back in the foreground with no status.
@@ -79,7 +84,7 @@ ocnus task close <space> <card> [--write-up] --asked <question>
   The web page's Close runs it so too (see [Tasks: the web page](the-web-page.md)).
   Before anything else, it asks Linear which machine holds the card, as `task resume` does, and stops, putting nothing away and saying which machine holds it, when another machine holds it or has taken it since (see [Tasks: `task handover` and `task pickup`](task-handover.md#the-machine-a-card-was-taken-from)).
   It makes the same checks first, and stops where they stop.
-  When no agent in the tab is working, blocked or has hit an error, it puts the session away at once, in the same run, as above, but fails, leaving the tab open, when an agent has begun a turn since it checked.
+  When no agent in the tab is working, but for one that looks hung, blocked or has hit an error, it puts the session away at once, in the same run, as above, but fails, leaving the tab open, when an agent has begun a turn since it checked.
   Otherwise it starts `task close` detached, as `task start` does, says so and exits 0, and herdr-core waits for the turn to end, however long that takes.
   For a build session, that terminal is named `ocnus-close-build-<card>`, as `ocnus-close-build-abc-122`, and runs `ocnus task close <space> <card>`, so it is never taken for the `ocnus-close-<card>` that `task start` started for the card's write-up session, which may still wait.
   While it waits, the card's `closing` is `true` in `task log <space> --json`, and Close reads Closing… (see [Hand-offs](../../herdr/guide/hand-offs/stuck-agents.md)).

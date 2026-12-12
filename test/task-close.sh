@@ -1042,6 +1042,59 @@ kill t3' ] || fail "did not send /exit to the overdue agent at once, wait for it
   case $out in *"Put away ABC-122's build session") ;; *) fail "did not put the overdue agent's session away at the exit dialog: $out" ;; esac
 }
 
+# With --detach, as the card list's Close runs it on the row of a card whose
+# build agent looks hung (agents.sh), working with no sign of work for 10
+# minutes and nothing of the card's to wait on, the agent is put away at
+# once, in the same run: Esc is pressed in its terminal, once, to end the
+# turn that would never end, and once hc says it is idle, /exit is sent, as
+# for an agent whose turn has ended. So it is once it is still working 5
+# seconds after Esc, which no longer looks hung, as when Esc is written into
+# its transcript, a sign of work, or hc's status changes. At 9 minutes the
+# close is left to herdr-core, as for any turn that goes on. Before this
+# change it was left to herdr-core past 10 minutes too, where it waited on
+# the turn for ever.
+case_task_close_detach_ends_a_hung_agent() {
+  close_demo idle
+  close_row build done review
+  local out row ago after
+  for row in 540:idle 660:idle 660:working; do
+    ago=${row%%:*} after=${row#*:}
+    close_term t3 claude:ABC-122:build
+    jq -c --argjson ms "$((($(date +%s) - ago) * 1000))" '.status = {app: "claude-code", state: "working"} | .status_ms = $ms' \
+      "$TMP/hc-get-t3.json" > "$TMP/hc-get-t3.new" && mv "$TMP/hc-get-t3.new" "$TMP/hc-get-t3.json"
+    turn_at ABC-122 build go t3 "$((ago + 30))"
+    turn_tools ABC-122 build pre "$((ago + 40))" t3 post "$ago" t3
+    close_term t3 "$after" after-keys
+    close_term t3 shell after-send
+    : > "$TMP/hc-calls.log"; rm -f "$TMP/hc-runs.jsonl" "$TMP/sleep-calls.log"
+    out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-122 --detach 2>&1) || { fail "task close --detach exited non-zero for $row: $out"; continue; }
+    if [ "$ago" = 540 ]; then
+      [ -n "$(close_run ABC-122 build)" ] || fail "did not leave the close of a working agent to herdr-core: $(cat "$TMP/hc-runs.jsonl" 2>&1) $out"
+      ! grep -Eq '^(send|kill|keys) |^app do ' "$TMP/hc-calls.log" || fail "ended something of a working agent's: $(hc_calls)"
+      continue
+    fi
+    [ "$(grep -E '^(get t3 |keys t3 |wait t3|send t3 |kill |app do )' "$TMP/hc-calls.log" | uniq)" = 'get t3 --json
+keys t3 esc
+get t3 --json
+send t3 /exit
+get t3 --json
+app do tab.close {"id":"tb-abc-122-x"}
+kill t3' ] || fail "$after after Esc: did not press Esc in the hung agent's terminal, send /exit, wait for its shell, then close the task's tab: $(hc_calls)"
+    if [ "$after" = idle ]; then
+      [ -z "$(sleeps)" ] || fail "waited after Esc for an agent that was idle: $(sleeps)"
+    else
+      [ "$(sleeps)" = '1 1 1 1 1' ] || fail "did not give the agent still working after Esc 5 seconds: $(sleeps)"
+    fi
+    ! grep -Eq '^(wait|run) ' "$TMP/hc-calls.log" && [ ! -s "$TMP/hc-runs.jsonl" ] ||
+      fail "$after after Esc: waited, or started something in herdr-core, for a hung agent: $(hc_calls)"
+    close_left_the_rest build
+    case $out in
+      *"Putting away ABC-122's build session"*"t3 looks hung"*"Esc"*"/exit"*"closing abc-122-x"*"Put away ABC-122's build session") ;;
+      *) fail "$after after Esc: did not say what it did: $out" ;;
+    esac
+  done
+}
+
 # --- tasks: parking a card once its agent asks the human --------------------
 
 # The sessions the parking cases record, as `task new` and `task build`
@@ -1546,6 +1599,69 @@ HC
   [ ! -e "$TMP/send-typed" ] || fail "waited for the send held back once the agent had exited"
   [ ! -e "$TMP/send-held" ] || ! kill -0 "$(cat "$TMP/send-held")" 2>/dev/null || fail "left the send held back running once the agent had exited"
   grep -qx 'app do tab.close {"id":"tb-ABC-122"}' "$TMP/hc-calls.log" || fail "did not close the tab once the agent had exited: $(close_order)"
+  # A hung agent, which Esc ends but leaves working, as when Esc is written
+  # into its transcript: given 5 seconds, it gets /exit, and while hc holds
+  # /exit back the close goes on waiting for the send, which goes through at
+  # the second second, then closes the tab. One that writes go meanwhile, as
+  # an answer it takes does, has the send stopped, and is left as it is.
+  local row
+  for row in 'Esc leaves it working' 'an answer taken as hc holds /exit back'; do
+    park_hung
+    if [ "$row" = 'Esc leaves it working' ]; then
+      stand_in "$TMP/bin/sleep" <<EOF
+#!/usr/bin/env bash
+echo "\$*" >> "$TMP/sleep-calls.log"
+[ "\$(grep -c '' "$TMP/sleep-calls.log")" = 7 ] || exit 0
+: > "$TMP/draft-sent"
+n=0
+while [ ! -s "$TMP/send-held" ] && [ "\$n" -lt 200 ]; do /bin/sleep 0.05; n=\$((n + 1)); done
+while kill -0 "\$(cat "$TMP/send-held")" 2>/dev/null && [ "\$n" -lt 400 ]; do /bin/sleep 0.05; n=\$((n + 1)); done
+EOF
+    else
+      stand_in "$TMP/bin/sleep" <<EOF
+#!/usr/bin/env bash
+echo "\$*" >> "$TMP/sleep-calls.log"
+[ "\$(grep -c '' "$TMP/sleep-calls.log")" != 6 ] || printf 'go %s t1\n' "\$(/bin/date +%s)" > "$(turn_file demo ABC-122 write-up)"
+EOF
+    fi
+    out=$(park_close_runs "$PARK_RUN") || fail "$row: the close exited non-zero for a hung agent: $out"
+    grep -qx 'keys t1 esc' "$TMP/hc-calls.log" || fail "$row: did not press Esc for the hung agent: $(close_order)"
+    if [ "$row" = 'Esc leaves it working' ]; then
+      [ "$(sleeps)" = '1 1 1 1 1 1 1' ] || fail "$row: did not give the agent 5 seconds after Esc, then wait 2 for the send: $(sleeps)"
+      [ -e "$TMP/send-typed" ] || fail "$row: stopped the send of /exit to the hung agent"
+      grep -qx 'app do tab.close {"id":"tb-ABC-122"}' "$TMP/hc-calls.log" || fail "$row: did not close the tab once the agent had exited: $(close_order) $out"
+      case $out in *"t1 looks hung"*"Esc"*"ending the session in t1 with /exit"*) ;; *) fail "$row: did not say it pressed Esc, then sent /exit: $out" ;; esac
+    else
+      [ "$(sleeps)" = '1 1 1 1 1 1' ] || fail "$row: did not stop the send once the agent wrote go: $(sleeps)"
+      [ ! -e "$TMP/send-typed" ] || fail "$row: waited for the send held back once the agent wrote go"
+      ! grep -Eq '^kill |^app do ' "$TMP/hc-calls.log" || fail "$row: closed the tab of the agent that wrote go: $(close_order)"
+      case $out in
+        *"t1 is working while hc held /exit back, as once someone sends something there, so the session there is left as it is"*) ;;
+        *) fail "$row: did not say it left the agent that wrote go: $out" ;;
+      esac
+    fi
+    [ ! -e "$TMP/send-held" ] || ! kill -0 "$(cat "$TMP/send-held")" 2>/dev/null || fail "$row: left the send held back running"
+  done
+}
+
+# For case_a_parking_close_stops_an_exit_hc_holds_back: t1's write-up agent
+# hung, as hang_state reads it: working with no sign of work for 11 minutes,
+# its turn going on with no tool of its open, its transcript written as long
+# ago, and its command line carrying the write-up turn hooks. Once Esc is
+# pressed it is still working, and once /exit is typed its shell is back.
+# The calls and the sleeps are logged afresh.
+park_hung() {
+  rm -f "$TMP/send-held" "$TMP/send-typed" "$TMP/draft-sent" "$TMP/sleep-calls.log"
+  close_term t1 claude:ABC-122:write-up
+  jq -c --argjson ms "$((($(date +%s) - 660) * 1000))" '.status = {app: "claude-code", state: "working"} | .status_ms = $ms' \
+    "$TMP/hc-get-t1.json" > "$TMP/hc-get-t1.new" && mv "$TMP/hc-get-t1.new" "$TMP/hc-get-t1.json"
+  turn_at ABC-122 write-up go t1 690
+  turn_tools ABC-122 write-up pre 700 t1 post 660 t1
+  perl -e 'utime $ARGV[0], $ARGV[0], $ARGV[1] or exit 1' "$(($(date +%s) - 680))" "$(write_transcript "$PARK_WRITE" "$P/demo")" ||
+    fail "could not date the write-up session's transcript"
+  close_term t1 working after-keys
+  close_term t1 shell after-send
+  : > "$TMP/hc-calls.log"
 }
 
 # For case_a_parking_close_stops_an_exit_hc_holds_back: t1's agent done with
