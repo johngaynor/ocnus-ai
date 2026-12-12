@@ -189,6 +189,8 @@ case_task_merges_watches_a_card_it_started_over_another_machines_approval() {
   for first in written refused limited move-limited; do
     merges_reset
     rm -f "$HOME/.config/ocnus/linear/limited"
+    # Each row starts with no write kept, as the limited row keeps one.
+    store_q "delete from linear_writes;" >/dev/null 2>&1 || true
     # No canned answers but the move's, and the refusals: the stand-in
     # answers from the attachments it keeps. The pass asks who holds the
     # cards that wait, then reads the hold and writes it, which with the
@@ -197,8 +199,10 @@ case_task_merges_watches_a_card_it_started_over_another_machines_approval() {
     # answers come from the tenth call on. With the pass's write refused at
     # the third, which puts no label on, there is no label to take off, which
     # one call finds, so they come from the seventh; with it
-    # refused for the rate limit, which asks nothing more that pass, from the
-    # thirteenth, the next pass asking from the fourth as the first did; and
+    # refused for the rate limit, which asks nothing more that pass and keeps
+    # the hold, from the eighth: the next pass asks from the fourth who holds
+    # the cards, writes nothing while the hold is kept, and the merge's
+    # write, with no label to take off, takes three calls (LAB-678); and
     # with the write refused and the limit at the move, the seventh call is
     # the limit's, and nothing more is asked.
     rm -rf "$TMP/linear"
@@ -211,7 +215,7 @@ case_task_merges_watches_a_card_it_started_over_another_machines_approval() {
         move=7 ;;
       limited)
         echo '{"errors":[{"message":"Rate limit exceeded","extensions":{"code":"RATELIMITED"}}]}' > "$TMP/linear/3.json"
-        move=13 ;;
+        move=8 ;;
     esac
     if [ "$first" = move-limited ]; then
       echo '{"errors":[{"message":"Rate limit exceeded","extensions":{"code":"RATELIMITED"}}]}' > "$TMP/linear/$move.json"
@@ -232,10 +236,14 @@ case_task_merges_watches_a_card_it_started_over_another_machines_approval() {
       task_whole 'first write limited'
       [ "$(cat "$TMP/linear/attachment-ABC-1.json")" = "$(b_approval)" ] ||
         fail "first write limited: changed mac-b's attachment while Linear limited ocnus: $(cat "$TMP/linear/attachment-ABC-1.json")"
+      [ "$(kept_rows | cut -d '|' -f 2,4,5,9)" = 'ABC-1|hold|sync|kept' ] ||
+        fail "first write limited: did not keep the pass's write: $(kept_rows)"
       # The limit resets.
       rm -f "$HOME/.config/ocnus/linear/limited"
       merges --once
       [ "$MERGES_CODE" = 0 ] || fail "first write limited: the pass after the reset exited $MERGES_CODE: $MERGES_OUT"
+      [ "$(kept_rows | cut -d '|' -f 2,4,5,9)" = 'ABC-1|hold|sync|replaced' ] ||
+        fail "first write limited: the merge's write did not replace the hold kept: $(kept_rows)"
     fi
     if [ "$first" = move-limited ]; then
       [ "$(abc1_rows | grep -c '^pr done merged$')" = 1 ] || fail "first write move-limited: the merge is not recorded once: $(abc1_rows) $MERGES_OUT"

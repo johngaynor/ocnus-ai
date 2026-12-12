@@ -187,7 +187,7 @@ Nothing is asked about writing for any other key.
 
 The key itself is never shown.
 
-Under the key, while ocnus keeps moves that Linear refused for its watch to make, a `kept` line says how many wait on this machine and when the watch makes the next, which is in order (see [Linear requests: moves Linear refuses](../linear-requests.md#moves-linear-refuses)).
+Under the key, while ocnus keeps writes that Linear refused for its watch to make, a `kept` line says how many wait on this machine and when the watch makes the next, which is in order (see [Linear requests: writes Linear refuses](../linear-requests.md#writes-linear-refuses)).
 With none waiting, it says nothing of them.
 
 Last, it says which account the agents `task new` and `task build` start run on, and whether an Anthropic API key is saved (see [Setting up a machine: billing](billing.md)), under `Billing:` and the settings file's path:

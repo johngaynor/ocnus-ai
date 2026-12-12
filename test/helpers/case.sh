@@ -28,9 +28,11 @@ setup() {
     { fail "could not make the case's folder"; exit 1; }
   REPO=$TMP/repo
   # Kept before the run's folder is unset below: where the run's one copy of
-  # the read-only trees is, for setup to link them to.
+  # the read-only trees is, for setup to link them to. The run made it before
+  # any case started (shared_make), or could not, and then the case copies
+  # the trees itself.
   SHARED=
-  [ -z "${OCNUS_TEST_RUN_DIR:-}" ] || ! shared_copy "$OCNUS_TEST_RUN_DIR" || SHARED=${TMP%/*}/shared
+  [ -z "${OCNUS_TEST_RUN_DIR:-}" ] || [ ! -d "$OCNUS_TEST_RUN_DIR/shared" ] || SHARED=${TMP%/*}/shared
   # And where the run keeps its one copy of each stand-in program, which
   # stand_in links the case's programs to (helpers/programs.sh). A case with
   # none writes programs of its own.
@@ -141,47 +143,35 @@ EOF
 SHARED_FILES='cli/ocnus cli/host-mark cli/agent-mark cli/agent-rules cli/turn-mark cli/lib-index herdr/spaces/template/SPACE.md'
 SHARED_TREES='cli/lib skills prompts agents .claude/profiles'
 
-# shared_copy <run's folder>: make sure the run has its one copy of what
-# setup links, <folder>/shared, copied from $ROOT, and beside it the checksum
-# of all in it, <folder>/shared.sum, which the run checks the copy against
-# as it ends (test/run.sh). The first case of the run to get here makes them,
-# under the lock folder shared.lock, which mkdir makes for one case alone and
-# in which it writes its name, case, and its pid, and the others wait until
-# the copy is there. The copy is built as shared.tmp and moved into place
-# whole, so that no case sees part of it. Fails, and the case copies what it
-# needs itself, when the copy cannot be made, or the case making it has gone
-# without making it. Each step of making it runs through shared_step, and
+# shared_make <run's folder>: make the run's one copy of what setup links,
+# <folder>/shared, copied from $ROOT and read-only, and beside it the
+# checksum of all in it, <folder>/shared.sum, which the run checks the copy
+# against as it ends. The run makes it once its list of cases is made and
+# before any case starts (test/run.sh), so no case waits for it, and no case
+# can change it: a case that removes or changes a file in it gets Permission
+# denied, in its own case. The copy is built as shared.tmp and moved into
+# place whole. Fails when the copy cannot be made, and the cases copy what
+# they need themselves. Each step of making it runs through shared_step, and
 # when one fails, which it was and what it printed go in shared.failed,
 # which the run shows as it ends (shared_missing), since a passing case's
 # output is never shown.
-shared_copy() {
-  local d=$1/shared pid=''
-  [ -d "$d" ] && return 0
-  if mkdir "$d.lock" 2>/dev/null; then
-    echo "${case_name:-}" > "$d.lock/case"
-    echo "$$" > "$d.lock/pid"
-    rm -rf "$d.tmp"
-    SHARED_WHY=
-    if shared_build "$d.tmp" &&
-      shared_step "take the copy's checksum" shared_sum "$d.tmp" "$1/shared.sum" &&
-      shared_step "move the copy into place" mv "$d.tmp" "$d"; then
-      return 0
-    fi
-    rm -rf "$d.tmp" "$1/shared.sum"
-    printf '%s\n' "${SHARED_WHY:-No step said why.}" > "$1/shared.failed"
-    return 1
+shared_make() {
+  local d=$1/shared
+  SHARED_WHY=
+  if shared_build "$d.tmp" &&
+    shared_step "take the copy's checksum" shared_sum "$d.tmp" "$1/shared.sum" &&
+    shared_step "move the copy into place" mv "$d.tmp" "$d"; then
+    return 0
   fi
-  until [ -d "$d" ]; do
-    [ ! -e "$1/shared.failed" ] || return 1
-    [ ! -f "$d.lock/pid" ] || IFS= read -r pid < "$d.lock/pid" || pid=''
-    if [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null && [ ! -d "$d" ]; then return 1; fi
-    sleep 0.05
-  done
+  [ ! -d "$d.tmp" ] || /bin/chmod -R u+w "$d.tmp" 2>/dev/null
+  rm -rf "$d.tmp" "$1/shared.sum"
+  printf '%s\n' "${SHARED_WHY:-No step said why.}" > "$1/shared.failed"
+  return 1
 }
 
 # shared_step <step> <command>...: run one step of making the run's shared
 # copy, keeping all it prints. When it fails, SHARED_WHY says which step it
-# was, its exit code and what it printed, for shared_copy to write into
+# was, its exit code and what it printed, for shared_make to write into
 # shared.failed.
 SHARED_WHY=
 shared_step() {
@@ -206,7 +196,10 @@ $(sed 's/^/  /' <<< "$said")"
 # is newer, by the second on bash 3.2, so the copy is dated a minute before
 # the index, and both long ago: a file a case writes into a cli/lib of its
 # own, or a cli/ocnus or cli/lib-index of its own, in any second, is newer.
-# Each step runs through shared_step, which notes the one that fails.
+# Last, the copy is made read-only, every file and folder in it, so that no
+# case can change what the others read. Each step runs through shared_step,
+# which notes the one that fails. chmod runs by its path, since in a case's
+# shell, and in the run's, chmod is a function (helpers/programs.sh).
 shared_build() {
   local p from=${OCNUS_TEST_LIB_INDEX:-}
   shared_step "make the copy's folders" mkdir -p "$1/cli" "$1/herdr/spaces/template" "$1/.claude" || return 1
@@ -220,7 +213,8 @@ shared_build() {
   else
     shared_step "write the index of cli/lib with cli/lib-index" "$1/cli/lib-index" || return 1
   fi
-  shared_step "date the index" touch -t 200101010001 "$1/cli/lib.index"
+  shared_step "date the index" touch -t 200101010001 "$1/cli/lib.index" || return 1
+  shared_step "make the copy read-only" /bin/chmod -R a-w "$1"
 }
 
 # shared_sum <folder> [<file>]: a line for each path in <folder>, sorted by
@@ -242,20 +236,13 @@ shared_sum() {
 }
 
 # shared_missing <run's folder>: what the run says once, as it ends, when it
-# has no shared copy: that its cases copied the trees themselves, then why,
-# from shared.failed, or that the case making it went away, named from
-# shared.lock. Nothing when it has its copy, or when no case began one.
+# could not make its shared copy: that its cases copied the trees
+# themselves, then why, from shared.failed. Nothing when it has its copy.
 shared_missing() {
-  local who=''
   [ ! -d "$1/shared" ] || return 0
-  [ -f "$1/shared.failed" ] || [ -d "$1/shared.lock" ] || return 0
+  [ -f "$1/shared.failed" ] || return 0
   echo "No shared copy: this run could not make its one copy of what setup links, so each case copied the trees into its own folder."
-  if [ -f "$1/shared.failed" ]; then
-    cat "$1/shared.failed"
-  else
-    [ ! -f "$1/shared.lock/case" ] || IFS= read -r who < "$1/shared.lock/case" || true
-    echo "The case making it${who:+, $who,} went away without making it."
-  fi
+  cat "$1/shared.failed"
 }
 
 # own_copy <path>: give the case a copy of its own, from $ROOT, of a file or

@@ -251,6 +251,46 @@ case_task_start_holds_a_card_it_started_over_another_machines_approval() {
   [ "$(machine_label ABC-1)" = mac-a ] || fail "did not put mac-a's Machine label on: $(label_changes)"
 }
 
+# LAB-645's start, with Linear answering every request at HTTP status 503 as
+# the card mac-b approved is started here, and at the hand-off after it: the
+# start's move and its hold are kept, and the hand-off's hold replaces the
+# start's and takes new with it, since it is of the same run. Once Linear
+# can be asked, a pass of ocnus's watch, with no card waiting on its merge,
+# holds the card on mac-a, taken from mac-b, which approved it and gave
+# nothing up, with mac-a's Machine label, as the start's own write would
+# have (case_task_start_holds_a_card_it_started_over_another_machines_approval).
+# The start's move is kept too, and fails at that pass, as the stand-in has
+# no card to move: the case is about the hold. Before LAB-678, each refused
+# write was a note, and mac-b held the card until a later write here that
+# Linear took.
+case_task_start_holds_a_card_once_linear_can_be_asked() {
+  task_demo api
+  local out
+  printf 'step: define\nstatus: done\nnext: plan\nsummary: Done.\n' | LINEAR_API_KEY='' "$E" task handoff demo ABC-9 >/dev/null ||
+    fail "could not make the hand-off store"
+  held_by_b ABC-1
+  b_approval > "$TMP/linear/attachment-ABC-1.json"
+  stub_gh
+  holder_refuses all 503
+  out=$("$E" task start demo ABC-1 2>&1) || fail "task start exited non-zero when Linear answered 503: $out"
+  [ "$(branch_of "$T/abc-1-x/api")" = feat/abc-1-x ] || fail "did not make the task: $out"
+  case $out in *"ABC-1's hold (new) is kept: Linear answered with an error: Service unavailable; ocnus's watch makes it at "*) ;;
+    *) fail "did not say the start's hold is kept: $out" ;; esac
+  out=$(printf 'step: refresh\nstatus: done\nnext: build\nsummary: The Plan stands.\n' | "$E" task handoff demo ABC-1 2>&1) ||
+    fail "the hand-off after the start exited non-zero: $out"
+  [ "$(kept_rows | cut -d '|' -f 4,5,9)" = 'move|started|kept
+hold|new|replaced
+hold|new|kept' ] || fail "did not keep the start's move and hold, then the hand-off's hold in its place: $(kept_rows)"
+  [ "$(cat "$TMP/linear/attachment-ABC-1.json")" = "$(b_approval)" ] || fail "wrote the attachment while Linear refused: $(cat "$TMP/linear/attachment-ABC-1.json")"
+  holder_refuses all none
+  store_q "update linear_writes set due = strftime('%s', 'now') - 1;" >/dev/null
+  out=$(HC_TERMINAL_ID=t9 "$E" task merges --once 2>&1) || fail "the watch's pass exited non-zero: $out"
+  [ "$(jq -c '[.machine, .released, .step, .next, .taken]' "$TMP/linear/attachment-ABC-1.json")" = '["mac-a",false,"refresh","build",["mac-b"]]' ] ||
+    fail "the watch did not hold the card on mac-a, taken from mac-b: $(cat "$TMP/linear/attachment-ABC-1.json") $out"
+  [ "$(machine_label ABC-1)" = mac-a ] || fail "the watch did not put mac-a's Machine label on: $(label_changes) $out"
+  [ "$(kept_rows | grep -F '|hold|new|' | tail -n 1 | cut -d '|' -f 9)" = made ] || fail "did not mark the hold made: $(kept_rows)"
+}
+
 # A sub-issue mac-a released with the card it was sliced from, ABC-30, as
 # a handover of that card releases each (holder_release), is left alone on
 # mac-a until ABC-30 is picked up here again: task start stops before it

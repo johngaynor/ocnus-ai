@@ -21,7 +21,7 @@ On a machine with no name, both refuse the card and say to run `ocnus install`.
   Nor does it write when this machine released the card, or when the attachment has hand-offs this machine's log lacks, as once a pickup here stopped part way.
 - **The approval at breakdown holds each of the card's open sub-issues for this machine too**, before it moves them to Todo, since a sub-issue has no hand-off of its own until it starts.
   Each sub-issue that is neither done nor canceled, and has no attachment yet, gets one held by this machine, at the approval, with no repos and an empty log, which its start here fills in.
-  A sub-issue that has one already, this machine's or another's, is left as it is.
+  A sub-issue that has one already, this machine's or another's, keeps it as it is, and one this machine holds gets this machine's `Machine` label, as after a write.
   Each sub-issue left without this machine's hold, as when Linear cannot be asked or refuses the write, or when another machine holds it, is a note, and the approval's flags name it, so that `task log` shows it.
   A quick card has no sub-issues, so its approval holds the card alone, as any hand-off does.
 - **A card another machine approved is that machine's to start**: ocnus's watch here, at a merge and at its catch-up, and `task start` here leave the card and each of its sub-issues alone, and say that the machine named in Linear approved it and starts it once it is ready.
