@@ -435,7 +435,7 @@ case_tests_away_records_the_run_with_its_machine() {
   mkdir -p "$TMP/mac-b/.config/ocnus/test-runs/runs"
   : > "$TMP/mac-b/.config/ocnus/test-runs/runs/1.$$.share"
   code=0
-  (cd "$TMP/demo" && OCNUS_TEST_ON=mac-b OCNUS_SPACE=demo OCNUS_CARD=ABC-2 "$E" tests run npm test >/dev/null 2>"$TMP/err") || code=$?
+  (cd "$TMP/demo" && OCNUS_TEST_ON=mac-b OCNUS_SPACE=demo OCNUS_CARD=ABC-2 "$E" tests run test/run.sh >/dev/null 2>"$TMP/err") || code=$?
   [ "$code" = 3 ] || fail "exited $code, not 3 as the run here did after mac-b refused it: $(cat "$TMP/err")"
   [ "$(host_sql "select count(*) || ':' || sum(machine is null) || ':' || (select machine is null from test_runs order by id desc limit 1)
       from test_runs;")" = '3:1:1' ] ||
