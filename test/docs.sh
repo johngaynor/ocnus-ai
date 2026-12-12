@@ -862,6 +862,18 @@ case_claude_md_says_which_areas_a_change_needs() {
   done < <(printf '%s\n' "$section" | grep -o '`[^`]*`' | tr -d '`' | sort -u)
 }
 
+# The guide says how to add the web page to a phone's home screen as an app,
+# in its file guide/tasks/the-web-page-on-the-home-screen.md: with Add to
+# Home Screen on an iPhone, what the app shows when the Mac is out of reach,
+# and that it keeps nothing under /api/ (LAB-685).
+case_the_web_page_on_the_home_screen_is_in_the_docs() {
+  local doc=guide/tasks/the-web-page-on-the-home-screen.md text want
+  text=$(cat "$ROOT/$doc" 2>/dev/null) || { fail "there is no $doc"; return; }
+  for want in 'Add to Home Screen' 'out of reach' '`/api/`'; do
+    case $text in *"$want"*) ;; *) fail "$doc does not name: $want" ;; esac
+  done
+}
+
 # The guide says how to list every space at once, in its file
 # guide/tasks/every-space-at-once.md: it names each of the three `--all`
 # forms, of task ls, task log and task asks, and `ocnus help` lists them.
