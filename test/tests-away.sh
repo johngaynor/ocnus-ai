@@ -341,3 +341,166 @@ jobs|mac-b|OCNUS_TEST_JOBS=1|test/run.sh|3|
 an option|mac-b|-|./test/run.sh --case x|3|
 EOF
 }
+
+# A home for `tests host add`, apart from away_demo's: mac-a, whose settings
+# name no host, with stand-ins for ssh-keyscan, tailscale and ssh, and mac-b
+# behind them, which has nothing of ocnus yet. ssh-keyscan answers for mac-b
+# alone, with two host keys and a comment on stderr, as it does. tailscale's
+# status --json gives this machine's two addresses. ssh plays the human's own
+# login: for me@mac-b, it runs the command words with sh, as mac-b's own
+# user, its HOME $TMP/mac-b and its SHELL a stand-in login shell that prints
+# a line of its profile, then runs what it was given with node's folder,
+# $TMP/mac-b/node-bin, on its PATH. Any other destination cannot be reached.
+# Each logs its calls, a line each, in one write. The case's copy of the
+# repo gets cli/take-run, which a clone and the npm package have, and which
+# setup does not give a case.
+host_demo() {
+  mkdir -p "$TMP/mac-b/node-bin" "$HOME/.config/ocnus"
+  cp "$ROOT/cli/take-run" "$REPO/cli/take-run"
+  machine_named mac-a
+  printf '%s\n' '{"tests": "queue"}' > "$HOME/.config/ocnus/settings.json"
+  export OCNUS_TAILSCALE_APP=$TMP/no-app/Tailscale
+  printf '#!/bin/sh\nexit 0\n' | stand_in "$TMP/mac-b/node-bin/node"
+  stand_in "$TMP/bin/ssh-keyscan" <<EOF
+#!/usr/bin/env bash
+printf -v args '[%s]' "\$@"
+printf '%s\n' "\$args" >> "$TMP/keyscan-calls.log"
+for host in "\$@"; do :; done
+[ "\$host" = mac-b ] || exit 1
+echo "# mac-b:22 SSH-2.0-OpenSSH_9.8" >&2
+echo "mac-b ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHostKeyOfMacB"
+echo "mac-b ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYHostKeyOfMacB"
+EOF
+  stand_in "$TMP/bin/tailscale" <<EOF
+#!/usr/bin/env bash
+printf -v args '[%s]' "\$@"
+printf '%s\n' "\$args" >> "$TMP/tailscale-calls.log"
+[ "\$*" = 'status --json' ] || exit 1
+echo '{"BackendState":"Running","Self":{"DNSName":"mac-a.example.ts.net.","TailscaleIPs":["100.66.157.124","fd7a:115c:a1e0::4535:9d7d"]}}'
+EOF
+  stand_in "$TMP/mac-b-shell" <<EOF
+#!/bin/sh
+[ "\$1" = -lc ] || exit 64
+echo "Welcome to mac-b"
+PATH=$TMP/mac-b/node-bin:\$PATH
+export PATH
+exec /bin/sh -c "\$2"
+EOF
+  stand_in "$TMP/bin/ssh" <<EOF
+#!/usr/bin/env bash
+printf -v args '[%s]' "\$@"
+printf '%s\n' "\$args" >> "$TMP/ssh-calls.log"
+while [ "\$#" -gt 0 ]; do
+  case \$1 in
+    -o | -i) shift 2 ;;
+    -*) shift ;;
+    *) break ;;
+  esac
+done
+dest=\$1
+shift
+if [ "\$dest" != me@mac-b ]; then
+  echo "ssh: connect to host \${dest#*@} port 22: Connection refused" >&2
+  exit 255
+fi
+exec /usr/bin/env -i HOME="$TMP/mac-b" SHELL="$TMP/mac-b-shell" PATH=/usr/bin:/bin /bin/sh -c "\$*"
+EOF
+}
+
+# What `tests host add` could change: the settings file, ocnus's tests-send
+# folder, what mac-b holds and the stand-ins' logs.
+host_state() {
+  cksum < "$HOME/.config/ocnus/settings.json"
+  ls -la "$HOME/.config/ocnus/tests-send" 2>&1
+  (cd "$TMP/mac-b" && find . | sort)
+  cat "$TMP/keyscan-calls.log" "$TMP/tailscale-calls.log" "$TMP/ssh-calls.log" 2>/dev/null || true
+}
+
+# `tests host add mac-b me@mac-b` makes ocnus's key for test runs, with no
+# passphrase and mode 600, records mac-b's host keys in ocnus's own known
+# hosts, copies take-run to mac-b with a take-run.env naming node's folder
+# there, names mac-b in "tests_hosts" beside what the settings held, and
+# prints the authorized_keys line that pins the key to take-run there, from
+# this machine's Tailscale addresses alone. Run again, it keeps the key and
+# the known hosts as they were, and prints the same line. With --from, the
+# line takes the patterns given in place of the Tailscale addresses, and no
+# Tailscale is asked.
+case_tests_host_add_makes_copies_names_and_prints() {
+  host_demo
+  local out code=0 keys=$HOME/.config/ocnus/tests-send line pub known again
+  out=$("$E" tests host add mac-b me@mac-b 2>"$TMP/err") || code=$?
+  [ "$code" = 0 ] || { fail "exited $code: $out $(cat "$TMP/err")"; return; }
+  [ -f "$keys/id_ed25519" ] && [ -f "$keys/id_ed25519.pub" ] || fail "did not make the key and its .pub: $(ls -la "$keys" 2>&1)"
+  [ "$(stat -f %Lp "$keys/id_ed25519" 2>/dev/null || stat -c %a "$keys/id_ed25519")" = 600 ] || fail "the key is not mode 600: $(ls -la "$keys")"
+  ssh-keygen -y -P '' -f "$keys/id_ed25519" >/dev/null 2>&1 || fail "the key has a passphrase, or is not a key"
+  grep -qx 'mac-b ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHostKeyOfMacB' "$keys/known_hosts" &&
+    grep -qx 'mac-b ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYHostKeyOfMacB' "$keys/known_hosts" ||
+    fail "did not record mac-b's host keys: $(cat "$keys/known_hosts" 2>&1)"
+  cmp -s "$ROOT/cli/take-run" "$TMP/mac-b/.local/share/ocnus/take-run" || fail "did not copy take-run's bytes to mac-b"
+  [ -x "$TMP/mac-b/.local/share/ocnus/take-run" ] || fail "take-run on mac-b is not a program"
+  [ "$(cat "$TMP/mac-b/.local/share/ocnus/take-run.env" 2>&1)" = "NODE_DIR=$TMP/mac-b/node-bin" ] ||
+    fail "take-run.env does not name node's folder on mac-b: $(cat "$TMP/mac-b/.local/share/ocnus/take-run.env" 2>&1)"
+  [ "$(cd "$TMP/mac-b/.local/share/ocnus" && ls -A | tr '\n' ' ')" = 'take-run take-run.env ' ] ||
+    fail "left more than take-run and take-run.env on mac-b: $(ls -A "$TMP/mac-b/.local/share/ocnus")"
+  jq -e '.tests_hosts == {"mac-b": "me@mac-b"} and .tests == "queue"' "$HOME/.config/ocnus/settings.json" >/dev/null ||
+    fail "did not name mac-b beside what the settings held: $(cat "$HOME/.config/ocnus/settings.json")"
+  "$E" tests --json | jq -e '.hosts == {"mac-b": "me@mac-b"}' >/dev/null || fail "tests --json does not list mac-b: $("$E" tests --json 2>&1)"
+  case $("$E" tests 2>&1) in *'mac-b (me@mac-b)'*) ;; *) fail "tests does not list mac-b: $("$E" tests 2>&1)" ;; esac
+  pub=$(cut -d ' ' -f 2 "$keys/id_ed25519.pub")
+  line=$(grep '^restrict,' <<< "$out") || line=''
+  [ "$line" = "restrict,from=\"100.66.157.124,fd7a:115c:a1e0::4535:9d7d\",command=\"$TMP/mac-b/.local/share/ocnus/take-run\" ssh-ed25519 $pub ocnus test runs from mac-a" ] ||
+    fail "did not print the line that pins the key: $out"
+  known=$(cat "$keys/known_hosts")
+  again=$("$E" tests host add mac-b me@mac-b 2>"$TMP/err") || fail "exited non-zero run again: $again $(cat "$TMP/err")"
+  [ "$(cut -d ' ' -f 2 "$keys/id_ed25519.pub")" = "$pub" ] || fail "made a new key when run again"
+  [ "$(cat "$keys/known_hosts")" = "$known" ] || fail "changed the known hosts when run again: $(cat "$keys/known_hosts")"
+  [ "$(grep '^restrict,' <<< "$again")" = "$line" ] || fail "printed another line when run again: $again"
+  rm -f "$TMP/tailscale-calls.log"
+  out=$("$E" tests host add mac-b me@mac-b --from 192.168.1.0/24 2>"$TMP/err") || fail "exited non-zero with --from: $out $(cat "$TMP/err")"
+  [ "$(grep '^restrict,' <<< "$out")" = "restrict,from=\"192.168.1.0/24\",command=\"$TMP/mac-b/.local/share/ocnus/take-run\" ssh-ed25519 $pub ocnus test runs from mac-a" ] ||
+    fail "did not put --from's patterns in from=: $out"
+  [ ! -e "$TMP/tailscale-calls.log" ] || fail "asked Tailscale though --from was given: $(cat "$TMP/tailscale-calls.log")"
+}
+
+# Only the human sets a machine up: in the session of an agent ocnus
+# started, `tests host add` is refused, and so is a bad name, a bad
+# destination, bad --from patterns, no Tailscale with no --from, and a
+# machine ssh-keyscan gets no host key from. Each says why, and leaves the
+# settings, ocnus's tests-send folder and mac-b as they were, having made
+# no key. But for the last, which asks ssh-keyscan, no stand-in is called.
+case_tests_host_add_refuses_what_is_not_the_humans() {
+  host_demo
+  local row set args said before out code a
+  local -a words
+  while IFS='|' read -r row set args said; do
+    [ -n "$row" ] || continue
+    IFS='~' read -r -a words <<< "$args"
+    [ "$row" != 'no Tailscale' ] || rm -f "$TMP/bin/tailscale"
+    before=$(host_state)
+    code=0
+    # shellcheck disable=SC2086
+    out=$(env ${set#-} "$E" tests host add "${words[@]}" 2>&1) || code=$?
+    [ "$code" != 0 ] || fail "$row: exited 0: $out"
+    case $out in *"$said"*) ;; *) fail "$row: did not say '$said': $out" ;; esac
+    [ ! -e "$HOME/.config/ocnus/tests-send" ] || fail "$row: made ocnus's tests-send: $(ls -la "$HOME/.config/ocnus/tests-send")"
+    if [ "$row" = 'no host key' ]; then
+      a=$(cat "$TMP/keyscan-calls.log" 2>/dev/null) || a=''
+      [ "$a" = '[-T][5][mac-c]' ] || fail "$row: did not ask ssh-keyscan for mac-c alone: $a"
+      rm -f "$TMP/keyscan-calls.log" "$TMP/tailscale-calls.log"
+    fi
+    [ "$(host_state)" = "$before" ] || fail "$row: changed something: $(diff <(printf '%s\n' "$before") <(host_state))"
+  done <<EOF
+an agent's card|OCNUS_CARD=LAB-706 OCNUS_SPACE=ocnus|mac-b~me@mac-b|only you set a machine up to take test runs
+the write-up profile|CLAUDE_CODE_AGENT=ocnus-write-up|mac-b~me@mac-b|only you set a machine up to take test runs
+the build profile|CLAUDE_CODE_AGENT=ocnus-build|mac-b~me@mac-b|only you set a machine up to take test runs
+a name with a space|-|mac b~me@mac-b|'mac b' is not a machine's name
+a name with a slash|-|mac/b~me@mac-b|'mac/b' is not a machine's name
+a destination with a space|-|mac-b~me@mac b|'me@mac b' is not an SSH destination
+a destination that is an option|-|mac-b~-oProxyCommand=x|'-oProxyCommand=x' is not an SSH destination
+no destination|-|mac-b|usage: ocnus tests host add
+from with a quote|-|mac-b~me@mac-b~--from~1.2.3.4" x|'1.2.3.4" x' is not a list of addresses
+from with nothing|-|mac-b~me@mac-b~--from|usage: ocnus tests host add
+no Tailscale|-|mac-b~me@mac-b|Tailscale is not installed
+no host key|-|mac-c~me@mac-c~--from~10.0.0.1|ssh-keyscan got no host key from mac-c
+EOF
+}
