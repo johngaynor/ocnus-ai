@@ -278,7 +278,9 @@ case_an_answer_asked_before_a_change_is_not_kept() {
   local out pid n=0
   "$E" task ls demo --json > "$TMP/listed" 2>&1 &
   pid=$!
-  until [ "$(curl_count)" -ge 1 ]; do
+  # Once the stand-in has counted task ls's call, so that the move's calls
+  # are the second and the third: it logs a call before it counts it.
+  until [ "$(cat "$TMP/linear/count" 2>/dev/null)" = 1 ]; do
     n=$((n + 1))
     [ "$n" -lt 200 ] || fail "task ls never asked Linear"
     /bin/sleep 0.05
@@ -351,7 +353,11 @@ case_a_question_killed_as_it_waits_leaves_no_lock() {
   # A process group of its own, as a command typed in a terminal has.
   perl -e 'setpgrp(0, 0); exec @ARGV' "$E" task ls demo --json > "$TMP/listed" 2>&1 &
   pid=$!
-  until [ "$(curl_count)" -ge 1 ]; do
+  # Killed once the stand-in has counted the call, so that the next call is
+  # the second, which Linear does not hold back: it logs the call before it
+  # counts it, so a kill as soon as the call is logged could leave the next
+  # call counted as the first, held back as the first is.
+  until [ "$(cat "$TMP/linear/count" 2>/dev/null)" = 1 ]; do
     n=$((n + 1))
     [ "$n" -lt 200 ] || fail "task ls never asked Linear"
     /bin/sleep 0.05
