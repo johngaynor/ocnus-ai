@@ -189,10 +189,12 @@ case_a_hold_linear_refused_is_kept_then_made() {
           "$TMP/linear/labels-ABC-124.json"
         # Calls 1 and 2 read the sub-issues and their attachments, then the
         # approval writes each of the two, which Linear refuses, or writes it
-        # and asks for its label, which Linear refuses; then the approval's
-        # move.
-        first=5
-        [ "$refused" != label ] || first=7
+        # and asks for its label, which Linear refuses. A refusal at 503 may
+        # pass, so the approval tries the holds twice more, each try reading
+        # both again, then writing both, or, once mac-a holds them, asking
+        # for both labels again; then the approval's move.
+        first=$(( 4 * 3 + 1 ))
+        [ "$refused" != label ] || first=$(( 6 + 4 * 2 + 1 ))
         move_answer ABC-122 Backlog '' "[$(move_card ABC-123 Backlog),$(move_card ABC-124 Backlog)]" > "$TMP/linear/$first.json"
         for n in 1 2 3; do moved_answer Todo > "$TMP/linear/$((first + n)).json"; done
         out=$(printf '%s\n' "$APPROVE_BLOCK" | "$E" task handoff demo "$card" 2>&1) || fail "$path, $refused: task handoff exited non-zero: $out" ;;

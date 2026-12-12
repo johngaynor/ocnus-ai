@@ -70,7 +70,17 @@ case_handoff_closes_a_research_card_to_done_whatever_the_map_says() {
 # A sliced card of a team with a map that counts as merged once its last
 # open slice has, as below, has ended its run with that slice's, so it
 # loses mac-a's Machine label, which its approval put on, though its team's
-# map leaves it open in Ready to Deploy.
+# map leaves it open in Ready to Deploy. When Linear refuses the question
+# for its label, at HTTP status 503, the label stays, and the hand-off says
+# so, though the moves were made. When Linear answers nothing to each try
+# of ABC-100's move, so that it is kept, and to the first try's question
+# for its label, the retry that takes the label off leaves no line that
+# says it was left on. Each row: what Linear refuses, then whether ABC-100
+# keeps its label. Before round 3, the note was never said once the moves
+# were made, and said after a retry took the label off.
+LABEL_OFF_ROWS='nothing|no
+label|yes
+move, then the label once|no'
 case_handoff_takes_the_machine_label_off_a_sliced_card_that_counts_as_merged() {
   demo
   team_map ABC merged 'Ready to Deploy'
@@ -78,16 +88,53 @@ case_handoff_takes_the_machine_label_off_a_sliced_card_that_counts_as_merged() {
   machine_named mac-a
   export LINEAR_API_KEY=$KEY
   stub_linear_holder
-  card_labels ABC-100 '[{"id":"machine-mac-a","name":"mac-a","parent":{"name":"Machine"}}]'
-  linear_answers "$(move_answer ABC-122 'Code Review' "$LONG_STATUSES" '' ABC-100 'In Progress' \
-      '{"ABC-123":"Ready to Deploy","ABC-122":"Code Review","ABC-124":"Canceled"}')" \
-    "$(moved_answer 'Ready to Deploy' "$LONG_STATUSES")" "$(moved_answer 'Ready to Deploy' "$LONG_STATUSES")"
-  hand "$MERGE_BLOCK" >/dev/null 2>"$TMP/err" || fail "task handoff exited non-zero: $(cat "$TMP/err")"
-  grep -qxF "ABC-100's merge is recorded in 'demo': none of its slices is open" "$TMP/err" ||
-    fail "did not record ABC-100's merge: $(cat "$TMP/err")"
-  [ -z "$(machine_label ABC-100)" ] || fail "did not take the Machine label off ABC-100: $(label_changes)"
-  grep -qxF '{"id":"uuid-ABC-100","input":{"removedLabelIds":["machine-mac-a"]}}' <<< "$(label_changes)" ||
-    fail "did not take mac-a's label off ABC-100 alone: $(label_changes)"
+  local refused keeps plans note
+  note="  note      could not ask Linear for ABC-100's Machine label, so it was left as it is"
+  while IFS='|' read -r refused keeps; do
+    rm -f "$TMP/linear/"[0-9]*.json "$TMP/curl-calls.log"; linear_afresh
+    holder_refuses label none
+    q "delete from handoffs where card <> 'ABC-123'"
+    store_q "delete from linear_writes;" >/dev/null 2>&1 || true
+    card_labels ABC-100 '[{"id":"machine-mac-a","name":"mac-a","parent":{"name":"Machine"}}]'
+    plans=$(move_answer ABC-122 'Code Review' "$LONG_STATUSES" '' ABC-100 'In Progress' \
+      '{"ABC-123":"Ready to Deploy","ABC-122":"Code Review","ABC-124":"Canceled"}')
+    case $refused in
+      'move, then the label once')
+        # Try 1: the plans, ABC-122's move, ABC-100's move, refused, then
+        # the question for its label, refused. Tries 2 and 3: the plans, with
+        # ABC-122 in Ready to Deploy, and ABC-100's move, refused; the first
+        # of them takes the label off, by the stand-in's own answers.
+        linear_answers "$plans" "$(moved_answer 'Ready to Deploy' "$LONG_STATUSES")"
+        : > "$TMP/linear/3.json"
+        : > "$TMP/linear/4.json"
+        plans=$(move_answer ABC-122 'Ready to Deploy' "$LONG_STATUSES" '' ABC-100 'In Progress' \
+          '{"ABC-123":"Ready to Deploy","ABC-122":"Ready to Deploy","ABC-124":"Canceled"}')
+        printf '%s\n' "$plans" > "$TMP/linear/5.json"
+        : > "$TMP/linear/6.json"
+        printf '%s\n' "$plans" > "$TMP/linear/9.json"
+        : > "$TMP/linear/10.json" ;;
+      *)
+        linear_answers "$plans" \
+          "$(moved_answer 'Ready to Deploy' "$LONG_STATUSES")" "$(moved_answer 'Ready to Deploy' "$LONG_STATUSES")"
+        [ "$refused" != label ] || holder_refuses label 503 ;;
+    esac
+    hand "$MERGE_BLOCK" >/dev/null 2>"$TMP/err" || fail "$refused: task handoff exited non-zero: $(cat "$TMP/err")"
+    grep -qxF "ABC-100's merge is recorded in 'demo': none of its slices is open" "$TMP/err" ||
+      fail "$refused: did not record ABC-100's merge: $(cat "$TMP/err")"
+    if [ "$keeps" = yes ]; then
+      [ "$(machine_label ABC-100)" = mac-a ] || fail "$refused: ABC-100 lost its label though Linear refused the question: $(label_changes)"
+      grep -qxF "$note: Linear answered with an error: Service unavailable." "$TMP/err" ||
+        fail "$refused: did not say ABC-100's label was left on: $(cat "$TMP/err")"
+    else
+      [ -z "$(machine_label ABC-100)" ] || fail "$refused: did not take the Machine label off ABC-100: $(label_changes)"
+      grep -qxF '{"id":"uuid-ABC-100","input":{"removedLabelIds":["machine-mac-a"]}}' <<< "$(label_changes)" ||
+        fail "$refused: did not take mac-a's label off ABC-100 alone: $(label_changes)"
+      ! grep -qF "$note" "$TMP/err" || fail "$refused: said ABC-100's label was left on, though it came off: $(cat "$TMP/err")"
+    fi
+    [ "$refused" != 'move, then the label once' ] ||
+      grep -qF "ABC-122's move (merged) is kept: ABC-100 was not moved: Linear's answer was empty" "$TMP/err" ||
+      fail "$refused: did not keep the move for ABC-100: $(cat "$TMP/err") $(kept_rows)"
+  done <<< "$LABEL_OFF_ROWS"
 }
 
 # A sliced card of a team with a map counts as merged once its last open
