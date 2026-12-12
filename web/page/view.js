@@ -9,8 +9,9 @@
 // card's view, from `task log`, `task events` and `linear read` for the card
 // and its `task brief` and what its agent's terminal shows, from `task
 // screen`; beside a card's row, what starts, resumes or closes
-// it; the strip under the machine's name, its CPU and memory, as the
-// server reads them, and its test runs from `ocnus tests ls --json`; and the
+// it; the sidebar's entries, which open each view in the main pane, and
+// its sessions, the cards with an agent running or parked, by machine; this
+// machine's strip, its CPU and memory, as the server reads them, and its test runs from `ocnus tests ls --json`; and the
 // buttons beside the name that go to the other machines' pages, from
 // `ocnus web machines --json`. app.js reads them from the server, puts this
 // text in the page and sends the answers, the starts, the resumes and the
@@ -372,10 +373,15 @@ function status(st) {
 // not of a card another machine holds (awayOf), `away`.
 const inList = (q, away) => q.elsewhere === true || !isAway(keyOf(q), away);
 
-// The heading: how many questions wait, in every space and on every machine
-// read, but those of a card another machine holds (inList).
+// How many questions wait, in every space and on every machine read, but
+// those of a card another machine holds (inList).
+export function waiting(asks, away = new Map()) {
+  return questionsOf(asks).filter((q) => inList(q, away)).length;
+}
+
+// The heading: how many questions wait (waiting).
 export function heading(asks, away = new Map()) {
-  const n = questionsOf(asks).filter((q) => inList(q, away)).length;
+  const n = waiting(asks, away);
   if (!n) return "Nothing needs you";
   return n === 1 ? "1 question waits on you" : `${n} questions wait on you`;
 }
@@ -790,7 +796,9 @@ function slicesOf(p) {
 // machines that list it, each {machine, space}, which a Start asks which
 // to run on (pickOf); whether it is elsewhere, another machine's, or listed
 // by none but others; and logMachine, the machine its log row is from, which a Resume and a
-// Close run on.
+// Close run on. need is its place in the log's order of need, from 0, the
+// most urgent, or null for a card the log gives none, which the sidebar's
+// sessions are ordered by (sessions).
 function rowOf(space, id, k, c, depth, on, slices, qs) {
   const card = k?.card ?? c;
   return {
@@ -803,6 +811,7 @@ function rowOf(space, id, k, c, depth, on, slices, qs) {
     machine: has(card?.machine) ? card.machine : null, listed: Array.isArray(card?.listed) ? card.listed : null,
     elsewhere: card?.elsewhere === true,
     logMachine: has(c?.machine) ? c.machine : null,
+    need: Number.isInteger(c?.need) ? c.need : null,
   };
 }
 
@@ -1025,8 +1034,7 @@ function actsHtml(r, acting, picking = null) {
 // its ID, and beside it, under it, the buttons that start, resume or close
 // its card (actsHtml), since a button cannot hold another. A card built on
 // another's row is further in. The row of the card whose view is open,
-// `open` {space, card}, is marked, for a wide window, where the view shows
-// beside the list (WIDE). `picking` is the key of the row whose pick of
+// `open` {space, card}, is marked. `picking` is the key of the row whose pick of
 // the machine to start its card on is open, or null (actsHtml).
 function cardRow(r, acting, open = null, picking = null) {
   const opened = isOpenRow(r, open);
@@ -1174,30 +1182,143 @@ export function cardBoard(spaces, acting = new Map(), away = new Map(), picked =
   return [...offs, ...said, `<div class="board">${columns.join("")}</div>`].join("\n");
 }
 
-// --- a card's view --------------------------------------------------------------
+// --- the sidebar ----------------------------------------------------------------
 
-// The window the page shows two sides in, from 1024 pixels wide, as on a
-// laptop: the questions and the cards on the left, and the open card's view
-// on the right, each scrolling on its own. style.css's @media block lays
-// them out with this query, and app.js reads it with matchMedia, to leave
-// the questions and the cards showing beside the view. Below it, as on a
-// phone, the page is one column, and a card's view takes their place.
+// The window the sidebar always shows in, beside the main pane, from 1024
+// pixels wide, as on a laptop, each scrolling on its own. style.css's @media
+// block lays them out with this query, and app.js reads it with matchMedia,
+// to close the drawer as the window crosses it, and to show the cards as a
+// board until List or Board is tapped. Below it, as on a phone, the sidebar
+// is a drawer, hidden until the menu button at the top of the page opens it.
 export const WIDE = "(min-width: 1024px)";
 
-// What the right side shows in a wide window while no card is open.
-export function noCard() {
-  return '<p class="note pick">Pick a card to see its view here.</p>';
+// The swipes that open and close the drawer in a narrow window, in pixels:
+// one that opens it starts `from` to `to` in from the left edge, leaving the
+// strip at the very edge to the browser, whose swipe from there is back, as
+// in Safari on an iPhone, or the system's, as on Android with gesture
+// navigation; and either moves at least `far` across. The numbers are a
+// starting point, to be checked by hand on a real phone.
+export const SWIPE = { from: 24, to: 80, far: 60 };
+
+// What a touch does to the drawer, from where it started, `start` {x, y},
+// and where it is now, `now` {x, y}, in the window's pixels, and whether the
+// drawer is open, `open`: "open" for a closed drawer, when it started SWIPE's
+// from to to pixels in from the left edge and moved at least SWIPE's far
+// right; "close" for an open drawer, when it moved at least far left; null
+// for any other touch. Either moves more across than down, so that a scroll
+// down the page opens and closes nothing.
+export function swipeOf(start, now, open) {
+  const across = now.x - start.x;
+  if (Math.abs(across) <= Math.abs(now.y - start.y)) return null;
+  if (!open && start.x >= SWIPE.from && start.x <= SWIPE.to && across >= SWIPE.far) return "open";
+  if (open && across <= -SWIPE.far) return "close";
+  return null;
 }
 
-// A card's address in the page, which the browser's back and forward go
-// through, as #card/<space>/<card> for the page's own machine's, or
-// #card/<machine>/<space>/<card> for one another machine has, whose view is
-// read from that machine, and the card an address names, {space, card}, with
-// its machine, {machine, space, card}, when it names one, or null.
-export const hashOf = (at) => `#card/${has(at.machine) ? `${encodeURIComponent(at.machine)}/` : ""}` +
-  `${encodeURIComponent(at.space)}/${encodeURIComponent(at.card)}`;
+// The views the main pane shows one at a time, other than the questions at
+// the page's bare address and a card's view at its own: the cards, and this
+// machine's strip, each at #<view>.
+export const VIEWS = new Set(["cards", "machine"]);
+
+// The states a session's icon tells apart (stateOf), each [its name in
+// words, its glyph], which style.css colours by its class.
+const STATES = new Map([
+  ["stuck", ["Stuck", "!"]], ["parked", ["Parked", "‖"]], ["waiting", ["Waiting on you", "?"]], ["working", ["Working", "●"]],
+]);
+
+// The state of a session, a card's row with its agent running or parked, as
+// cardsBySpace gives it, `r`, for its icon, by the log's mark first, as the
+// card list colours the row: "stuck", for a row the log marks stuck, as one
+// whose step failed; "working" for one it marks working, parked or not, as
+// a card whose pr step waits on its checks or on the slice below is parked,
+// which waits on nothing of the human's; "parked", with no agent until the
+// human answers; "waiting", on the human, with its agent in its tab, for a
+// row the log marks needs-human or ready; and "working" for any other.
+export function stateOf(r) {
+  if (r?.mark === "stuck") return "stuck";
+  if (r?.mark === "working") return "working";
+  if (r?.parked === true) return "parked";
+  if (r?.mark === "needs-human" || r?.mark === "ready") return "waiting";
+  return "working";
+}
+
+// The sessions, every card with an agent running or parked, from the spaces
+// cardsBySpace gives, `spaces`, by machine, each {machine, rows}: the
+// machine its log row is from, the machine that holds it, or the page's own,
+// `me`, or null until its name is read, as with one machine merged names
+// none. The page's own come first, then the others by name, and each
+// machine's rows in the log's order of need, then by ID (`order`'s idOrder,
+// the card list's order.js), across its spaces.
+export function sessions(spaces, order, me = null) {
+  const by = new Map();
+  for (const s of Array.isArray(spaces) ? spaces : []) {
+    for (const r of Array.isArray(s?.rows) ? s.rows : []) {
+      if (!r.running && !r.parked) continue;
+      const machine = r.logMachine ?? r.machine ?? (has(me) ? me : null);
+      if (!by.has(machine)) by.set(machine, []);
+      by.get(machine).push(r);
+    }
+  }
+  const mine = (m) => (m === null || m === me ? 0 : 1);
+  return [...by].map(([machine, rows]) => ({
+    machine, rows: rows.sort((a, b) => (a.need ?? 9) - (b.need ?? 9) || order.idOrder(a.id, b.id)),
+  })).sort((a, b) => mine(a.machine) - mine(b.machine) || byName(a, b));
+}
+
+// A session's button, `r` a row of sessions, carrying its card for app.js
+// as a card's row does, and marked when its card's view is open, `open`
+// {space, card}: the icon for its state (stateOf), with the state's name
+// and the row's word, as "Waiting on you: Merge?", on hover and for a
+// screen reader, then its ID, its title and, in small type, its space.
+function sessionHtml(r, open) {
+  const [name, glyph] = STATES.get(stateOf(r));
+  const said = escape(has(r.word) && r.word !== name ? `${name}: ${r.word}` : name);
+  return `<li><button type="button" class="session"${isOpenRow(r, open) ? ' aria-current="true"' : ""}${cardData(r)}>` +
+    `<span class="state ${stateOf(r)}" role="img" title="${said}" aria-label="${said}">${glyph}</span> ` +
+    `<span class="id">${escape(r.id)}</span>${r.title ? ` <span class="title">${escape(r.title)}</span>` : ""} ` +
+    `<span class="space">${escape(r.space)}</span></button></li>`;
+}
+
+// The sidebar's entries, each a button carrying the view it opens for
+// app.js, the one the main pane shows, `view`, marked as the current page:
+// Needs you, with how many questions wait (waiting), `count`, or none until
+// they are read, null; the sessions, as sessions gives them, `groups`, under
+// a heading for each machine, named, or This machine until the page's own
+// name is read, with the open card's session marked, `open` {space, card},
+// or a line that says there are none, or nothing until the log is read,
+// null; Cards; and one named for the page's machine, `machine`, or This
+// machine until its name is read, which opens its strip. While a card's
+// view shows, no entry is marked.
+export function sideHtml(view, count = null, machine = null, groups = null, open = null) {
+  const entry = (go, label) => `<li><button type="button" class="side-entry" data-go="${go}"` +
+    `${view === go ? ' aria-current="page"' : ""}>${label}</button></li>`;
+  const n = Number.isInteger(count) ? ` <span class="count">${count}</span>` : "";
+  const named = (m) => (has(m) ? `<span class="machine">${escape(m)}</span>` : "This machine");
+  const listed = !Array.isArray(groups) ? ""
+    : `<li class="sessions"><section aria-label="Sessions">${groups.length
+      ? groups.map((g) => `<h2 class="side-heading">${named(g.machine)}</h2>` +
+        `<ul class="session-list">${g.rows.map((r) => sessionHtml(r, open)).join("")}</ul>`).join("")
+      : '<p class="note">No sessions running or parked.</p>'}</section></li>`;
+  return `<ul class="side-list">${entry("asks", `Needs you${n}`)}${listed}${entry("cards", "Cards")}` +
+    `${entry("machine", named(machine))}</ul>`;
+}
+
+// --- a card's view --------------------------------------------------------------
+
+// The address in the page of what the main pane shows, which the browser's
+// back and forward go through: #cards or #machine for a view of VIEWS,
+// {view}, and for a card's view #card/<space>/<card> for the page's own
+// machine's card, or #card/<machine>/<space>/<card> for one another machine
+// has, whose view is read from that machine. And what an address names:
+// {view} for a view of VIEWS, the card, {space, card}, with its machine,
+// {machine, space, card}, when it names one, or null for the questions, as
+// at the bare address, or for an address that names nothing.
+export const hashOf = (at) => (VIEWS.has(at?.view) ? `#${at.view}`
+  : `#card/${has(at.machine) ? `${encodeURIComponent(at.machine)}/` : ""}${encodeURIComponent(at.space)}/${encodeURIComponent(at.card)}`);
 export function targetOf(hash) {
-  const m = /^#card\/(?:([^/]+)\/)?([^/]+)\/([^/]+)$/.exec(String(hash ?? ""));
+  const said = String(hash ?? "");
+  if (VIEWS.has(said.slice(1)) && said.startsWith("#")) return { view: said.slice(1) };
+  const m = /^#card\/(?:([^/]+)\/)?([^/]+)\/([^/]+)$/.exec(said);
   if (!m) return null;
   try {
     const at = { space: decodeURIComponent(m[2]), card: decodeURIComponent(m[3]) };
@@ -1428,7 +1549,7 @@ export function tellOf(told) {
 }
 
 // The parts of a card's view, `at` {space, card}, in order, each [name,
-// HTML]: back, Cards, which goes back to the list; head, the card, with where
+// HTML]: back, ← Needs you, which goes back to the questions; head, the card, with where
 // it stands as its row in the list says, `row`, or null; screen, the box of
 // its agent's terminal (SCREEN_BOX), which app.js fills, or for a card
 // another machine has that the page reads, `at` {machine, space, card}, that
@@ -1450,7 +1571,7 @@ export function tellOf(told) {
 // age changes each minute, is drawn again alone, and the terminal's box, and
 // what is tapped or selected in another part, are left as they are.
 export function cardParts(at, row, detail, brief, now = Date.now(), away = new Map()) {
-  const back = ["back", '<button type="button" class="answer back" data-back="">← Cards</button>'];
+  const back = ["back", '<button type="button" class="answer back" data-back="">← Needs you</button>'];
   const from = has(at.machine) ? at.machine : null;
   const where = `<p class="where">${from ? `<span class="machine">${escape(from)}</span> ` : ""}` +
     `<span class="space">${escape(at.space)}</span> <span class="id">${escape(at.card)}</span></p>`;
@@ -1593,7 +1714,7 @@ function hostFigures(host, cpu, memory) {
   return `<p class="host-figures">${parts.join(" ")}</p>`;
 }
 
-// A machine's strip, under its name at the top of the page, from what
+// A machine's strip, the main pane's view of this machine, from what
 // /api/host gives, `host` {machine, cpu, memory, tests}. It names the
 // reading's machine only when that is not the page's own, `machine`, as
 // /api/machine gives it, or null before it is read, since the top of the

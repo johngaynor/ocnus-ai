@@ -18,6 +18,8 @@ A repo that GitHub answers with an error, or a worktree whose origin is not on G
 With `gh` signed out, or its token refused, no card's pull requests can be seen, and the watch says to run `gh auth login`.
 Once every pull request of a card has merged, it records the merge: your answer, `merged on GitHub, seen by ocnus's watch`, so `task log` shows how long the pull requests waited on you, then `done` with `merged` next, naming each pull request, which moves the card to Done in Linear.
 A card that could not be moved is added to the merge's flags, so `task log` shows why.
+While Linear's rate limit holds, the watch records no merge, and says in its terminal that the merge is recorded once the limit resets (see [Linear requests](../linear-requests.md)).
+Recorded then, the move to Done and the card's attachment in Linear would be held back, and nothing writes them once the task is finished, so a card started here over another machine's approval would stay that machine's there.
 In a space with auto merge on, it merges a card's pull requests itself once every one is open and its checks have passed, and records the merge at its next pass with the answer `merged by ocnus on GitHub once its checks passed` (see [Tasks: auto merge](auto-merge.md)).
 It does so when the task's tab is closed, when the agent has exited and left its shell, and when the agent is idle in the tab, its turn over, without a turn from it.
 An agent whose turn has ended since it asked, as its turn file says, counts as idle, though Herdr says it is working while a background shell its session started still runs (see [Tasks: the turn hooks](turn-ends.md)).

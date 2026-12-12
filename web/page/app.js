@@ -1,11 +1,27 @@
 // The web page's own code. Before anything else, it reads the name of the
 // machine that serves it, which `ocnus install` gave it, from /api/machine,
 // and reads it again every ASKS_MS until it has it, then shows it at the top
-// of the page, above the questions, the cards and a card's view alike, and
-// in the page's title (view.js's pageTitle), so that pages from two
-// machines are not taken for each other.
+// of the page, above every view alike, and in the page's title (view.js's
+// pageTitle), so that pages from two machines are not taken for each other.
 //
-// Under the name, the machine's strip, from /api/host: its CPU and memory,
+// Under the top, a main pane shows one view at a time: the questions, at the
+// page's bare address, which the page opens on; the cards, at #cards; the
+// machine's strip, at #machine; and a card's view, at the card's own
+// address (show). Beside it, the sidebar (view.js's sideHtml) holds an
+// entry for the questions, Needs you, with how many wait, one for the cards
+// and one named for the machine, the one the main pane shows marked. A tap
+// on Cards or the machine's entry opens its view at its address, pushed onto
+// the browser's history, so that its back goes back to what showed before,
+// and one on Needs you goes back to the questions (back). In a window from
+// 1024 pixels, view.js's WIDE, which style.css's @media block lays out as a
+// grid, the sidebar always shows beside the main pane, each scrolling on its
+// own. Below it, as on a phone, the sidebar is a drawer, off the screen and
+// inert until the menu button at the top opens it, or a swipe right from
+// just in from the left edge, over a scrim; a tap on the scrim or on an
+// entry closes it, and so do a swipe left and the window crossing WIDE
+// (drawDrawer). A window with no matchMedia counts as narrow.
+//
+// The machine's view is its strip, from /api/host: its CPU and memory,
 // which view.js writes with the CPU and Memory mods' reading.js, served as
 // /cpu.js and /memory.js, as Herdr writes them, and one line of its test
 // runs, which a tap opens to a row for each run and a second tap folds
@@ -109,7 +125,7 @@
 // "confirmed": true, which the server needs for either, and Cancel puts the
 // buttons back and sends nothing.
 //
-// Below the questions, every space's open cards, which view.js orders with
+// In the cards' view, every space's open cards, which view.js orders with
 // the card list's order.js, served as /order.js: where each stands is read
 // from the log every LOG_MS, as the questions are, so that a card's move to
 // another step shows within 10 seconds, and the open cards with the titles.
@@ -125,31 +141,18 @@
 // WIDE, and a list below it, switching as the window crosses it. What was
 // tapped, and the pills picked, last for the page's life, and nothing keeps
 // them across a reload.
-// A tap on a card opens its view in place of the questions and the cards,
-// at the card's address in the page, #card/<space>/<card>, or for another
-// machine's card #card/<machine>/<space>/<card>, so that the
-// browser's back goes back to the list, and its forward, or the address
-// opened, shows the card again. The view reads /api/card, the card's text
-// from Linear, its log and its events, and /api/brief, its brief, as the
-// opened agent does: once as it opens, and again on Refresh, which asks for
-// a new brief, a model call. Cards goes back to the list.
-//
-// That is below 1024 pixels wide, as on a phone. In a window from 1024
-// pixels, view.js's WIDE, which style.css's @media block lays out as two
-// sides, the view shows on the right instead, beside the questions and the
-// cards, which stay showing, keep up and take taps as they do with no card
-// open, with the open card's row marked; and while no card is open, the
-// right side says to pick one beside the list (view.js's noCard), and is
-// hidden beside the board, which takes the full width, its columns side by
-// side, until a card opens, when the board scrolls sideways on the left
-// (style.css). A tap on another card
-// opens it there at its own address, so that back goes card by card, and
-// one on the card open does nothing. Cards is hidden there, since the list
-// is beside the view. The page is drawn again as the window crosses that
-// width, so that it switches layouts with no reload, and the card open
-// stays open, and once it is narrow, Cards goes back to the list past each
-// card opened beside it (back). A window with no matchMedia counts as
-// narrow.
+// A tap on a card opens its view in the main pane, in a wide window as in a
+// narrow one, as a chat app opens a conversation, at the card's address in
+// the page, #card/<space>/<card>, or for another machine's card
+// #card/<machine>/<space>/<card>, so that the browser's back goes back to
+// the cards, and its forward, or the address opened, shows the card again.
+// The view reads /api/card, the card's text from Linear, its log and its
+// events, and /api/brief, its brief, as the opened agent does: once as it
+// opens, and again on Refresh, which asks for a new brief, a model call.
+// ← Needs you goes back to the questions, past each view the page opened
+// since them (back). The page is drawn again as the window crosses WIDE, so
+// that it switches layouts with no reload, and the view open stays open, at
+// its address.
 //
 // The view also shows what the card's agent's terminal shows, from
 // /api/screen (view.js's screenOf): read as the card opens, every SCREEN_MS
@@ -212,7 +215,7 @@ import { pageTitle } from "./view.js";
 import { awayOf, heldAway, holdersOf, holdsHere } from "./view.js";
 import { HOST_MS, hostStrip } from "./view.js";
 import { MACHINES_MS, machineLinks } from "./view.js";
-import { WIDE, noCard } from "./view.js";
+import { WIDE, sessions, sideHtml, swipeOf, waiting } from "./view.js";
 
 // Every request to /api/ carries it, or the server refuses it (server.mjs).
 const HEADERS = { "X-Ocnus-Web": "1" };
@@ -395,11 +398,35 @@ let tellBox = null;
 const messages = new Map();
 const messageKey = (at) => `${at.space}/${at.card.toUpperCase()}`;
 
-// Whether the window is wide, from view.js's WIDE, where the card's view
-// shows beside the questions and the cards, or null in a window with no
-// matchMedia, which counts as narrow. The page is drawn again as it changes.
+// What the main pane shows, one at a time: "asks", the questions, at the
+// page's bare address; "cards", the cards, at #cards; "machine", this
+// machine's strip, at #machine; or "card", the view of the card open, at its
+// own address (show).
+let view = "asks";
+// Whether the drawer is open, in a narrow window, where the sidebar is a
+// drawer, from a tap on the menu button, or a swipe that opens it, until a
+// tap on the scrim behind it, on one of its entries, or on the menu button
+// again, a swipe that closes it, or until the window crosses WIDE
+// (drawDrawer).
+let drawer = false;
+// The sidebar's HTML as it was last put in the page.
+let sideShown = null;
+// The sessions the sidebar lists, every card with an agent running or
+// parked, by machine, as view.js's sessions gives them at each draw of the
+// cards, or null until the page's own log is read.
+let sideSessions = null;
+
+// Whether the window is wide, from view.js's WIDE, where the sidebar always
+// shows beside the main pane, or null in a window with no matchMedia, which
+// counts as narrow. As it changes, the drawer closes, and the cards are
+// drawn again, as a board or a list as the width says until List or Board
+// is tapped (isBoard).
 const wide = window.matchMedia?.(WIDE) ?? null;
-wide?.addEventListener?.("change", () => drawCards());
+wide?.addEventListener?.("change", () => {
+  drawer = false;
+  drawDrawer();
+  drawCards();
+});
 const isWide = () => Boolean(wide?.matches);
 // How the cards show: "board" or "list", as the toggle above them was last
 // tapped to, or null until it is tapped, while they show as the window's
@@ -432,13 +459,16 @@ const isOpen = (at) => Boolean(open && at && open.space === at.space && open.car
 // page reads another machine only from a name its server's /api/machines
 // gave, which the server's own refusal of a bad name never meets. Any other
 // answer that failed with no mark, as a proxy gives while the server
-// restarts, is a read that failed, as any other.
+// restarts, is a read that failed, as any other. A fetch that throws, as
+// with the Mac out of reach, or ocnus web stopped, is an Error that says the
+// machine is out of reach, by its name once /api/machine has given it, so
+// that the questions', the cards' and the strip's lines say so.
 async function read(path, init = {}, from = null) {
   let r;
   try {
     r = await fetch(path, { ...init, headers: { ...HEADERS, ...init.headers }, cache: "no-store" });
   } catch (e) {
-    throw new Error(`could not reach the page's server: ${e?.message ?? e}`);
+    throw new Error(`${machine ?? "the Mac that serves this page"} is out of reach: ${e?.message ?? e}`);
   }
   const marked = from !== null && r.headers?.get?.("X-Ocnus-Relay") === from;
   if (from !== null && (marked || r.ok)) {
@@ -602,15 +632,21 @@ function loadFigures() {
     });
 }
 
-// The machine's strip, once a read of it has ended: what /api/host gave, or
-// when the last read failed, that the CPU, the memory and the test runs
-// could not be read, and why. Until the code that writes the figures has
+// The machine's strip, in its view, which shows it alone (drawCards): what
+// /api/host gave, or when the last read failed, that the CPU, the memory
+// and the test runs could not be read, and why, or until a read of it has
+// ended, that it is being read. Until the code that writes the figures has
 // loaded, they are left out, and once a try to load it has failed, the CPU
 // and the memory say so.
 // It is put in the page only when it has changed, so that a tap is not lost
 // to a redraw.
 function drawHost() {
-  if (!host && !hostProblem) return;
+  const el = document.getElementById("host");
+  if (!host && !hostProblem) {
+    const wait = '<p class="part-status">Reading…</p>';
+    if (hostShown !== wait) el.innerHTML = hostShown = wait;
+    return;
+  }
   const failed = { error: hostProblem };
   let reading = hostProblem ? { machine: host?.machine ?? null, cpu: failed, memory: failed, tests: failed } : host;
   if (!hostProblem && !figures) {
@@ -619,12 +655,10 @@ function drawHost() {
     reading = figuresProblem ? { ...rest, cpu: unread, memory: unread } : rest;
   }
   const html = hostStrip(reading, machine, hostOpen, figures?.cpu, figures?.memory);
-  const el = document.getElementById("host");
   if (html !== hostShown) {
     el.innerHTML = html;
     hostShown = html;
   }
-  el.hidden = false;
 }
 
 // The machine's strip, every HOST_MS from when the last read started, or at
@@ -713,7 +747,8 @@ function drawList(all) {
 }
 
 // The heading, the line under it and the list, once the page's own
-// questions have been read, with every machine's merged (view.js's merged).
+// questions have been read, with every machine's merged (view.js's merged),
+// and the sidebar, whose Needs you counts them.
 function draw() {
   const all = asks ? merged(parts(), machine) : null;
   document.getElementById("heading").textContent = all ? heading(all.asks, away()) : "Needs you";
@@ -722,6 +757,32 @@ function draw() {
     : readAt ? `Read at ${readAt.toLocaleTimeString()}` : "Reading…";
   document.getElementById("status").className = problem ? "problem" : "";
   if (all) drawList(all);
+  drawSide(all);
+}
+
+// The sidebar's entries (view.js's sideHtml), with the view the main pane
+// shows marked, how many questions wait on every machine read, `all` as
+// merged gives them, or no count until the page's own are read, the
+// sessions under each machine's heading (sideSessions), with the open
+// card's marked while its view shows, and the machine's name. It is put in
+// the page only when it has changed.
+function drawSide(all) {
+  const html = sideHtml(view, all ? waiting(all.asks, away()) : null, machine, sideSessions, view === "card" ? open : null);
+  if (html === sideShown) return;
+  byId("side").innerHTML = html;
+  sideShown = html;
+}
+
+// The drawer, in a narrow window: open, with the scrim behind it, the menu
+// button saying so, and its entries taking taps, or closed, off the screen,
+// where nothing in it takes the focus or a tap (inert). In a wide window the
+// sidebar always shows, and is never inert.
+function drawDrawer() {
+  const opened = drawer && !isWide();
+  byId("side").className = opened ? "open" : "";
+  byId("side").inert = !opened && !isWide();
+  byId("scrim").hidden = !opened;
+  byId("menu").setAttribute("aria-expanded", String(opened));
 }
 
 // A question ocnus no longer lists, in a space whose questions it read, on
@@ -852,12 +913,12 @@ const byId = (id) => document.getElementById(id);
 // The cards, under the toggle that shows them as a list or a board
 // (isBoard), as a list or, with the space pills above it, as a board, the
 // same cards either way, with the open card marked, and the card's view
-// while one is open: in place of the questions and the cards in a narrow
-// window, and beside them in a wide one, where the view's place says to pick
-// a card while none is open beside the list, and is hidden while none is
-// open beside the board, which then takes the window's full width
-// (style.css). The board scrolls sideways within itself where its columns
-// do not fit, and a board put in anew starts at its left, so it takes where
+// while one is open; and the one view of the main pane that shows, `view`,
+// with the others hidden, and the sidebar that marks it. The cards and this
+// machine's strip are drawn whether their view shows or not, so that each
+// shows as it is read as soon as it is opened. The board scrolls sideways
+// within itself where its columns do not fit, and a board put in anew
+// starts at its left, so it takes where
 // the board it replaces was scrolled, and stays where it was scrolled as the
 // cards keep up. Each is put in the page only when it has changed, so
 // that a tap is not lost to a redraw: of the view, only the parts that
@@ -892,7 +953,6 @@ function drawCards() {
     const boardEl = byId("card-list").querySelector?.(".board");
     if (boardEl) boardEl.scrollLeft = across;
   }
-  const beside = isWide();
   const from = fromOf(open);
   const fromRead = from !== null && others.has(from);
   if (open) {
@@ -927,17 +987,13 @@ function drawCards() {
       partsShown = { at: open, parts };
     }
     drawScreen();
-  } else if (beside && !board) {
-    const view = noCard();
-    if (view !== viewShown) {
-      byId("card").innerHTML = view;
-      viewShown = view;
-      partsShown = null;
-    }
   }
-  byId("list").hidden = Boolean(open) && !beside;
-  byId("cards").hidden = Boolean(open) && !beside;
-  byId("card").hidden = !open && (!beside || board);
+  sideSessions = log ? sessions(spaces, order, machine) : null;
+  for (const id of ["heading", "status", "list"]) byId(id).hidden = view !== "asks";
+  byId("cards").hidden = view !== "cards";
+  byId("host").hidden = view !== "machine";
+  byId("card").hidden = view !== "card";
+  drawSide(asks ? all : null);
   if (!open) {
     openAway = false;
     viewWaits = false;
@@ -1219,14 +1275,19 @@ function readView() {
   readScreen();
 }
 
-// Show the card's view, `at` {space, card}, or {machine, space, card} for a
-// card another machine has, or the questions and the cards for null. A card
-// opened anew starts at the top, in the window and, where it scrolls on its
-// own beside the list, in its side, and its view is read once the page knows
-// the card is this machine's, or reads the machine it was opened with
-// (viewWaits).
-function show(at) {
+// Show in the main pane what an address names, as view.js's targetOf gives
+// it, `target`: a card's view, {space, card}, or {machine, space, card} for a
+// card another machine has; the cards or this machine's strip, {view}; or
+// the questions, for null. A view opened anew starts at the top, in the
+// window and, where the main pane scrolls on its own, in the pane, and a
+// card's view is read once the page knows the card is this machine's, or
+// reads the machine it was opened with (viewWaits).
+function show(target) {
+  const at = target && !target.view ? target : null;
+  const next = target?.view ?? (at ? "card" : "asks");
   const same = isOpen(at);
+  const moved = next !== view || (at !== null && !same);
+  view = next;
   if (!same) {
     open = at;
     openAway = false;
@@ -1240,32 +1301,40 @@ function show(at) {
     clearTimeout(screenTimer);
   }
   drawCards();
-  if (at && !same) {
+  if (moved) {
     window.scrollTo(0, 0);
-    byId("card").scrollTop = 0;
+    byId("pane").scrollTop = 0;
   }
 }
 
-// How many entries back in the browser's history the list is, from a card's
-// address the page put there: its state's `back`, which is 1 for a card
-// opened from the list, one more for each card opened beside the list in a
-// wide window since, and 0 for cards opened from an address the page did not
-// put there, which have no list behind them. A state from before `back` was
-// kept counts as 1, as the page then put a card's address only over the
-// list. 0 for any other entry.
-const listBehind = () => (history.state?.card ? (history.state.back ?? 1) : 0);
+// How many entries back in the browser's history the questions are, from
+// the address of a view the page put there: its state's `back`, which is 1
+// for a view opened from the questions, one more for each view opened since,
+// and 0 for views opened from an address the page did not put there, which
+// have no questions behind them. A card's state from before `back` was kept
+// counts as 1, as the page then put a card's address only over the list. 0
+// for any other entry, as the questions' own.
+const listBehind = () => (history.state?.card || history.state?.view ? (history.state.back ?? 1) : 0);
 
-// The state the page puts with the address of a card it opens: one entry
-// further from the list than the entry it opens it from, the list itself
-// when no card is open.
-const cardState = () => {
-  const behind = open ? listBehind() : 0;
-  return { card: true, back: !open ? 1 : behind ? behind + 1 : 0 };
+// The state the page puts with the address of a view it opens: one entry
+// further from the questions than the entry it opens it from, or 1 from the
+// questions themselves.
+const viewState = () => {
+  const behind = view === "asks" ? 0 : listBehind();
+  return { view: true, back: view === "asks" ? 1 : behind ? behind + 1 : 0 };
 };
 
-// Back to the list: as the browser's back does, past each card's address the
-// page put there since the list, or else in place of the address it was
-// opened at.
+// Open what an address names, `target` (show), at its address (view.js's
+// hashOf), pushed onto the browser's history, so that its back goes back to
+// what showed before.
+function go(target) {
+  history.pushState(viewState(), "", hashOf(target));
+  show(target);
+}
+
+// Back to the questions: as the browser's back does, past each view's
+// address the page put there since the questions, or else in place of the
+// address it was opened at.
 function back() {
   const behind = listBehind();
   if (behind === 1) history.back();
@@ -1337,18 +1406,27 @@ listEl.addEventListener("input", (e) => {
   if (e.target instanceof HTMLTextAreaElement && article) drafts.set(keyOfArticle(article), e.target.value);
 });
 
-// A tap on a card opens its view, at its address, with the machine its row
-// or its card on the board names when that is another machine, and one on
-// Start, Resume or Close beside it does that to the card, in the list and
-// on the board alike, but for a Start that asks which machine to start the
-// card on (data-pick), which opens that pick, while nothing is under way,
-// and its Cancel (data-unpick), which closes it, each posting nothing. A tap
-// on the card whose view is open beside the list does nothing, so that back
-// is not asked to go back to it again. A tap on List or Board shows the
+// The card a card's button names, in the cards, on the board or in the
+// sidebar's sessions, {space, card}, with the machine it carries when that
+// is another machine, {machine, space, card}, whose view is read from there.
+function cardAt(button) {
+  const on = button.dataset.machine;
+  const at = { space: button.dataset.space, card: button.dataset.card };
+  if (typeof on === "string" && on !== "" && on !== machine) at.machine = on;
+  return at;
+}
+
+// A tap on a card opens its view in the main pane, at its address, with the
+// machine its row or its card on the board names when that is another
+// machine, and one on Start, Resume or Close beside it does that to the
+// card, in the list and on the board alike, but for a Start that asks which
+// machine to start the card on (data-pick), which opens that pick, while
+// nothing is under way, and its Cancel (data-unpick), which closes it, each
+// posting nothing. A tap on List or Board shows the
 // cards that way from then on, and one on a space's pill picks the space,
 // or unpicks it, each drawing the cards again with no read. In the view,
-// Cards goes back, and Refresh reads the card again and asks for a new
-// brief, while no brief is being read or made.
+// ← Needs you goes back to the questions, and Refresh reads the card again
+// and asks for a new brief, while no brief is being read or made.
 byId("card-list").addEventListener("click", (e) => {
   const button = e.target.closest("button[data-view], button[data-pill], button[data-act], button[data-card], button[data-unpick]");
   if (!button) return;
@@ -1377,12 +1455,7 @@ byId("card-list").addEventListener("click", (e) => {
     act(button.dataset.act, button.dataset.space, button.dataset.card, button.dataset.machine ?? null, button.dataset.key || undefined);
     return;
   }
-  const on = button.dataset.machine;
-  const at = { space: button.dataset.space, card: button.dataset.card };
-  if (typeof on === "string" && on !== "" && on !== machine) at.machine = on;
-  if (isOpen(at)) return;
-  history.pushState(cardState(), "", hashOf(at));
-  show(at);
+  go(cardAt(button));
 });
 // Retry, under the terminal of an agent that hit an error, sends it continue.
 byId("card").addEventListener("click", (e) => {
@@ -1407,6 +1480,62 @@ byId("card").addEventListener("input", (e) => {
 });
 window.addEventListener("popstate", () => show(targetOf(location.hash)));
 
+// A tap on a sidebar entry opens its view in the main pane, at its address,
+// and closes the drawer: Needs you goes back to the questions, as ← Needs
+// you does, and Cards and the machine's entry each push their view. A tap on
+// a session opens its card's view, as a tap on a card does (cardAt). A tap
+// on the entry or the session of the view that shows opens nothing more.
+byId("side").addEventListener("click", (e) => {
+  const button = e.target.closest("button[data-go], button[data-card]");
+  if (!button) return;
+  drawer = false;
+  drawDrawer();
+  if (button.dataset.card !== undefined) {
+    const at = cardAt(button);
+    if (view !== "card" || !isOpen(at)) go(at);
+    return;
+  }
+  const to = button.dataset.go;
+  if (to === view) return;
+  if (to === "asks") back();
+  else if (to === "cards" || to === "machine") go({ view: to });
+});
+// The menu button opens the drawer, or closes it when it is open, and a tap
+// on the scrim behind it closes it.
+byId("menu").addEventListener("click", () => {
+  drawer = !drawer;
+  drawDrawer();
+});
+byId("scrim").addEventListener("click", () => {
+  drawer = false;
+  drawDrawer();
+});
+
+// In a narrow window, a swipe right that starts just in from the left edge
+// opens the drawer, and a swipe left closes it (view.js's swipeOf), as the
+// menu button and the scrim do. The listeners are passive and never call
+// preventDefault, so the browser keeps its own swipe from the very edge,
+// which is back, and its scrolling. A touch that starts in what scrolls
+// sideways, the board or an agent's terminal, is left to it, and so is one
+// of two fingers or more. From WIDE up, where the sidebar always shows, a
+// touch opens and closes nothing. `swiping` is where the touch started,
+// {x, y}, until it opens or closes the drawer, or null.
+let swiping = null;
+document.addEventListener("touchstart", (e) => {
+  const t = e.touches?.[0];
+  swiping = t && e.touches.length === 1 && !isWide() && !e.target?.closest?.(".board, #screen-text")
+    ? { x: t.clientX, y: t.clientY } : null;
+}, { passive: true });
+document.addEventListener("touchmove", (e) => {
+  const t = e.touches?.[0];
+  if (!swiping || !t || isWide()) return;
+  const did = swipeOf(swiping, { x: t.clientX, y: t.clientY }, drawer);
+  if (!did) return;
+  swiping = null;
+  drawer = did === "open";
+  drawDrawer();
+}, { passive: true });
+
 // A tap on the tests line opens its runs, and a second folds them.
 byId("host").addEventListener("click", (e) => {
   if (!e.target.closest("button[data-tests]")) return;
@@ -1424,6 +1553,15 @@ document.addEventListener("visibilitychange", () => {
   }
 });
 
+// The service worker, sw.js, which keeps the page's own files, so that the
+// page added to a phone's home screen opens with the Mac out of reach and
+// shows its frame. It answers nothing under /api/. Node, which runs this
+// file in the tests, has none, and nor has a page that is not served over
+// HTTPS or from localhost.
+globalThis.navigator?.serviceWorker?.register("/sw.js").catch(() => {});
+
+drawDrawer();
+drawHost();
 readMachine();
 readHost();
 readMachines();
