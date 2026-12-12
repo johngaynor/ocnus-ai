@@ -1,0 +1,227 @@
+#!/usr/bin/env bpftrace
+/*
+ * Logs every removal from a test run's shared copy of the read-only trees,
+ * for the traced run of the whole suite (.github/workflows/trace.yml,
+ * guide/pull-request-checks.md). A run's shared copy is the folder shared,
+ * or shared.tmp while it is being built, in the run's own folder,
+ * ocnus-test-run.<the run's pid>.XXXXXX (test/run.sh, test/helpers/case.sh).
+ *
+ * Each removal is three lines, joined by their id, the thread that made it:
+ *   <time> try id=<tid> op=<op> run=<run's folder> copy=<shared|shared.tmp>
+ *     path=<the last six names of the path> pid=<pid> comm=<command>
+ *   <time> who id=<tid> parents=<pid>:<command>,... (its parent first, four
+ *     levels up)
+ *   <time> done id=<tid> ret=<0, or the error it failed with, as -2>
+ * op is unlink for a file, rmdir for a folder, rename-from for a file or
+ * folder moved away from its place, and rename-over for one a rename
+ * writes over. An attempt that failed is logged too, with its error.
+ *
+ * And so that each removal can be tied to its run and its case:
+ *   <time> run pid=<pid> ppid=<ppid>       a test run starts (run.sh)
+ *   <time> case pid=<pid> ppid=<ppid> area=<area> case=<case>
+ *                                          a case starts (run.sh --case)
+ *   <time> exit pid=<pid>                  a test run's process ends
+ * A run's pid is the one its folder is named for, and each case's pid is
+ * among the parents of what the case runs.
+ *
+ * The first line, <time> tracing, comes once every probe is in place.
+ */
+
+BEGIN
+{
+  printf("%s tracing\n", strftime("%H:%M:%S", nsecs));
+}
+
+/* The arguments each program is started with, for the exec below. */
+tracepoint:syscalls:sys_enter_execve
+{
+  @arg1[pid] = str(args->argv[1], 24);
+  @arg2[pid] = str(args->argv[2], 40);
+  @arg3[pid] = str(args->argv[3], 80);
+}
+
+/* A test run or a case starting: run.sh, started as a program, is named
+ * run.sh until env starts bash in its place, keeping its pid. One probe for
+ * both, since two probes on one event run in no set order. */
+tracepoint:sched:sched_process_exec
+{
+  if (comm == "run.sh") {
+    if (@arg1[pid] == "--case") {
+      printf("%s case pid=%d ppid=%d area=%s case=%s\n", strftime("%H:%M:%S", nsecs),
+        pid, curtask->real_parent->tgid, @arg2[pid], @arg3[pid]);
+    } else {
+      @runs[pid] = 1;
+      printf("%s run pid=%d ppid=%d\n", strftime("%H:%M:%S", nsecs),
+        pid, curtask->real_parent->tgid);
+    }
+  }
+  delete(@arg1[pid]);
+  delete(@arg2[pid]);
+  delete(@arg3[pid]);
+}
+
+tracepoint:sched:sched_process_exit
+/pid == tid/
+{
+  delete(@arg1[pid]);
+  delete(@arg2[pid]);
+  delete(@arg3[pid]);
+  if (@runs[pid]) {
+    printf("%s exit pid=%d\n", strftime("%H:%M:%S", nsecs), pid);
+    delete(@runs[pid]);
+  }
+}
+
+/* A file or a folder removed: the dentry is vfs_unlink's and vfs_rmdir's
+ * third argument. It is matched when one of its parents, up to six levels
+ * up, is shared or shared.tmp in a folder named ocnus-test-run.<...>. Each
+ * removal is printed as two lines, try and who, so that no printf holds
+ * more than the BPF stack can, and each probe names its own op, since the
+ * func builtin is a kernel symbol, not a string. */
+kprobe:vfs_unlink
+{
+  $d = (struct dentry *)arg2;
+  $p = $d->d_parent;
+  $c = $p;
+  $found = 0;
+  unroll(6) {
+    if (!$found) {
+      if ((str($p->d_name.name, 11) == "shared" || str($p->d_name.name, 11) == "shared.tmp") &&
+          strncmp(str($p->d_parent->d_name.name, 16), "ocnus-test-run.", 15) == 0) {
+        $found = 1;
+        $c = $p;
+      } else {
+        $p = $p->d_parent;
+      }
+    }
+  }
+  if ($found) {
+    @pending[tid] = 1;
+    printf("%s try id=%d op=unlink run=%s copy=%s path=%s/%s/%s/%s/%s/%s pid=%d comm=%s\n",
+      strftime("%H:%M:%S", nsecs), tid,
+      str($c->d_parent->d_name.name, 32), str($c->d_name.name, 11),
+      str($d->d_parent->d_parent->d_parent->d_parent->d_parent->d_name.name, 32),
+      str($d->d_parent->d_parent->d_parent->d_parent->d_name.name, 32),
+      str($d->d_parent->d_parent->d_parent->d_name.name, 32),
+      str($d->d_parent->d_parent->d_name.name, 32),
+      str($d->d_parent->d_name.name, 32),
+      str($d->d_name.name, 32),
+      pid, comm);
+    printf("%s who id=%d parents=%d:%s,%d:%s,%d:%s,%d:%s\n",
+      strftime("%H:%M:%S", nsecs), tid,
+      curtask->real_parent->tgid, curtask->real_parent->comm,
+      curtask->real_parent->real_parent->tgid, curtask->real_parent->real_parent->comm,
+      curtask->real_parent->real_parent->real_parent->tgid, curtask->real_parent->real_parent->real_parent->comm,
+      curtask->real_parent->real_parent->real_parent->real_parent->tgid,
+      curtask->real_parent->real_parent->real_parent->real_parent->comm);
+  }
+}
+
+kprobe:vfs_rmdir
+{
+  $d = (struct dentry *)arg2;
+  $p = $d->d_parent;
+  $c = $p;
+  $found = 0;
+  unroll(6) {
+    if (!$found) {
+      if ((str($p->d_name.name, 11) == "shared" || str($p->d_name.name, 11) == "shared.tmp") &&
+          strncmp(str($p->d_parent->d_name.name, 16), "ocnus-test-run.", 15) == 0) {
+        $found = 1;
+        $c = $p;
+      } else {
+        $p = $p->d_parent;
+      }
+    }
+  }
+  if ($found) {
+    @pending[tid] = 1;
+    printf("%s try id=%d op=rmdir run=%s copy=%s path=%s/%s/%s/%s/%s/%s pid=%d comm=%s\n",
+      strftime("%H:%M:%S", nsecs), tid,
+      str($c->d_parent->d_name.name, 32), str($c->d_name.name, 11),
+      str($d->d_parent->d_parent->d_parent->d_parent->d_parent->d_name.name, 32),
+      str($d->d_parent->d_parent->d_parent->d_parent->d_name.name, 32),
+      str($d->d_parent->d_parent->d_parent->d_name.name, 32),
+      str($d->d_parent->d_parent->d_name.name, 32),
+      str($d->d_parent->d_name.name, 32),
+      str($d->d_name.name, 32),
+      pid, comm);
+    printf("%s who id=%d parents=%d:%s,%d:%s,%d:%s,%d:%s\n",
+      strftime("%H:%M:%S", nsecs), tid,
+      curtask->real_parent->tgid, curtask->real_parent->comm,
+      curtask->real_parent->real_parent->tgid, curtask->real_parent->real_parent->comm,
+      curtask->real_parent->real_parent->real_parent->tgid, curtask->real_parent->real_parent->real_parent->comm,
+      curtask->real_parent->real_parent->real_parent->real_parent->tgid,
+      curtask->real_parent->real_parent->real_parent->real_parent->comm);
+  }
+}
+
+/* A rename: vfs_rename's one argument holds both ends. The end it moves
+ * away from is a removal from its place, and the end it moves to is one
+ * when something is there already, which the rename writes over. */
+kprobe:vfs_rename
+{
+  $rd = (struct renamedata *)arg0;
+  $d = $rd->old_dentry;
+  $over = 0;
+  unroll(2) {
+    if (!$over || (uint64)$d->d_inode != 0) {
+      $p = $d->d_parent;
+      $c = $p;
+      $found = 0;
+      unroll(6) {
+        if (!$found) {
+          if ((str($p->d_name.name, 11) == "shared" || str($p->d_name.name, 11) == "shared.tmp") &&
+              strncmp(str($p->d_parent->d_name.name, 16), "ocnus-test-run.", 15) == 0) {
+            $found = 1;
+            $c = $p;
+          } else {
+            $p = $p->d_parent;
+          }
+        }
+      }
+      if ($found) {
+        @pending[tid] = 1;
+        printf("%s try id=%d op=%s run=%s copy=%s path=%s/%s/%s/%s/%s/%s pid=%d comm=%s\n",
+          strftime("%H:%M:%S", nsecs), tid, $over ? "rename-over" : "rename-from",
+          str($c->d_parent->d_name.name, 32), str($c->d_name.name, 11),
+          str($d->d_parent->d_parent->d_parent->d_parent->d_parent->d_name.name, 32),
+          str($d->d_parent->d_parent->d_parent->d_parent->d_name.name, 32),
+          str($d->d_parent->d_parent->d_parent->d_name.name, 32),
+          str($d->d_parent->d_parent->d_name.name, 32),
+          str($d->d_parent->d_name.name, 32),
+          str($d->d_name.name, 32),
+          pid, comm);
+        printf("%s who id=%d parents=%d:%s,%d:%s,%d:%s,%d:%s\n",
+          strftime("%H:%M:%S", nsecs), tid,
+          curtask->real_parent->tgid, curtask->real_parent->comm,
+          curtask->real_parent->real_parent->tgid, curtask->real_parent->real_parent->comm,
+          curtask->real_parent->real_parent->real_parent->tgid, curtask->real_parent->real_parent->real_parent->comm,
+          curtask->real_parent->real_parent->real_parent->real_parent->tgid,
+          curtask->real_parent->real_parent->real_parent->real_parent->comm);
+      }
+    }
+    $d = $rd->new_dentry;
+    $over = 1;
+  }
+}
+
+/* What each removal logged above came to. */
+kretprobe:vfs_unlink,
+kretprobe:vfs_rmdir,
+kretprobe:vfs_rename
+/@pending[tid]/
+{
+  printf("%s done id=%d ret=%d\n", strftime("%H:%M:%S", nsecs), tid, (int32)retval);
+  delete(@pending[tid]);
+}
+
+/* Nothing but the lines above goes in the log: the maps are not printed. */
+END
+{
+  clear(@arg1);
+  clear(@arg2);
+  clear(@arg3);
+  clear(@runs);
+  clear(@pending);
+}
