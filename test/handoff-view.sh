@@ -396,7 +396,9 @@ case_log_shows_a_blocked_agent() {
 }
 
 # An agent that hit an error shows too, and both show for a card waiting on
-# the human, whose log ends with it after the wait.
+# the human, whose log ends with it after the wait. In a space whose retries
+# are off, an agent with a server error the watch would otherwise retry
+# shows the same, at once.
 case_log_shows_an_agent_that_hit_an_error() {
   planning
   stub_hc_status
@@ -406,6 +408,11 @@ case_log_shows_an_agent_that_hit_an_error() {
   log_has '^ABC-122 +agent hit an error +for 2m [0-5][0-9]s, tokens not recorded$'
   out=$("$E" task log demo ABC-122 --json) || fail "task log --json exited non-zero"
   j_is .agent.state error; j_is .agent.kind null; j_is .agent.label 'agent hit an error'
+  printf 'off\n' > "$P/demo/retry"
+  turn_error ABC-122 write-up server_error t1 61
+  out=$("$E" task log demo ABC-122 --json) || fail "with the retries off, task log --json exited non-zero"
+  j_is .agent.state error; j_is .agent.kind null; j_is .agent.label 'agent hit an error'
+  rm -rf "$HOME/.config/ocnus/turns" "$P/demo/retry"
   put 2026-01-01T10:02:00Z plan needs-human
   for state in error blocked; do
     hc_term t1 "$state" question

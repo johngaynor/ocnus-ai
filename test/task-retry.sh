@@ -74,8 +74,8 @@ RETRY_NO='authentication_failed billing_error invalid_request oauth_org_not_allo
 # for an error 30 seconds old, which is kept for later; for an agent that
 # has left the error, as hc saying working, its turn file saying go since,
 # its tab closed or another error in another terminal; while a close waits
-# for its session, which is kept; or for an error of any type waiting can't
-# fix. An .error whose agent has left the error, but for the go, is
+# for its session, which is kept; in a space whose retries are off, which
+# keeps it too; or for an error of any type waiting can't fix. An .error whose agent has left the error, but for the go, is
 # removed, so that the watch does not run on for it.
 case_task_merges_retries_an_agent_that_hit_an_error() {
   retry_demo
@@ -106,8 +106,9 @@ case_task_merges_retries_an_agent_that_hit_an_error() {
 
   # Nothing typed: each row's name says why, then whether the .error stays.
   for row in 'too soon|kept' 'hc says working|gone' 'go since the error|kept' 'tab closed|gone' \
-      'another terminal in error|gone' 'a close waits|kept'; do
+      'another terminal in error|gone' 'a close waits|kept' 'retries off in the space|kept'; do
     rm -rf "$HOME/.config/ocnus/turns"
+    rm -f "$P/demo/retry"
     f=$(turn_file demo ABC-1 build)
     case ${row%|*} in
       'too soon') retry_card build; turn_error ABC-1 build server_error t1 30 ;;
@@ -116,6 +117,7 @@ case_task_merges_retries_an_agent_that_hit_an_error() {
       'tab closed') retry_card build 3600 closed; turn_error ABC-1 build server_error t1 61 ;;
       'another terminal in error') retry_card build; turn_error ABC-1 build server_error t2 61 ;;
       'a close waits') retry_card build 3600 error running closing; turn_error ABC-1 build server_error t1 61 ;;
+      'retries off in the space') retry_card build; turn_error ABC-1 build server_error t1 61; printf 'off\n' > "$P/demo/retry" ;;
     esac
     merges --once
     [ "$MERGES_CODE" = 0 ] || fail "${row%|*}: the pass exited $MERGES_CODE: $MERGES_OUT"
@@ -127,6 +129,7 @@ case_task_merges_retries_an_agent_that_hit_an_error() {
       [ ! -e "$f.error" ] || fail "${row%|*}: kept the .error of an agent that has left the error"
     fi
   done
+  rm -f "$P/demo/retry"
 
   # An error waiting can't fix, at plan and at build.
   for type in $RETRY_NO; do

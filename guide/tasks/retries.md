@@ -26,11 +26,28 @@ Until the card list shows such a card apart, it shows it as Stuck with "agent hi
 
 The count is kept beside the turn file too, in `<card>.<phase>.retries`, as the number of retries made and the time of the last.
 
+## Turning them off
+
+The retries are on in every space until you turn them off there:
+
+```sh
+ocnus space retry my-space off
+ocnus space retry my-space on
+ocnus space retry my-space
+```
+
+- **`off` writes the space's `retry` file**, holding `off`, and `on` removes it.
+  With no word after the name, it says whether they are on, and how to turn them the other way, and `--json` says it as one line for programs.
+- **With them off, the watch retries no agent of the space's cards**, whatever the error, and does not run on for one.
+  An agent that hits an error there stays at its prompt, and its card shows as Stuck with "agent hit an error" at once, as it did before the retries.
+- **The file is yours to edit too:** `off` on its first line, with any blanks around it, turns them off, and anything else, or no file, leaves them on.
+
 ## What it types, and when it types nothing
 
 The retry goes as [`task tell`](task-tell.md) sends your message, as if typed in the agent's tab, and `task log` shows it at its time among the card's hand-offs, as `sent to the agent by ocnus's watch, retry 1 of 3`.
 It types nothing when:
 
+- the card's space has its retries off;
 - the agent has left the error since, as once you typed in its tab, or its turn file says anything but the turn that ended on the error;
 - hc says the agent in the card's tab is doing anything else, or stopped on an error in another terminal than the one the error was written from;
 - the error was written in the other phase's turn file than the phase the card is in;

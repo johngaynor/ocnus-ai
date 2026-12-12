@@ -43,8 +43,9 @@ is_read() {
         ls | list) return 0 ;;
         # With keys after the name it writes the space's teams.
         team) [ "$#" -le 3 ] ;;
-        # The name alone, or with --json: on and off write its automerge file.
-        automerge)
+        # The name alone, or with --json: on and off write its automerge
+        # file, and off and on its retry file.
+        automerge | retry)
           [ -n "${3:-}" ] && [ "${3#-}" = "$3" ] || return 1
           case $# in
             3) return 0 ;;
