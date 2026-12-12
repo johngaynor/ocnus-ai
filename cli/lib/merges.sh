@@ -545,9 +545,9 @@ merge_finish() {
 # checking, as when the human merged before every check had passed. Then the
 # card moves to Done in Linear, or where its team's map puts it at merged,
 # and with archiving on what is closed is archived (merge_linear), and what
-# that said is printed. Then the task is
-# finished (merge_finish), and last the card's attachment in Linear is
-# brought up to date (holder_sync). No one reads this
+# that said is printed, after the card's attachment in Linear is brought
+# up to date (holder_sync), first of what it asks Linear. Then the task is
+# finished (merge_finish). No one reads this
 # watch's output, so what still needs the human goes on the merged row's
 # flags, which `task log` shows under it: a card that was not moved, then
 # what kept the task from being finished, as `task not finished: …`. They are
@@ -589,6 +589,12 @@ merge_record() {
   case $id in '' | *[!0-9]*) return 1 ;; esac
   rm -f "$(auto_file "$space" "$card")"
   say "$card in '$space': every $FORGE_PULL has merged, so the merge is recorded"
+  # The card's attachment in Linear, with its merge in its log, as at any
+  # hand-off (holder_sync, in linear-holder.sh), first of what the merge asks
+  # Linear: nothing writes it once the task is finished, so a limit that the
+  # move, the archive or the chain's questions reach would leave a card
+  # started here over another machine's approval held there (LAB-666).
+  holder_sync "$space" "$card"
   notes=$(merge_linear "$space" "$card" 2>&1)
   [ -z "$notes" ] || printf '%s\n' "$notes"
   while IFS= read -r line; do
@@ -611,9 +617,6 @@ merge_record() {
   [ -z "$kept" ] ||
     store "$STORE" "update handoffs set flags = coalesce(flags || '; ', '') || $(sql_str "$kept") where id = $id;" ||
     say "could not add to the merge what still needs the human, so task log does not show it: $kept"
-  # The card's attachment in Linear, with its merge in its log, as at any
-  # hand-off (holder_sync, in linear-holder.sh).
-  holder_sync "$space" "$card"
 }
 
 # What ocnus's watch woke a card's agent for, a line each: closed or
@@ -1908,8 +1911,8 @@ task_merges() {
 # requests in one call (forge_pulls, read by merges_pulls), reads the task's
 # tab (agents_read, card_seen), then merge_record does the rest, with hand:
 # the human's answer, pr done with merged next naming each pull request, the
-# move to Done (merge_linear), the task finished (merge_finish), the chain
-# (merge_chain) and the card's attachment in Linear (holder_sync). It does
+# card's attachment in Linear (holder_sync), the move to Done (merge_linear),
+# the task finished (merge_finish) and the chain (merge_chain). It does
 # not ask Linear who holds the card. It refuses, naming why, and records and
 # removes nothing, when the card's latest hand-off is not pr needs-human or
 # pr checking, it has no task here or a worktree is not on a branch, a pull

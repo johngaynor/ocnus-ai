@@ -174,38 +174,51 @@ case_task_merges_leaves_out_a_card_held_elsewhere_and_records_nothing() {
 # question until it resets, the merge's write too (LAB-657), the pass
 # records nothing, says the merge waits for the reset and leaves the task
 # and Linear as they are; the first pass after the reset holds the card,
-# records the merge and finishes the task. Before LAB-666, the pass left
-# the card out as mac-b's, and its merge was never recorded; before round 5
-# of LAB-666, a refused first write left mac-b holding the card after its
-# merge; and before round 7, a rate-limited one did, for good.
+# records the merge and finishes the task. And when the limit begins after
+# the pass's write, at the move to Done, the merge's write has held the
+# card already, as the first thing the merge asks Linear: the merge is
+# recorded and the task finished, with the card not moved. Before LAB-666,
+# the pass left the card out as mac-b's, and its merge was never recorded;
+# before round 5 of LAB-666, a refused first write left mac-b holding the
+# card after its merge; before round 7, a rate-limited one did, for good;
+# and before round 8, so did a limit that the move reached.
 case_task_merges_watches_a_card_it_started_over_another_machines_approval() {
   merges_demo api web
   local first move
-  for first in written refused limited; do
+  for first in written refused limited move-limited; do
     merges_reset
     rm -f "$HOME/.config/ocnus/linear/limited"
-    # No canned answers but the move's, and the refusal: the stand-in answers
-    # from the attachments it keeps. The pass asks who holds the cards that
-    # wait, then reads the hold and writes it, which with the Machine label
-    # takes four calls, so the move's three answers come from the sixth call
-    # on; or, with the write refused at the third, from the fourth; or, with
-    # it refused for the rate limit, which asks nothing more that pass, from
-    # the ninth, the next pass asking from the fourth as the first did.
+    # No canned answers but the move's, and the refusals: the stand-in
+    # answers from the attachments it keeps. The pass asks who holds the
+    # cards that wait, then reads the hold and writes it, which with the
+    # Machine label takes four calls; then the merge reads and writes the
+    # hold again, and takes the label off, in four more, so the move's three
+    # answers come from the tenth call on. With the pass's write refused at
+    # the third, which puts no label on, there is no label to take off, which
+    # one call finds, so they come from the seventh; with it
+    # refused for the rate limit, which asks nothing more that pass, from the
+    # thirteenth, the next pass asking from the fourth as the first did; and
+    # with the write refused and the limit at the move, the seventh call is
+    # the limit's, and nothing more is asked.
     rm -rf "$TMP/linear"
     held_by_b ABC-1
     b_approval > "$TMP/linear/attachment-ABC-1.json"
-    move=6
-    if [ "$first" = refused ]; then
-      echo '{"errors":[{"message":"Internal server error","extensions":{"code":"INTERNAL_SERVER_ERROR"}}]}' > "$TMP/linear/3.json"
-      move=4
+    move=10
+    case $first in
+      refused | move-limited)
+        echo '{"errors":[{"message":"Internal server error","extensions":{"code":"INTERNAL_SERVER_ERROR"}}]}' > "$TMP/linear/3.json"
+        move=7 ;;
+      limited)
+        echo '{"errors":[{"message":"Rate limit exceeded","extensions":{"code":"RATELIMITED"}}]}' > "$TMP/linear/3.json"
+        move=13 ;;
+    esac
+    if [ "$first" = move-limited ]; then
+      echo '{"errors":[{"message":"Rate limit exceeded","extensions":{"code":"RATELIMITED"}}]}' > "$TMP/linear/$move.json"
+    else
+      move_answer ABC-1 'In Review' > "$TMP/linear/$move.json"
+      moved_answer Done > "$TMP/linear/$((move + 1)).json"
+      blocks_answer ABC-1 Done > "$TMP/linear/$((move + 2)).json"
     fi
-    if [ "$first" = limited ]; then
-      echo '{"errors":[{"message":"Rate limit exceeded","extensions":{"code":"RATELIMITED"}}]}' > "$TMP/linear/3.json"
-      move=9
-    fi
-    move_answer ABC-1 'In Review' > "$TMP/linear/$move.json"
-    moved_answer Done > "$TMP/linear/$((move + 1)).json"
-    blocks_answer ABC-1 Done > "$TMP/linear/$((move + 2)).json"
     both_merged
     merges --once
     [ "$MERGES_CODE" = 0 ] || fail "first write $first: the pass exited $MERGES_CODE: $MERGES_OUT"
@@ -223,7 +236,15 @@ case_task_merges_watches_a_card_it_started_over_another_machines_approval() {
       merges --once
       [ "$MERGES_CODE" = 0 ] || fail "first write limited: the pass after the reset exited $MERGES_CODE: $MERGES_OUT"
     fi
-    merge_recorded_once "first write $first"
+    if [ "$first" = move-limited ]; then
+      [ "$(abc1_rows | grep -c '^pr done merged$')" = 1 ] || fail "first write move-limited: the merge is not recorded once: $(abc1_rows) $MERGES_OUT"
+      case $MERGES_OUT in
+        *"ABC-1 was not moved in Linear: Linear's rate limit was reached"*) ;;
+        *) fail "first write move-limited: did not say the limit kept the card from moving: $MERGES_OUT" ;;
+      esac
+    else
+      merge_recorded_once "first write $first"
+    fi
     grep -qx "pr needs-human  pr answered  pr done merged " <<<"$(abc1_rows | tail -n 3 | tr '\n' ' ')" ||
       fail "first write $first: did not record the answer, then the merge: $(abc1_rows)"
     task_finished "first write $first"
@@ -2262,6 +2283,11 @@ case_task_merged_records_a_merge_the_watch_did_not_see() {
   merges_demo api web
   herdr_as stopped
   held_by_b ABC-1
+  # merges_demo's answers, a call later: the merge first asks who holds
+  # ABC-1 (holder_sync), and leaves mac-b's attachment as it is.
+  mv "$TMP/linear/3.json" "$TMP/linear/4.json"
+  mv "$TMP/linear/2.json" "$TMP/linear/3.json"
+  mv "$TMP/linear/1.json" "$TMP/linear/2.json"
   both_merged
   merged_run abc-1
   [ "$MERGES_CODE" = 0 ] || fail "task merged exited $MERGES_CODE: $MERGES_OUT"

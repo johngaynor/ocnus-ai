@@ -1572,17 +1572,20 @@ case_task_ready_starts_a_slice_no_machine_holds() {
 
 # A merge on mac-a that frees a slice mac-b approved leaves the slice to
 # mac-b, and the merge's flags say so, as the watch does. The pass asks who
-# holds the card that waits on its merge first, then the move and the
-# chain's question, as chain_demo answers them, then who holds ABC-32.
+# holds the card that waits on its merge first, then the merge brings ABC-1's
+# attachment up to date, then the move and the chain's question, as
+# chain_demo answers them, then who holds ABC-32.
 case_task_merges_leaves_a_slice_another_machine_approved() {
   chain_demo "$(blocks_answer ABC-1 Done "[$(waiting_card ABC-30 Todo '{"ABC-1":"Done"}' both '' '' \
     '[["ABC-32","Todo","both",2],["ABC-31","Done","both",1]]')]")"
   machine_named mac-a
   stub_linear_holder
-  # chain_demo's answers, a call later: call 1 asks who holds ABC-1.
-  mv "$TMP/linear/3.json" "$TMP/linear/4.json"
-  mv "$TMP/linear/2.json" "$TMP/linear/3.json"
-  mv "$TMP/linear/1.json" "$TMP/linear/2.json"
+  # chain_demo's answers, four calls later: call 1 asks who holds ABC-1,
+  # and the merge's read and write of its attachment, and its look for a
+  # Machine label to take off, take three more (holder_sync).
+  mv "$TMP/linear/3.json" "$TMP/linear/7.json"
+  mv "$TMP/linear/2.json" "$TMP/linear/6.json"
+  mv "$TMP/linear/1.json" "$TMP/linear/5.json"
   b_approval > "$TMP/linear/attachment-ABC-32.json"
   chain_pass 'a merge that frees a slice mac-b approved'
   chain_left ABC-30 'a sliced card'
