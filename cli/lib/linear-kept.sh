@@ -488,7 +488,7 @@ kept_make() {
       case $kind in
         move) said="dropped: $what, since its status changed in Linear after it was kept" ;;
         label) said="dropped: $what, since its $MACHINE_GROUP label changed in Linear after it was kept" ;;
-        subs) said="dropped: $what, since each of its open sub-issues has an attachment in Linear now, so they were left as they are" ;;
+        subs) said="dropped: $what, since another machine holds or released each of its open sub-issues in Linear now, so they were left as they are" ;;
         *) said="dropped: $what, since its hold in Linear changed after it was kept, so it was left as it is" ;;
       esac
       [ -z "$KEPT_SAID" ] || printf '%s\n' "$KEPT_SAID"

@@ -56,7 +56,7 @@ A hold or a label kept for a card replaces any of the same kind kept for it befo
 So does a hold or a label that Linear takes at once.
 Before the watch makes a move, it reads the card's history in Linear: when the card's status has changed there since the move was kept, as when you moved the card, the move is dropped, not made, and the row's flags name it after `dropped:`.
 Before it makes a label, it reads the history the same way, and a label of the `Machine` group added to the card or taken off it since then drops the label.
-A hold, or `subs`, is made by the step that would have written it, which reads the attachments first: when another machine has taken the card's hold since, or each open sub-issue has an attachment by then, it writes nothing, and the row's flags name it after `dropped:`.
+A hold, or `subs`, is made by the step that would have written it, which reads the attachments first: when another machine has taken the card's hold since, or holds or released each open sub-issue by then, it writes nothing, and the row's flags name it after `dropped:`.
 A change that a kept write of the same card made before it is ocnus's own, and drops nothing.
 A write that Linear refuses for good, such as for a card it does not have, is never kept, and one kept is not tried again once Linear refuses it so, or once Linear lacks the `Machine` group or this machine's label in it: the row's flags name it, and why, after `failed:`.
 `ocnus linear move`, which you or an agent run, keeps nothing: it fails in front of whoever ran it.

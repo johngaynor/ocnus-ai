@@ -133,20 +133,24 @@ held_by_kept() { jq -c '[.machine, .released, .step, .status, .next]' "$TMP/line
 # the note that it was not written. Once Linear can be asked, `task merges
 # --once`, a process of its own, as after a restart, makes each, with the
 # card's attachment and its sub-issues' held by mac-a, each with mac-a's
-# Machine label, or none once the card's run has ended. Each row: the path,
-# what Linear refuses and at which HTTP status, then the card, and the kind
-# of write kept and what it takes. Before this change, each was a note and
-# nothing more, and Linear kept saying an older holder.
+# Machine label, or none once the card's run has ended. An approval whose
+# sub-issues' attachments Linear takes, refusing their labels alone, is kept
+# too, and made by putting the labels on the sub-issues mac-a holds. Each
+# row: the path, what Linear refuses and at which HTTP status, then the
+# card, and the kind of write kept and what it takes. Before this change,
+# each was a note and nothing more, and Linear kept saying an older holder;
+# before round 2, the approval's labels alone were never put on.
 KEPT_HOLDS='merge|write|429|ABC-1|hold|sync
 handoff|read|429|ABC-122|hold|sync
-approval|write|503|ABC-122|subs|approved'
+approval|write|503|ABC-122|subs|approved
+approval|label|503|ABC-122|subs|approved'
 case_a_hold_linear_refused_is_kept_then_made() {
   export TZ=$KEPT_ZONE
   merges_demo api
   herdr_as stopped
   machine_named mac-a
   export LINEAR_API_KEY=$KEY
-  local path refused status card kind arg reset id out flags want said due sub why
+  local path refused status card kind arg reset id out flags want said due sub why first
   while IFS='|' read -r path refused status card kind arg; do
     linear_forgotten
     store_q "delete from linear_writes;" >/dev/null 2>&1 || true
@@ -157,17 +161,23 @@ case_a_hold_linear_refused_is_kept_then_made() {
       merge)
         gh_answers api "$(pr_answer MERGED "$API_PR" 600)"
         merges --once
-        [ "$MERGES_CODE" = 0 ] || fail "$path: the pass exited $MERGES_CODE: $MERGES_OUT"
+        [ "$MERGES_CODE" = 0 ] || fail "$path, $refused: the pass exited $MERGES_CODE: $MERGES_OUT"
         out=$MERGES_OUT ;;
       handoff)
-        out=$(printf '%s\n' "$DONE_BLOCK" | "$E" task handoff demo "$card" 2>&1) || fail "$path: task handoff exited non-zero: $out" ;;
+        out=$(printf '%s\n' "$DONE_BLOCK" | "$E" task handoff demo "$card" 2>&1) || fail "$path, $refused: task handoff exited non-zero: $out" ;;
       approval)
         sliced_card_answer ABC-122 '{"ABC-123":"Backlog","ABC-124":"Backlog"}' > "$TMP/linear/card.json"
-        # Calls 1 to 4 read the sub-issues and their attachments, and write
-        # two, which Linear refuses; then the approval's move.
-        move_answer ABC-122 Backlog '' "[$(move_card ABC-123 Backlog),$(move_card ABC-124 Backlog)]" > "$TMP/linear/5.json"
-        for n in 6 7 8; do moved_answer Todo > "$TMP/linear/$n.json"; done
-        out=$(printf '%s\n' "$APPROVE_BLOCK" | "$E" task handoff demo "$card" 2>&1) || fail "$path: task handoff exited non-zero: $out" ;;
+        rm -f "$TMP/linear/attachment-ABC-123.json" "$TMP/linear/attachment-ABC-124.json" "$TMP/linear/labels-ABC-123.json" \
+          "$TMP/linear/labels-ABC-124.json"
+        # Calls 1 and 2 read the sub-issues and their attachments, then the
+        # approval writes each of the two, which Linear refuses, or writes it
+        # and asks for its label, which Linear refuses; then the approval's
+        # move.
+        first=5
+        [ "$refused" != label ] || first=7
+        move_answer ABC-122 Backlog '' "[$(move_card ABC-123 Backlog),$(move_card ABC-124 Backlog)]" > "$TMP/linear/$first.json"
+        for n in 1 2 3; do moved_answer Todo > "$TMP/linear/$((first + n)).json"; done
+        out=$(printf '%s\n' "$APPROVE_BLOCK" | "$E" task handoff demo "$card" 2>&1) || fail "$path, $refused: task handoff exited non-zero: $out" ;;
     esac
     id=$(store_q "select max(id) from handoffs where card = '$card'")
     flags=$(store_q "select coalesce(flags, '') from handoffs where id = $id")
@@ -179,16 +189,23 @@ case_a_hold_linear_refused_is_kept_then_made() {
     why=passing
     [ "$status" != 429 ] || why=limit
     [ "$(kept_rows | grep -F "|$card|$id|$kind|")" = "demo|$card|$id|$kind|$arg|$why|1|$due|kept" ] ||
-      fail "$path: did not keep the $kind: $(kept_rows)"
+      fail "$path, $refused: did not keep the $kind: $(kept_rows)"
     [ "$status" = 429 ] || { [ "$due" -gt "$(date +%s)" ] && [ "$due" -le $(( $(date +%s) + 60 )) ]; } ||
-      fail "$path: the $kind is not due a minute on: $due"
+      fail "$path, $refused: the $kind is not due a minute on: $due"
     want="$card's $kind ($arg) is kept: $said; ocnus's watch makes it at $(kept_clock "$due")"
-    case $out in *"$want"*) ;; *) fail "$path: did not say the $kind is kept, '$want': $out" ;; esac
+    case $out in *"$want"*) ;; *) fail "$path, $refused: did not say the $kind is kept, '$want': $out" ;; esac
     case $out in *'was not held for'* | *'could not ask Linear who holds'* | *"could not write $card's attachment"*)
-      fail "$path: noted the write was not made, though it is kept: $out" ;; esac
-    case $flags in *"$want"*) ;; *) fail "$path: the row's flags do not say the $kind is kept: $flags" ;; esac
-    [ "$path" != approval ] || [ -z "$(cat "$TMP/linear/attachment-ABC-123.json" "$TMP/linear/attachment-ABC-124.json" 2>/dev/null)" ] ||
-      fail "$path: the stand-in kept a write it refused"
+      fail "$path, $refused: noted the write was not made, though it is kept: $out" ;; esac
+    case $flags in *"$want"*) ;; *) fail "$path, $refused: the row's flags do not say the $kind is kept: $flags" ;; esac
+    [ "$path" != approval ] || [ "$refused" != write ] ||
+      [ -z "$(cat "$TMP/linear/attachment-ABC-123.json" "$TMP/linear/attachment-ABC-124.json" 2>/dev/null)" ] ||
+      fail "$path, $refused: the stand-in kept a write it refused"
+    if [ "$path" = approval ] && [ "$refused" = label ]; then
+      for sub in ABC-123 ABC-124; do
+        [ "$(held_by_kept "$sub")" = '["mac-a",false,"breakdown","done","start"]' ] && [ -z "$(machine_label "$sub")" ] ||
+          fail "$path, $refused: $sub is not held by mac-a with no label while Linear refuses labels: $(held_by_kept "$sub") $(machine_label "$sub")"
+      done
+    fi
 
     # Linear can be asked again, and each kept write is due.
     holder_refuses "$refused" none
@@ -196,20 +213,20 @@ case_a_hold_linear_refused_is_kept_then_made() {
     linear_limited $(( $(date +%s) - 1 ))
     store_q "update linear_writes set due = strftime('%s', 'now') - 1;" >/dev/null
     merges --once
-    [ "$MERGES_CODE" = 0 ] || fail "$path: the pass that makes the kept writes exited $MERGES_CODE: $MERGES_OUT"
+    [ "$MERGES_CODE" = 0 ] || fail "$path, $refused: the pass that makes the kept writes exited $MERGES_CODE: $MERGES_OUT"
     [ "$(kept_rows | grep -F "|$card|$id|$kind|" | cut -d '|' -f 9)" = made ] ||
-      fail "$path: did not make the kept $kind: $(kept_rows) $MERGES_OUT"
+      fail "$path, $refused: did not make the kept $kind: $(kept_rows) $MERGES_OUT"
     case $path in
       merge)
         [ "$(held_by_kept ABC-1)" = '["mac-a",false,"pr","done","merged"]' ] && [ -z "$(machine_label ABC-1)" ] ||
-          fail "$path: Linear does not hold ABC-1 for mac-a at its merge, with no label: $(held_by_kept ABC-1) $(machine_label ABC-1) $MERGES_OUT" ;;
+          fail "$path, $refused: Linear does not hold ABC-1 for mac-a at its merge, with no label: $(held_by_kept ABC-1) $(machine_label ABC-1) $MERGES_OUT" ;;
       handoff)
         [ "$(held_by_kept ABC-122)" = '["mac-a",false,"define","done","plan"]' ] && [ "$(machine_label ABC-122)" = mac-a ] ||
-          fail "$path: Linear does not hold ABC-122 for mac-a, with its label: $(held_by_kept ABC-122) $(machine_label ABC-122) $MERGES_OUT" ;;
+          fail "$path, $refused: Linear does not hold ABC-122 for mac-a, with its label: $(held_by_kept ABC-122) $(machine_label ABC-122) $MERGES_OUT" ;;
       approval)
         for sub in ABC-123 ABC-124; do
           [ "$(held_by_kept "$sub")" = '["mac-a",false,"breakdown","done","start"]' ] && [ "$(machine_label "$sub")" = mac-a ] ||
-            fail "$path: Linear does not hold $sub for mac-a, with its label: $(held_by_kept "$sub") $(machine_label "$sub") $MERGES_OUT"
+            fail "$path, $refused: Linear does not hold $sub for mac-a, with its label: $(held_by_kept "$sub") $(machine_label "$sub") $MERGES_OUT"
         done ;;
     esac
   done <<< "$KEPT_HOLDS"

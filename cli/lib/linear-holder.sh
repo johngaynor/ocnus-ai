@@ -670,8 +670,12 @@ holder_sync() {
 # (linear_read), one their attachments (holder_read_many), and one more
 # writes each that is open, neither completed nor canceled, and has none
 # (holder_write), then puts this machine's Machine label on it
-# (holder_label, in linear-machine.sh). One with an attachment, this
-# machine's or another's, is left as it is. Each sub-issue left without this machine's hold, as when
+# (holder_label, in linear-machine.sh). One with another machine's
+# attachment, or one this machine released, is left as it is. One this
+# machine holds keeps its attachment, and gets this machine's Machine label
+# as after a write, so that the approval made again, as a kept write of it
+# is (kept_run, in linear-kept.sh), puts on a label Linear refused the first
+# time. Each sub-issue left without this machine's hold, as when
 # Linear cannot be asked or refuses the write, or when another machine
 # holds it or released it there, is a note on stderr and a part of
 # HOLDER_UNHELD, `; ` between them, for the row's flags. It never fails, and
@@ -679,13 +683,14 @@ holder_sync() {
 # how it ended in HOLDER_APPROVED, for a write Linear refused that is kept
 # for ocnus's watch to make (kept_run, in linear-kept.sh): failed, when a
 # sub-issue was left without this machine's hold because Linear could not be
-# asked, refused a write or answered with what ocnus cannot read; or else
-# wrote, when it held a sub-issue, or left, when it held none, as when each
-# open sub-issue has an attachment already, or there is none.
+# asked, refused a write or a label or answered with what ocnus cannot
+# read; or else wrote, when it held a sub-issue or put the label on one this
+# machine holds, or left, when it did neither, as when another machine holds
+# or released each open sub-issue, or there is none.
 #   holder_approve <card ID, in upper case>
 HOLDER_UNHELD='' HOLDER_APPROVED=''
 holder_approve() {
-  local card=$1 me read='' ids='' metas='' meta='' sub='' holder='' at='' said=''
+  local card=$1 me read='' ids='' metas='' meta='' sub='' holder='' released='' at='' said=''
   HOLDER_UNHELD='' HOLDER_APPROVED=left
   me=$(holder_on) || return 0
   if ! read=$(linear_read "$card" --json 2>&1); then
@@ -713,26 +718,32 @@ holder_approve() {
     meta=$(jq -c --arg c "$sub" '.[$c] // empty' <<< "$metas" 2>/dev/null) || meta=''
     if [ -n "$meta" ]; then
       holder=$(jq -r '.machine // ""' <<< "$meta" 2>/dev/null) || holder=''
-      [ "$holder" != "$me" ] || continue
-      machine_valid "$holder" || holder='another machine'
-      if [ "$(jq -r '.released' <<< "$meta" 2>/dev/null)" = true ]; then
-        holder_unheld "$sub was not held for $me in Linear: $holder released it there, so its attachment was left as it is"
-      else
-        holder_unheld "$sub was not held for $me in Linear: $holder holds it there, so its attachment was left as it is"
+      released=$(jq -r '.released' <<< "$meta" 2>/dev/null) || released=''
+      if [ "$holder" != "$me" ] || [ "$released" = true ]; then
+        [ "$holder" != "$me" ] || continue
+        machine_valid "$holder" || holder='another machine'
+        if [ "$released" = true ]; then
+          holder_unheld "$sub was not held for $me in Linear: $holder released it there, so its attachment was left as it is"
+        else
+          holder_unheld "$sub was not held for $me in Linear: $holder holds it there, so its attachment was left as it is"
+        fi
+        continue
       fi
-      continue
-    fi
-    at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-    meta=$(jq -cn --arg machine "$me" --arg at "$at" '{machine: $machine, released: false, at: $at,
-      step: "breakdown", status: "done", next: "start", repos: [], log: "[]"}')
-    if said=$(holder_write "$sub" "$meta" 2>&1); then
-      holder_label "$sub" on
-      if [ "$HOLDER_LABELLED" = failed ]; then HOLDER_APPROVED=failed
-      elif [ "$HOLDER_APPROVED" = left ]; then HOLDER_APPROVED=wrote
-      fi
+      # This machine holds it already, as after an approval whose label
+      # Linear refused: its attachment stays, and its label goes on below.
     else
-      HOLDER_APPROVED=failed
-      holder_unheld "$sub was not held for $me in Linear: its attachment could not be written: $(first_sentence "$said")"
+      at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+      meta=$(jq -cn --arg machine "$me" --arg at "$at" '{machine: $machine, released: false, at: $at,
+        step: "breakdown", status: "done", next: "start", repos: [], log: "[]"}')
+      if ! said=$(holder_write "$sub" "$meta" 2>&1); then
+        HOLDER_APPROVED=failed
+        holder_unheld "$sub was not held for $me in Linear: its attachment could not be written: $(first_sentence "$said")"
+        continue
+      fi
+    fi
+    holder_label "$sub" on
+    if [ "$HOLDER_LABELLED" = failed ]; then HOLDER_APPROVED=failed
+    elif [ "$HOLDER_APPROVED" = left ]; then HOLDER_APPROVED=wrote
     fi
   done
   return 0
