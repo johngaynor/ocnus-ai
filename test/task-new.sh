@@ -23,7 +23,7 @@ case_task_new_starts_an_agent() {
   # call is matched with the one it holds.
   sid=$(printf '%s' "$call" | sed -n 's/.*"--session-id=\([0-9a-f-]*\)".*/\1/p')
   case $call in
-    "do tab.new {\"name\":\"ABC-122\",\"folder\":\"$P/demo\",\"argv\":[\"env\",\"-u\",\"ANTHROPIC_API_KEY\",\"-u\",\"ANTHROPIC_AUTH_TOKEN\",\"claude\",\"--agent=ocnus-write-up\",\"--strict-mcp-config\",\"--mcp-config=$REPO/agents/linear-mcp.json\",\"--model=opus\",\"--effort=xhigh\",$(usage_settings_json demo ABC-122 write-up subscription),\"--session-id=$sid\"],\"task\":\""*"\"}") ;;
+    "do tab.new {\"name\":\"ABC-122\",\"folder\":\"$P/demo\",\"argv\":[\"env\",\"-u\",\"ANTHROPIC_API_KEY\",\"-u\",\"ANTHROPIC_AUTH_TOKEN\",\"OCNUS_CALLER=agent:ABC-122\",\"claude\",\"--agent=ocnus-write-up\",\"--strict-mcp-config\",\"--mcp-config=$REPO/agents/linear-mcp.json\",\"--model=opus\",\"--effort=xhigh\",$(usage_settings_json demo ABC-122 write-up subscription),\"--session-id=$sid\"],\"task\":\""*"\"}") ;;
     *) fail "wrong last call: $call" ;;
   esac
   # The first message has several lines; the call must still be one line of JSON.
@@ -167,7 +167,7 @@ EOF
     fail "selected or made a space with --no-focus: $(cat "$TMP/herdr-calls.log")"
   call=$(last_call)
   case $call in "do tab.new "*) ;; *) fail "the tab was not opened last: $call" ;; esac
-  shown=$(printf '%s' "${call#do tab.new }" | jq -c '[.name, .space, .focus, .folder, .argv[5]]' 2>&1)
+  shown=$(printf '%s' "${call#do tab.new }" | jq -c '[.name, .space, .focus, .folder, .argv[6]]' 2>&1)
   [ "$shown" = "[\"ABC-122\",\"spcmine\",false,\"$P/demo\",\"claude\"]" ] ||
     fail "did not open the tab in the space's Herdr space with focus false: $call"
   [ "$(hc_calls | grep '^label ')" = 'label t9 ocnus.space=demo ocnus.card=ABC-122 ocnus.tab=ABC-122' ] ||
@@ -333,7 +333,7 @@ case_task_new_starts_in_herdr_core() {
   want=$(jq -cn --arg mcp "--mcp-config=$REPO/agents/linear-mcp.json" --arg msg "$(first_message ABC-122)" \
     --arg usage "$(usage_settings demo ABC-122 write-up subscription)" \
     '["/bin/zsh", "-lic", "\"$@\"; exec \"$0\" -li", "/bin/zsh",
-      "env", "-u", "ANTHROPIC_API_KEY", "-u", "ANTHROPIC_AUTH_TOKEN",
+      "env", "-u", "ANTHROPIC_API_KEY", "-u", "ANTHROPIC_AUTH_TOKEN", "OCNUS_CALLER=agent:ABC-122",
       "claude", "--agent=ocnus-write-up", "--strict-mcp-config", $mcp, "--model=opus", "--effort=xhigh", $usage, $msg]')
   [ "$(hc_run_argv)" = "$want" ] || fail "wrong command: $(hc_run_argv)"
   start_logged ABC-122 || fail "the start was not recorded: $("$E" task log demo ABC-122 2>&1)"
@@ -346,7 +346,7 @@ case_task_new_starts_in_herdr_core() {
 case_task_new_starts_in_herdr_core_with_no_shell() {
   card_demo; app_closed
   SHELL= "$E" task new demo ABC-122 >/dev/null || fail "task new exited non-zero"
-  jq -e '.[0] == "/bin/sh" and .[3] == "/bin/sh" and .[4] == "env" and .[9] == "claude"' <<< "$(hc_run_argv)" >/dev/null ||
+  jq -e '.[0] == "/bin/sh" and .[3] == "/bin/sh" and .[4] == "env" and .[10] == "claude"' <<< "$(hc_run_argv)" >/dev/null ||
     fail "did not run the argv in /bin/sh: $(hc_run_argv)"
 }
 
@@ -361,12 +361,12 @@ case_task_new_leaves_anthropic_keys_out() {
   card_demo
   agent_stub claude
   "$E" task new demo ABC-122 >/dev/null || fail "task new exited non-zero"
-  [ "$(tab_argv | jq -c '.[:6]')" = "$NO_ANTHROPIC" ] ||
+  [ "$(tab_argv | jq -c '.[:7]')" = "$(no_anthropic ABC-122)" ] ||
     fail "the tab does not start claude through env without the Anthropic variables: $(tab_argv)"
   app_closed
   "$E" task new demo ABC-123 >/dev/null || fail "task new exited non-zero with the app closed"
   # Nothing is run without them: the argv before env is the login shell.
-  jq -e --argjson want "$NO_ANTHROPIC" 'index("env") as $i | $i != null and .[$i:$i + 6] == $want' \
+  jq -e --argjson want "$(no_anthropic ABC-123)" 'index("env") as $i | $i != null and .[$i:$i + 7] == $want' \
     <<< "$(hc_run_argv)" >/dev/null || {
     fail "herdr-core does not start claude through env without the Anthropic variables: $(hc_run_argv)"
     return
@@ -379,7 +379,7 @@ case_task_new_leaves_anthropic_keys_out() {
   [ "$(cat "$TMP/agent-anthropic" 2>/dev/null)" = 'unset|unset' ] ||
     fail "the agent was started with the Anthropic variables: $(cat "$TMP/agent-anthropic" 2>/dev/null)"
   # shellcheck disable=SC2016
-  ANTHROPIC_API_KEY=sk-ant-made-up ANTHROPIC_AUTH_TOKEN=made-up-token sh -c '"$@"' sh "${cmd[@]:5}" ||
+  ANTHROPIC_API_KEY=sk-ant-made-up ANTHROPIC_AUTH_TOKEN=made-up-token sh -c '"$@"' sh "${cmd[@]:6}" ||
     fail "claude's own command exited non-zero"
   [ "$(cat "$TMP/agent-anthropic" 2>/dev/null)" = 'sk-ant-made-up|made-up-token' ] ||
     fail "the agent stub did not see the variables claude alone is given: $(cat "$TMP/agent-anthropic" 2>/dev/null)"
@@ -670,7 +670,7 @@ case_task_new_takes_the_quick_path() {
   call=$(last_call | sed 's/^do tab\.new //')
   [ "$(jq -r '.name + " " + .folder' <<< "$call")" = "ABC-1 $P/demo" ] ||
     fail "the tab is not ABC-1 in the space's folder: $call"
-  [ "$(tab_argv)" = "[\"env\",\"-u\",\"ANTHROPIC_API_KEY\",\"-u\",\"ANTHROPIC_AUTH_TOKEN\",\"claude\",\"--agent=ocnus-write-up\",\"--strict-mcp-config\",\"$mcp\",\"--model=opus\",\"--effort=xhigh\",$(usage_settings_json demo ABC-1 write-up subscription)]" ] ||
+  [ "$(tab_argv)" = "[\"env\",\"-u\",\"ANTHROPIC_API_KEY\",\"-u\",\"ANTHROPIC_AUTH_TOKEN\",\"OCNUS_CALLER=agent:ABC-1\",\"claude\",\"--agent=ocnus-write-up\",\"--strict-mcp-config\",\"$mcp\",\"--model=opus\",\"--effort=xhigh\",$(usage_settings_json demo ABC-1 write-up subscription)]" ] ||
     fail "the quick path did not start the write-up agent as task new does: $(tab_argv)"
   [ "$(sessions_of ABC-1)" = "write-up claude $(cat "$TMP/tab-session")" ] ||
     fail "the agent's session is not recorded as a write-up session: $(sessions_of ABC-1)"

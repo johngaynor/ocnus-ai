@@ -166,7 +166,7 @@ case_task_merges_leaves_out_a_card_held_elsewhere_and_records_nothing() {
 # named for ABC, none of which waits. The pass leaves both cards out as held
 # by mac-b, with a note, and asks GitHub nothing. What Linear answered holds
 # ABC-1 and XYZ-2 alone, and the question costs no more than Linear lets one
-# cost. Before this change each team's key and numbers were one item of the
+# cost. The request is counted under the watch, as `linear usage` shows. Before this change each team's key and numbers were one item of the
 # filter's or, which Linear joins with or, so it answered with the newest 2
 # cards of both teams, and the pass watched both cards as held by no machine.
 case_task_merges_asks_linear_who_holds_exactly_the_cards_that_wait() {
@@ -180,7 +180,7 @@ case_task_merges_asks_linear_who_holds_exactly_the_cards_that_wait() {
   held_by_b ABC-1 XYZ-2 XYZ-1
   for n in $(seq 2 24); do b_attachment > "$TMP/linear/attachment-ABC-$n.json"; done
   both_merged
-  rm -f "$TMP/gh-calls.log" "$TMP/curl-calls.log"
+  rm -f "$TMP/gh-calls.log" "$TMP/curl-calls.log" "$HOME/.config/ocnus/linear/requests"
   merges --once
   [ "$MERGES_CODE" = 0 ] || fail "the pass exited $MERGES_CODE: $MERGES_OUT"
   [ "$(curl_count)" = 1 ] || fail "did not ask Linear once: $(curl_calls)"
@@ -190,6 +190,9 @@ case_task_merges_asks_linear_who_holds_exactly_the_cards_that_wait() {
   elif [ "$cost" -gt 10000 ]; then fail "the question costs $cost points, over Linear's cap"
   fi
   [ "$(gh_count)" = 0 ] || fail "the pass asked GitHub about the cards mac-b holds: $(gh_calls)"
+  # The request is counted as the watch's.
+  [ "$("$E" linear usage --json | jq -c '[.callers, .commands]')" = '[[{"caller":"watch","requests":1}],[{"command":"task merges","requests":1}]]' ] ||
+    fail "the pass's request was not counted under the watch: $("$E" linear usage --json 2>&1)"
   case $MERGES_OUT in *"$(held_says ABC-1)"*) ;; *) fail "the pass did not say mac-b holds ABC-1: $MERGES_OUT" ;; esac
   case $MERGES_OUT in *"$(held_says XYZ-2)"*) ;; *) fail "the pass did not say mac-b holds XYZ-2: $MERGES_OUT" ;; esac
   [ "$(abc1_rows | grep -c '^pr done merged$')" = 0 ] || fail "recorded the merge of a card mac-b holds: $(abc1_rows)"
