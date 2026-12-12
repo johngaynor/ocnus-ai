@@ -169,10 +169,12 @@ case_task_merges_leaves_out_a_card_held_elsewhere_and_records_nothing() {
 # as LAB-645 was, is watched here: one pass holds it on mac-a, taken from
 # mac-b, records the answer and then the merge, moves the card to Done and
 # finishes its task. So it is too when Linear refuses the pass's first
-# write, as with its rate limit: the merge's own write holds the card then,
-# at its merge. Before LAB-666, the pass left the card out as mac-b's, and
-# its merge was never recorded; and before round 3 of LAB-666, a refused
-# first write left mac-b holding the card after its merge.
+# write with an error: the merge's own write holds the card then, at its
+# merge. The error is not Linear's rate limit, which since LAB-657 holds
+# back every question until it resets, the merge's too. Before LAB-666,
+# the pass left the card out as mac-b's, and its merge was never recorded;
+# and before round 5 of LAB-666, a refused first write left mac-b holding
+# the card after its merge.
 case_task_merges_watches_a_card_it_started_over_another_machines_approval() {
   merges_demo api web
   local first move
@@ -188,7 +190,7 @@ case_task_merges_watches_a_card_it_started_over_another_machines_approval() {
     b_approval > "$TMP/linear/attachment-ABC-1.json"
     move=6
     if [ "$first" = refused ]; then
-      echo '{"errors":[{"message":"Rate limit exceeded","extensions":{"code":"RATELIMITED"}}]}' > "$TMP/linear/3.json"
+      echo '{"errors":[{"message":"Internal server error","extensions":{"code":"INTERNAL_SERVER_ERROR"}}]}' > "$TMP/linear/3.json"
       move=4
     fi
     move_answer ABC-1 'In Review' > "$TMP/linear/$move.json"

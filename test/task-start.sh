@@ -222,8 +222,11 @@ case_task_start_stops_at_a_card_another_machine_approved() {
 
 # LAB-645's start: task start here asks Linear who holds a card mac-b
 # approved, in its second question, after the card's own, and Linear
-# answers with its rate limit, so the card is taken to be this machine's
-# still and is started. Linear answers by the start row, whose write holds
+# answers with an error, so the card is taken to be this machine's still
+# and is started. LAB-645's error was Linear's rate limit, which since
+# LAB-657 holds back every question until it resets, so the start's write
+# would wait for a later hand-off: an error that is not the limit lets the
+# start's own write go. Linear answers by the start row, whose write holds
 # the card on mac-a, taken from mac-b, which approved it and gave nothing
 # up, with mac-a's log alone and mac-a's Machine label.
 # Before LAB-666, mac-b held it at that write and at every one after it.
@@ -234,10 +237,10 @@ case_task_start_holds_a_card_it_started_over_another_machines_approval() {
     fail "could not make the hand-off store"
   held_by_b ABC-1
   b_approval > "$TMP/linear/attachment-ABC-1.json"
-  echo '{"errors":[{"message":"Rate limit exceeded","extensions":{"code":"RATELIMITED"}}]}' > "$TMP/linear/2.json"
+  echo '{"errors":[{"message":"Internal server error","extensions":{"code":"INTERNAL_SERVER_ERROR"}}]}' > "$TMP/linear/2.json"
   out=$("$E" task start demo ABC-1 2>&1) || fail "task start exited non-zero when Linear could not say who held the card: $out"
   case $out in
-    *'could not ask Linear who holds ABC-1, so it is taken to be this machine'"'"'s still: Linear answered with an error: Rate limit exceeded.'*) ;;
+    *'could not ask Linear who holds ABC-1, so it is taken to be this machine'"'"'s still: Linear answered with an error: Internal server error.'*) ;;
     *) fail "did not say Linear could not be asked who held the card: $out $(curl_calls)" ;;
   esac
   [ "$(branch_of "$T/abc-1-x/api")" = feat/abc-1-x ] || fail "did not make the task: $out"
