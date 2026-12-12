@@ -2388,12 +2388,13 @@ case_task_merged_refuses_a_card_not_all_merged() {
 # with no human running anything and no card waiting on its merge: `task
 # merges --once`, a process of its own, as after a restart, makes each move
 # once the limit has reset, in the order they were kept, ABC-1's start's,
-# then its merge's, and marks each made. The start's move is kept for the
-# start's row, which `task start` records after its move. A wake starts the
-# watch while a move is kept, and the watch runs on while one is, sleeping
-# only until the next is due when that comes sooner than its minute, as
-# case_task_merges_spaces_the_retries has it do for a retry. Before this
-# change, nothing made a move Linear had refused.
+# then its merge's, and marks each made, though the start's move is a change
+# of the card's status after the merge's was kept. The start's move is kept
+# for the start's row, which `task start` records after its move. A wake
+# starts the watch while a move is kept, and the watch runs on while one is,
+# sleeping only until the next is due when that comes sooner than its
+# minute, as case_task_merges_spaces_the_retries has it do for a retry.
+# Before this change, nothing made a move Linear had refused.
 case_task_merges_makes_the_kept_moves_in_order() {
   task_demo api
   stub_gh
@@ -2411,12 +2412,16 @@ ABC-1|$merge|move|merged|kept" ] || fail "did not keep the start's move, then th
   out=$("$E" task merges --wake 2>&1) || fail "the wake exited non-zero: $out"
   [ "$(merges_runs | grep -c '')" = 1 ] || fail "a move kept did not start the watch: $(merges_runs)"
 
-  # The reset has come, and with it the time each move is due.
+  # The reset has come, 700 seconds after the moves were kept, and with it
+  # the time each is due. The merge's move is asked for the card's history
+  # once the start's move is made, so the history holds that change, stamped
+  # in the second the pass begins, as Linear's would: it is ocnus's own, and
+  # drops nothing.
   rm -f "$TMP/curl-calls.log"
   linear_limited $(( $(date +%s) - 1 ))
-  store_q "update linear_writes set due = due - 700;" >/dev/null
+  store_q "update linear_writes set due = due - 700, at = strftime('%Y-%m-%dT%H:%M:%SZ', at, '-700 seconds');" >/dev/null
   linear_answers "$(history_answer ABC-1)" "$(move_answer ABC-1 Todo)" "$(moved_answer 'In Progress')" \
-    "$(history_answer ABC-1)" "$(move_answer ABC-1 'In Progress')" "$(moved_answer Done)"
+    "$(history_answer ABC-1 "$(date +%s)" s-progress)" "$(move_answer ABC-1 'In Progress')" "$(moved_answer Done)"
   merges --once
   [ "$MERGES_CODE" = 0 ] || fail "the pass exited $MERGES_CODE: $MERGES_OUT"
   [ "$(changes_sent | grep -c '')" = 2 ] || fail "did not make both moves: $(changes_sent) $MERGES_OUT"

@@ -327,24 +327,36 @@ kept_make() {
   esac
 }
 
+# The time a newer change of the card counts from, for the kept write $1, in
+# seconds since the epoch: when it was kept, or once a kept write of the same
+# card that came before it was made, which is ocnus's own change, whichever
+# is later. It reads the store as it is when asked, so that a write of the
+# same card made earlier in the same pass counts.
+#   kept_since <id>
+kept_since() {
+  store "$STORE" "select max(cast(strftime('%s', w.at) as integer), coalesce((select max(cast(strftime('%s', m.ended) as integer))
+      from linear_writes m where m.card = w.card and m.state = 'made' and m.id < w.id), 0))
+    from linear_writes w where w.id = $1;"
+}
+
 # ocnus's watch's pass on the kept writes: make each that is due, in the order
 # they were kept (kept_make), and stop at a refusal for the rate limit, since
 # Linear refuses every request until it resets. It asks Linear nothing while
 # the limit holds. A newer change counts from when a write was kept, or once
-# a kept write of the same card that came before it was made, which is
-# ocnus's own change, whichever is later.
+# a kept write of the same card that came before it was made, whichever is
+# later (kept_since), read as each write comes, so that two writes of one
+# card due in the same pass are both made.
 kept_pass() {
   local rows id space card row kind arg tries since
   kept_has_table || return 0
   [ -z "$(linear_limited_until)" ] || return 0
-  rows=$(store -separator $'\x1f' "$STORE" "select w.id, w.space, w.card, coalesce(w.row, ''), w.kind, w.arg, w.tries,
-      max(cast(strftime('%s', w.at) as integer), coalesce((select max(cast(strftime('%s', m.ended) as integer))
-        from linear_writes m where m.card = w.card and m.state = 'made' and m.id < w.id), 0))
-    from linear_writes w where w.state = 'kept' and w.due <= $(date +%s) order by w.id;") || return 0
+  rows=$(store -separator $'\x1f' "$STORE" "select id, space, card, coalesce(row, ''), kind, arg, tries
+    from linear_writes where state = 'kept' and due <= $(date +%s) order by id;") || return 0
   # The rows go in on a descriptor of their own, so that nothing the writes
   # run reads them.
-  while IFS=$'\x1f' read -r -u 3 id space card row kind arg tries since; do
+  while IFS=$'\x1f' read -r -u 3 id space card row kind arg tries; do
     [ -n "$id" ] || continue
+    since=$(kept_since "$id") && [ -n "$since" ] || break
     kept_make "$id" "$space" "$card" "$row" "$kind" "$arg" "$tries" "$since" || break
   done 3<<< "$rows"
 }
