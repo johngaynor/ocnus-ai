@@ -166,6 +166,29 @@ card_answer() {
 }
 # Linear's answer when it has no such card.
 NO_CARD='{"data":{"issues":{"nodes":[]}}}'
+# Linear's answer when asked for a card's history, as ocnus asks before it
+# makes a move it kept (linear-kept.sh): the card $1, and after it each change
+# of its history, newest first, as two arguments: when, in seconds since the
+# epoch, and the status it went to, or - for a change of something else.
+#   history_answer <card> [<time> <status|->]...
+history_answer() {
+  local card=$1 nodes='[]'
+  shift
+  while [ "$#" -ge 2 ]; do
+    nodes=$(jq -cn --argjson nodes "$nodes" --argjson at "$1" --arg to "$2" \
+      '$nodes + [{createdAt: ($at | todate | sub("Z$"; ".250Z")), toStateId: (if $to == "-" then null else $to end)}]')
+    shift 2
+  done
+  jq -cn --arg card "$card" --argjson nodes "$nodes" \
+    '{data: {issues: {nodes: [{identifier: $card, history: {nodes: $nodes}}]}}}'
+}
+# The moves Linear refused that the case's store keeps, oldest first, a line
+# each: space|card|row|kind|arg|why|tries|due|state, with the row empty when
+# none is named. Nothing when the store has none.
+kept_rows() {
+  sqlite3 -init /dev/null -batch "$HOME/.config/ocnus/ocnus.db" "select space, card, coalesce(row, ''), kind, arg,
+    coalesce(why, ''), tries, due, state from linear_writes order by id;" 2>/dev/null || true
+}
 # Linear's answer when asked for the whole card, as `linear read` asks for it:
 # the card $1, titled Sliced, in Backlog, with no labels, relations or
 # comments, and the sub-issues $2, given with their statuses in Lab's, as

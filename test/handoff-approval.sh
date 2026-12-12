@@ -85,7 +85,9 @@ ABC-125 stays in Canceled, which is closed: a card that is done or canceled is n
 }
 
 # A card that cannot be moved never costs the approval: it is recorded and
-# printed, the command exits zero, and stderr says why the card was not moved.
+# printed, the command exits zero, and stderr says why the card was not
+# moved. Linear out of reach may pass, so the move is kept, for ocnus's watch
+# to make, and stderr says so, with why, in place of the card not moved.
 case_handoff_records_the_approval_when_linear_is_out_of_reach() {
   demo
   linear_for_moves
@@ -93,8 +95,10 @@ case_handoff_records_the_approval_when_linear_is_out_of_reach() {
   out=$(hand "$APPROVE_BLOCK" 2>"$TMP/err") || fail "task handoff exited non-zero: $(cat "$TMP/err")"
   [ "$out" = "$APPROVE_BLOCK" ] || fail "did not print the block back as it is: $out"
   [ "$(rows)" = 1 ] || fail "expected one row, got $(rows)"
-  [ "$(cat "$TMP/err")" = 'ABC-122 was not moved in Linear: could not reach Linear (curl: (6) Could not resolve host: api.linear.app)' ] ||
-    fail "did not say why the card was not moved: $(cat "$TMP/err")"
+  case $(cat "$TMP/err") in
+    "ABC-122's move (approved) is kept: could not reach Linear (curl: (6) Could not resolve host: api.linear.app); ocnus's watch makes it at "[0-9][0-9]:[0-9][0-9]) ;;
+    *) fail "did not say the move is kept, and why: $(cat "$TMP/err")" ;;
+  esac
 }
 
 # When Linear refuses the changes, the note names each card that was not

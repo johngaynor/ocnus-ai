@@ -2374,3 +2374,63 @@ case_task_merged_refuses_a_card_not_all_merged() {
     task_whole "$row"
   done
 }
+
+# --- tasks: ocnus's watch makes the moves Linear refused ---------------------
+
+# The moves Linear refused for its rate limit are made by ocnus's watch,
+# with no human running anything and no card waiting on its merge: `task
+# merges --once`, a process of its own, as after a restart, makes each move
+# once the limit has reset, in the order they were kept, ABC-1's start's,
+# then its merge's, and marks each made. The start's move is kept for the
+# start's row, which `task start` records after its move. A wake starts the
+# watch while a move is kept, and the watch runs on while one is, sleeping
+# only until the next is due when that comes sooner than its minute, as
+# case_task_merges_spaces_the_retries has it do for a retry. Before this
+# change, nothing made a move Linear had refused.
+case_task_merges_makes_the_kept_moves_in_order() {
+  task_demo api
+  stub_gh
+  stub_sleep
+  local out start merge
+  linear_limited $(( $(date +%s) + 600 ))
+  out=$("$E" task start demo ABC-1 --type feat --title X 2>&1) || fail "task start exited non-zero: $out"
+  out=$(printf 'step: pr\nstatus: done\nnext: merged\nsummary: Merged.\n' | "$E" task handoff demo ABC-1 2>&1) ||
+    fail "task handoff exited non-zero: $out"
+  start=$(store_q "select id from handoffs where card = 'ABC-1' and step = 'start'")
+  merge=$(store_q "select id from handoffs where card = 'ABC-1' and next = 'merged'")
+  [ "$(kept_rows | cut -d '|' -f 2-5,9)" = "ABC-1|$start|move|started|kept
+ABC-1|$merge|move|merged|kept" ] || fail "did not keep the start's move, then the merge's, each for its row: $(kept_rows)"
+  hc_forget
+  out=$("$E" task merges --wake 2>&1) || fail "the wake exited non-zero: $out"
+  [ "$(merges_runs | grep -c '')" = 1 ] || fail "a move kept did not start the watch: $(merges_runs)"
+
+  # The reset has come, and with it the time each move is due.
+  rm -f "$TMP/curl-calls.log"
+  linear_limited $(( $(date +%s) - 1 ))
+  store_q "update linear_writes set due = due - 700;" >/dev/null
+  linear_answers "$(history_answer ABC-1)" "$(move_answer ABC-1 Todo)" "$(moved_answer 'In Progress')" \
+    "$(history_answer ABC-1)" "$(move_answer ABC-1 'In Progress')" "$(moved_answer Done)"
+  merges --once
+  [ "$MERGES_CODE" = 0 ] || fail "the pass exited $MERGES_CODE: $MERGES_OUT"
+  [ "$(changes_sent | grep -c '')" = 2 ] || fail "did not make both moves: $(changes_sent) $MERGES_OUT"
+  case $(changes_sent | tr '\n' ' ') in
+    *'"stateId":"s-progress"'*'"stateId":"s-done"'*) ;;
+    *) fail "did not make the start's move, then the merge's: $(changes_sent)" ;;
+  esac
+  [ "$(kept_rows | cut -d '|' -f 9 | tr '\n' ' ')" = 'made made ' ] || fail "did not mark the moves made: $(kept_rows)"
+
+  # A move due in 30 seconds: the watch sleeps no longer than that, and runs
+  # on. One 5 minutes on: it sleeps its minute. None kept: it ends.
+  store_q "update linear_writes set state = 'kept', due = strftime('%s', 'now') + 30 where id = 1;" >/dev/null
+  stub_sleep_ends_at 1
+  out=$(HC_TERMINAL_ID=t9 "$E" task merges 2>&1) || fail "the watch exited non-zero with a move to come: $out"
+  case $(sleeps) in [1-9] | [12][0-9] | 30) ;; *) fail "slept '$(sleeps)', not until the move 30 seconds on" ;; esac
+  store_q "update linear_writes set due = strftime('%s', 'now') + 300 where id = 1;" >/dev/null
+  rm -f "$TMP/sleep-calls.log"
+  out=$(HC_TERMINAL_ID=t9 "$E" task merges 2>&1) || fail "the watch exited non-zero with a move 5 minutes on: $out"
+  [ "$(sleeps)" = 60 ] || fail "slept '$(sleeps)', not its minute, with the move minutes away"
+  store_q "update linear_writes set state = 'made' where id = 1;" >/dev/null
+  rm -f "$TMP/sleep-calls.log"
+  out=$(HC_TERMINAL_ID=t9 "$E" task merges 2>&1) || fail "the watch exited non-zero with no move kept: $out"
+  [ -z "$(sleeps)" ] || fail "slept '$(sleeps)' with no move kept"
+}

@@ -369,6 +369,29 @@ case_handoff_records_the_merge_with_no_key_saved() {
     fail "did not say why the card was not moved: $(cat "$TMP/err")"
 }
 
+# LAB-604: a merge was recorded while Linear limited the saved key, and the
+# card stayed In Review until the human moved it by hand. The move is kept
+# now, and once the limit has reset, and the move is due, `task merges
+# --once` makes it: the card goes to Done, as after a merge Linear did not
+# refuse. Before this change, nothing moved it.
+case_handoff_merge_moves_the_card_once_linears_rate_limit_resets() {
+  demo
+  stub_gh
+  linear_for_moves
+  linear_limited $(( $(date +%s) + 600 ))
+  out=$(hand "$MERGE_BLOCK" 2>"$TMP/err") || fail "task handoff exited non-zero: $(cat "$TMP/err")"
+  [ "$out" = "$MERGE_BLOCK" ] || fail "did not print the block back as it is: $out"
+  [ "$(curl_count)" = 0 ] || fail "asked Linear while it limits the key: $(curl_calls)"
+  linear_limited $(( $(date +%s) - 1 ))
+  q 'update linear_writes set due = due - 700;'
+  linear_answers "$(history_answer ABC-122)" "$(move_answer ABC-122 'In Review')" "$(moved_answer Done)"
+  out=$("$E" task merges --once 2>&1) || fail "task merges exited non-zero: $out"
+  case $(changes_sent) in
+    *'"id":"id-ABC-122"'*'"stateId":"s-done"'*) ;;
+    *) fail "did not move the card to Done once the limit reset: $(changes_sent) $out" ;;
+  esac
+}
+
 # --- nothing is recorded after the merge ------------------------------------
 
 PR_ANSWER='step: pr
@@ -488,7 +511,10 @@ case_handoff_leaves_a_parent_with_open_slices_on_the_merge() {
 }
 
 # A parent that cannot be moved never costs the hand-off either: here Linear
-# goes out of reach once the slice has moved.
+# goes out of reach once the slice has moved. That may pass, so the merge's
+# move is kept, for ocnus's watch to make again, which moves the parent then,
+# and the line that says so names the parent and why, in place of the
+# parent that was not moved, as the merge's flags do.
 case_handoff_records_the_merge_when_the_parent_cannot_be_moved() {
   demo
   linear_for_moves "$(move_answer ABC-122 'In Review' '' '' ABC-100 'In Progress' '{"ABC-122":"In Review"}')" \
@@ -497,8 +523,11 @@ case_handoff_records_the_merge_when_the_parent_cannot_be_moved() {
   merge_recorded
   [ "$(curl_count)" = 3 ] || fail "asked Linear $(curl_count) times, not 3: $(curl_calls)"
   grep -qxF 'ABC-122 moved to Done in Linear (it was In Review)' "$TMP/err" || fail "did not say the slice moved: $(cat "$TMP/err")"
-  grep -qxF 'ABC-100 was not moved in Linear: could not reach Linear (curl: (6) Could not resolve host: api.linear.app)' "$TMP/err" ||
-    fail "did not say why the parent was not moved: $(cat "$TMP/err")"
+  local kept="ABC-122's move (merged) is kept: ABC-100 was not moved: could not reach Linear (curl: (6) Could not resolve host: api.linear.app); ocnus's watch makes it at "
+  [ "$(grep -cF "$kept" "$TMP/err")" = 1 ] && ! grep -qF 'was not moved in Linear' "$TMP/err" ||
+    fail "did not say the move is kept, naming the parent and why: $(cat "$TMP/err")"
+  case $(q 'select flags from handoffs') in "$kept"[0-9][0-9]:[0-9][0-9]) ;; *) fail "the merge's flags do not say the move is kept: $(q 'select flags from handoffs')" ;; esac
+  [ "$(kept_rows | cut -d '|' -f 2,4,5,6,9)" = 'ABC-122|move|merged|passing|kept' ] || fail "did not keep the merge's move: $(kept_rows)"
 }
 
 # --- closed cards are archived on the merge, when archiving is on -----------

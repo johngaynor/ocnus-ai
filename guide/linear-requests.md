@@ -26,6 +26,27 @@ The first command after the reset asks Linear again, with no restart.
 The card list, the Dashboard and the web page read the cards again on their next refresh.
 ocnus's watch records the merges it sees on GitHub once the limit has reset, since the card's move to Done and its attachment in Linear would be held back during it.
 Its look for ready cards, which a limit stopped, is due again at the reset, so it starts then the cards it could not start before (see [Tasks: ocnus's watch on the merges](tasks/merge-watch.md)).
+It also makes then the moves of cards that Linear refused while the limit held, as [Moves Linear refuses](#moves-linear-refuses) says.
+
+## Moves Linear refuses
+
+ocnus moves a card's status at a hand-off, at `task start` and when its watch records a merge, and goes on whatever Linear says, since the work they record is done by then.
+When Linear refuses such a move for its rate limit, or for an error that may pass, as when it is out of reach, answers with HTTP status 5xx or answers nothing, ocnus keeps the move on this machine, in the `linear_writes` table of its store, rather than only noting it.
+No command waits for the limit to reset: the move is kept at once, and the command goes on.
+The flags of the hand-off's row, or the start's, say so in place of the card that was not moved, with why and when ocnus's watch makes it:
+
+```
+ABC-122's move (merged) is kept: Linear's rate limit was reached; ocnus's watch makes it at 14:05
+```
+
+ocnus's watch makes each kept move once it is due, in the order they were kept, with no one running anything, and runs on while one is kept, even when no card waits on its merge.
+A move refused for the rate limit is due at the limit's reset.
+One refused for another error that may pass is due a minute on, and each time Linear refuses it again, it is due again after 5, 15 and 60 minutes, then every hour.
+The kept moves outlive the command that kept them and a restart of the watch.
+Before the watch makes one, it reads the card's history in Linear: when the card's status has changed there since the move was kept, as when you moved the card, the move is dropped, not made, and the row's flags name it after `dropped:`.
+A change that a kept move of the same card made before it is ocnus's own, and drops nothing.
+A move that Linear refuses for good, such as for a card it does not have, is never kept, and one kept is not tried again once Linear refuses it so: the row's flags name it, and why, after `failed:`.
+`ocnus linear move`, which you or an agent run, keeps nothing: it fails in front of whoever ran it.
 
 ## Sharing the answers
 
