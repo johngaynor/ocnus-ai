@@ -67,8 +67,9 @@
 # may be sent to, with OCNUS_TEST_ON, to its SSH destination, as
 # {"mac-b": "me@mac-b"}, and names none when the file leaves it out; neither
 # writes it, so a run is sent only once the human has set a machine up and
-# named it there, as guide/setting-up/test-runs-on-another-machine.md says
-# (tests-away.sh).
+# named it there, with `ocnus tests host add` (tests_host_add), which only
+# the human runs, or by hand, as
+# guide/setting-up/test-runs-on-another-machine.md says (tests-away.sh).
 # Any other value makes the file not valid settings.
 #
 # Each profile's values reach claude in their own way:

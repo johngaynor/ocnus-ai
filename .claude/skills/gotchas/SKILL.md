@@ -182,6 +182,12 @@ Each says what goes wrong, what to do instead, and the commit that paid for it, 
   Hide the command with `hide_cmd` from `test/helpers/tools.sh`, which leaves it off the PATH even when it is in `/usr/bin` or `/bin`, and put the PATH back to `$TMP/bin:/usr/bin:/bin` before a stand-in of that name comes back, as that case in `test/pr.sh` does.
   (21a5a3c)
 
+- **`stat -f` gives a format on a Mac and the file system's status on Linux, so a file's mode read with it is right on one alone.**
+  macOS's `stat -f %Lp <file>` prints the file's mode, but GNU `stat` takes `-f` for the file system and `%Lp` for a file, so it prints the file system's status and fails, and a `|| stat -c %a` after it only adds the mode to that.
+  `case_tests_host_add_makes_copies_names_and_prints` read the key's mode so: it passed on a Mac, and failed on CI's runner, saying a key of mode 600 was not.
+  Read a file's mode with perl, one of the real tools the tests use, as that case in `test/tests-away.sh` does with `perl -e 'printf "%o\n", (stat $ARGV[0])[2] & 07777' <file>`.
+  (1cfe409a)
+
 ## Adding a trap
 
 A commit that fixes a bug caused by a trap of this kind adds the trap here, with its commit: a bug in code that works on one bash, jq, locale or machine and fails on another, or that `pipefail`, Linear's cap or hc turns into a failure.

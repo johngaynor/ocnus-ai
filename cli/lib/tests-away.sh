@@ -298,3 +298,162 @@ tests_away_drop() {
   [ -z "$TESTS_AWAY_FILTER" ] || kill -TERM "$TESTS_AWAY_FILTER" 2>/dev/null || true
   [ -z "$TESTS_AWAY_SCRATCH" ] || rm -rf "$TESTS_AWAY_SCRATCH"
 }
+
+# --- setting a machine up -----------------------------------------------------
+
+# `ocnus tests host add <name> <destination> [--from <patterns>]` does the
+# steps on this machine that guide/setting-up/test-runs-on-another-machine.md
+# gives by hand, and copies the receiving command to the other machine:
+#   - it makes ocnus's key for test runs, TESTS_AWAY_KEYS/id_ed25519 with no
+#     passphrase, when there is none, and keeps one that is there;
+#   - it records the machine's host keys, which ssh-keyscan gets over the
+#     tailnet, in TESTS_AWAY_KEYS/known_hosts, each line once;
+#   - over the human's own SSH login, `ssh <destination>`, not ocnus's key,
+#     which only runs the receiving command, it asks the machine for its
+#     HOME and for node's folder, which its login shell finds, and writes
+#     ~/.local/share/ocnus/take-run there, a copy of cli/take-run, and
+#     take-run.env beside it naming node's folder, each to a temporary name
+#     and then renamed;
+#   - it names the machine in "tests_hosts" in the settings file, with
+#     settings_write (settings.sh), leaving the rest of the file as it is;
+#   - it prints the authorized_keys line that pins the key to the receiving
+#     command, from this machine's addresses alone, with no shell, terminal
+#     or forwarding: its Tailscale addresses, Self.TailscaleIPs in `tailscale
+#     status --json`, or the patterns --from gives.
+# Adding the line there is the human's. Everything that can be checked is
+# checked first, and asked for, before anything is changed: the name, as a
+# machine's name is (machine_valid), the destination, as "tests_hosts" takes
+# it (tests_host_valid), the patterns, the settings, the addresses, the host
+# keys and what the machine says. Only the human does this: in the session
+# of an agent ocnus started (answer_from_agent, asks.sh) it is refused, and
+# changes nothing. Running it again keeps the key and prints the same line.
+TESTS_HOST_USAGE='usage: ocnus tests host add <name> <destination> [--from <patterns>], like: ocnus tests host add mac-b me@mac-b'
+# What a --from pattern list, a home or node's folder there may hold, spelt
+# out, as in valid_group: nothing a line of authorized_keys or a shell would
+# read as more than a word.
+TESTS_HOST_FROM_CHARS='abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.:/,*?!_-'
+TESTS_HOST_PATH_CHARS='abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/._+@-'
+# What is asked of the machine, run by sh there, whatever its login shell:
+# its HOME, and node, as its login shell finds it. Each is on a line of its
+# own, after its name, since a login shell may print its own lines first.
+# It holds no single quote, so that it goes inside one as it is.
+TESTS_HOST_ASK='printf "home=%s\n" "$HOME"; printf "node=%s\n" "$("$SHELL" -lc "command -v node" 2>/dev/null | tail -n 1)"'
+
+tests_host_add() {
+  local name=${1:-} dest=${2:-} from='' given=0 machine='' ts='' status='' host='' keys='' said='' home='' node='' line=''
+  local key=$TESTS_AWAY_KEYS/id_ed25519 known=$TESTS_AWAY_KEYS/known_hosts pub='' made=0 added=0 copy='' name_bad=0
+  [ "$#" -ge 2 ] || die "$TESTS_HOST_USAGE"
+  shift 2
+  while [ "$#" -gt 0 ]; do
+    case $1 in
+      --from)
+        [ "$#" -ge 2 ] || die "$TESTS_HOST_USAGE"
+        from=$2 given=1
+        shift 2
+        ;;
+      *) die "'$1' is not something tests host add takes. $TESTS_HOST_USAGE" ;;
+    esac
+  done
+  ! answer_from_agent ||
+    die "only you set a machine up to take test runs, and this runs in the session of an agent ocnus started, so nothing was changed."
+  case $name in -*) name_bad=1 ;; *) name_bad=0 ;; esac
+  [ "$name_bad" = 0 ] && machine_valid "$name" ||
+    die "'$name' is not a machine's name, made of letters, digits, ., _ and - alone, like mac-b. $TESTS_HOST_USAGE"
+  tests_host_valid "$dest" ||
+    die "'$dest' is not an SSH destination, made of letters, digits, ., _, @ and - alone, not starting with -, like me@mac-b. $TESTS_HOST_USAGE"
+  if [ "$given" = 1 ]; then
+    case $from in '' | ,* | *,,* | *, | *[!$TESTS_HOST_FROM_CHARS]*)
+      die "'$from' is not a list of addresses or patterns, such as 100.101.102.103 or 192.168.1.0/24, joined with commas. $TESTS_HOST_USAGE" ;;
+    esac
+  fi
+  need_jq
+  settings_check
+  for line in ssh ssh-keygen ssh-keyscan; do
+    command -v "$line" >/dev/null 2>&1 || die "$line is not installed, and setting a machine up needs it, so nothing was changed."
+  done
+  [ -f "$REPO/cli/take-run" ] || die "there is no $REPO/cli/take-run to copy to $dest, so nothing was changed."
+  machine=$(machine_name 2>/dev/null) || machine=$(machine_default 2>/dev/null) || machine=''
+  [ -n "$machine" ] || machine=unnamed
+
+  # This machine's addresses, for from=.
+  if [ "$given" = 0 ]; then
+    ts=$(web_tailscale) ||
+      die "Tailscale is not installed: there is no tailscale command on the PATH, and none at ${OCNUS_TAILSCALE_APP:-$WEB_TAILSCALE_APP}, so this machine's addresses are not known. Give them with --from <patterns>, so nothing was changed."
+    status=$("$ts" status --json 2>/dev/null) || status=''
+    from=$(jq -r 'if type == "object" and (.Self | type) == "object" and (.Self.TailscaleIPs | type) == "array"
+      then .Self.TailscaleIPs | map(select(type == "string")) | join(",") else "" end' <<< "$status" 2>/dev/null) || from=''
+    case $from in '' | *[!$TESTS_HOST_FROM_CHARS]*)
+      die "Tailscale gave no addresses for this machine, from $ts status --json, so the line could not name them. Give them with --from <patterns>, so nothing was changed." ;;
+    esac
+  fi
+
+  # The machine's host keys, a line each, as ssh-keyscan gives them.
+  host=${dest#*@}
+  keys=$(ssh-keyscan -T 5 "$host" 2>/dev/null | grep -v '^#' | grep -v '^[[:space:]]*$') || keys=''
+  [ -n "$keys" ] || die "ssh-keyscan got no host key from $host, so nothing was changed. Check that $host is on and reachable."
+
+  # What the machine says: its HOME and node.
+  said=$(ssh -T "$dest" "sh -c '$TESTS_HOST_ASK'" < /dev/null) ||
+    die "ssh $dest could not ask it for its home and for node, so nothing was changed."
+  home=$(sed -n 's/^home=//p' <<< "$said" | tail -n 1)
+  node=$(sed -n 's/^node=//p' <<< "$said" | tail -n 1)
+  case $home in /*) ;; *) home='' ;; esac
+  case $home in '' | *[!$TESTS_HOST_PATH_CHARS]*)
+    die "$dest gave its home as '$home', which is not a folder the authorized_keys line can name, so nothing was changed." ;;
+  esac
+  case $node in /*/node) ;; *) node='' ;; esac
+  case $node in '' | *[!$TESTS_HOST_PATH_CHARS]*)
+    die "$dest's login shell found no node${node:+ it can name}, and ocnus's tests need it. Install node there, then run this again. Nothing was changed." ;;
+  esac
+  node=${node%/node}
+
+  # The key, made when there is none.
+  if [ ! -f "$key" ]; then
+    mkdir -p "$TESTS_AWAY_KEYS" && chmod 700 "$TESTS_AWAY_KEYS" ||
+      die "could not make $TESTS_AWAY_KEYS."
+    ssh-keygen -q -t ed25519 -N '' -C "ocnus test runs from $machine" -f "$key" < /dev/null > /dev/null ||
+      die "ssh-keygen could not make $key."
+    made=1
+  fi
+  pub=$(ssh-keygen -y -P '' -f "$key" 2>/dev/null) ||
+    die "could not read the public key of $key: it may have a passphrase, which a run sent with no one there to type it cannot use."
+  pub=$(printf '%s\n' "$pub" | cut -d ' ' -f 1,2)
+
+  # The host keys, each line once.
+  touch "$known" || die "could not write $known."
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    grep -qxF -- "$line" "$known" && continue
+    printf '%s\n' "$line" >> "$known" || die "could not write $known."
+    added=$((added + 1))
+  done <<< "$keys"
+
+  # The receiving command, and node's folder beside it.
+  copy="set -e; d=\$HOME/.local/share/ocnus; t=\$d/take-run.ocnus.\$\$; e=\$d/take-run.env.ocnus.\$\$"
+  copy="$copy; trap \"rm -f \$t \$e\" EXIT; mkdir -p \"\$d\"; cat > \"\$t\"; chmod 755 \"\$t\""
+  copy="$copy; printf \"NODE_DIR=%s\\n\" \"$node\" > \"\$e\"; mv -f \"\$t\" \"\$d/take-run\"; mv -f \"\$e\" \"\$d/take-run.env\""
+  ssh -T "$dest" "sh -c '$copy'" < "$REPO/cli/take-run" ||
+    die "ssh $dest could not copy the receiving command there. The key and the host keys are kept; run this again once it can."
+
+  settings_write "$dest" '.tests_hosts = ((.tests_hosts // {}) + {($n): $d})' --arg n "$name" --arg d "$dest" -- tests_host_dest "$name"
+
+  if [ "$made" = 1 ]; then say "Made ocnus's key for test runs: $key"; else say "Kept ocnus's key for test runs: $key"; fi
+  if [ "$added" -gt 0 ]; then say "Recorded $host's host keys in $known."; else say "$host's host keys were in $known already."; fi
+  say "Copied the receiving command to $dest: $home/.local/share/ocnus/take-run, with take-run.env naming node's folder there, $node."
+  say "Named $name in $SETTINGS, as $dest."
+  say ''
+  say "Add this line to ~/.ssh/authorized_keys on $name, as the user $dest logs in as:"
+  say ''
+  say "restrict,from=\"$from\",command=\"$home/.local/share/ocnus/take-run\" $pub ocnus test runs from $machine"
+  say ''
+  say "Then a run sent with OCNUS_TEST_ON=$name goes there."
+}
+
+# The destination "tests_hosts" names for the machine $1, from the settings
+# loaded, or nothing: the check settings_write runs for tests_host_add.
+tests_host_dest() {
+  local n d
+  while read -r n d; do
+    [ "$n" != "$1" ] || { printf '%s' "$d"; return 0; }
+  done <<< "$SET_HOSTS"
+}

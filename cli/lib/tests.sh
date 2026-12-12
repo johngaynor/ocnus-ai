@@ -28,17 +28,18 @@
 # run every test command through it. With OCNUS_TEST_ON naming a machine
 # that "tests_hosts" in the settings file names, a run of ocnus's own tests
 # goes to that machine over SSH instead, and its lines and exit code come
-# back as if it had run here (tests_away, tests-away.sh). When that machine
-# does not take the run, because ssh cannot reach it or its key is refused,
-# because it refuses the run, as when it is busy, lacks a tool or is too
-# old, or because it ends any other way before the run starts there, when
-# this machine cannot send it, and when the connection is lost after the
-# run started there, the run goes here instead, after one line on stderr
-# that says why, as:
+# back as if it had run here (tests_away, tests-away.sh). `ocnus tests host
+# add` sets such a machine up, which only the human does (tests_host_add,
+# tests-away.sh). When that machine does not take the run, because ssh
+# cannot reach it or its key is refused, because it refuses the run, as
+# when it is busy, lacks a tool or is too old, or because it ends any other
+# way before the run starts there, when this machine cannot send it, and
+# when the connection is lost after the run started there, the run goes
+# here instead, after one line on stderr that says why, as:
 #   ocnus: running here: <machine> did not take the run: <why>.
 
 # What `ocnus tests` takes after it.
-TAKES_TESTS='share or queue, or nothing to say which is set (--json for programs), or ls to list the test runs going (ls --json for programs), or fast to list the cards on the fast track (fast --json for programs) or fast <card> on|off to put one on it or take it off, or run and a test command'
+TAKES_TESTS='share or queue, or nothing to say which is set (--json for programs), or ls to list the test runs going (ls --json for programs), or fast to list the cards on the fast track (fast --json for programs) or fast <card> on|off to put one on it or take it off, or host add <name> <destination> to set a machine up to take test runs, or run and a test command'
 TESTS_FAST_USAGE='usage: ocnus tests fast [--json] or ocnus tests fast <card> on|off: it lists the cards on the fast track (--json for programs), or puts a card on it or takes it off'
 TESTS_RUN_USAGE='usage: ocnus tests run <command> [<arg>...], like: ocnus tests run npm test'
 TESTS_LS_USAGE='usage: ocnus tests ls [--json]: it lists the test runs going on this machine (--json for programs)'
@@ -51,12 +52,19 @@ TESTS_LS_USAGE='usage: ocnus tests ls [--json]: it lists the test runs going on 
 # old one's place, so a refusal or a failure leaves the file as it was.
 # ocnus tests ls [--json] lists the test runs going (tests_ls), ocnus tests
 # fast [--json | <card> on|off] lists or changes the cards on the fast track
-# (tests_fast), and ocnus tests run <command> runs a test command
-# (tests_run).
+# (tests_fast), ocnus tests host add <name> <destination> sets a machine up
+# to take test runs (tests_host_add, tests-away.sh), and ocnus tests run
+# <command> runs a test command (tests_run).
 cmd_tests() {
   if [ "${1:-}" = run ]; then
     shift
     tests_run "$@"
+  fi
+  if [ "${1:-}" = host ]; then
+    [ "${2:-}" = add ] || die "$TESTS_HOST_USAGE"
+    shift 2
+    tests_host_add "$@"
+    return 0
   fi
   if [ "${1:-}" = fast ]; then
     shift
@@ -107,21 +115,35 @@ tests_sentence() {
   fi
 }
 
-# Say which is set: plain, for a person, or json, for programs, as
-# {"file":…,"tests":"share"}.
+# Say which is set, and the machines a test run may be sent to, from
+# "tests_hosts": plain, for a person, or json, for programs, as
+# {"file":…,"tests":"share","hosts":{"mac-b":"me@mac-b"}}.
 tests_show() {
+  local n='' d='' hosts='' sep=''
   need_jq
   settings_check
   tests_sentence
   if [ "$1" = json ]; then
-    printf '{"file":"%s","tests":"%s"}\n' "$(json_str "$SETTINGS")" "$SET_TESTS"
-  elif [ "$SET_TESTS" = queue ]; then
-    say "$TESTS_SENTENCE"
+    printf '{"file":"%s","tests":"%s","hosts":{' "$(json_str "$SETTINGS")" "$SET_TESTS"
+    while read -r n d; do
+      [ -n "$n" ] || continue
+      printf '%s"%s":"%s"' "$sep" "$(json_str "$n")" "$(json_str "$d")"
+      sep=,
+    done <<< "$SET_HOSTS"
+    printf '}}\n'
+    return 0
+  fi
+  say "$TESTS_SENTENCE"
+  if [ "$SET_TESTS" = queue ]; then
     say "Have them share the processors with: ocnus tests share"
   else
-    say "$TESTS_SENTENCE"
     say "Have them go one at a time with: ocnus tests queue"
   fi
+  while read -r n d; do
+    [ -n "$n" ] || continue
+    hosts=$hosts${hosts:+, }"$n ($d)"
+  done <<< "$SET_HOSTS"
+  [ -z "$hosts" ] || say "A run of ocnus's own tests can be sent, with OCNUS_TEST_ON=<machine>, to: $hosts."
 }
 
 # Write "tests": "share" or "queue" into the settings file. With no file yet,
