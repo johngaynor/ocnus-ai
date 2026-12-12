@@ -35,6 +35,9 @@ It writes the card's attachment, which says which machine holds the card, and th
 So it does for the holds of a card's open sub-issues at its approval, and for the `Machine` label at `task pickup` and at `task handover`.
 When Linear refuses such a write for its rate limit, or for an error that may pass, as when it is out of reach, answers with HTTP status 5xx or answers nothing, ocnus keeps the write on this machine, in the `linear_writes` table of its store, rather than only noting it.
 No command waits for the limit to reset: the write is kept at once, and the command goes on.
+Another error that may pass, such as one answer with HTTP status 503 or a request that timed out, often passes within seconds, so the command first tries the write again twice, about 1 and then about 3 seconds later, each wait with up to a second more at random.
+When Linear makes the write then, nothing is kept, and the command says only what it says when Linear makes it at once.
+When Linear refuses all three tries, the write is kept.
 The flags of the hand-off's row, or the start's, say so in place of the card that was not moved, or of the note that the attachment or the label was not written, with why and when ocnus's watch makes it:
 
 ```

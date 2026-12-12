@@ -488,18 +488,26 @@ case_handoff_leaves_a_parent_with_open_slices_on_the_merge() {
 }
 
 # A parent that cannot be moved never costs the hand-off either: here Linear
-# goes out of reach once the slice has moved. That may pass, so the merge's
-# move is kept, for ocnus's watch to make again, which moves the parent then,
-# and the line that says so names the parent and why, in place of the
-# parent that was not moved, as the merge's flags do.
+# is out of reach for each move of the parent, once the slice has moved. That
+# may pass, so the merge's move is tried again twice, each time finding the
+# slice in Done already, and is then kept, for ocnus's watch to make again,
+# which moves the parent then. The line that says so names the parent and
+# why, in place of the parent that was not moved, as the merge's flags do,
+# and the slice's move is said once, as the first try made it.
 case_handoff_records_the_merge_when_the_parent_cannot_be_moved() {
   demo
+  local retried
+  retried=$(move_answer ABC-122 Done '' '' ABC-100 'In Progress' '{"ABC-122":"Done"}')
   linear_for_moves "$(move_answer ABC-122 'In Review' '' '' ABC-100 'In Progress' '{"ABC-122":"In Review"}')" \
-    "$(moved_answer Done)"
-  linear_gone_from 3
+    "$(moved_answer Done)" '' "$retried" '' "$retried"
+  linear_gone_at 3
+  linear_gone_at 5
+  linear_gone_at 7
   merge_recorded
-  [ "$(curl_count)" = 3 ] || fail "asked Linear $(curl_count) times, not 3: $(curl_calls)"
+  [ "$(curl_count)" = 7 ] || fail "asked Linear $(curl_count) times, not 7: $(curl_calls)"
+  [ "$(changes_sent | grep -c '"id":"id-ABC-122"')" = 1 ] || fail "did not move the slice once: $(changes_sent)"
   grep -qxF 'ABC-122 moved to Done in Linear (it was In Review)' "$TMP/err" || fail "did not say the slice moved: $(cat "$TMP/err")"
+  ! grep -qF 'ABC-122 is in Done' "$TMP/err" || fail "said where the slice is again after it moved: $(cat "$TMP/err")"
   local kept="ABC-122's move (merged) is kept: ABC-100 was not moved: could not reach Linear (curl: (6) Could not resolve host: api.linear.app); ocnus's watch makes it at "
   [ "$(grep -cF "$kept" "$TMP/err")" = 1 ] && ! grep -qF 'was not moved in Linear' "$TMP/err" ||
     fail "did not say the move is kept, naming the parent and why: $(cat "$TMP/err")"
