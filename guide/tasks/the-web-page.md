@@ -29,6 +29,7 @@ It reads the cards' titles every minute.
 The sidebar has an entry for each view the main pane shows, the one it shows marked:
 
 - **Needs you:** the questions that wait on you, with how many there are, which the page opens on.
+- **The sessions:** every card with an agent running or parked, on every machine the page reads, under a heading for each machine (see [The sessions](#the-sessions)).
 - **Cards:** every space's open cards, as a list or a board (see [The cards](#the-cards) and [The board](#the-board)).
 - **The machine's name:** the machine's CPU and memory and its test runs (see [The machine's CPU and memory](#the-machines-cpu-and-memory) and [The test runs](#the-test-runs)).
 
@@ -44,6 +45,26 @@ It slides in from the left over the page, which dims behind it, and a tap outsid
 A swipe right that starts just in from the left edge of the screen opens it too, and a swipe left closes it, as a chat app's drawer does.
 The swipe from the very edge is still the browser's own, which goes back, as in Safari on an iPhone, and a swipe that starts on the board or in an agent's terminal still scrolls them sideways.
 Resizing the window across 1024 pixels switches between the two layouts with no reload, closes the drawer, and keeps the view that shows, at its address.
+
+### The sessions
+
+The sessions are every card with an agent running or parked, on every machine the page reads, under a heading for each machine, this machine's first and the others by name.
+Before this machine's name is read, its heading says This machine.
+Each machine's sessions come in the card list's order of need, the most urgent first, then by ID, whatever their space.
+Each shows the card's ID, its title and, in small type, its space, after an icon for where it stands:
+
+| Icon | State | When |
+|---|---|---|
+| `!`, red | Stuck | Its agent is stuck, or its step failed. |
+| `?`, amber | Waiting on you | It asks you something, or its pull requests wait on you to merge them, with its agent in its tab. |
+| `‖`, grey | Parked | It waits on your answer with no agent running, until the answer resumes it. |
+| `●`, blue | Working | Its agent is working, or it waits on something that is not you, such as its checks. |
+
+Hovering over the icon names the state and the card's word in the card list, as in "Waiting on you: Merge?", and a screen reader reads the same.
+With no session on any machine, the sidebar says so.
+The sessions keep up as the cards do, at each read of where they stand, every 5 seconds, with no reload.
+A tap on a session opens its card's view in the main pane, as a tap on a card does, at the card's own address, and on a phone it closes the drawer.
+The session of the card whose view is open is marked.
 
 ## The machine's CPU and memory
 

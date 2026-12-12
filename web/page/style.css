@@ -171,6 +171,88 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+/* The sessions, between Needs you and Cards: a heading for each machine,
+   in small type, then its sessions, each a row at least 44 pixels high to
+   tap, with the open card's marked. A session's icon is coloured by its
+   state, its ID and title wrap, and its space is in small type. */
+.side-heading {
+  margin: 12px 12px 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.side-heading .machine {
+  color: var(--working);
+}
+
+.session-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.session {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  font: inherit;
+  font-size: 15px;
+  min-height: 44px;
+  padding: 10px 12px;
+  color: var(--fg);
+  text-align: left;
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  cursor: pointer;
+  touch-action: manipulation;
+  overflow-wrap: anywhere;
+}
+
+.session[aria-current="true"] {
+  background: var(--box);
+  border-color: var(--border);
+}
+
+.session .id {
+  font-weight: 600;
+}
+
+.session .space {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.sessions .note {
+  margin: 8px 12px;
+  color: var(--muted);
+}
+
+.state {
+  font-weight: 700;
+}
+
+.state.stuck {
+  color: var(--problem);
+}
+
+.state.parked {
+  color: var(--muted);
+}
+
+.state.waiting {
+  color: var(--blocked);
+}
+
+.state.working {
+  color: var(--working);
+}
+
 /* The machine that serves the page, as `ocnus install` named it, and beside
    it the buttons to the other machines' pages, which wrap onto as many lines
    as they need, so that the row never scrolls sideways. */
