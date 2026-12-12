@@ -39,6 +39,7 @@ Each can be exported in your shell, or written as a `NAME=value` line in ocnus's
 - `OCNUS_LINEAR_CACHE`: `40` when it is not set, or is not a number.
 - `OCNUS_CALLER`: `other` when it is not set.
   Set by ocnus for each agent, as `agent:` and its card, for each chat, as `chat:` and its kind, and for ocnus's watch, as `watch`: the file cannot set it, so it never names every command one caller.
+  The `card-list`, `cards`, `digest` and `needs-you` mods set it as they run ocnus, each to its own name, or to `dashboard` for a read of every space's cards, and the web page's server sets it to `web` (see [Linear requests](../../guide/linear-requests.md#counting-the-requests)).
 - `OCNUS_SPACE`, `OCNUS_CARD`: Set by `task build`: the file cannot set them, so a test run outside an agent's tab is never named a card.
 
 - **Use the file for anything a Herdr mod's run of ocnus needs.**

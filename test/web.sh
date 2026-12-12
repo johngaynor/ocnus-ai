@@ -361,7 +361,9 @@ post_answer() {
 # its arguments, a line each call, in ocnus-calls.log there, and again in
 # ocnus-args.log, each in square brackets, so that one argument with spaces
 # in it is told from several, as [task][answer][shop][ABC-3][43][my own
-# words]. It prints ocnus-says.<its first two arguments joined by a dash>,
+# words], and the caller it was run as, OCNUS_CALLER, or unset, a line
+# each call, in ocnus-callers.log. It prints ocnus-says.<its first two
+# arguments joined by a dash>,
 # such as ocnus-says.space-ls, when there is one, and ocnus-says otherwise;
 # or, while ocnus-fails.<the same> or ocnus-fails exists, prints that file on
 # stderr and exits 1. While ocnus-exits.<the same> exists, it prints what it
@@ -380,6 +382,7 @@ stub_ocnus_for_web() {
 printf '%s\n' "$*" >> "$T/ocnus-calls.log"
 printf -v args '[%s]' "$@"
 printf '%s\n' "$args" >> "$T/ocnus-args.log"
+printf '%s\n' "${OCNUS_CALLER-unset}" >> "$T/ocnus-callers.log"
 k=${1:-}-${2:-}
 [ ! -f "$T/ocnus-sleeps.$k" ] || sleep "$(cat "$T/ocnus-sleeps.$k")"
 for f in "$T/ocnus-fails.$k" "$T/ocnus-fails"; do
@@ -1662,7 +1665,9 @@ case_web_mod_asks_ocnus() {
 # as it is. A request without the header X-Ocnus-Web: 1, one that names
 # another server in its Host, and one that is not a GET, are refused and run
 # nothing, and no answer has a CORS header. When ocnus fails, or prints what
-# is not JSON, the answer is 502 with what it said, as JSON. Only the files
+# is not JSON, the answer is 502 with what it said, as JSON. Each run of
+# ocnus is named web, OCNUS_CALLER, which `linear usage` counts its Linear
+# requests under, whatever caller the server itself was started as. Only the files
 # of web/page/ are served. The server, beside the repo's package.json as on
 # a clone, prints nothing on stderr, such as node's warning on how it read it.
 case_web_server_runs_ocnus_for_the_page_alone() {
@@ -1670,7 +1675,7 @@ case_web_server_runs_ocnus_for_the_page_alone() {
   web_repo || return
   stub_ocnus_for_web
   printf '%s\n' "$want" > "$TMP/ocnus-says"
-  start_server || { web_cleanup; return; }
+  OCNUS_CALLER=agent:ABC-1 start_server || { web_cleanup; return; }
 
   out=$(web_ask GET "$SERVER_PORT" /api/asks 'X-Ocnus-Web: 1')
   [ "$(answer_status "$out")" = 200 ] || fail "/api/asks did not answer 200: $out"
@@ -1680,6 +1685,8 @@ case_web_server_runs_ocnus_for_the_page_alone() {
   out=$(web_ask GET "$SERVER_PORT" /api/cards 'X-Ocnus-Web: 1' "Host: mac.example.ts.net")
   [ "$(answer_status "$out")" = 200 ] && [ "$(answer_body "$out")" = "$want" ] || fail "/api/cards did not give what ocnus printed: $out"
   [ "$(ocnus_calls | sed -n 2p)" = 'task ls --all --json' ] || fail "/api/cards did not run task ls --all --json: $(ocnus_calls)"
+  [ "$(cat "$TMP/ocnus-callers.log" 2>/dev/null)" = $'web\nweb' ] ||
+    fail "/api/asks and /api/cards did not run ocnus as the caller web: $(cat "$TMP/ocnus-callers.log" 2>/dev/null)"
   printf '%s\n' '{"machines":[{"machine":"mac-b","url":"https://mac-b.example.ts.net/","serving":true}]}' > "$TMP/ocnus-says.web-machines"
   out=$(web_ask GET "$SERVER_PORT" /api/machines 'X-Ocnus-Web: 1')
   [ "$(answer_status "$out")" = 200 ] && [ "$(answer_body "$out")" = "$(cat "$TMP/ocnus-says.web-machines")" ] ||
