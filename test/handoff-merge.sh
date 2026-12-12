@@ -487,24 +487,56 @@ case_handoff_leaves_a_parent_with_open_slices_on_the_merge() {
     fail "did not say which slices are open: $(cat "$TMP/err")"
 }
 
-# A parent that cannot be moved never costs the hand-off either: here Linear
-# goes out of reach once the slice has moved. That may pass, so the merge's
-# move is kept, for ocnus's watch to make again, which moves the parent then,
-# and the line that says so names the parent and why, in place of the
-# parent that was not moved, as the merge's flags do.
+# A parent that cannot be moved never costs the hand-off either. The merge's
+# move is tried again twice, since what kept the parent from moving may
+# pass, then kept, for ocnus's watch to make again, which moves the parent
+# then. The line that says so names the parent and the first try's reason,
+# in place of the parent that was not moved, as the merge's flags do, and
+# the slice's move is said once, as the first try made it, with no line
+# after it that says the slice is in Done or was not moved: when Linear goes
+# out of reach once the slice has moved, so that each retry fails at its
+# first question; when it is out of reach for each move of the parent, each
+# retry finding the slice in Done already; and when it refuses the parent
+# with a 503, a retry's first question with a 503, then the next retry's
+# with its own error, which may not pass, so that a retry never loses the
+# move the first try's refusal kept. Each row: what Linear does, how many
+# times it is asked, then why the parent was not moved.
+PARENT_ROWS="out of reach after the slice|5|could not reach Linear (curl: (6) Could not resolve host: api.linear.app)
+out of reach for each move of the parent|7|could not reach Linear (curl: (6) Could not resolve host: api.linear.app)
+503, then an error for good|5|Linear answered with an error: Service unavailable"
 case_handoff_records_the_merge_when_the_parent_cannot_be_moved() {
   demo
-  linear_for_moves "$(move_answer ABC-122 'In Review' '' '' ABC-100 'In Progress' '{"ABC-122":"In Review"}')" \
-    "$(moved_answer Done)"
-  linear_gone_from 3
-  merge_recorded
-  [ "$(curl_count)" = 3 ] || fail "asked Linear $(curl_count) times, not 3: $(curl_calls)"
-  grep -qxF 'ABC-122 moved to Done in Linear (it was In Review)' "$TMP/err" || fail "did not say the slice moved: $(cat "$TMP/err")"
-  local kept="ABC-122's move (merged) is kept: ABC-100 was not moved: could not reach Linear (curl: (6) Could not resolve host: api.linear.app); ocnus's watch makes it at "
-  [ "$(grep -cF "$kept" "$TMP/err")" = 1 ] && ! grep -qF 'was not moved in Linear' "$TMP/err" ||
-    fail "did not say the move is kept, naming the parent and why: $(cat "$TMP/err")"
-  case $(q 'select flags from handoffs') in "$kept"[0-9][0-9]:[0-9][0-9]) ;; *) fail "the merge's flags do not say the move is kept: $(q 'select flags from handoffs')" ;; esac
-  [ "$(kept_rows | cut -d '|' -f 2,4,5,6,9)" = 'ABC-122|move|merged|passing|kept' ] || fail "did not keep the merge's move: $(kept_rows)"
+  local refusal calls said first retried kept
+  first=$(move_answer ABC-122 'In Review' '' '' ABC-100 'In Progress' '{"ABC-122":"In Review"}')
+  retried=$(move_answer ABC-122 Done '' '' ABC-100 'In Progress' '{"ABC-122":"Done"}')
+  while IFS='|' read -r refusal calls said; do
+    rm -rf "$TMP/linear" "$TMP/curl-calls.log" "$TMP/curl-stdin.log"
+    q 'delete from handoffs; delete from linear_writes;' || true
+    case $refusal in
+      'out of reach after the slice')
+        linear_for_moves "$first" "$(moved_answer Done)"
+        linear_gone_from 3 ;;
+      'out of reach for each move of the parent')
+        linear_for_moves "$first" "$(moved_answer Done)" '' "$retried" '' "$retried"
+        linear_gone_at 3
+        linear_gone_at 5
+        linear_gone_at 7 ;;
+      '503, then an error for good')
+        linear_for_moves "$first" "$(moved_answer Done)" "$UNAVAILABLE" "$UNAVAILABLE" '{"errors":[{"message":"Internal server error"}]}'
+        linear_status_at 3 503
+        linear_status_at 4 503 ;;
+    esac
+    merge_recorded
+    [ "$(curl_count)" = "$calls" ] || fail "$refusal: asked Linear $(curl_count) times, not $calls: $(curl_calls)"
+    [ "$(changes_sent | grep -c '"id":"id-ABC-122"')" = 1 ] || fail "$refusal: did not move the slice once: $(changes_sent)"
+    [ "$(grep -c '^ABC-122 ' "$TMP/err")" = 1 ] && grep -qxF 'ABC-122 moved to Done in Linear (it was In Review)' "$TMP/err" ||
+      fail "$refusal: did not say once, and only, that the slice moved: $(cat "$TMP/err")"
+    kept="ABC-122's move (merged) is kept: ABC-100 was not moved: $said; ocnus's watch makes it at "
+    [ "$(grep -cF "$kept" "$TMP/err")" = 1 ] && ! grep -qF 'was not moved in Linear' "$TMP/err" ||
+      fail "$refusal: did not say the move is kept, naming the parent and why: $(cat "$TMP/err")"
+    case $(q 'select flags from handoffs') in "$kept"[0-9][0-9]:[0-9][0-9]) ;; *) fail "$refusal: the merge's flags do not say the move is kept: $(q 'select flags from handoffs')" ;; esac
+    [ "$(kept_rows | cut -d '|' -f 2,4,5,6,9)" = 'ABC-122|move|merged|passing|kept' ] || fail "$refusal: did not keep the merge's move: $(kept_rows)"
+  done <<< "$PARENT_ROWS"
 }
 
 # --- closed cards are archived on the merge, when archiving is on -----------

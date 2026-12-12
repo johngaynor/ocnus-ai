@@ -28,7 +28,9 @@ key_given_to_curl() { sed -n 's/^header = "Authorization: \(.*\)"$/\1/p' "$TMP/c
 # ($TMP/linear/N.status, else $TMP/linear/status, else 200), as the real one
 # does for --write-out '\n%{http_code}'. With $TMP/linear/exit it answers
 # nothing and exits with that code, as curl does when it cannot reach the
-# server; with $TMP/linear/exit-from, it does that from the call it names on.
+# server; with $TMP/linear/exit-from, it does that from the call it names on;
+# with $TMP/linear/N.exit, it does that at its Nth call alone, with the code
+# that file holds, saying it timed out for 28 (linear_gone_at).
 # With $TMP/linear/hide-archived.jq, it leaves out of each answer what Linear
 # leaves out of it for the question in --data-binary's body
 # (linear_hides_archived). With $TMP/linear/reads-filters.jq, it then keeps
@@ -56,6 +58,14 @@ n=\$(( \$(cat "\$d/count" 2>/dev/null || echo 0) + 1 ))
 echo "\$n" > "\$d/count"
 [ -z "\$headers" ] || [ ! -f "\$d/\$n.headers" ] || cp "\$d/\$n.headers" "\$headers"
 [ ! -f "\$d/\$n.wait" ] || /bin/sleep "\$(cat "\$d/\$n.wait")"
+if [ -f "\$d/\$n.exit" ]; then
+  code=\$(cat "\$d/\$n.exit")
+  case \$code in
+    28) echo "curl: (28) Operation timed out after 30002 milliseconds with 0 bytes received" >&2 ;;
+    *) echo "curl: (\$code) Could not resolve host: api.linear.app" >&2 ;;
+  esac
+  exit "\$code"
+fi
 if [ -f "\$d/exit" ] || { [ -f "\$d/exit-from" ] && [ "\$n" -ge "\$(cat "\$d/exit-from")" ]; }; then
   echo "curl: (6) Could not resolve host: api.linear.app" >&2
   exit "\$(cat "\$d/exit" 2>/dev/null || echo 6)"
@@ -133,6 +143,10 @@ linear_status() { echo "$1" > "$TMP/linear/status"; }
 linear_status_at() { echo "$2" > "$TMP/linear/$1.status"; }
 # Linear out of reach from the Nth call on, as when the network goes.
 linear_gone_from() { echo "$1" > "$TMP/linear/exit-from"; }
+# Linear out of reach at the Nth call alone, with curl exiting $2: 6, as for
+# a host it cannot resolve, when not given, or 28, as for a time-out.
+#   linear_gone_at <N> [<curl's exit code>]
+linear_gone_at() { echo "${2:-6}" > "$TMP/linear/$1.exit"; }
 # The headers of the Nth answer, one argument for each line, as in
 #   linear_headers_at 1 'x-ratelimit-requests-remaining: 0'
 # which the stand-in writes with an HTTP status line before them and a CR at
@@ -166,6 +180,8 @@ card_answer() {
 }
 # Linear's answer when it has no such card.
 NO_CARD='{"data":{"issues":{"nodes":[]}}}'
+# What Linear says as it refuses a request for a while, at HTTP status 503.
+UNAVAILABLE='{"errors":[{"message":"Service unavailable"}]}'
 # Linear's answer when asked for a card's history, as ocnus asks before it
 # makes a move or a label it kept (linear-kept.sh): the card $1, and after it
 # each change of its history, newest first, as two arguments: when, in

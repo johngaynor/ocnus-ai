@@ -15,6 +15,10 @@
 # another error. One refused for good, such as for a card Linear does not
 # have, is noted as before and never kept. `linear move`, which a person or
 # an agent runs, is never kept: it fails in front of whoever ran it.
+# Before a write is kept for an error that may pass, other than the rate
+# limit, the command tries it again twice, a few seconds apart
+# (KEPT_QUICK), since such an error, as one answer at HTTP status 503 or a
+# time-out, often passes within seconds, and the write is made then.
 #
 # A write is one of four kinds, each a step that reads the card in Linear
 # before it writes, so that running it twice is safe, and it is made by
@@ -55,6 +59,14 @@ KEPT_FIRST_WAIT=60
 # How long after each later try that Linear refused so a move is due again,
 # in seconds: 5, 15 and then 60 minutes, and every hour after that.
 KEPT_WAITS=(300 900 3600)
+# How long kept_try waits before each quick retry of a write Linear refused
+# for an error that may pass, other than the rate limit, before it keeps it,
+# in seconds: about 1, then about 3, each with up to a second of jitter, so
+# that commands refused together do not ask again together (kept_pause).
+KEPT_QUICK=(1 3)
+# The card a line of what a move said is about, when it starts with one, as
+# "ABC-122 moved to Done in Linear (it was In Review)" does.
+KEPT_CARD_RE='^([A-Z][A-Z0-9]*-[0-9]+) '
 # What kept_try says of a write it kept, in place of "<card> was not moved in
 # Linear", or of the note that says why a hold or a label was not written:
 # the card's ID, the kind of write and what it takes, then why and when
@@ -290,6 +302,19 @@ kept_parse() {
   KEPT_WHY=${KEPT_WHY# }
 }
 
+# Wait before a quick retry: the seconds given, with up to a second of jitter
+# from $RANDOM, all times OCNUS_KEPT_WAIT, a whole number, 1 when it is not
+# set or is not one. At 0 it waits nothing, as the tests have it, so that no
+# case waits.
+#   kept_pause <seconds>
+kept_pause() {
+  local scale=${OCNUS_KEPT_WAIT:-1} ms
+  case $scale in '' | *[!0123456789]*) scale=1 ;; esac
+  ms=$(( ($1 * 1000 + RANDOM % 1000) * 10#$scale ))
+  [ "$ms" -gt 0 ] || return 0
+  sleep "$((ms / 1000)).$(printf '%03d' $((ms % 1000)))" 2>/dev/null || true
+}
+
 # Make a write as a hand-off, `task start`, `task pickup` or ocnus's watch
 # makes it, and keep it when Linear refused it for a reason that may pass
 # (linear_refused). It says what kept_run said, one line for each card and
@@ -298,11 +323,29 @@ kept_parse() {
 # that says why it was not written (KEPT_REFUSED_RE), it says one line that
 # KEPT_RE matches, which says why and when ocnus's watch makes it, and wakes
 # the watch (merges_wake). A write is kept when it was not made and Linear
-# refused a request for a reason that may pass: its rate limit, when it is
-# due at the reset, or another, when it is due KEPT_FIRST_WAIT on. One
-# refused for good, or that cannot be kept, as with no store, is said as
-# kept_run said it, and so is a hold or subs whose step left the card as it
-# is on purpose. A hold or a label kept, or made, replaces any of the same
+# refused a request for a reason that may pass: its rate limit, at once,
+# when it is due at the reset, or another, once two quick retries after the
+# waits of KEPT_QUICK were refused too, when it is due KEPT_FIRST_WAIT on.
+# A retry runs the whole write again, whose step reads the card before it
+# writes, so a card a try before it moved is not moved twice. The retries
+# stop at a refusal for good, or for the rate limit, but a write that one of
+# its tries saw refused for a reason that may pass is kept, as it would have
+# been with no retry, by the latest such reason, so that a retry never loses
+# a write. It says one line for each card and for each hold, subs or label
+# a note says was not written, from the tries together: the first line that
+# says where the card is, as "ABC-122 moved to Done in Linear" does, or else
+# the latest that says it was not moved, or the latest such note, so that a
+# card a later try did not reach, as when its read of the card failed first,
+# is still named, and a line that says where a card is is never followed by
+# one that says it was not moved, nor by "ABC-122 is in Done already". A note
+# a move's step says after a card's line, as that the card's Machine label
+# was left on, is said from the latest try that reached that card, whose
+# step ran again. Once a try makes the write, or its step leaves the card as
+# it is on purpose, no line an earlier try said that it was not made is
+# said, and every line that try said is. One refused for good alone, or that
+# cannot be kept, as with no store, is said as kept_run said it, and so is a
+# hold or subs whose step left the card as it is on purpose. A hold or a
+# label kept, or made, replaces any of the same
 # kind kept for the same card before it, which is never made, and a hold,
 # subs or a label made replaces a label kept for each card whose Machine
 # label it left as it should be (kept_label_done), and a hold tried while
@@ -314,7 +357,15 @@ kept_parse() {
 # It returns 1 when a write was not made and is not kept.
 #   kept_try <space> <card ID, in upper case> <row id, or empty> <move|hold|subs|label> <what it takes>
 kept_try() {
-  local space=$1 card=$2 row=$3 kind=$4 arg=$5 why due said='' line rowsql=NULL replace='' same=''
+  local space=$1 card=$2 row=$3 kind=$4 arg=$5 why='' due said='' line rowsql=NULL replace='' same='' try=0
+  local key='' fin=1 own='' cur='' i=0 n=0
+  # What the tries said, in the order first said, an entry for each card, for
+  # each hold, subs or label a note says was not written, and for each other
+  # line: its key, the card, the note up to its reason, or nothing; the line,
+  # or nothing once a later try took it back; 1 once it says where the card
+  # is, or 0 while it says the card was not moved or the write not made; the
+  # try that said it; and the card whose line a move's note came after.
+  local -a keys=() lines=() ends=() tries=() owners=()
   case $kind in
     hold | label)
       same="where space = $(sql_str "$space") and card = $(sql_str "$card") and kind = $(sql_str "$kind") and state = 'kept'"
@@ -323,8 +374,61 @@ kept_try() {
         [ "$(store "$STORE" "select count(*) from linear_writes $same and arg = 'new';" 2>/dev/null)" = 0 ] ||
         arg=new ;;
   esac
-  kept_parse "$(kept_attempt "$space" "$card" "$kind" "$arg")"
-  why=$KEPT_WHY
+  while :; do
+    kept_parse "$(kept_attempt "$space" "$card" "$kind" "$arg")"
+    [ -z "$KEPT_WHY" ] || why=$KEPT_WHY
+    cur=''
+    while IFS= read -r line; do
+      [ -n "$line" ] || continue
+      key='' fin=1 own=''
+      if [[ $line =~ $NOT_MOVED_RE ]]; then
+        key=${BASH_REMATCH[1]} fin=0
+      elif [ "$kind" != move ] && [[ $line =~ $KEPT_REFUSED_RE ]]; then
+        key=${line%"${BASH_REMATCH[1]}"} fin=0
+      elif [[ $line =~ $KEPT_CARD_RE ]]; then
+        key=${BASH_REMATCH[1]}
+      elif [ "$kind" = move ] && [[ $line =~ $KEPT_NOTE_RE ]]; then
+        own=$cur
+      fi
+      # A move's try that reaches a card runs that card's step again, so the
+      # notes an earlier try said after the card give way to this try's.
+      if [ "$kind" = move ] && [ -n "$key" ] && [ "$key" != "$cur" ]; then
+        cur=$key i=0
+        while [ "$i" -lt "${#lines[@]}" ]; do
+          if [ "${owners[i]}" = "$cur" ] && [ "${tries[i]}" -lt "$try" ]; then lines[i]=''; fi
+          i=$((i + 1))
+        done
+      fi
+      i=0 n=${#lines[@]}
+      while [ "$i" -lt "$n" ]; do
+        if [ -n "$key" ]; then
+          if [ "${keys[i]}" = "$key" ]; then break; fi
+        elif [ -z "${keys[i]}" ] && [ "${owners[i]}" = "$own" ] && [ "${lines[i]}" = "$line" ]; then
+          break
+        fi
+        i=$((i + 1))
+      done
+      if [ "$i" = "$n" ]; then
+        keys[n]=$key lines[n]=$line ends[n]=$fin tries[n]=$try owners[n]=$own
+      elif [ "${ends[i]}" = 0 ]; then
+        lines[i]=$line ends[i]=$fin tries[i]=$try
+      fi
+    done <<< "$KEPT_SAID"
+    if [ "$KEPT_END" = done ] || [ "$KEPT_END" = left ] || [ "$KEPT_WHY" != passing ] || [ "$try" -ge "${#KEPT_QUICK[@]}" ]; then break; fi
+    kept_pause "${KEPT_QUICK[try]}"
+    try=$((try + 1))
+  done
+  # Once the write is made, or its step left the card as it is, no line an
+  # earlier try said that it was not made is said, and every line the last
+  # try said is.
+  KEPT_SAID='' i=0
+  while [ "$i" -lt "${#lines[@]}" ]; do
+    if [ -n "${lines[i]}" ] && { [ "${ends[i]}" = 1 ] || [ "${tries[i]}" = "$try" ] ||
+        { [ "$KEPT_END" != done ] && [ "$KEPT_END" != left ]; }; }; then
+      KEPT_SAID=${KEPT_SAID:+$KEPT_SAID$'\n'}${lines[i]}
+    fi
+    i=$((i + 1))
+  done
   if [ "$KEPT_END" = done ] || [ "$KEPT_END" = left ] || [ -z "$why" ]; then
     [ -z "$KEPT_SAID" ] || printf '%s\n' "$KEPT_SAID"
     # A hold or a label made replaces any of its kind kept before it.
