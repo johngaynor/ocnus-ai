@@ -14,7 +14,7 @@ It follows the holder that the ocnus attachment on the card names (see [`task ha
 
 - **It goes on at each hand-off on the machine that holds the card**, as that hand-off writes the attachment: each `task handoff` and the start rows `task new` and `task start` record.
   A hand-off that writes no attachment, as on a card another machine holds, changes no label.
-- **It goes on each sub-issue the approval at breakdown holds for this machine**, as the approval writes each one's attachment.
+- **It goes on each sub-issue the approval at breakdown holds for this machine**, as the approval writes each one's attachment, and on each one this machine held already.
 - **It changes when another machine picks the card up or takes it**: once the hold reads back from Linear, the card gets that machine's label, and the label of the machine it came from comes off.
   A pickup that reads back as held by another machine changes no label.
   The pickup of a card approved and not started puts that machine's label on each sub-issue released with the card too.

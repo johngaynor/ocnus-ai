@@ -26,6 +26,8 @@ OCNUS_TEST_ON=mac-b ocnus tests run npm test -- task-start handoff
   It sends `npm test`, `npm test -- <area>...`, `test/run.sh [<area>...]` or `./test/run.sh [<area>...]`, run at the top of a clone or worktree of ocnus.
   Any other command, a run with `OCNUS_TEST_SHARD`, `OCNUS_TEST_JOBS` or `OCNUS_TEST_TIMES` set, or a run with no `OCNUS_TEST_ON`, runs here, as it does without it.
   When `OCNUS_TEST_ON` names a machine your settings do not, it says so in one line, and the run goes here.
+- **A run the machine does not take runs here.**
+  When the machine cannot take the run, or the connection is lost partway, the run goes here instead, with one line saying why (see [When the run goes here instead](#when-the-run-goes-here-instead)).
 - **Stopping it stops it there.**
   Ctrl-C or TERM to `ocnus tests run` stops the run on the other machine within a few seconds, and a run that ends or is stopped leaves nothing behind there, nor here.
 
@@ -133,8 +135,26 @@ Then a run sent with `OCNUS_TEST_ON=mac-b` goes there.
 - **It leaves nothing behind.**
   It removes the folder however the run ends, and exits as the run did.
   On macOS it keeps the machine awake while the run goes.
-- **When it does not take the run**, `ocnus tests run` says why in one line, as `ocnus: mac-b did not take the run: <why>`, and exits non-zero: 64 for a refusal, and 255, ssh's, when ssh could not reach the machine or run the command there.
-  The run does not go here instead.
+- **When it does not take the run**, it says why on stderr and exits 64 before the run starts, and the run goes here instead (see [When the run goes here instead](#when-the-run-goes-here-instead)).
+
+## When the run goes here instead
+
+Sending a run away never costs its result: when the machine named does not take it, `ocnus tests run` runs it here, as it does without `OCNUS_TEST_ON`, and exits as the run here did.
+It says why first, in one line on stderr:
+
+```
+ocnus: running here: mac-b did not take the run: it refused a run, since this machine is busy with a test run of its own.
+```
+
+- **ssh cannot reach the machine**, or the machine refuses the key, which ssh ends with 255 before the run starts: the line says it could not be reached, with what ssh said.
+- **The receiving command refuses the run**, with 64 before the run starts: the line gives its why, such as busy, a tool missing there, or a header of a version it does not take, from a receiving command older or newer than this machine's ocnus.
+- **The receiving command ends any other way before the run starts**, as with 127 when it is gone from where the key's `command=` names it, or 126 when it cannot be run: the line gives how it ended, with the last thing said.
+- **This machine cannot send the run**, since it cannot make its scratch folder, the archive of the worktree or the FIFOs ssh reads and writes: the line says the machine was not sent the run, and why.
+- **The connection is lost after the run started there**, which ssh ends with 255: the lines the run printed there have been passed on already, and the line says the run starts again here, as `ocnus: running here: mac-b lost the connection to me@mac-b after the run started there, so it starts again here.`
+
+Everything sending the run made here, its FIFOs, its scratch objects and its archive, is removed before the run here starts.
+Once the run has started there, any other exit is the run's own, and `ocnus tests run` exits with it, as the run there ended.
+A run stopped with Ctrl-C or TERM is not run here.
 
 ## A user of its own
 

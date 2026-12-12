@@ -242,7 +242,9 @@ plain_note() { printf '%s' "${1//[[:cntrl:]]/ }"; }
 # linear-kept.sh). Then the card's attachment in Linear is
 # brought up to date with it, as at any hand-off (holder_sync, in
 # linear-holder.sh), on stderr, as a row that begins a run of the card, which
-# holds it from a run that has ended on another machine (--new).
+# holds it from a run that has ended on another machine (--new): a write
+# Linear refused for a reason that may pass is kept for ocnus's watch to
+# make, as a hold that takes new, which the row's flags say (kept_write).
 # Neither command is ever failed by it: it only says when it could not record.
 #   record_start <space> <card> [start [<flags>] | define|research|quick [<summary> [<flags>]]]
 record_start() {
@@ -257,7 +259,7 @@ record_start() {
   fi
   if { store_ready && id=$(store_handoff "$1" "$2" "$step" done "$next" "$(plain_note "$summary")" "$(plain_note "$flags")" '' '' '' '' '' '' '' ''); }; then
     [ "$step" != start ] || kept_claim "$1" "$2" "$id"
-    holder_sync "$1" "$2" --new >&2
+    kept_write "$1" "$2" "$id" hold new
   else
     say "  note      could not record the start in $STORE"
   fi
@@ -625,8 +627,13 @@ task_handoff() {
   # merge question ocnus's watch records, and an answer to it brings back.
   if [ "$status" = done ] && [ "$next" = start ] && { [ "$step" = breakdown ] || [ "$step" = quick ]; }; then
     if [ "$step" = breakdown ]; then
-      holder_approve "$card" >&2
-      handoff_keep "$id" "$HOLDER_UNHELD" 'which sub-issues were not held for this machine'
+      # The sub-issues' holds, kept for ocnus's watch to make when Linear
+      # refused them for a reason that may pass (kept_try, in linear-kept.sh).
+      local subs
+      subs=$(kept_try "$name" "$card" "$id" subs approved) || true
+      [ -z "$subs" ] || printf '%s\n' "$subs" >&2
+      handoff_keep "$id" "$(holder_unheld_notes "$subs")" 'which sub-issues were not held for this machine'
+      handoff_keep "$id" "$(kept_notes "$subs" kept)" 'which writes were kept'
     fi
     handoff_move "$name" "$card" approved "$id"
     if [ "$step" = breakdown ] && card_researched "$name" "$card"; then
@@ -675,7 +682,9 @@ task_handoff() {
   # machine can take the card should this one be lost (holder_sync, in
   # linear-holder.sh). Last, as it asks Linear and origin, and on stderr, so
   # that stdout is the block as it was recorded. It never fails the hand-off.
-  holder_sync "$name" "$card" >&2
+  # A write Linear refused for a reason that may pass is kept for ocnus's
+  # watch to make, which the row's flags say (kept_write, in linear-kept.sh).
+  kept_write "$name" "$card" "$id" hold sync
 }
 
 # Park a card once its agent has asked the human, from task_handoff once it

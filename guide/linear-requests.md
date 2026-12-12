@@ -26,44 +26,59 @@ The first command after the reset asks Linear again, with no restart.
 The card list, the Dashboard and the web page read the cards again on their next refresh.
 ocnus's watch records the merges it sees on GitHub once the limit has reset, since the card's move to Done and its attachment in Linear would be held back during it.
 Its look for ready cards, which a limit stopped, is due again at the reset, so it starts then the cards it could not start before (see [Tasks: ocnus's watch on the merges](tasks/merge-watch.md)).
-It also makes then the moves of cards that Linear refused while the limit held, as [Moves Linear refuses](#moves-linear-refuses) says.
+It also makes then the writes that Linear refused while the limit held, as [Writes Linear refuses](#writes-linear-refuses) says.
 
-## Moves Linear refuses
+## Writes Linear refuses
 
 ocnus moves a card's status at a hand-off, at `task start` and when its watch records a merge, and goes on whatever Linear says, since the work they record is done by then.
-When Linear refuses such a move for its rate limit, or for an error that may pass, as when it is out of reach, answers with HTTP status 5xx or answers nothing, ocnus keeps the move on this machine, in the `linear_writes` table of its store, rather than only noting it.
-No command waits for the limit to reset: the move is kept at once, and the command goes on.
-The flags of the hand-off's row, or the start's, say so in place of the card that was not moved, with why and when ocnus's watch makes it:
+It writes the card's attachment, which says which machine holds the card, and then the card's `Machine` label, at a hand-off, at `task start`, at `task pickup` and in its watch, and goes on whatever Linear says too.
+So it does for the holds of a card's open sub-issues at its approval, and for the `Machine` label at `task pickup` and at `task handover`.
+When Linear refuses such a write for its rate limit, or for an error that may pass, as when it is out of reach, answers with HTTP status 5xx or answers nothing, ocnus keeps the write on this machine, in the `linear_writes` table of its store, rather than only noting it.
+No command waits for the limit to reset: the write is kept at once, and the command goes on.
+The flags of the hand-off's row, or the start's, say so in place of the card that was not moved, or of the note that the attachment or the label was not written, with why and when ocnus's watch makes it:
 
 ```
 ABC-122's move (merged) is kept: Linear's rate limit was reached; ocnus's watch makes it at 14:05
+ABC-122's hold (sync) is kept: Linear answered with an error: Service unavailable; ocnus's watch makes it at 14:01
 ```
 
-ocnus's watch makes each kept move once it is due, in the order they were kept, with no one running anything, and runs on while one is kept, even when no card waits on its merge.
-A move refused for the rate limit is due at the limit's reset.
+A kept write is one of four kinds.
+A move is of the card's status, to where the brackets say.
+A hold is of the card's attachment and then its `Machine` label, `new` for one that begins a run of the card, as `task start` writes it, and `sync` for any other.
+`subs` is the holds of the card's open sub-issues at its approval.
+A label is the card's `Machine` label, `on` to put this machine's on and `off` to take every one off.
+
+ocnus's watch makes each kept write once it is due, in the order they were kept, with no one running anything, and runs on while one is kept, even when no card waits on its merge.
+A write refused for the rate limit is due at the limit's reset.
 One refused for another error that may pass is due a minute on, and each time Linear refuses it again, it is due again after 5, 15 and 60 minutes, then every hour.
-The kept moves outlive the command that kept them and a restart of the watch.
-Before the watch makes one, it reads the card's history in Linear: when the card's status has changed there since the move was kept, as when you moved the card, the move is dropped, not made, and the row's flags name it after `dropped:`.
-A change that a kept move of the same card made before it is ocnus's own, and drops nothing.
-A move that Linear refuses for good, such as for a card it does not have, is never kept, and one kept is not tried again once Linear refuses it so: the row's flags name it, and why, after `failed:`.
+The kept writes outlive the command that kept them and a restart of the watch.
+A hold or a label kept for a card replaces any of the same kind kept for it before, which is never made, since the later one says what Linear should hold now.
+So does a hold or a label that Linear takes at once.
+Any write that leaves a card's `Machine` label as it should be, a hold's, the approval's for a sub-issue, a pickup's for a sub-issue it released or a label's, made at once or by the watch, also replaces a label kept for that card before it, even when it found the label as it wanted it, which the card's history shows no change for.
+Before the watch makes a move, it reads the card's history in Linear: when the card's status has changed there since the move was kept, as when you moved the card, the move is dropped, not made, and the row's flags name it after `dropped:`.
+Before it makes a label, it reads the history the same way, and a label of the `Machine` group added to the card or taken off it since then drops the label.
+A hold, or `subs`, is made by the step that would have written it, which reads the attachments first: when another machine has taken the card's hold since, or holds or released each open sub-issue by then, it writes nothing, and the row's flags name it after `dropped:`.
+A change that a kept move of the same card made before a move is ocnus's own, and drops nothing, and so is one that a kept label or hold made before a label.
+A write of another kind made before it, such as the merge's hold before its move, or `subs` before the approval's move, changes nothing that it reads, so a change you made before that write still drops it.
+A write that Linear refuses for good, such as for a card it does not have, is never kept, and one kept is not tried again once Linear refuses it so, or once Linear lacks the `Machine` group or this machine's label in it: the row's flags name it, and why, after `failed:`.
 `ocnus linear move`, which you or an agent run, keeps nothing: it fails in front of whoever ran it.
 
-`ocnus task log <space> <card>` shows each of the card's kept moves among its rows, on lines of its own, as `linear` (see [Tasks: `task log`](tasks/task-log.md)).
-The first, at when the move was kept, follows the row it was kept for, and says why Linear last refused it and when ocnus's watch makes it: when it is next due, or was last due once it has ended.
-Once the move has ended, a second line, at that time, says it was `written:`, or why it was `dropped:` or `failed:`, as the row's flags do:
+`ocnus task log <space> <card>` shows each of the card's kept writes among its rows, on lines of its own, as `linear` (see [Tasks: `task log`](tasks/task-log.md)).
+The first, at when the write was kept, follows the row it was kept for, and says why Linear last refused it and when ocnus's watch makes it: when it is next due, or was last due once it has ended.
+Once the write has ended, a second line, at that time, says it was `written:`, or why it was `dropped:` or `failed:`, as the row's flags do:
 
 ```
 2026-12-11T13:58:02Z  linear     kept: ABC-122's move (merged), Linear's rate limit was reached; ocnus's watch makes it at 14:05
 2026-12-11T14:05:31Z  linear     written: ABC-122's move (merged)
 ```
 
-While a move of the card is still kept, a line after what the card has used in all names each one still to be written, and when ocnus's watch makes the next, which is the rate limit's reset when that comes later, before the `now:` line on what the card's agent is doing, which still ends the log when there is one:
+While a write of the card is still kept, a line after what the card has used in all names each one still to be written, and when ocnus's watch makes the next, which is the rate limit's reset when that comes later, before the `now:` line on what the card's agent is doing, which still ends the log when there is one:
 
 ```
     waiting for Linear: ABC-122's move (merged); ocnus's watch makes it at 14:05
 ```
 
-`ocnus status` says under the Linear key how many moves wait on this machine, in every space, and when ocnus's watch makes the next, the same way, which is in order (see [Setting up a machine](setting-up/install.md#checking-a-machine)):
+`ocnus status` says under the Linear key how many writes wait on this machine, in every space, and when ocnus's watch makes the next, the same way, which is in order (see [Setting up a machine](setting-up/install.md#checking-a-machine)):
 
 ```
   kept       2 writes wait for Linear on this machine; ocnus's watch makes the next at 14:05
