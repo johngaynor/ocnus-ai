@@ -53,12 +53,14 @@ linear_tools() {
 # it is sent and once it has been, answered or not, so that no answer from
 # before the change is served after it (linear-cache.sh). WRITE_QUERY, which
 # asks to change a card that cannot exist, changes nothing, so it leaves the
-# cache as it is.
+# cache as it is. Before it stops for the rate limit, or for Linear out of
+# reach, it notes why in the file OCNUS_LINEAR_REFUSED names, when it names
+# one (linear_refused).
 linear_post() {
   local key=$1 query=$2 vars=${3:-} body out code=0 said reset headers status changes=0 leave=''
   local -a dump=()
   reset=$(linear_limited_until)
-  [ -z "$reset" ] || die "$(linear_limit_said "$reset")"
+  [ -z "$reset" ] || { linear_refused limit "$reset"; die "$(linear_limit_said "$reset")"; }
   case ${query#"${query%%[![:space:]]*}"} in mutation*) [ "$query" = "$WRITE_QUERY" ] || changes=1 ;; esac
   [ -n "$vars" ] || vars='{}'
   body=$(jq -cn --arg q "$query" --argjson v "$vars" '{query: $q, variables: $v}') ||
@@ -94,6 +96,7 @@ linear_post() {
   if [ "$code" -ne 0 ]; then
     [ -z "$headers" ] || rm -f "$headers"
     said=$(printf '%s\n' "$out" | grep -m 1 '^curl: ') || said=
+    linear_refused passing
     die "could not reach Linear${said:+ ($said)}. Check the network, then run this again."
   fi
   status=${out##*$'\n'}
@@ -103,6 +106,7 @@ linear_post() {
   if linear_limit_answer "$status" "${out%$'\n'*}"; then
     reset=$(linear_limit_hold "${headers:-/dev/null}")
     [ -z "$headers" ] || rm -f "$headers"
+    linear_refused limit "$reset"
     die "$(linear_limit_said "$reset")"
   fi
   [ -z "$headers" ] || rm -f "$headers"
@@ -114,7 +118,10 @@ linear_post() {
 # It asks through linear_post. The ways this fails are told apart, because
 # what the human does next differs: check the network, or replace the key. A
 # rejected key also has an exit code of its own, KEY_REJECTED; every other
-# failure exits 1.
+# failure exits 1. Before it stops for an empty answer, or for an answer at
+# HTTP status 5xx, which may pass, it notes so in the file
+# OCNUS_LINEAR_REFUSED names, when it names one, as linear_post does for the
+# rate limit and for Linear out of reach (linear_refused).
 linear_ask() {
   local key=$1 out status said
   # linear_post has said why on stderr when it stops.
@@ -129,7 +136,8 @@ linear_ask() {
   # -e when it is given no JSON at all, so the tests below would pass on it.
   case $out in
     *[![:space:]]*) ;;
-    *) die "Linear's answer was empty, with HTTP status $status. Something between this machine and Linear may be answering for it: check the network, then run this again." ;;
+    *) linear_refused passing
+       die "Linear's answer was empty, with HTTP status $status. Something between this machine and Linear may be answering for it: check the network, then run this again." ;;
   esac
   # Linear's own word for a key it does not know, at any status. A 403 counts
   # only when it is Linear's own answer: a page from a proxy or a firewall
@@ -138,6 +146,8 @@ linear_ask() {
     [ "$(printf '%s' "$out" | jq -r '[.errors[]?.extensions | ((.type // "") + " " + (.code // "")) | test("authentication"; "i")] | any' 2>/dev/null)" = true ]; then
     key_rejected
   fi
+  # A server's error may pass, and every way on from here stops for one.
+  case $status in 5[0123456789][0123456789]) linear_refused passing ;; esac
   said=$(printf '%s' "$out" | jq -r '.errors[0].message // empty' 2>/dev/null) || said=
   [ -z "$said" ] || die "Linear answered with an error: ${said//"$key"/<the key>}"
   # An answer that is not JSON did not come from Linear's API.
@@ -146,6 +156,22 @@ linear_ask() {
   [ "$status" = 200 ] || die "Linear answered with HTTP status $status and no result. Try again in a minute."
   printf '%s' "$out" | jq -ce '.data // empty' 2>/dev/null ||
     die "Linear's answer was not one ocnus can read. Something between this machine and Linear may be answering for it."
+}
+
+# Note why Linear refused a request, for a refusal that may pass, in the file
+# OCNUS_LINEAR_REFUSED names, when it names one: limit and the time the rate
+# limit resets, in seconds since the epoch, or passing, for Linear out of
+# reach, an answer at HTTP status 5xx or an empty one. A refusal for good,
+# such as a rejected key or Linear's own error, is noted nothing. The file
+# says it through every command substitution between the request and what
+# set the name, which catches failures as notes and never stops, so that its
+# exit code cannot say it (kept_attempt, in linear-kept.sh). The last
+# refusal is the one noted.
+# Nothing, when no file is named or it cannot be written.
+#   linear_refused <limit <time> | passing>
+linear_refused() {
+  [ -n "${OCNUS_LINEAR_REFUSED:-}" ] || return 0
+  { printf '%s\n' "$*" > "$OCNUS_LINEAR_REFUSED"; } 2>/dev/null || true
 }
 
 # Stop as die does, saying Linear rejected the key, with the exit code that

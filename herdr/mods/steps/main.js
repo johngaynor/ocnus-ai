@@ -84,10 +84,10 @@ const SAMPLE = {
 
 // Whether what `task log` says about a card's agent stands out: any state
 // but delegating, an agent that waits on subagents it runs in the
-// background, which is working, retrying, an agent that hit an error that
-// ocnus's watch has a retry of to come, which the watch is seeing to, and
-// checking, a pull request whose checks are still running, which is no
-// stall.
+// background, which is working, retrying, an agent that hit an error, or
+// looks hung, that ocnus's watch has a retry of to come, which the watch is
+// seeing to, and checking, a pull request whose checks are still running,
+// which is no stall.
 const stuck = (agent) => Boolean(agent) && agent.state !== "delegating" && agent.state !== "retrying" && agent.state !== "checking";
 
 function find(node, id) {
@@ -314,8 +314,8 @@ export default class Steps extends View {
   // shown in their place. A card waiting on the human stands out, and so does
   // one whose agent is stuck, but not one whose agent waits on subagents it
   // runs in the background, which is working (delegating), nor one whose
-  // error ocnus's watch has a retry of to come (retrying), nor one whose
-  // checks still run (checking), which is no stall. A click shows its
+  // error, or hang, ocnus's watch has a retry of to come (retrying), nor one
+  // whose checks still run (checking), which is no stall. A click shows its
   // steps. `space`: the card's space, on the Dashboard, or null.
   card(c, i, t, space = null) {
     const agent = c.agent ?? null;
@@ -335,8 +335,8 @@ export default class Steps extends View {
   // its steps, as `task log` ends a card's log with `now:`. It stands out
   // when the agent is stuck or has stopped, but not when it waits on
   // subagents it runs in the background (delegating), ocnus's watch has a
-  // retry of its error to come (retrying) or its checks still run
-  // (checking).
+  // retry of its error, or its hang, to come (retrying) or its checks still
+  // run (checking).
   now(agent, t) {
     const out = stuck(agent);
     return h_flex().id("now").flex_none().px(8).py(4).gap(8).items_center()

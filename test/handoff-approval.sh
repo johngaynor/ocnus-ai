@@ -85,20 +85,10 @@ ABC-125 stays in Canceled, which is closed: a card that is done or canceled is n
 }
 
 # A card that cannot be moved never costs the approval: it is recorded and
-# printed, the command exits zero, and stderr says why the card was not moved.
-case_handoff_records_the_approval_when_linear_is_out_of_reach() {
-  demo
-  linear_for_moves
-  echo 6 > "$TMP/linear/exit"
-  out=$(hand "$APPROVE_BLOCK" 2>"$TMP/err") || fail "task handoff exited non-zero: $(cat "$TMP/err")"
-  [ "$out" = "$APPROVE_BLOCK" ] || fail "did not print the block back as it is: $out"
-  [ "$(rows)" = 1 ] || fail "expected one row, got $(rows)"
-  [ "$(cat "$TMP/err")" = 'ABC-122 was not moved in Linear: could not reach Linear (curl: (6) Could not resolve host: api.linear.app)' ] ||
-    fail "did not say why the card was not moved: $(cat "$TMP/err")"
-}
-
-# When Linear refuses the changes, the note names each card that was not
-# moved, and why.
+# printed, and the command exits zero. When Linear refuses the changes for
+# good, the note names each card that was not moved, and why, and nothing is
+# kept for ocnus's watch to make, which only a refusal that may pass keeps,
+# as case_a_move_linear_refused_is_kept in test/linear-kept.sh has it.
 case_handoff_records_the_approval_when_linear_refuses_the_moves() {
   demo
   linear_for_moves "$(move_answer ABC-122 Backlog '' "[$(move_card ABC-123 Backlog)]")" "$NO_WRITE" "$NO_WRITE"
@@ -110,6 +100,7 @@ case_handoff_records_the_approval_when_linear_refuses_the_moves() {
   [ "$(cat "$TMP/err")" = 'ABC-122 was not moved in Linear: Linear answered with an error: Invalid scope: `write` required
 ABC-123 was not moved in Linear: Linear answered with an error: Invalid scope: `write` required' ] ||
     fail "did not name each card that was not moved, and why: $(cat "$TMP/err")"
+  [ -z "$(kept_rows)" ] || fail "kept a move Linear refused for good: $(kept_rows)"
 }
 
 # Each card the approval could not move is kept in its row's flags, after any

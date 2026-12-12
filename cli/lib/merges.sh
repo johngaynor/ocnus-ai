@@ -168,14 +168,18 @@
 # while a retry is left (retry_left). Then it recovers each card's agent
 # that looks hung, pressing Esc in its tab, then typing continue, 1, 5 and
 # 15 minutes after it is counted as hung, on the same count of 3
-# (hang_pass), and the watch runs on while a try is left (hang_left).
+# (hang_pass), and the watch runs on while a try is left (hang_left). Then
+# it makes each move Linear refused that is kept and due, in the order they
+# were kept (kept_pass, in linear-kept.sh), and the watch runs on while one
+# is kept (kept_left).
 #
 # After a pass it sleeps MERGES_PAUSE, a minute, or only until the next
-# retry or try when that comes sooner (merges_pause), then runs itself again with
-# exec, so that each pass runs the code the machine has then, even after
-# `ocnus update`. It exits once no card waits, no stack is open, no wait
-# for the pull request below is left to wake and no retry or try is left, having
-# run a catch-up that was due. --once makes one pass.
+# retry, try or kept move when that comes sooner (merges_pause), then runs
+# itself again with exec, so that each pass runs the code the machine has
+# then, even after `ocnus update`. It exits once no card waits, no stack is
+# open, no wait for the pull request below is left to wake, no retry or try
+# is left and no move is kept, having run a catch-up that was due. --once
+# makes one pass.
 #
 # `task handoff` wakes it once it has recorded a pr needs-human, a pr
 # checking or a pr waiting, or with stacking on a review done with next: pr, and `task
@@ -186,8 +190,8 @@
 # starting after a restart, however herdr-core was started, and one that died
 # comes back the same way. With no card waiting, a wake starts it only for a
 # catch-up that is due, a stacked start that is due, a stack that is open,
-# a retry that is left or a try for a hung agent that is, and it ends once
-# none is left. A wake never starts
+# a retry that is left, a try for a hung agent that is or a move that is
+# kept, and it ends once none is left. A wake never starts
 # herdr-core, and hc lets one live terminal hold a name, so there is never
 # more than one watch.
 #
@@ -277,8 +281,9 @@ task_worktrees() {
 # its catch-up is due (ready_due), while a stacked start is due
 # (stack_due, in stack.sh), while a stack is open (stack_open), while a
 # retry of an agent that hit an error is left (retry_left, in retry.sh), or
-# while a try for an agent that looks hung is left (hang_left), unless it
-# runs already. Nothing waits
+# while a try for an agent that looks hung is left (hang_left), or while a
+# move Linear refused is kept (kept_left, in linear-kept.sh), unless it runs
+# already. Nothing waits
 # on it: it starts in the background,
 # and a wake that fails, as a second one does since the name is taken, is
 # ignored. It never starts herdr-core: with herdr-core not running, nothing is
@@ -287,7 +292,8 @@ task_worktrees() {
 # OCNUS_HOME, so that it reads the same store.
 merges_wake() {
   have_hc && have_sqlite || return 0
-  [ -n "$(merges_waiting 2>/dev/null)" ] || ready_due || stack_due || stack_open || stack_waits_left || retry_left || hang_left || return 0
+  [ -n "$(merges_waiting 2>/dev/null)" ] || ready_due || stack_due || stack_open || stack_waits_left || retry_left || hang_left ||
+    kept_left || return 0
   hc_cmd server status --json >/dev/null 2>&1 || return 0
   local env=(PATH="$PATH")
   [ -z "${OCNUS_HOME:-}" ] || env+=(OCNUS_HOME="$OCNUS_HOME")
@@ -555,7 +561,9 @@ merge_finish() {
 # up to date (holder_sync), first of what it asks Linear. Then the task is
 # finished (merge_finish). No one reads this
 # watch's output, so what still needs the human goes on the merged row's
-# flags, which `task log` shows under it: a card that was not moved, then
+# flags, which `task log` shows under it: a card that was not moved, or a
+# move kept for the watch to make once Linear can be asked (kept_try, in
+# linear-kept.sh), then
 # what kept the task from being finished, as `task not finished: …`. They are
 # cut to fit HANDOFF_LINE_MAX, the most a line of a block may hold. It fails
 # when it recorded nothing. With hand, as `task merged` records a merge the
@@ -601,12 +609,9 @@ merge_record() {
   # move, the archive or the chain's questions reach would leave a card
   # started here over another machine's approval held there (LAB-666).
   holder_sync "$space" "$card"
-  notes=$(merge_linear "$space" "$card" 2>&1)
+  notes=$(merge_linear "$space" "$card" "$id" 2>&1)
   [ -z "$notes" ] || printf '%s\n' "$notes"
-  while IFS= read -r line; do
-    [[ $line =~ $NOT_MOVED_RE ]] || continue
-    kept=${kept:+$kept; }$(plain_note "$line")
-  done <<< "$notes"
+  kept=$(kept_notes "$notes")
   merge_finish "$space" "$card"
   [ -z "$FINISH_LEFT" ] || {
     say "$card's task is left as it is, and task log says why"
@@ -1731,10 +1736,11 @@ merges_check() {
     [ "$state" != merged ] || urls=${urls:+$urls }$url
   done < "$scratch/check"
   # While Linear's rate limit holds, the merge waits for it to reset, and
-  # the card waits on its merge until then: recorded now, its move to Done
-  # and its attachment would be held back, and nothing writes them after
-  # the task is finished, so a card started here over another machine's
-  # approval would stay that machine's (LAB-666).
+  # the card waits on its merge until then: recorded now, its attachment
+  # would be held back, and nothing writes it after the task is finished,
+  # so a card started here over another machine's approval would stay that
+  # machine's (LAB-666). Its move to Done alone would be kept, for this
+  # watch to make once the limit resets (kept_try, in linear-kept.sh).
   reset=$(linear_limited_until)
   if [ -n "$reset" ]; then
     said=$(linear_limit_said "$reset")
@@ -1774,9 +1780,11 @@ merges_kept() {
 # catch-up when one is due (ready_pass), then the stack pass's starts
 # (stack_starts, in stack.sh), then the retries of each agent that hit an
 # error waiting can fix (retry_pass, in retry.sh), then the tries for each
-# agent that looks hung (hang_pass), and it runs on while a retry is left
-# (retry_left) or a try is (hang_left), sleeping only until the next when
-# that comes sooner than a minute (merges_pause).
+# agent that looks hung (hang_pass), then the moves Linear refused that are
+# kept and due (kept_pass, in linear-kept.sh), and it runs on while a retry
+# is left (retry_left), a try is (hang_left) or a move is kept (kept_left),
+# sleeping only until the next when that comes sooner than a minute
+# (merges_pause).
 # With --wake it only wakes the watch, as the launchd agent has it do every
 # minute (merges_wake), and says nothing.
 task_merges() {
@@ -1835,10 +1843,12 @@ task_merges() {
   retry_pass
   # Each agent that looks hung, once its try is due.
   hang_pass
+  # Each move Linear refused that is kept, once it is due (linear-kept.sh).
+  kept_pass
   # With no card waiting on its merge, it runs on while a stack is open, a
   # slice's wait for the pull request below has not woken its agent yet, a
-  # retry is left or a try for a hung agent is.
-  [ -n "$waiting" ] || stack_open || stack_waits_left "$waits" || retry_left || hang_left || return 0
+  # retry is left, a try for a hung agent is or a move is kept.
+  [ -n "$waiting" ] || stack_open || stack_waits_left "$waits" || retry_left || hang_left || kept_left || return 0
   merges_write .alive "$(date +%s)"
 
   local scratch sep=$'\x1f' space card last='' dir='' tdir i j how note spaces=() cards=() dirs=()
@@ -1974,7 +1984,7 @@ task_merged() {
   reset=$(linear_limited_until)
   if [ -n "$reset" ]; then
     said=$(linear_limit_said "$reset")
-    die "${said%.}, so the card's move to Done and its attachment there would be held back, and nothing would write them once its task is finished. Run this again once it resets. $nothing"
+    die "${said%.}, so the card's attachment there would be held back, and nothing would write it once its task is finished. Run this again once it resets. $nothing"
   fi
   tdir=$(task_folder "$dir" "$card") || exit 1
   task_worktrees "$dir" "$tdir" "$card" || die "$TASK_WHY $nothing"
@@ -2039,18 +2049,17 @@ task_merged() {
 }
 
 # How long to sleep after a pass, in seconds: MERGES_PAUSE, or less when a
-# retry falls due sooner (retry_next, in retry.sh), or a try for a hung agent
-# does (hang_next), so that it goes within a minute of its time, and at
+# retry falls due sooner (retry_next, in retry.sh), a try for a hung agent
+# does (hang_next), or a move Linear refused that is kept does (kept_next,
+# in linear-kept.sh), so that it goes within a minute of its time, and at
 # least a second.
 merges_pause() {
-  local next='' hang='' pause=$MERGES_PAUSE
-  next=$(retry_next) || next=''
-  hang=$(hang_next) || hang=''
-  [ -z "$hang" ] || { [ -n "$next" ] && [ "$next" -le "$hang" ]; } || next=$hang
-  if [ -n "$next" ]; then
-    next=$((next - $(date +%s)))
+  local next='' at='' pause=$MERGES_PAUSE
+  for at in "$(retry_next || true)" "$(hang_next || true)" "$(kept_next || true)"; do
+    [ -n "$at" ] || continue
+    next=$((at - $(date +%s)))
     [ "$next" -ge "$pause" ] || pause=$next
-    [ "$pause" -ge 1 ] || pause=1
-  fi
+  done
+  [ "$pause" -ge 1 ] || pause=1
   printf '%s\n' "$pause"
 }
