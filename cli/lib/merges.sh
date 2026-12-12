@@ -1451,8 +1451,10 @@ agent_wake() {
 # forge_pulls: a line for each pull request, merged, open, closed or
 # conflict, then its URL, and the CHECK_* counts. An open one that GitHub
 # called ready is open here too, and is counted in CHECK_READY as well. One
-# merged into another branch whose head is not in the default branch yet is
-# below, counted in CHECK_BELOW, and waits as an open one does. A
+# merged into another branch whose work has not reached the default branch
+# yet, as its head has not, nor has the pull request below taken it there
+# (forge_pulls), is below, counted in CHECK_BELOW, and waits as an open one
+# does. A
 # branch with no pull request is skipped, since the work
 # did not change that repo. One that GitHub could not be asked about is
 # counted in CHECK_FAILED, with the first why in CHECK_WHY, and said on

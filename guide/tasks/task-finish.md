@@ -48,6 +48,7 @@ ocnus task finish <space> <card>
   A merge commit puts a pull request's commits in the default branch's history, and a squash or a rebase leaves them out.
   So when a worktree's commits are not all there, it asks the forge, in one call for every repo of the task, about the newest pull request of each such branch, and for each that has merged it fetches its head, as it merged, from the ref where the forge keeps it: `refs/pull/<number>/head` on GitHub, and `refs/merge-requests/<iid>/head` on GitLab.
   It names only the commits that are in neither, so a task whose pull requests merged by squash or rebase, by ocnus or on the forge's own page, is finished as one merged with a merge commit is, and a commit pushed after the merge, or never pushed, is still named.
+  A pull request merged into the slice below's branch counts as merged once the pull request below has taken its work into the default branch, by a merge commit, a squash or a rebase, as [Tasks: stacking slices](stacking-slices.md) says.
   When the pull request has not merged, the forge cannot be asked, as with its command line tool not installed, or that head cannot be fetched, it names every commit that is not in the default branch, with why when it is not that the pull request has not merged.
 - **It fetches each repo first.**
   A repo that cannot be fetched is checked against what is local, with a warning, which can only make it refuse.

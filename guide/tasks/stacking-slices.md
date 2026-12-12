@@ -54,6 +54,10 @@ So a stack of any height merges from the bottom up, without your moving or updat
 The watch never does so while the slice's agent is at work, or in a worktree with changes not committed: it waits for a later pass.
 A rebase that conflicts there, or a push GitHub refuses, leaves the worktree as it was, and wakes the agent once, to bring it up to date with `task restack`.
 A pull request merged into the slice below's branch is not the slice's merge: the watch records a slice as merged, moves it to Done and finishes its task only once its work is in the default branch.
+Its work is there once the commit at its head is in the default branch's history, or once the pull request below, whose branch took it, has merged into the default branch, whether by a merge commit, a squash or a rebase, with that commit in its head as it merged.
+On GitLab, whose merge after a rebase makes each commit of the branch below again before it keeps that head, a commit there that makes the same change as that commit counts too, as `git patch-id` tells, so a merge into the slice below's branch by a merge commit does not.
+The watch follows such merges down a stack, up to 10 slices, so a slice merged into the slice below, that one into the one below it and so on, counts once the bottom one has merged into the default branch.
+It does not count while the pull request below is open, once it is closed without merging, or when it merged before the slice's pull request merged into its branch, which leaves the slice's work out of the default branch.
 
 Where the repo lets GitHub stack pull requests, the watch puts each stacked slice's pull request in a stack on GitHub with the pull request below it, at the first pass that sees both open: a new stack of the two, when the one below goes into the default branch, or on top of the stack of the one below.
 `task stack` says so of each slice in the stack, and of the slice at the bottom, whose branch sits on the default branch.
@@ -78,7 +82,6 @@ A move that GitLab refuses is made again at the watch's next pass, as one GitHub
 What a stack on GitHub gives is not there:
 
 - `task answer`'s `merge` never merges the merge requests below a slice's, and merges none of a slice's own while one goes into the slice below's branch, since it merges by squash: it says to merge the slice below first, and once the watch has moved it into the default branch, it merges it there.
-- A slice whose merge request merged into the slice below's branch, as on GitLab's own page, reaches merged only once its commits are in the default branch, so not when the slice below then merges by squash, as `task answer`'s `merge` merges it.
 
 Closing a slice's pull request without merging it keeps its branch, on GitHub and in its task: ocnus deletes neither.
 At each pass, the watch's one call to GitHub also asks about the branch below each slice whose stack is open, and the branches below that one, so it sees the closed pull request whatever the closed slice's own agent is doing.

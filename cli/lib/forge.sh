@@ -234,10 +234,53 @@ forge_merge_commit() { "${FORGE}_merge_commit" "$@"; }
 
 # The ref where the forge keeps the head of a pull request, as it merged it,
 # for a fetch from the repo's origin: stack_finish (stack.sh) brings a
-# worktree in line with it. It prints the ref, and fails for any text that is
+# worktree in line with it, finish_landed (finish.sh) keeps the commits it
+# holds, and the walk down to the pull request below a stacked one
+# (github_below_landed, gitlab_below_landed) looks in it. It prints the ref, and fails for any text that is
 # not a link to a pull request on the forge.
 #   forge_head_ref <URL>
 forge_head_ref() { "${FORGE}_head_ref" "$@"; }
+
+# The most pull requests below a stacked one that github_below_landed and
+# gitlab_below_landed follow it down through, so that a chain of slices
+# merged into each other is followed to the default branch, but a loop of
+# branches, each going into the next, cannot hold a pass.
+FORGE_BELOW_MOST=10
+# The most commits of the head below that forge_holds with patch compares
+# the commit with, newest first: those of a branch the forge has just
+# rebased onto the default branch are the newest there.
+FORGE_PATCH_MOST=200
+
+# Whether the head of a pull request, as it merged, which a fetch of the
+# ref given takes from the worktree's origin (forge_head_ref), holds the
+# commit given: a pull request above it merged into its branch as that
+# commit, so its work went where the head went. With patch, as on GitLab,
+# whose merge after a rebase makes each commit of the branch again before
+# the head is kept, so that the ref holds copies of them, it also holds the
+# commit when one of its newest FORGE_PATCH_MOST commits since it and the
+# commit met makes the same change, by git patch-id: the commit is fetched
+# from origin by its hash when the worktree does not have it, as a squash
+# commit made on the branch before the rebase. A merge commit makes no patch
+# of its own, so it is never taken so. It fails when the ref or the commit
+# cannot be fetched.
+#   forge_holds <worktree> <ref> <commit> [patch]
+forge_holds() {
+  local wt=$1 commit=$3 re='^[0123456789abcdef]{7,64}$' head='' own='' base='' ids=''
+  [[ $commit =~ $re ]] || return 1
+  git -C "$wt" fetch -q origin "$2" </dev/null 2>/dev/null || return 1
+  head=$(git -C "$wt" rev-parse -q --verify 'FETCH_HEAD^{commit}' 2>/dev/null) || return 1
+  ! git -C "$wt" merge-base --is-ancestor "$commit" "$head" 2>/dev/null || return 0
+  [ "${4:-}" = patch ] || return 1
+  git -C "$wt" cat-file -e "$commit^{commit}" 2>/dev/null ||
+    git -C "$wt" fetch -q origin "$commit" </dev/null 2>/dev/null || return 1
+  own=$(git -C "$wt" diff-tree -p "$commit" 2>/dev/null | git -C "$wt" patch-id --stable 2>/dev/null) || own=''
+  own=${own%% *}
+  [ -n "$own" ] || return 1
+  base=$(git -C "$wt" merge-base "$commit" "$head" 2>/dev/null) || base=''
+  ids=$(git -C "$wt" log -p --no-merges --max-count="$FORGE_PATCH_MOST" --format='commit %H' "$head" \
+    ${base:+--not "$base"} 2>/dev/null | git -C "$wt" patch-id --stable 2>/dev/null) || ids=''
+  awk -v id="$own" '$1 == id { found = 1 } END { exit !found }' <<< "$ids"
+}
 
 # The forge's stacks of pull requests, in which each goes into the branch of
 # the one below it, and the forge moves each into the default branch as the
