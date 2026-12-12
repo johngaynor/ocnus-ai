@@ -575,9 +575,10 @@ case_status_notes_when_the_key_cannot_be_checked() {
 # line after them when there is none.
 write_line() { printf '%s\n' "$1" | sed -n '/^Linear key: /{n;n;p;}'; }
 
-# Linear's error that is neither a refusal nor a card it does not have, with
-# the key echoed in its message.
-ODD_ERROR_WITH_KEY="{\"errors\":[{\"message\":\"Rate limit exceeded for $KEY\",\"extensions\":{\"type\":\"ratelimited\",\"code\":\"RATELIMITED\"}}]}"
+# Linear's error that is neither a refusal, a card it does not have, nor its
+# rate limit, which holds ocnus back (test/linear-limit.sh), with the key
+# echoed in its message.
+ODD_ERROR_WITH_KEY="{\"errors\":[{\"message\":\"Internal error for $KEY\",\"extensions\":{\"type\":\"internal error\",\"code\":\"INTERNAL_SERVER_ERROR\"}}]}"
 
 # At 400 and at 403 alike: a 403 is Linear's own refusal here, not a
 # rejected key, since the key has just said whose it is.
@@ -662,7 +663,7 @@ case_status_notes_when_it_cannot_tell_whether_the_key_can_write() {
   rm "$TMP/linear/2.status"
   # Linear's own error, of another kind, with the key in it.
   fresh_answers "$VIEWER" "$ODD_ERROR_WITH_KEY"
-  status_write_not_checked 'Linear answered with an error: Rate limit exceeded for <the key>'
+  status_write_not_checked 'Linear answered with an error: Internal error for <the key>'
   # An answer with no error in it.
   fresh_answers "$VIEWER" '{"data":{"issueUpdate":{"success":false}}}'
   status_write_not_checked "Linear's answer did not say whether the key can change cards"
@@ -715,7 +716,7 @@ case_linear_key_notes_when_it_cannot_tell_whether_the_key_can_write() {
   out=$(printf '%s\n' "$KEY" | "$E" linear key 2>&1) || fail "linear key exited non-zero: $out"
   [ "$(key_in_file)" = "$KEY" ] || fail "the env file holds: $(cat "$(env_file)" 2>&1)"
   case $(printf '%s\n' "$out" | sed -n 2p) in
-    '  note      could not check whether the key can change cards: Linear answered with an error: Rate limit exceeded for <the key>') ;;
+    '  note      could not check whether the key can change cards: Linear answered with an error: Internal error for <the key>') ;;
     *) fail "did not note that it could not check: $out" ;;
   esac
   case $out in *"not change them"*) fail "said the key cannot change cards: $out" ;; esac

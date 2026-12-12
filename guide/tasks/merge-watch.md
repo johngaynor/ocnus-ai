@@ -75,6 +75,7 @@ For the merge it records, it keeps each pull request it merged itself in `~/.con
 For `ocnus status`, a pass whose call to GitHub failed leaves when, whether `gh` needs signing in, and `gh`'s words, in `~/.config/ocnus/merges/.gh`, which the next pass whose call works, or that asks GitHub nothing, removes.
 All of them go once no card waits.
 When the watch last looked for ready cards stays, in `~/.config/ocnus/merges/.ready`.
+A look that Linear's rate limit stopped is noted there as begun half an hour before the limit resets, so that the next look is due at the reset, and the watch looks for nothing while the limit holds (see [Linear requests](../linear-requests.md)).
 
 Where the default branch takes a pull request only once it is up to date with it, as `main` does in ocnus's own repo (see [Pull request checks](../pull-request-checks.md#what-main-requires)), each merge leaves the other open pull requests behind it, and GitHub blocks their merge until they are brought up to date.
 The watch brings each one up to date itself, at its next pass: for each open pull request of a waiting card that GitHub says is behind its default branch, its `mergeStateStatus` `BEHIND`, with no conflict, it asks GitHub for its Update branch, `PUT repos/<owner>/<repo>/pulls/<number>/update-branch`, at the commit the branch is at, and GitHub merges the default branch into it.

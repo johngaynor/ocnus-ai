@@ -722,8 +722,10 @@ READY_EVERY=1800
 # it to do. There is nothing to do with the chain off, with no Linear key
 # saved, or with no space that has a Linear team. Nor without gh or jq: the
 # watch stops before its catch-up without either, so a wake would start it
-# every minute for nothing. A note that cannot be read, or that is from the
-# future, as after the clock was set back, is no note.
+# every minute for nothing. Nor while Linear's rate limit holds, since
+# Linear would be asked nothing (linear_limited_until, in linear-limit.sh).
+# A note that cannot be read, or that is from the future, as after the
+# clock was set back, is no note.
 ready_due() {
   local at='' now d
   { read -r at < "$ENT_HOME/merges/.ready"; } 2>/dev/null || at=''
@@ -734,6 +736,7 @@ ready_due() {
       [ "$at" -gt "$now" ] || [ $((now - at)) -ge "$READY_EVERY" ] || return 1
       ;;
   esac
+  [ -z "$(linear_limited_until)" ] || return 1
   [ -n "${LINEAR_API_KEY:-}" ] || return 1
   forge_cli && command -v jq >/dev/null 2>&1 || return 1
   settings_load 2>/dev/null && [ "$SET_CHAIN" = true ] || return 1
@@ -748,11 +751,14 @@ ready_due() {
 # card that waits and is ready, as `task ready <space>` does (ready_cards in
 # chain.sh), but for a card whose team more than one space lists. It notes
 # when it began in merges/.ready first, so that a catch-up Linear cannot
-# answer is tried again in READY_EVERY seconds and not at every pass. What
+# answer is tried again in READY_EVERY seconds and not at every pass. One
+# that Linear's rate limit stopped is noted as begun READY_EVERY seconds
+# before the limit resets instead, so that the next is due at the reset, and
+# the cards it could not start are started then. What
 # each space's cards came to is said, a line each, and nothing is recorded:
 # a card that starts records its own start.
 ready_pass() {
-  local d name dir
+  local d name dir reset
   merges_write .ready "$(date +%s)"
   for d in "$SPACES"/*/; do
     [ -d "$d" ] || continue
@@ -764,6 +770,8 @@ ready_pass() {
     # In a shell of its own: it stops, as die does, when Linear cannot be asked.
     (ready_cards "$name" "$dir" watch) || true
   done
+  reset=$(linear_limited_until)
+  [ -z "$reset" ] || merges_write .ready "$((reset - READY_EVERY))"
   return 0
 }
 
