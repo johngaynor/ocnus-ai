@@ -21,8 +21,10 @@
 # holds a removal from the shared copy of a run that is still going, made by
 # anything but that run's own run.sh. The run's own removal of its folder as
 # it ends, a run's removal of a run that has ended, and the removals inside
-# shared.tmp while a copy is built are logged, marked expected. Nothing is
-# retried and no case is skipped.
+# shared.tmp while a copy is built are logged, marked expected. The copy is
+# read-only, so an attempt to remove from it that came to Permission denied
+# removed nothing: it is logged, marked refused, and fails nothing. Nothing
+# is retried and no case is skipped.
 name: Trace
 
 on:
@@ -130,7 +132,11 @@ jobs:
       # when it is from the shared copy of a run that is going, made by
       # anything but that run's own run.sh, its parent or itself, or from a
       # copy whose run the log never saw start. And the shard fails when the
-      # log does not show the canary's removal, made and done.
+      # log does not show the canary's removal, made and done. One from the
+      # copy of a run that is going, made by anything but its run.sh, that
+      # came to -13, Permission denied, was refused by the read-only copy and
+      # removed nothing (test/helpers/case.sh): it is marked refused, counted
+      # apart, and fails nothing.
       - name: Check the trace
         if: ${{ always() }}
         env:
@@ -198,8 +204,9 @@ jobs:
                 if (verdict[t] == "going") {
                   ppid = parents[t]
                   sub(/:.*/, "", ppid)
-                  if (parents[t] == "") verdict[t] = "UNEXPECTED, its run was going and the log does not say who made it"
-                  else if (ppid == owner[t] || pids[t] == owner[t]) verdict[t] = "expected, its run'"'"'s own run.sh"
+                  if (parents[t] != "" && (ppid == owner[t] || pids[t] == owner[t])) verdict[t] = "expected, its run'"'"'s own run.sh"
+                  else if (result[t] == "-13") verdict[t] = "refused, the copy is read-only"
+                  else if (parents[t] == "") verdict[t] = "UNEXPECTED, its run was going and the log does not say who made it"
                   else verdict[t] = "UNEXPECTED, its run was going and this was not its run.sh"
                 }
                 print verdict[t] ": " line[t] " parents=" parents[t] " case=" case_of(t) " ret=" result[t]
@@ -208,11 +215,15 @@ jobs:
                   if (result[t] == "0") canary_done = 1
                 } else if (verdict[t] ~ /^UNEXPECTED/) {
                   bad++
+                } else if (verdict[t] ~ /^refused/) {
+                  refused++
                 } else {
                   expected++
                 }
               }
-              printf "%d removals: %d canary, %d expected, %d unexpected.\n", tries, canaries, expected, bad
+              printf "%d removals: %d canary, %d expected, %d unexpected.", tries, canaries, expected, bad
+              if (refused) printf " %d refused, with Permission denied, which fails nothing.", refused
+              printf "\n"
               if (!canary_done) print "FAIL: the trace does not show the canary removed."
               if (bad) print "FAIL: the trace shows " bad " unexpected removal(s) from a running test run'"'"'s shared copy."
               exit ((bad || !canary_done) ? 1 : 0)

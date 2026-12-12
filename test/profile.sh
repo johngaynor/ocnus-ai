@@ -575,7 +575,8 @@ EOF
 # --- how test runs use the processors ---------------------------------------
 
 # Whether `ocnus tests` and its --json form both say the test runs $1:
-# share or queue, the JSON naming the settings file.
+# share or queue, the JSON naming the settings file and the machines a run
+# may be sent to.
 tests_says() {
   local want out
   case $1 in
@@ -586,7 +587,7 @@ tests_says() {
   case $out in "$want:"*) ;; *) fail "tests did not say '$want': $out" ;; esac
   out=$("$E" tests --json 2>&1) || { fail "tests --json exited non-zero: $out"; return; }
   [ "$(printf '%s\n' "$out" | grep -c '')" = 1 ] || fail "tests --json is not one line: $out"
-  printf '%s' "$out" | jq -e --arg f "$(settings)" --arg v "$1" '.file == $f and .tests == $v and length == 2' >/dev/null ||
+  printf '%s' "$out" | jq -e --arg f "$(settings)" --arg v "$1" '.file == $f and .tests == $v and (.hosts | type) == "object" and length == 3' >/dev/null ||
     fail "tests --json does not say $1 for $(settings): $out"
 }
 
@@ -774,6 +775,8 @@ EOF
   "$E" profile ls >/dev/null || fail "profile ls refused a file with \"tests\": \"queue\""
   archive_says on
   tests_says queue
+  "$E" tests --json | jq -e '.hosts == {"mac-b": "me@mac-b.local", "pi_4": "pi"}' >/dev/null ||
+    fail "tests --json did not list the machines in \"tests_hosts\": $("$E" tests --json 2>&1)"
 }
 
 # --- the breakdown approval and the rebuild approval -------------------------
