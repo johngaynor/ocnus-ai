@@ -281,6 +281,22 @@ cmd_status() {
     *) key_out=$(first_sentence "$key_out")
        printf '  %-10s %s\n' note "the key was not checked${key_out:+: $key_out}" ;;
   esac
+  # The writes Linear refused that this machine keeps for ocnus's watch to
+  # make (linear-kept.sh): how many wait, in every space, and when the watch
+  # makes the next, which is in order, and nothing of them with none. It
+  # only reads the store, and never makes their table.
+  local kept_n='' kept_at='' kept_words=''
+  kept_n=$(kept_count)
+  if [ "$kept_n" -gt 0 ]; then
+    if [ "$kept_n" = 1 ]; then kept_words="1 write waits for Linear on this machine; ocnus's watch makes it"
+    else kept_words="$kept_n writes wait for Linear on this machine; ocnus's watch makes the next"
+    fi
+    if kept_at=$(kept_due); then
+      printf '  %-10s %s\n' kept "$kept_words at $(kept_clock "$kept_at")"
+    else
+      printf '  %-10s %s\n' kept "${kept_words%%;*}"
+    fi
+  fi
   progress_next "Checking billing"
   # Which account the agents run on (billing.sh), and whether an Anthropic
   # API key is saved, never the key itself. On api with none saved, task new
