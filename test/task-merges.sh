@@ -170,21 +170,27 @@ case_task_merges_leaves_out_a_card_held_elsewhere_and_records_nothing() {
 # mac-b, records the answer and then the merge, moves the card to Done and
 # finishes its task. So it is too when Linear refuses the pass's first
 # write with an error: the merge's own write holds the card then, at its
-# merge. The error is not Linear's rate limit, which since LAB-657 holds
-# back every question until it resets, the merge's too. Before LAB-666,
-# the pass left the card out as mac-b's, and its merge was never recorded;
-# and before round 5 of LAB-666, a refused first write left mac-b holding
-# the card after its merge.
+# merge. When it refuses it for its rate limit, which holds back every
+# question until it resets, the merge's write too (LAB-657), the pass
+# records nothing, says the merge waits for the reset and leaves the task
+# and Linear as they are; the first pass after the reset holds the card,
+# records the merge and finishes the task. Before LAB-666, the pass left
+# the card out as mac-b's, and its merge was never recorded; before round 5
+# of LAB-666, a refused first write left mac-b holding the card after its
+# merge; and before round 7, a rate-limited one did, for good.
 case_task_merges_watches_a_card_it_started_over_another_machines_approval() {
   merges_demo api web
   local first move
-  for first in written refused; do
+  for first in written refused limited; do
     merges_reset
+    rm -f "$HOME/.config/ocnus/linear/limited"
     # No canned answers but the move's, and the refusal: the stand-in answers
     # from the attachments it keeps. The pass asks who holds the cards that
     # wait, then reads the hold and writes it, which with the Machine label
     # takes four calls, so the move's three answers come from the sixth call
-    # on; or, with the write refused at the third, from the fourth.
+    # on; or, with the write refused at the third, from the fourth; or, with
+    # it refused for the rate limit, which asks nothing more that pass, from
+    # the ninth, the next pass asking from the fourth as the first did.
     rm -rf "$TMP/linear"
     held_by_b ABC-1
     b_approval > "$TMP/linear/attachment-ABC-1.json"
@@ -193,12 +199,30 @@ case_task_merges_watches_a_card_it_started_over_another_machines_approval() {
       echo '{"errors":[{"message":"Internal server error","extensions":{"code":"INTERNAL_SERVER_ERROR"}}]}' > "$TMP/linear/3.json"
       move=4
     fi
+    if [ "$first" = limited ]; then
+      echo '{"errors":[{"message":"Rate limit exceeded","extensions":{"code":"RATELIMITED"}}]}' > "$TMP/linear/3.json"
+      move=9
+    fi
     move_answer ABC-1 'In Review' > "$TMP/linear/$move.json"
     moved_answer Done > "$TMP/linear/$((move + 1)).json"
     blocks_answer ABC-1 Done > "$TMP/linear/$((move + 2)).json"
     both_merged
     merges --once
     [ "$MERGES_CODE" = 0 ] || fail "first write $first: the pass exited $MERGES_CODE: $MERGES_OUT"
+    if [ "$first" = limited ]; then
+      case $MERGES_OUT in
+        *"ABC-1 in 'demo': every pull request has merged, but Linear's rate limit was reached, and it resets at "*", so the merge is recorded once it resets"*) ;;
+        *) fail "first write limited: did not say the merge waits for the limit to reset: $MERGES_OUT" ;;
+      esac
+      [ "$(abc1_rows | grep -c '^pr done merged$')" = 0 ] || fail "first write limited: recorded the merge while Linear limited ocnus: $(abc1_rows)"
+      task_whole 'first write limited'
+      [ "$(cat "$TMP/linear/attachment-ABC-1.json")" = "$(b_approval)" ] ||
+        fail "first write limited: changed mac-b's attachment while Linear limited ocnus: $(cat "$TMP/linear/attachment-ABC-1.json")"
+      # The limit resets.
+      rm -f "$HOME/.config/ocnus/linear/limited"
+      merges --once
+      [ "$MERGES_CODE" = 0 ] || fail "first write limited: the pass after the reset exited $MERGES_CODE: $MERGES_OUT"
+    fi
     merge_recorded_once "first write $first"
     grep -qx "pr needs-human  pr answered  pr done merged " <<<"$(abc1_rows | tail -n 3 | tr '\n' ' ')" ||
       fail "first write $first: did not record the answer, then the merge: $(abc1_rows)"
@@ -2258,9 +2282,11 @@ case_task_merged_records_a_merge_the_watch_did_not_see() {
 # without merging or in conflict, no pull request on either branch, and
 # GitHub answering with an error. It refuses too, with both merged, when it
 # runs in a terminal of the card's tab, with the agent idle there, which it
-# would read as the card's agent and end with the task; and on a machine
+# would read as the card's agent and end with the task; on a machine
 # with no store, which it leaves with none, so that task log still says no
-# hand-off is recorded, rather than failing on an empty file. Each exits
+# hand-off is recorded, rather than failing on an empty file; and while
+# Linear's rate limit holds, which would hold back the move to Done and the
+# card's attachment, saying when it resets (LAB-666). Each exits
 # non-zero, records nothing, asks Linear to change nothing and leaves the
 # task whole.
 case_task_merged_refuses_a_card_not_all_merged() {
@@ -2268,9 +2294,9 @@ case_task_merged_refuses_a_card_not_all_merged() {
   herdr_as stopped
   local before row api says term db=$HOME/.config/ocnus/ocnus.db out
   before=$(abc1_rows)
-  for row in open closed conflict none error own-tab no-store; do
+  for row in open closed conflict none error own-tab no-store limited; do
     merges_reset
-    rm -f "$TMP/hc-ls.json" "$TMP"/hc-get-t1.json
+    rm -f "$TMP/hc-ls.json" "$TMP"/hc-get-t1.json "$HOME/.config/ocnus/linear/limited"
     herdr_tabs 1:t5
     term=t9
     gh_answers web "$(pr_answer MERGED "$WEB_PR" 600)"
@@ -2284,6 +2310,9 @@ case_task_merged_refuses_a_card_not_all_merged() {
         api=$(pr_answer MERGED "$API_PR" 600) says="this runs in the tab of ABC-1's task, abc-1-x, in t1"
         core_terminals abc-1-x:t1; hc_term t1 idle; herdr_tabs abc-1-x:t1; term=t1 ;;
       no-store) api=$(pr_answer MERGED "$API_PR" 600) says="ABC-1 has no hand-offs in 'demo'"; mv "$db" "$db.kept" ;;
+      limited)
+        api=$(pr_answer MERGED "$API_PR" 600) says="Linear's rate limit was reached, and it resets at "
+        linear_limited $(( $(date +%s) + 600 )) ;;
     esac
     [ -z "$api" ] || gh_answers api "$api"
     merged_run ABC-1 "$term"

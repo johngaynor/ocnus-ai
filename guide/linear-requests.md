@@ -24,4 +24,5 @@ A command that needs nothing of Linear, such as `task log`, works as before.
 
 The first command after the reset asks Linear again, with no restart.
 The card list, the Dashboard and the web page read the cards again on their next refresh.
-ocnus's watch records the merges it sees on GitHub whatever Linear says, and its look for ready cards, which a limit stopped, is due again at the reset, so it starts then the cards it could not start before (see [Tasks: ocnus's watch on the merges](tasks/merge-watch.md)).
+ocnus's watch records the merges it sees on GitHub once the limit has reset, since the card's move to Done and its attachment in Linear would be held back during it.
+Its look for ready cards, which a limit stopped, is due again at the reset, so it starts then the cards it could not start before (see [Tasks: ocnus's watch on the merges](tasks/merge-watch.md)).

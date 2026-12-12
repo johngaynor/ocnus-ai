@@ -1641,7 +1641,7 @@ merges_checking() {
 # card's file.
 #   merges_check <space> <card> <the card's lines of forge_pulls> <a folder for its check> <the space's folder> <the card's lines of the behind file>
 merges_check() {
-  local space=$1 card=$2 pulls=$3 scratch=$4 dir=$5 behind=$6 low state url urls='' woke update
+  local space=$1 card=$2 pulls=$3 scratch=$4 dir=$5 behind=$6 low state url urls='' woke update reset said
   MERGES_SAW=none
   woke=$(woke_file "$space" "$card")
   update=$(behind_file "$space" "$card")
@@ -1719,6 +1719,17 @@ merges_check() {
   while read -r state url; do
     [ "$state" != merged ] || urls=${urls:+$urls }$url
   done < "$scratch/check"
+  # While Linear's rate limit holds, the merge waits for it to reset, and
+  # the card waits on its merge until then: recorded now, its move to Done
+  # and its attachment would be held back, and nothing writes them after
+  # the task is finished, so a card started here over another machine's
+  # approval would stay that machine's (LAB-666).
+  reset=$(linear_limited_until)
+  if [ -n "$reset" ]; then
+    said=$(linear_limit_said "$reset")
+    say "$card in '$space': every $FORGE_PULL has merged, but ${said%.}, so the merge is recorded once it resets"
+    return 0
+  fi
   merge_record "$space" "$card" "$urls"
 }
 
@@ -1905,12 +1916,15 @@ task_merges() {
 # request is open, merged only into the branch below, closed without merging
 # or in conflict, naming each, the forge could not be asked, no pull request
 # is found on any of its branches, it runs in a terminal of the card's tab,
-# or its agent is at work in its tab. With
+# or its agent is at work in its tab, or while Linear's rate limit holds
+# (linear_limited_until), saying when it resets, as the watch waits it out
+# before it records a merge. With
 # no tab to read, as with herdr-core and the app both down, no agent can be
 # at work in one, so the tab is taken for closed.
 #   task_merged <space> <card>
 task_merged() {
   local name=${1:-} card=${2:-} dir tdir low scratch sep=$'\x1f' j state url urls='' bad='' nothing latest='' tab='' terms='' t=''
+  local reset said
   local usage='usage: ocnus task merged <space> <card>'
   nothing='Nothing was recorded or removed.'
   [ -n "$name" ] || die "$usage"
@@ -1938,6 +1952,12 @@ task_merged() {
     'pr done') die "$card's latest hand-off is pr done: its merge is recorded already. $nothing" ;;
     *) die "$card's latest hand-off is $latest, not the pr step's wait on its merge, pr needs-human or pr checking, so there is no merge to record. $nothing" ;;
   esac
+  # Not while Linear's rate limit holds, as the watch waits it out too.
+  reset=$(linear_limited_until)
+  if [ -n "$reset" ]; then
+    said=$(linear_limit_said "$reset")
+    die "${said%.}, so the card's move to Done and its attachment there would be held back, and nothing would write them once its task is finished. Run this again once it resets. $nothing"
+  fi
   tdir=$(task_folder "$dir" "$card") || exit 1
   task_worktrees "$dir" "$tdir" "$card" || die "$TASK_WHY $nothing"
 

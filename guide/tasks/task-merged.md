@@ -20,6 +20,7 @@ ocnus task merged <space> <card>
   - a pull request is open, closed without merging, in conflict with its default branch, or merged only into the branch below it, naming each one;
   - GitHub could not be asked, saying why;
   - GitHub has no pull request on any of the task's branches;
-  - the card's agent is at work in its tab, as when it is working or blocked: run it again once its turn is over or it has exited.
+  - the card's agent is at work in its tab, as when it is working or blocked: run it again once its turn is over or it has exited;
+  - Linear's rate limit holds, saying when it resets, as the watch waits it out too: run it again once it resets.
 - **To finish a task without recording a merge**, as for one whose pull request was closed, run [`task finish`](task-finish.md) instead.
 - **A worktree's copy of ocnus refuses it**, as it changes the machine (see [Tasks: working on ocnus itself](working-on-ocnus.md)).
