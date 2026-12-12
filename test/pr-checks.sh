@@ -247,8 +247,11 @@ $TRACE_STEPS_AFTER")
 # that is still going, made by anything but that run's own run.sh, attempts
 # that failed included, and one whose who line, naming its parents, is
 # missing. A run's own removal of its folder, a removal once its run has
-# ended and one inside shared.tmp are marked expected. Each removal is
-# printed with its verdict, its parents and the case it came from.
+# ended and one inside shared.tmp are marked expected. An attempt from a
+# going run's copy that the read-only copy refused, with Permission denied
+# (-13), removed nothing, so it is marked refused, counted apart, and fails
+# nothing. Each removal is printed with its verdict, its parents and the
+# case it came from.
 case_trace_fails_a_shard_only_on_a_removal_from_a_going_run_s_copy() {
   local WORKFLOW=$TRACE_WORKFLOW script row want log code out part
   script=$(workflow_step 'Check the trace' | sed -n '/^run: |$/,$p' | sed 1d)
@@ -272,6 +275,9 @@ case_trace_fails_a_shard_only_on_a_removal_from_a_going_run_s_copy() {
   local failed_by_case='10:00:05 try id=220 op=rmdir run=ocnus-test-run.100.Ab12Cd copy=shared path=x/ocnus-test-run.100.Ab12Cd/shared/skills/sdlc-plan pid=220 comm=rm
 10:00:05 who id=220 parents=215:bash,200:bash,101:bash,100:bash
 10:00:05 done id=220 ret=-39'
+  local refused_by_case='10:00:05 try id=220 op=unlink run=ocnus-test-run.100.Ab12Cd copy=shared path=x/ocnus-test-run.100.Ab12Cd/shared/skills/sdlc-plan/SKILL.md pid=220 comm=rm
+10:00:05 who id=220 parents=215:bash,200:bash,101:bash,100:bash
+10:00:05 done id=220 ret=-13'
   local after_end='10:00:11 run pid=400 ppid=90
 10:00:11 try id=410 op=unlink run=ocnus-test-run.100.Ab12Cd copy=shared path=x/ocnus-test-run.100.Ab12Cd/shared/cli/ocnus pid=410 comm=rm
 10:00:11 who id=410 parents=400:bash,90:sh,80:npm,30:Runner.Worker
@@ -295,6 +301,8 @@ case_trace_fails_a_shard_only_on_a_removal_from_a_going_run_s_copy() {
     "1|start by_case own|UNEXPECTED, its run was going and this was not its run.sh" \
     "1|start by_case own|case=setup case_setup_links_the_read_only_trees ret=0" \
     "1|start failed_by_case own|case=setup case_setup_links_the_read_only_trees ret=-39" \
+    "0|start refused_by_case own|refused, the copy is read-only: " \
+    "0|start refused_by_case own|4 removals: 1 canary, 2 expected, 0 unexpected. 1 refused, with Permission denied, which fails nothing." \
     "1|start unknown own|UNEXPECTED, its run never started under the tracer" \
     "1|start no_who own|UNEXPECTED, its run was going and the log does not say who made it" \
     "1|missing|There is no trace"; do
