@@ -25,7 +25,7 @@
     It has no CPU, memory or fingerprint, since the run used the other machine's.
     The recorder gives it no share of a reading here, and when the `tests run` that sent it has gone with no end written, as after `kill -9`, ends it as cut short, with no CPU.
     The report sums such runs up apart from the repo's own (see [Recording the host: `host report`](host-report.md)).
-    A run the other machine did not take, which never started there, has no row.
+    A run the other machine did not take, which never started there, has no row of that machine's: it runs here instead, and gets a row of its own, as a run here does.
 
   | Column | What it holds |
   |---|---|
