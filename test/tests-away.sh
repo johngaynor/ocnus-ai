@@ -12,7 +12,9 @@
 # no other variable of the case's, from a process of its own that stands for
 # sshd, so that the run is stopped only by what reaches it over the wire.
 # me@mac-d refuses the key, and any other destination cannot be reached, as
-# ssh says of each.
+# ssh says of each. But `status` to a machine with a file of its name in
+# $TMP/status is answered from that file, as a machine's take-run would
+# answer, so that a case sets what each machine says it is doing.
 
 # The demo's test runner, which the archive takes to mac-b. With no area,
 # or alpha and beta, it prints a line to stdout and one to stderr that read
@@ -66,6 +68,10 @@ shift
 if [ "\$dest" = me@mac-d ]; then
   echo "\$dest: Permission denied (publickey)." >&2
   exit 255
+fi
+if [ "\$*" = status ] && [ -f "$TMP/status/\${dest#*@}" ]; then
+  cat "$TMP/status/\${dest#*@}"
+  exit 0
 fi
 if [ "\$dest" != me@mac-b ]; then
   echo "ssh: connect to host \${dest#*@} port 22: Connection refused" >&2
@@ -273,7 +279,7 @@ no command|-|ocnus-run 1 BYTES mac-a ABC-2
 sh|sh|ocnus-run 1 BYTES mac-a ABC-2
 scp|scp -t .|ocnus-run 1 BYTES mac-a ABC-2
 sftp|sftp|ocnus-run 1 BYTES mac-a ABC-2
-status|status|ocnus-run 1 BYTES mac-a ABC-2
+status and more|status; touch x|ocnus-run 1 BYTES mac-a ABC-2
 run and more|run; touch x|ocnus-run 1 BYTES mac-a ABC-2
 a wrong magic word|run|ocnus-runs 1 BYTES mac-a ABC-2
 version 9|run|ocnus-run 9 BYTES mac-a ABC-2
@@ -604,4 +610,148 @@ from with nothing|-|mac-b~me@mac-b~--from|usage: ocnus tests host add
 no Tailscale|-|mac-b~me@mac-b|Tailscale is not installed
 no host key|-|mac-c~me@mac-c~--from~10.0.0.1|ssh-keyscan got no host key from mac-c
 EOF
+}
+
+# The receiving command answers `status` with one line and exit 0, reading
+# no header and making no folder: the processors getconf counts, a load
+# average, the live entries of mac-b's own pool, a dead one left out, and
+# the tools missing, node when take-run.env names a folder with none. On a
+# machine with node in /usr/bin or /bin, it cannot be missing, so that check
+# is not run there.
+case_tests_away_take_run_answers_its_status() {
+  away_demo
+  local cpus out code runs
+  cpus=$(getconf _NPROCESSORS_ONLN)
+  mkdir -p "$TMP/mac-b/.config/ocnus/test-runs/runs"
+  for runs in 0 1; do
+    [ "$runs" = 0 ] || : > "$TMP/mac-b/.config/ocnus/test-runs/runs/1.$$.share"
+    : > "$TMP/mac-b/.config/ocnus/test-runs/runs/2.999999.wait"
+    code=0
+    take_direct shut status /dev/null || code=$?
+    [ "$code" = 0 ] || fail "runs=$runs: exited $code, not 0: $(cat "$TMP/take-err")"
+    [ ! -s "$TMP/take-err" ] || fail "runs=$runs: said something on stderr: $(cat "$TMP/take-err")"
+    out=$(cat "$TMP/take-out")
+    [[ $out =~ ^ocnus-take-run\ 1\ cpus=$cpus\ load=[0123456789]+(\.[0123456789]+)?\ runs=$runs\ missing=$ ]] ||
+      fail "runs=$runs: did not answer with $cpus processors, a load, $runs runs and nothing missing: $out"
+    [ -z "$(away_from)" ] || fail "runs=$runs: made a folder: $(away_from)"
+  done
+  [ ! -x /usr/bin/node ] && [ ! -x /bin/node ] || return 0
+  mkdir -p "$TMP/empty"
+  printf 'NODE_DIR=%s\n' "$TMP/empty" > "$TMP/mac-b/.local/share/ocnus/take-run.env"
+  take_direct shut status /dev/null || fail "no node: exited non-zero: $(cat "$TMP/take-err")"
+  case $(cat "$TMP/take-out") in *' missing=node') ;; *) fail "no node: did not say node is missing: $(cat "$TMP/take-out")" ;; esac
+}
+
+# With sending on and the runs set to queue, a run that would wait its turn
+# here, behind a run going in mac-a's pool, asks each machine "tests_hosts"
+# names for its status, mac-d's refused key among them, and goes by itself
+# to the free machine with the most processors, the first by name on a tie.
+# A machine with a run going, a load of half its processors or more, a tool
+# missing, an answer of another version, or no answer is not free. mac-c's
+# status is answered, but a run sent there cannot reach it, so a run it was
+# picked for runs here, saying so. Each row gives what mac-b and mac-c say
+# (- for no file: mac-b's own take-run answers, and mac-c cannot be
+# reached), a jq filter on the settings, a variable, whether the run is in
+# the demo or in a copy of it in ABC-2's task folder, its command, whether
+# the machines are asked, the machine sent the run, where it ran and the
+# line said. The rows that stay here ask nothing, and those that send it run
+# it there as OCNUS_TEST_ON does. A run of a card on the fast track stays
+# here only when test/run.sh would fast-track it: it names areas, in the
+# card's task folder. Its whole suite, or a run outside a task folder whose
+# OCNUS_CARD is on it, would wait its turn, so it goes. Only the human turns sending on or off: an agent's
+# session is refused, with the file left as it was.
+case_tests_away_picks_a_free_machine_by_itself() {
+  away_demo
+  local row b c filter set dir cmd asked sent where said code out calls want before agent
+  local task=$HOME/.config/ocnus/spaces/shop/tasks/abc-2-fix/ocnus
+  local free4='ocnus-take-run 1 cpus=4 load=0.50 runs=0 missing='
+  local free8='ocnus-take-run 1 cpus=8 load=0.00 runs=0 missing='
+  local free2='ocnus-take-run 1 cpus=2 load=0.10 runs=0 missing='
+  mkdir -p "$TMP/status" "${task%/*}"
+  cp -R "$TMP/demo" "$task"
+  while IFS='|' read -r row b c filter set dir cmd asked sent where said; do
+    [ -n "$row" ] || continue
+    rm -f "$HOME/ran" "$TMP/mac-b/ran" "$TMP/ssh-calls.log" "$TMP/status/mac-b" "$TMP/status/mac-c"
+    rm -rf "$TMP/mac-b/.config/ocnus/test-runs/runs" "$HOME/.config/ocnus/test-runs/runs"
+    [ "$b" = - ] || printf '%s\n' "$b" > "$TMP/status/mac-b"
+    [ "$c" = - ] || printf '%s\n' "$c" > "$TMP/status/mac-c"
+    [ "$filter" != - ] || filter=.
+    jq -n --argjson base '{"tests": "queue", "tests_send": true, "tests_hosts": {"mac-b": "me@mac-b", "mac-c": "me@mac-c", "mac-d": "me@mac-d"}}' \
+      "\$base | $filter" > "$HOME/.config/ocnus/settings.json" || { fail "$row: bad filter $filter"; continue; }
+    if [ "$row" != 'no run going here' ]; then
+      mkdir -p "$HOME/.config/ocnus/test-runs/runs"
+      : > "$HOME/.config/ocnus/test-runs/runs/1.$$.share"
+    fi
+    if [ "$row" = 'busy when sent' ]; then
+      mkdir -p "$TMP/mac-b/.config/ocnus/test-runs/runs"
+      : > "$TMP/mac-b/.config/ocnus/test-runs/runs/1.$$.share"
+    fi
+    code=0
+    [ "$dir" = task ] && dir=$task || dir=$TMP/demo
+    # shellcheck disable=SC2086
+    out=$(cd "$dir" && env ${set#-} "$E" tests run $cmd 2>"$TMP/err") || code=$?
+    [ "$code" = 3 ] || fail "$row: exited $code, not 3: $out $(cat "$TMP/err")"
+    case $where in
+      here)
+        [ -e "$HOME/ran" ] || fail "$row: did not run the tests here: $out $(cat "$TMP/err")"
+        [ ! -e "$TMP/mac-b/ran" ] || fail "$row: ran the tests on mac-b"
+        ;;
+      there)
+        [ -e "$TMP/mac-b/ran" ] || fail "$row: did not run the tests on mac-b: $out $(cat "$TMP/err")"
+        [ ! -e "$HOME/ran" ] || fail "$row: ran the tests here too"
+        ;;
+    esac
+    calls=$(cat "$TMP/ssh-calls.log" 2>/dev/null) || calls=''
+    if [ "$asked" = no ]; then
+      [ -z "$calls" ] || fail "$row: called ssh: $calls"
+    else
+      for want in me@mac-b me@mac-c me@mac-d; do
+        grep -qxF "[-T][-o][BatchMode=yes][-o][IdentitiesOnly=yes][-o][StrictHostKeyChecking=yes][-o][UserKnownHostsFile=$HOME/.config/ocnus/tests-send/known_hosts][-i][$HOME/.config/ocnus/tests-send/id_ed25519][-o][ConnectTimeout=3][$want][status]" <<< "$calls" ||
+          fail "$row: did not ask $want for its status over ocnus's key: $calls"
+      done
+    fi
+    want=$(sed -n 's/.*\[\(me@[^]]*\)\]\[run\]$/\1/p' <<< "$calls")
+    [ "$want" = "${sent#-}" ] || fail "$row: sent the run to '$want', not $sent: $calls"
+    [ "$(tail -n 1 "$TMP/err")" = 'err: staged unstaged untracked' ] || fail "$row: did not print the run's stderr: $(cat "$TMP/err")"
+    [ "$(sed '$d' "$TMP/err")" = "$said" ] || fail "$row: did not say just '$said': $(cat "$TMP/err")"
+    [ -z "$(away_left)" ] || fail "$row: left something behind on mac-a: $(away_left)"
+  done <<EOF
+mac-c busy|$free4|${free8/runs=0/runs=1}|-|-|-|test/run.sh|yes|me@mac-b|there|
+more processors|$free4|$free8|-|-|-|test/run.sh|yes|me@mac-c|here|ocnus: running here: mac-c, which was picked as free, did not take the run: it could not be reached at me@mac-c: ssh: connect to host mac-c port 22: Connection refused.
+a tie|$free8|$free8|-|-|-|test/run.sh|yes|me@mac-b|there|
+half loaded|${free8/load=0.00/load=4.00}|$free2|-|-|-|test/run.sh|yes|me@mac-c|here|ocnus: running here: mac-c, which was picked as free, did not take the run: it could not be reached at me@mac-c: ssh: connect to host mac-c port 22: Connection refused.
+a tool missing|${free8/missing=/missing=node,jq}|$free2|-|-|-|test/run.sh|yes|me@mac-c|here|ocnus: running here: mac-c, which was picked as free, did not take the run: it could not be reached at me@mac-c: ssh: connect to host mac-c port 22: Connection refused.
+version 0|${free8/take-run 1/take-run 0}|$free2|-|-|-|test/run.sh|yes|me@mac-c|here|ocnus: running here: mac-c, which was picked as free, did not take the run: it could not be reached at me@mac-c: ssh: connect to host mac-c port 22: Connection refused.
+out of reach|$free4|-|-|-|-|test/run.sh|yes|me@mac-b|there|
+busy when sent|$free4|${free8/runs=0/runs=1}|-|-|-|test/run.sh|yes|me@mac-b|here|ocnus: running here: mac-b, which was picked as free, did not take the run: it refused a run, since this machine is busy with a test run of its own.
+no machine free|${free4/runs=0/runs=1}|${free8/load=0.00/load=7.50}|-|-|-|test/run.sh|yes|-|here|
+send off|$free4|$free8|.tests_send = false|-|-|test/run.sh|no|-|here|
+send left out|$free4|$free8|del(.tests_send)|-|-|test/run.sh|no|-|here|
+runs share|$free4|$free8|.tests = "share"|-|-|test/run.sh|no|-|here|
+no run going here|$free4|$free8|-|-|-|test/run.sh|no|-|here|
+areas on the fast track|$free4|$free8|.fast = ["ABC-2"]|-|task|test/run.sh alpha|no|-|here|
+the whole suite on the fast track|$free4|${free8/runs=0/runs=1}|.fast = ["ABC-2"]|-|task|test/run.sh|yes|me@mac-b|there|
+OCNUS_CARD on the fast track|$free4|${free8/runs=0/runs=1}|.fast = ["ABC-2"]|OCNUS_CARD=abc-2|-|test/run.sh alpha|yes|me@mac-b|there|
+a shard|$free4|$free8|-|OCNUS_TEST_SHARD=1/1|-|test/run.sh|no|-|here|
+jobs|$free4|$free8|-|OCNUS_TEST_JOBS=1|-|test/run.sh|no|-|here|
+times|$free4|$free8|-|OCNUS_TEST_TIMES=$TMP/times|-|test/run.sh|no|-|here|
+EOF
+
+  printf '%s\n' '{"tests": "queue", "tests_hosts": {"mac-b": "me@mac-b"}}' > "$HOME/.config/ocnus/settings.json"
+  for agent in OCNUS_CARD=ABC-2 CLAUDE_CODE_AGENT=ocnus-build OCNUS_SPACE=shop; do
+    before=$(cksum < "$HOME/.config/ocnus/settings.json")
+    if out=$(env "$agent" "$E" tests send on 2>&1); then fail "$agent: tests send on exited zero: $out"; fi
+    case $out in *'only you turn sending on or off'*) ;; *) fail "$agent: did not say only the human turns sending on: $out" ;; esac
+    [ "$(cksum < "$HOME/.config/ocnus/settings.json")" = "$before" ] || fail "$agent: changed the settings: $(cat "$HOME/.config/ocnus/settings.json")"
+  done
+  for want in on off; do
+    out=$("$E" tests send "$want" 2>&1) || fail "tests send $want exited non-zero: $out"
+    out=$("$E" tests --json 2>&1) || fail "tests --json exited non-zero: $out"
+    [ "$(jq -c '.send' <<< "$out")" = "$([ "$want" = on ] && echo true || echo false)" ] || fail "tests --json does not say send is $want: $out"
+    out=$("$E" tests 2>&1) || fail "tests exited non-zero: $out"
+    grep -q "^Sending is $want: " <<< "$out" || fail "tests does not say sending is $want: $out"
+  done
+  [ "$(jq -c '.tests_hosts' "$HOME/.config/ocnus/settings.json")" = '{"mac-b":"me@mac-b"}' ] ||
+    fail "tests send changed the rest of the settings: $(cat "$HOME/.config/ocnus/settings.json")"
+  if out=$("$E" tests send maybe 2>&1); then fail "tests send maybe exited zero: $out"; fi
 }
