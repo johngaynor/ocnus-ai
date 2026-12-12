@@ -49,6 +49,102 @@
 # to run on for, and an agent that hits an error there stays at the error,
 # its card Stuck at once, as before the retries. Its .error is kept.
 
+# A hung agent: one whose call to the model has stopped without the turn
+# ending on an error, as on a request that times out or a connection that
+# drops. Claude Code tells Herdr it is working for as long as it waits, so
+# nothing else sees it: `task log` shows such an agent as hung (card_agent,
+# in agents.sh), and its card as Stuck, and `task close` presses Esc to end
+# its turn before /exit (end_agent, in close.sh).
+#
+# hang_state counts an agent as hung when all of these hold:
+#   - hc says its terminal is working;
+#   - the turn file of the card's phase says go, written from that terminal
+#     (turns.sh), so its turn goes on: an agent that ended its turn to wait
+#     for a command or test run in the background has it at stop;
+#   - no tool of that terminal's runs, as the turn hooks' .tools file
+#     counts them: a pre with no post after it is a command, a test run or
+#     a subagent the agent waits on in the foreground;
+#   - no subagent from that terminal runs, in the foreground or the
+#     background (subagents_running, in subagents.sh);
+#   - its command line, as hc gives it, carries the card's turn hook that
+#     marks the end of a tool, since a session started before the turn hooks
+#     marked one, or with another harness, writes go at each tool call and
+#     no end, so a long command would look like a hang;
+#   - for HANG_SECS, 10 minutes, there has been no sign of work: no turn
+#     mark, no line in the .tools file, no change of the status hc gives,
+#     and no write to the session's transcript, its output.
+# A command the agent left running in the background while its turn goes
+# on does not hold it off: only what it waits on does.
+
+# The seconds with no sign of work after which an agent that waits on
+# nothing is hung.
+HANG_SECS=600
+
+# Whether the agent in the terminal $4 of the card $2 of the space $1, in the
+# phase $3, is hung, as the notes above say, as HANG_STATE: hung or none. $5
+# is when hc says the terminal's status last changed, in milliseconds since
+# 1970, which card_seen and close_doing_in read while hc says it is working,
+# and $6 what `hc get --json` said of the terminal, which it asks hc for when
+# it is not given. HANG_QUIET is then the seconds since the agent last
+# showed a sign of work, and 0 for none. It asks nothing more once one of
+# the checks fails, the cheap ones first, so that a working agent costs no
+# more than reading its turn file until it has been quiet for HANG_SECS.
+#   hang_state <space> <card ID, in upper case> <write-up | build> <terminal> <status ms> [<hc get's answer>]
+HANG_STATE=none HANG_QUIET=0
+hang_state() {
+  local file now last mark='' at='' term='' out='' n='' tools='' newest='' began='' phase='' harness='' session='' log='' written='' got=${6:-} hook
+  HANG_STATE=none HANG_QUIET=0
+  valid_name "$1" && [[ $2 =~ $CARD_RE ]] && [ -n "$4" ] || return 0
+  case $3 in write-up | build) ;; *) return 0 ;; esac
+  case ${5:-} in '' | *[!0123456789]*) return 0 ;; esac
+  now=$(date +%s) last=$(($5 / 1000))
+  [ $((now - last)) -ge "$HANG_SECS" ] || return 0
+  # Its turn goes on, as from that terminal, quiet since.
+  file=$TURNS_DIR/$1/$2.$3
+  [ -f "$file" ] || return 0
+  read -r mark at term 2>/dev/null < "$file" || [ -n "$mark" ] || return 0
+  [ "$mark" = go ] && [ "$term" = "$4" ] || return 0
+  case $at in '' | *[!0123456789]*) return 0 ;; esac
+  [ "$at" -le "$last" ] || last=$at
+  [ $((now - last)) -ge "$HANG_SECS" ] || return 0
+  # No tool of that terminal's runs, and no tool of the session's has been
+  # called or ended since: the count of its tools and the newest line's time.
+  if [ -f "$file.tools" ]; then
+    out=$(LC_ALL=C awk -v t="$4" '
+      ($1 == "pre" || $1 == "post") && $2 ~ /^[0-9]+$/ {
+        if ($2 + 0 > newest) newest = $2 + 0
+        if ($3 == t && NF == 3) { if ($1 == "pre") n++; else if (n > 0) n-- }
+      }
+      END { printf "%d %d\n", n, newest }' "$file.tools" 2>/dev/null) || return 0
+    read -r n tools <<< "$out"
+    case $n$tools in '' | *[!0123456789]*) return 0 ;; esac
+    [ "$n" = 0 ] || return 0
+    [ "$tools" -le "$last" ] || last=$tools
+    [ $((now - last)) -ge "$HANG_SECS" ] || return 0
+  fi
+  ! subagents_running "$1" "$2" "$3" "$4" || return 0
+  # The session's transcript, written as the agent works.
+  newest=$(newest_session "$1" "$2" "$3" 2>/dev/null) || newest=''
+  if [ -n "$newest" ]; then
+    IFS=$SESSION_SEP read -r began phase harness session <<< "$newest"
+    if log=$(session_transcript "$session"); then
+      written=$(perl -e 'my @s = stat $ARGV[0]; print $s[9] if @s' "$log" 2>/dev/null) || written=''
+      case $written in '' | *[!0123456789]*) ;; *) [ "$written" -le "$last" ] || last=$written ;; esac
+      [ $((now - last)) -ge "$HANG_SECS" ] || return 0
+    fi
+  fi
+  # Its command line carries the hook that marks the end of a tool, written
+  # into the JSON of --settings= as turn_hooks writes it, looked for by the
+  # end of turn-mark's path, as turn_rest looks for its Stop hook (turns.sh).
+  [ -n "$got" ] || got=$(hc_cmd get "$4" --json 2>/dev/null) || got=''
+  [ -n "$got" ] || return 0
+  hook=$(json_str "/cli/turn-mark' post $(sh_quote "$file")")
+  [ "$(printf '%s' "$got" | jq -r --arg hook "$hook" '
+    any(.foreground.argv[]? | strings; startswith("--settings=") and contains($hook))' 2>/dev/null)" = true ] || return 0
+  HANG_STATE=hung HANG_QUIET=$((now - last))
+  [ "$HANG_QUIET" -ge 0 ] || HANG_QUIET=0
+}
+
 # The seconds after the agent's latest error that each retry waits, the
 # first, the second and the third.
 RETRY_WAITS=(60 300 900)

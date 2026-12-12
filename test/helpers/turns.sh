@@ -25,7 +25,8 @@ turn_argv() {
   jq -cn --arg mark "$REPO/cli/turn-mark" --arg file "$(turn_file demo "$1" "$2")" '
     def hook($m): [{type: "command", command: ("'"'"'" + $mark + "'"'"' " + $m + " '"'"'" + $file + "'"'"'")}];
     {hooks: {SessionStart: [{matcher: "startup|resume|clear", hooks: hook("start")}, {matcher: "compact", hooks: hook("go")}],
-      UserPromptSubmit: [{hooks: hook("go")}], PreToolUse: [{matcher: "*", hooks: hook("go")}],
+      UserPromptSubmit: [{hooks: hook("go")}], PreToolUse: [{matcher: "*", hooks: hook("pre")}],
+      PostToolUse: [{matcher: "*", hooks: hook("post")}], PostToolUseFailure: [{matcher: "*", hooks: hook("post")}],
       Stop: [{hooks: hook("stop")}], StopFailure: [{hooks: hook("fail")}]}} as $settings
     | ["claude", "--agent=ocnus-build", ("--settings=" + ($settings | tojson)),
        "--session-id=0b1c2d3e-0000-4000-8000-000000000001", "Carry on."]'
@@ -52,4 +53,21 @@ turn_error() {
 turn_retries() {
   mkdir -p "$HOME/.config/ocnus/turns/demo"
   printf '%s %s\n' "$3" "$(($(date +%s) - $4))" > "$(turn_file demo "$1" "$2").retries"
+}
+
+# The .tools file beside the turn file of the card $1 of demo in the phase
+# $2, as cli/turn-mark's pre and post add to it, with a line for each three
+# words after: the mark, pre or post, how many seconds before now it was
+# made, and the terminal it was written from. With none, the file is empty.
+#   turn_tools <card> <phase> [<pre | post> <seconds ago> <terminal>]...
+turn_tools() {
+  local f now
+  mkdir -p "$HOME/.config/ocnus/turns/demo"
+  f=$(turn_file demo "$1" "$2").tools now=$(date +%s)
+  shift 2
+  : > "$f"
+  while [ "$#" -ge 3 ]; do
+    printf '%s %s %s\n' "$1" "$((now - $2))" "$3" >> "$f"
+    shift 3
+  done
 }

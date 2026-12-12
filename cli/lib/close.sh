@@ -109,6 +109,10 @@
 #     hand-off, as the turn hooks tell it (close_doing, and turns.sh), since
 #     Claude Code says working while a background shell its session started
 #     still runs;
+#   - working, with an agent that looks hung, its turn going on with nothing
+#     of the card's to wait on and no sign of work for 10 minutes
+#     (hang_state, in retry.sh): its turn would never end, so Esc is pressed
+#     there to end it, and it gets /exit, as an idle one does (end_agent);
 #   - idle or done: its turn has ended, so it gets /exit;
 #   - its own shell in the foreground with no status, or finished: no agent
 #     runs there, so there is nothing to end;
@@ -126,6 +130,10 @@ CLOSE_EXIT_WAIT=30
 # The seconds between checks on an agent that waits on a person, blocked or
 # hit an error, since `hc wait` comes back at once for it.
 CLOSE_EVERY=5
+# The seconds a hung agent is given to end its turn once Esc is pressed in
+# its terminal, checking every second, before it gets /exit all the same
+# (end_agent).
+CLOSE_ESC_WAIT=5
 # The seconds the close that parks a card gives hc to type /exit, checking
 # every second. hc types a send after about 3 seconds of quiet, but holds it
 # back while someone has a draft in the tab's input, as long as a minute
@@ -176,8 +184,13 @@ terminal_doing() {
 # unknown, when the card's own agent is at rest there, as its turn hooks say
 # (turn_rest, in turns.sh), since Herdr may report no status for it. Another
 # terminal of the tab, whose agent wrote no stop of its own, is read as hc
-# says.
-#   close_doing <terminal> <space> <card ID, in upper case> <write-up | build>
+# says. With hung as $5, as `task close` and end_agent give it, a terminal
+# hc says is working is hung once its agent looks hung, its turn going on
+# with nothing of the card's to wait on and no sign of work for 10 minutes
+# (hang_state, in retry.sh): that turn never ends, so a close that waited
+# for it would wait for ever. Every other caller reads such an agent as
+# working, as before agents were told hung.
+#   close_doing <terminal> <space> <card ID, in upper case> <write-up | build> [hung]
 close_doing() {
   local out=''
   out=$(hc_cmd get "$1" --json 2>/dev/null) || out=''
@@ -188,7 +201,7 @@ close_doing() {
 # empty when hc could not answer: end_agent asks hc once, and reads the
 # answer for what the agent is doing and for the processes under it too
 # (close_procs).
-#   close_doing_in <hc get's answer> <terminal> <space> <card ID, in upper case> <write-up | build>
+#   close_doing_in <hc get's answer> <terminal> <space> <card ID, in upper case> <write-up | build> [hung]
 close_doing_in() {
   local got=$1 out='' doing='' ms=''
   if [ -z "$got" ]; then
@@ -201,7 +214,12 @@ close_doing_in() {
   doing=${out%% *} ms=${out#"$doing"} ms=${ms# }
   [ -n "$doing" ] || doing=unknown
   if [ "$doing" = working ]; then
-    if turn_over "$3" "$4" "$5" "$2" "$ms" || subagents_overdue "$3" "$4" "$5" "$2" "$ms"; then doing=idle; fi
+    if turn_over "$3" "$4" "$5" "$2" "$ms" || subagents_overdue "$3" "$4" "$5" "$2" "$ms"; then
+      doing=idle
+    elif [ "${6:-}" = hung ]; then
+      hang_state "$3" "$4" "$5" "$2" "$ms" "$got"
+      [ "$HANG_STATE" != hung ] || doing=hung
+    fi
   fi
   if [ "$doing" = unknown ] && turn_rest "$3" "$4" "$5" "$2" "$got"; then doing=idle; fi
   printf '%s\n' "$doing"
@@ -296,6 +314,11 @@ close_exit_dialog() {
 # /exit, and prints what hc says, on stderr why it refused the key.
 #   close_confirm_exit <terminal>
 close_confirm_exit() { (unset HC_TERMINAL_ID; hc_cmd keys "$1" 1); }
+
+# Press Esc in the terminal $1, as typed in it, to end the turn of a hung
+# agent there (end_agent).
+#   close_press_esc <terminal>
+close_press_esc() { (unset HC_TERMINAL_ID; hc_cmd keys "$1" esc); }
 
 # Stop the send close_send_exit runs in the background as the process $1,
 # and remove the file $2 that keeps what it says.
@@ -508,16 +531,41 @@ close_wanted() {
 # it, or once it is overdue, as the subagent hooks tell it (close_doing).
 # Without them, working is working, and no status is not known, as for
 # ocnus's watch on the merges (merges.sh).
+#
+# Given the card, an agent that looks hung, working with nothing of the
+# card's to wait on and no sign of work for 10 minutes (hang_state, in
+# retry.sh), would never end its turn. So Esc is pressed in its terminal,
+# once, to end that turn, and the agent is read again: once it is idle or
+# done, or still looks hung CLOSE_ESC_WAIT seconds after Esc, it gets /exit,
+# as an agent whose turn has ended does, nowait or not. It returns 1 at
+# once, saying why, when hc refuses the key.
 #   end_agent <terminal> [nowait] [<space> <card ID, in upper case> <write-up | build> [<the question's id> <the other close's name>]]
 end_agent() {
   local t=$1 nowait=${2:-} space=${3:-} card=${4:-} phase=${5:-} asked=${6:-} other=${7:-} doing='' said=0 n=0 sender='' sent=0 gone=0 out='' kept=''
-  local seen='' noted='' screen='' pressed=0 sent_at='' prompts='' before=''
+  local seen='' noted='' screen='' pressed=0 sent_at='' prompts='' before='' escaped=0 waited=0
   while :; do
     # What hc says of the terminal, read once for what the agent is doing
     # and, once its turn has ended, for the processes under it.
     seen=$(hc_cmd get "$t" --json 2>/dev/null) || seen=''
-    doing=$(close_doing_in "$seen" "$t" "$space" "$card" "$phase")
+    doing=$(close_doing_in "$seen" "$t" "$space" "$card" "$phase" hung)
     case $doing in
+      hung)
+        if [ "$escaped" = 0 ]; then
+          say "  agent     $t looks hung, its turn going on with no sign of work: pressing Esc to end it"
+          if ! out=$(close_press_esc "$t" 2>&1); then
+            out=$(hc_reason "$out")
+            say "  agent     could not press Esc in $t${out:+ ($out)}, so it is left running"
+            return 1
+          fi
+          escaped=1
+          continue
+        fi
+        # Esc has been pressed: the agent is given a few seconds to end its
+        # turn, then put away as one whose turn has ended.
+        [ "$waited" -lt "$CLOSE_ESC_WAIT" ] || break
+        sleep 1
+        waited=$((waited + 1))
+        ;;
       working | blocked | error)
         if [ "$nowait" = nowait ]; then
           say "  agent     $t is $doing, so it is left running"
@@ -1030,10 +1078,12 @@ task_close() {
       die "this runs in $card's $kind tab, in ${terms[$i]}, so it would wait on its own turn. Run it in another terminal. Nothing was changed."
     i=$((i + 1))
   done
-  # Before any agent is ended: a tab that cannot be closed is left whole.
+  # Before any agent is ended: a tab that cannot be closed is left whole. An
+  # agent that looks hung would never end its turn, so it is ended at once,
+  # Esc first (end_agent), not waited for.
   i=0
   while [ "$i" -lt "$n" ]; do
-    case $(close_doing "${terms[$i]}" "$name" "$card" "$phase") in
+    case $(close_doing "${terms[$i]}" "$name" "$card" "$phase" hung) in
       unknown)
         die "${terms[$i]}, in $card's $kind tab, runs a program that reports no status, or hc cannot answer for it, so the tab is left open. Close the tab ${intab[$i]} yourself once it is done with. Nothing was changed."
         ;;

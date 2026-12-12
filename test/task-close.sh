@@ -1042,6 +1042,48 @@ kill t3' ] || fail "did not send /exit to the overdue agent at once, wait for it
   case $out in *"Put away ABC-122's build session") ;; *) fail "did not put the overdue agent's session away at the exit dialog: $out" ;; esac
 }
 
+# With --detach, as the card list's Close runs it on the row of a card whose
+# build agent looks hung (agents.sh), working with no sign of work for 10
+# minutes and nothing of the card's to wait on, the agent is put away at
+# once, in the same run: Esc is pressed in its terminal, once, to end the
+# turn that would never end, and once hc says it is idle, /exit is sent, as
+# for an agent whose turn has ended. At 9 minutes the close is left to
+# herdr-core, as for any turn that goes on. Before this change it was left
+# to herdr-core past 10 minutes too, where it waited on the turn for ever.
+case_task_close_detach_ends_a_hung_agent() {
+  close_demo idle
+  close_row build done review
+  local out ago
+  for ago in 540 660; do
+    close_term t3 claude:ABC-122:build
+    jq -c --argjson ms "$((($(date +%s) - ago) * 1000))" '.status = {app: "claude-code", state: "working"} | .status_ms = $ms' \
+      "$TMP/hc-get-t3.json" > "$TMP/hc-get-t3.new" && mv "$TMP/hc-get-t3.new" "$TMP/hc-get-t3.json"
+    turn_at ABC-122 build go t3 "$((ago + 30))"
+    turn_tools ABC-122 build pre "$((ago + 40))" t3 post "$ago" t3
+    close_term t3 idle after-keys
+    close_term t3 shell after-send
+    : > "$TMP/hc-calls.log"; rm -f "$TMP/hc-runs.jsonl"
+    out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-122 --detach 2>&1) || fail "task close --detach exited non-zero at $ago seconds: $out"
+    [ "$ago" = 660 ] && break
+    [ -n "$(close_run ABC-122 build)" ] || fail "did not leave the close of a working agent to herdr-core: $(cat "$TMP/hc-runs.jsonl" 2>&1) $out"
+    ! grep -Eq '^(send|kill|keys) |^app do ' "$TMP/hc-calls.log" || fail "ended something of a working agent's: $(hc_calls)"
+  done
+  [ "$(grep -E '^(get t3 |keys t3 |wait t3|send t3 |kill |app do )' "$TMP/hc-calls.log" | uniq)" = 'get t3 --json
+keys t3 esc
+get t3 --json
+send t3 /exit
+get t3 --json
+app do tab.close {"id":"tb-abc-122-x"}
+kill t3' ] || fail "did not press Esc in the hung agent's terminal, send /exit once it was idle, wait for its shell, then close the task's tab: $(hc_calls)"
+  ! grep -Eq '^(wait|run) ' "$TMP/hc-calls.log" && [ ! -s "$TMP/hc-runs.jsonl" ] ||
+    fail "waited, or started something in herdr-core, for a hung agent: $(hc_calls)"
+  close_left_the_rest build
+  case $out in
+    *"Putting away ABC-122's build session"*"t3 looks hung"*"Esc"*"/exit"*"closing abc-122-x"*"Put away ABC-122's build session") ;;
+    *) fail "did not say what it did: $out" ;;
+  esac
+}
+
 # --- tasks: parking a card once its agent asks the human --------------------
 
 # The sessions the parking cases record, as `task new` and `task build`

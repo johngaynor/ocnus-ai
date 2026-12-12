@@ -92,7 +92,7 @@ case_task_new_starts_without_the_rules_hook_with_no_perl() {
   hide_cmd perl
   "$E" task new demo ABC-122 >/dev/null 2>"$TMP/err" || fail "task new exited non-zero with no perl: $(cat "$TMP/err")"
   [ "$(tab_argv | jq -r '.[] | select(startswith("--settings=")) | ltrimstr("--settings=")' | jq -c .)" = \
-    "$(usage_settings demo ABC-122 write-up subscription | sed 's/^--settings=//' | jq -c 'del(.hooks.PreToolUse, .hooks.SessionStart, .hooks.UserPromptSubmit, .hooks.Stop, .hooks.StopFailure, .hooks.SubagentStart, .hooks.SubagentStop)')" ] ||
+    "$(usage_settings demo ABC-122 write-up subscription | sed 's/^--settings=//' | jq -c 'del(.hooks.PreToolUse, .hooks.SessionStart, .hooks.UserPromptSubmit, .hooks.PostToolUse, .hooks.PostToolUseFailure, .hooks.Stop, .hooks.StopFailure, .hooks.SubagentStart, .hooks.SubagentStop)')" ] ||
     fail "the agent did not start with its settings but the rules hook, the turn hooks and the subagent hooks: $(tab_argv)"
 }
 

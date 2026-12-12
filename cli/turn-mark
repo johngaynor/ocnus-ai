@@ -2,7 +2,7 @@
 # Where an ocnus agent's turn is, for `task close` (cli/lib/turns.sh).
 # Claude Code runs it from the turn hooks that every agent `task new`,
 # `task build`, `task resume` and `task restart` start is given (turn_hooks):
-#   turn-mark <start|go|stop|fail> <file>
+#   turn-mark <start|go|pre|post|stop|fail> <file>
 # It writes the whole file as one line, "<mark> <time> <terminal>", with the
 # time in whole seconds since 1970 and the herdr-core terminal the agent runs
 # in, from HC_TERMINAL_ID: start as a session starts, is resumed or is
@@ -13,6 +13,16 @@
 # written. It writes a file beside it first, then renames that over it, so
 # that a reader never finds it half written, and only while the file's
 # folder is there, so that once the folder is gone nothing makes it again.
+#
+# pre is for a tool that is called, Claude Code's PreToolUse: it writes the
+# file go, as go does, and adds a line to <file>.tools beside it, "pre
+# <time> <terminal>". post is for a tool that has ended, PostToolUse, or
+# failed, PostToolUseFailure: it adds "post <time> <terminal>" there, and
+# leaves the file as it was. Each line is added with one write, so that two
+# tools that end at once never mix their lines. start, go, stop and fail
+# remove <file>.tools, since no tool of the session's runs as it starts, as
+# a prompt is taken, or once its turn has ended. A tool of the terminal runs
+# while its pre lines outnumber its post lines (hang_state, in retry.sh).
 #
 # fail is for a turn that ended on an API error, Claude Code's StopFailure:
 # it writes the file stop, as stop does, so that every reader of it reads
@@ -25,10 +35,10 @@
 # since a turn that ends without an error starts the retries afresh.
 #
 # It reads its stdin for fail alone, and keeps only the error's type from
-# it, never the prompt, the reply, or what a tool was called with, so none
-# of it can reach a file. It prints nothing, since what a SessionStart or
-# UserPromptSubmit hook prints goes into the agent's context, and it always
-# exits 0, since a PreToolUse hook that exits 2 stops the tool.
+# it, never the prompt, the reply, or what a tool was called with or gave
+# back, so none of it can reach a file. It prints nothing, since what a
+# SessionStart or UserPromptSubmit hook prints goes into the agent's context,
+# and it always exits 0, since a PreToolUse hook that exits 2 stops the tool.
 use strict;
 use warnings;
 
@@ -64,22 +74,37 @@ sub write_line {
   }
 }
 
+# Add the line $2 to the end of the file $1, with one write.
+sub add_line {
+  my ($file, $line) = @_;
+  if (open(my $out, '>>', $file)) {
+    syswrite $out, $line;
+    close $out;
+  }
+}
+
 eval {
   my ($mark, $file) = @ARGV;
   my $type = defined $mark && $mark eq 'fail' ? error_type() : '';
   open STDIN, '<', '/dev/null';
-  if (defined $mark && defined $file && $mark =~ /\A(?:start|go|stop|fail)\z/ &&
+  if (defined $mark && defined $file && $mark =~ /\A(?:start|go|pre|post|stop|fail)\z/ &&
       $file =~ m{\A(.*)/[^/]+\z} && -d $1) {
     my $terminal = $ENV{HC_TERMINAL_ID};
     $terminal = '' unless defined $terminal && $terminal =~ m{\A[A-Za-z0-9._/-]{1,64}\z};
     my $at = time();
     my $tail = sprintf "%d%s\n", $at, ($terminal eq '' ? '' : " $terminal");
-    if ($mark eq 'fail') {
-      write_line("$file.error", "$type $tail");
-      $mark = 'stop';
+    if ($mark eq 'pre' || $mark eq 'post') {
+      add_line("$file.tools", "$mark $tail");
+      write_line($file, "go $tail") if $mark eq 'pre';
+    } else {
+      if ($mark eq 'fail') {
+        write_line("$file.error", "$type $tail");
+        $mark = 'stop';
+      }
+      write_line($file, "$mark $tail");
+      unlink "$file.tools";
+      unlink "$file.error", "$file.retries" if $mark eq 'stop' && $type eq '';
     }
-    write_line($file, "$mark $tail");
-    unlink "$file.error", "$file.retries" if $mark eq 'stop' && $type eq '';
   }
   1;
 };

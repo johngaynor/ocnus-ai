@@ -1065,8 +1065,9 @@ stand_sql() {
 #                  retry of to come (agents.sh), as the log says it: it hit
 #                  an error, stopped without handing off, had its question
 #                  dismissed, is not running, can't be read, is still
-#                  working 10 minutes after it asked or waits on a subagent
-#                  that has run for 30 minutes (overdue, in agents.sh), or a
+#                  working 10 minutes after it asked, waits on a subagent
+#                  that has run for 30 minutes (overdue, in agents.sh) or
+#                  looks hung (hung, in agents.sh), or a
 #                  pull request of the card's is closed, in conflict, has
 #                  a check that failed, is unwatched, or is behind its
 #                  default branch and not brought up to date; or its step
@@ -1164,8 +1165,9 @@ counts_none() {
 #   Stuck       stuck        0  its agent has any state but blocked, asked,
 #                               delegating, retrying or checking, checks still
 #                               running, as the log says it, one that
-#                               can't be read and overdue, a subagent that
-#                               has run for 30 minutes (agents.sh), among
+#                               can't be read, overdue, a subagent that
+#                               has run for 30 minutes, and hung, an agent
+#                               that looks hung (agents.sh), among
 #                               them, or its step failed
 #   Permission  needs-human  1  its agent is blocked on a permission prompt
 #   Approve?    needs-human  1  breakdown, or quick for a quick card, asks

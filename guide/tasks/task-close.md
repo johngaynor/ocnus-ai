@@ -40,6 +40,10 @@ ocnus task close <space> <card> [--write-up] --asked <question>
   An agent that hc says is working counts as idle once its turn has ended since the card's latest hand-off, as the turn hooks of its own terminal tell it, since Claude Code says working for as long as a background shell its session started still runs (see [Tasks: the turn hooks](turn-ends.md)).
   So does one whose own turn has ended while the first subagent it started has run for 30 minutes, as one that has hung, as the subagent hooks of its own terminal tell it (see [Tasks: the subagent hooks](subagents.md#past-30-minutes)).
   The card's own Claude Code that reports no status counts as idle too once its turn hooks say it is at rest there (see [Tasks: the turn hooks](turn-ends.md#an-agent-that-reports-no-status)).
+  An agent that looks hung, working with nothing of the card's to wait on and no sign of work for 10 minutes, would never end its turn (see [Tasks: `task log`](task-log.md)).
+  So it presses Esc in that terminal, once, with `hc keys`, and says so, to end the turn, and reads the agent again.
+  Once hc says it is idle or done, or it still looks hung 5 seconds after Esc, the agent gets `/exit`, as one whose turn has ended does.
+  The card list's Close puts it away at once, without leaving a wait to herdr-core.
   While it is blocked on a person or hit an error, it checks every 5 seconds.
   It waits however long that takes.
 - **Then it ends the session with `/exit`**, sent with `hc send`, and checks every second, for up to 30 seconds, until the tab's own shell is back in the foreground with no status.
