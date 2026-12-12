@@ -62,22 +62,22 @@ A write of another kind made before it, such as the merge's hold before its move
 A write that Linear refuses for good, such as for a card it does not have, is never kept, and one kept is not tried again once Linear refuses it so, or once Linear lacks the `Machine` group or this machine's label in it: the row's flags name it, and why, after `failed:`.
 `ocnus linear move`, which you or an agent run, keeps nothing: it fails in front of whoever ran it.
 
-`ocnus task log <space> <card>` shows each of the card's kept moves among its rows, on lines of its own, as `linear` (see [Tasks: `task log`](tasks/task-log.md)).
-The first, at when the move was kept, follows the row it was kept for, and says why Linear last refused it and when ocnus's watch makes it: when it is next due, or was last due once it has ended.
-Once the move has ended, a second line, at that time, says it was `written:`, or why it was `dropped:` or `failed:`, as the row's flags do:
+`ocnus task log <space> <card>` shows each of the card's kept writes among its rows, on lines of its own, as `linear` (see [Tasks: `task log`](tasks/task-log.md)).
+The first, at when the write was kept, follows the row it was kept for, and says why Linear last refused it and when ocnus's watch makes it: when it is next due, or was last due once it has ended.
+Once the write has ended, a second line, at that time, says it was `written:`, or why it was `dropped:` or `failed:`, as the row's flags do:
 
 ```
 2026-12-11T13:58:02Z  linear     kept: ABC-122's move (merged), Linear's rate limit was reached; ocnus's watch makes it at 14:05
 2026-12-11T14:05:31Z  linear     written: ABC-122's move (merged)
 ```
 
-While a move of the card is still kept, a line after what the card has used in all names each one still to be written, and when ocnus's watch makes the next, which is the rate limit's reset when that comes later, before the `now:` line on what the card's agent is doing, which still ends the log when there is one:
+While a write of the card is still kept, a line after what the card has used in all names each one still to be written, and when ocnus's watch makes the next, which is the rate limit's reset when that comes later, before the `now:` line on what the card's agent is doing, which still ends the log when there is one:
 
 ```
     waiting for Linear: ABC-122's move (merged); ocnus's watch makes it at 14:05
 ```
 
-`ocnus status` says under the Linear key how many moves wait on this machine, in every space, and when ocnus's watch makes the next, the same way, which is in order (see [Setting up a machine](setting-up/install.md#checking-a-machine)):
+`ocnus status` says under the Linear key how many writes wait on this machine, in every space, and when ocnus's watch makes the next, the same way, which is in order (see [Setting up a machine](setting-up/install.md#checking-a-machine)):
 
 ```
   kept       2 writes wait for Linear on this machine; ocnus's watch makes the next at 14:05
