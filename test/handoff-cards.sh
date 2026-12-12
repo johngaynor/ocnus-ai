@@ -2645,14 +2645,29 @@ case_card_list_mod_asks_ocnus() {
   case $part in *'if (mine && this.found?.dashboard) return marked(board(this.found.dashboard, this.got, log), this.fast);'*) ;;
     *) fail "shown() does not draw the Dashboard with board()" ;;
   esac
-  # It runs a command only in ocnus(): ocnus, and readlink to find the copy
-  # it is linked from, and nothing else.
+  # It runs a command only in ocnus(): ocnus, through env, and readlink to
+  # find the copy it is linked from, and nothing else.
   runner=$(printf '%s\n' "$code" | awk '/^  async ocnus\(args/{ on = 1 } on { print } on && /^  }/{ exit }')
   [ -n "$runner" ] || { fail "main.js has no ocnus(args)"; return; }
   rest=$(printf '%s\n' "$code" | awk '/^  async ocnus\(args/{ on = 1 } !on { print } on && /^  }/{ on = 0 }')
   case $rest in *'exec('*) fail "main.js runs a command outside ocnus(): $(printf '%s\n' "$rest" | grep -F 'exec(')" ;; esac
-  runs=$(printf '%s\n' "$runner" | grep -o 'exec([^,]*' | grep -vx 'exec(this\.cmd' | grep -vx 'exec("readlink"')
+  runs=$(printf '%s\n' "$runner" | grep -o 'exec([^,]*' | grep -vx 'exec(ENV' | grep -vx 'exec("readlink"')
   [ -z "$runs" ] || fail "ocnus() runs something other than ocnus: $runs"
+  # It runs ocnus through env, naming itself as the caller of the Linear
+  # requests ocnus sends, or dashboard for a read of every space's cards,
+  # which `linear usage` counts them under, and takes env's word that it
+  # could not run ocnus as exec's own, to try the linked copy.
+  for want in 'const ENV = "/usr/bin/env";' \
+    'const CALLER = "card-list";' \
+    'const DASHBOARD_CALLER = "dashboard";'; do
+    grep -qF -- "$want" "$f" || fail "main.js does not have: $want"
+  done
+  for want in 'const caller = args[0] === "task" && args[1] === "ls" && args[2] === "--all" ? DASHBOARD_CALLER : CALLER;' \
+    'const r = await exec(ENV, [`OCNUS_CALLER=${caller}`, cmd, ...args]' \
+    'if ((r.code === 126 || r.code === 127) && r.stderr.startsWith("env: ")) throw new Error(r.stderr.trim());' \
+    'return viaEnv(this.cmd);'; do
+    case $runner in *"$want"*) ;; *) fail "ocnus() does not have: $want" ;; esac
+  done
   # The sample: every word and mark, and the rows it is to have.
   sample=$(awk '/^const (SAMPLE[A-Z_]*|sampleCard) = /{ on = 1 } on { print } on && /;$/{ on = 0 }' "$f")
   for want in '"Working"' '"Stuck"' '"Permission"' '"Approve?"' '"Asking"' '"Merge?"' '"working"' '"stuck"' \
