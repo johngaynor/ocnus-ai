@@ -59,10 +59,13 @@ linear_cache_generation() {
 # Empty the cache, as linear_post does before and after it sends a mutation:
 # write a new generation, so that no answer to a question sent before it is
 # kept, then remove every answer. A cache that cannot be changed stops
-# nothing. It always returns 0.
+# nothing. A worktree's copy that may only read (GUARDED, in guard.sh)
+# leaves it as it is, as it leaves the rest of the machine. It always
+# returns 0.
 #   linear_cache_clear
 linear_cache_clear() {
   local dir new=''
+  [ "${GUARDED:-0}" != 1 ] || return 0
   dir=$(linear_cache_dir)
   # Made when it is not there yet, so that a question being asked as it is
   # made finds the generation changed.
@@ -136,7 +139,7 @@ linear_ask_cached() {
   [ -n "$vars" ] || vars='{}'
   life=$(linear_cache_life)
   dir=$(linear_cache_dir)
-  if [ "$life" = 0 ] || [ "$GUARDED" = 1 ] || ! mkdir -p "$dir" 2>/dev/null; then
+  if [ "$life" = 0 ] || [ "${GUARDED:-0}" = 1 ] || ! mkdir -p "$dir" 2>/dev/null; then
     linear_ask "$@"
     return
   fi
@@ -161,11 +164,19 @@ linear_ask_cached() {
       rm -f "$lock" 2>/dev/null || true
       return "$code"
     fi
-    # Gone already: its answer is in place, or its question failed.
-    at=$(readlink "$lock" 2>/dev/null) || continue
-    # Left behind by a process that ended while it asked.
+    # No lock there, though none could be made: the folder cannot be
+    # written, something else is in the lock's place, or the lock was let go
+    # just now, when its answer is in place. Else ask without it, rather
+    # than try again with no end.
+    if ! at=$(readlink "$lock" 2>/dev/null); then
+      ! linear_cache_served "$file" "$life" || return 0
+      break
+    fi
+    # Left behind by a process that ended while it asked. Every way round
+    # the loop that does not end it waits below, until LINEAR_WAIT has
+    # passed, so that a lock that cannot be removed never spins it.
     case $at in '' | *[!0123456789]*) at=0 ;; esac
-    if [ $((now - at)) -gt "$LINEAR_WAIT" ]; then rm -f "$lock" 2>/dev/null || true; continue; fi
+    [ $((now - at)) -le "$LINEAR_WAIT" ] || rm -f "$lock" 2>/dev/null || true
     [ $((now - start)) -lt "$LINEAR_WAIT" ] || break
     sleep "$LINEAR_CACHE_LOOK"
   done

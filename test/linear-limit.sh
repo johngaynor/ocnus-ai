@@ -291,3 +291,48 @@ case_an_answer_asked_before_a_change_is_not_kept() {
   [ "$(abc1_status "$out")" = 'In Review' ] || fail "did not show the move: $out"
   [ "$(curl_count)" = 4 ] || fail "asked Linear $(curl_count) times, not 4: $(curl_calls)"
 }
+
+# A cache folder that cannot be written stops nothing: `task ls` asks Linear
+# and lists the cards, as with no cache, rather than wait on a lock it can
+# never take. Before, it went round its loop with no end, at full CPU.
+case_task_ls_asks_linear_when_the_cache_cannot_be_written() {
+  listed_demo
+  unset OCNUS_LINEAR_CACHE
+  linear_answers "$ONE_TEAM"
+  local cache=$HOME/.config/ocnus/linear/cache pid n=0
+  mkdir -p "$cache"
+  chmod 555 "$cache"
+  "$E" task ls demo --json > "$TMP/listed" 2>&1 &
+  pid=$!
+  while kill -0 "$pid" 2>/dev/null; do
+    n=$((n + 1))
+    if [ "$n" -ge 100 ]; then
+      kill "$pid" 2>/dev/null || true
+      chmod 755 "$cache"
+      fail "task ls had not ended after 10 seconds with a cache it cannot write"
+    fi
+    /bin/sleep 0.1
+  done
+  chmod 755 "$cache"
+  wait "$pid" || fail "task ls exited non-zero with a cache it cannot write: $(cat "$TMP/listed")"
+  [ "$(abc1_status "$(cat "$TMP/listed")")" = Backlog ] || fail "did not list the cards: $(cat "$TMP/listed")"
+  [ "$(curl_count)" = 1 ] || fail "asked Linear $(curl_count) times, not once: $(curl_calls)"
+}
+
+# `status` checks that the key can change cards by asking to change a card
+# that cannot exist, which changes nothing, so the cache keeps its answers:
+# `task ls` after it is served what `task ls` before it asked. Before, the
+# check emptied the cache, and each view asked again.
+case_status_leaves_the_cache_as_it_is() {
+  listed_demo
+  stub_core
+  unset OCNUS_LINEAR_CACHE
+  linear_answers "$ONE_TEAM" '{"data":{"viewer":{"id":"u-1","name":"Ada Lovelace"}}}' "$NO_SUCH_CARD"
+  local out
+  out=$("$E" task ls demo --json) || fail "task ls exited non-zero: $out"
+  out=$("$E" status 2>&1) || true
+  case $(sent_body 3) in *issueUpdate*) ;; *) fail "status did not check that the key can change cards: $(curl_calls)" ;; esac
+  out=$("$E" task ls demo --json) || fail "task ls exited non-zero after status: $out"
+  [ "$(abc1_status "$out")" = Backlog ] || fail "did not list the cards after status: $out"
+  [ "$(curl_count)" = 3 ] || fail "asked Linear $(curl_count) times, not 3: $(curl_calls)"
+}

@@ -51,13 +51,15 @@ linear_tools() {
 # log, which `linear usage` adds up (linear-usage.sh): one stopped before it
 # is sent adds none. A mutation empties the cache of Linear's answers before
 # it is sent and once it has been, answered or not, so that no answer from
-# before the change is served after it (linear-cache.sh).
+# before the change is served after it (linear-cache.sh). WRITE_QUERY, which
+# asks to change a card that cannot exist, changes nothing, so it leaves the
+# cache as it is.
 linear_post() {
   local key=$1 query=$2 vars=${3:-} body out code=0 said reset headers status changes=0
   local -a dump=()
   reset=$(linear_limited_until)
   [ -z "$reset" ] || die "$(linear_limit_said "$reset")"
-  case ${query#"${query%%[![:space:]]*}"} in mutation*) changes=1 ;; esac
+  case ${query#"${query%%[![:space:]]*}"} in mutation*) [ "$query" = "$WRITE_QUERY" ] || changes=1 ;; esac
   [ -n "$vars" ] || vars='{}'
   body=$(jq -cn --arg q "$query" --argjson v "$vars" '{query: $q, variables: $v}') ||
     die "could not put a question to Linear together."
