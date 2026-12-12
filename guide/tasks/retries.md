@@ -69,7 +69,7 @@ hc holds a retry back for up to a minute while someone has a draft in the agent'
 ## A hung agent
 
 An agent can also hang on the Claude API, as on a request that times out or a connection that drops, without its turn ending on an error.
-Claude Code tells Herdr it is working for as long as it waits, so nothing else sees it: [`task log`](task-log.md) counts the agent as hung after 10 minutes with no sign of work and nothing of the card's to wait on, and its card shows as Stuck.
+Claude Code tells Herdr it is working for as long as it waits, so nothing else sees it: [`task log`](task-log.md) counts the agent as hung after 10 minutes with no sign of work and nothing of the card's to wait on.
 The watch gets it going again as it does an agent that hit an error: it presses Esc in the agent's tab, which ends the turn as Esc pressed there does, then types `continue`, so that the agent starts a new turn.
 
 - **The first try goes about a minute after the agent is counted as hung**, about 11 minutes after its last sign of work, and the next about 5 and then 15 minutes after it hangs or hits an error again: 3 tries in all.
@@ -82,9 +82,12 @@ The watch gets it going again as it does an agent that hit an error: it presses 
   When the agent is still working, or hc refuses `continue`, it is held back, and the watch types it at a later pass, once hc says the agent is idle or done and its turn file still holds that line, whatever the count.
   hc says an agent is working while a background shell its session started still runs, so for such an agent `continue` waits until that shell ends.
   The count keeps a `continue` held back as the word `esc` after the time.
+- **While a try is to come**, the card is not Stuck: `task log` says the agent looks hung, which try is next out of 3 and when it is due, as `agent looks hung, retry 1 of 3 in 45s`, or `due now` once it is due, timed from its last sign of work, and its `--json` agent has the state `retrying`.
+  The card list shows it as Retrying, in Working's colour, with that line under its title, and keeps its Close, which presses Esc in its tab to end the hung turn before it puts the session away.
+- **Once the 3 tries have been made** and the agent is counted as hung again, the card is Stuck, and `task log` says `agent looks hung, retried 3 times`.
 - **`task log` shows each try** among the card's hand-offs, as `sent to the agent by ocnus's watch, retry 1 of 3 after a hang`, with the text `continue`, or `Esc` when `continue` was held back, and then `continue`, with the same try, once it is typed.
 - **It holds on any step, in the write-up phase or the build phase**, with the Herdr app open or closed, while herdr-core runs, and the watch runs while a try is left, as for the errors.
-- **With the space's retries off**, nothing is pressed or typed into a hung agent.
+- **With the space's retries off**, nothing is pressed or typed into a hung agent, and its card shows as Stuck as soon as it is counted as hung, with `agent looks hung`.
 
 It presses and types nothing when:
 
