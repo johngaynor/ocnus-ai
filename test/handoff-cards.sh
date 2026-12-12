@@ -631,6 +631,66 @@ case_log_words_an_agent_that_waits_on_its_subagent() {
   j_is "$CARD | .agent.label" 'running Explore'
 }
 
+# A running card whose agent hit an error that ocnus's watch has a retry of
+# to come is Retrying: in Working's colour, its mark, and at Working's place
+# in the order of need, 3, with its agent's label, which names the error and
+# the retry to come, as the label its row shows under its title. The counts
+# mark it working, and its row has Close, as a Stuck card's has, since its
+# agent's turn has ended. It holds in the build phase too, from that phase's
+# turn file. Once the 3 retries are made, or for an error that is never
+# retried, it is Stuck, marked stuck, with no label, and with Close. Before
+# this change every such card was Stuck.
+case_log_words_an_agent_whose_retry_is_to_come() {
+  planning
+  stub_hc_status
+  herdr_tabs ABC-122:t1
+  hc_term t1 error
+  turn_error ABC-122 write-up server_error t1 10
+  word_is 'a retry to come' 'Retrying working 3'
+  j_is "$CARD | .agent.state" retrying
+  grep -Eq '^agent hit an error: a server error, retry 1 of 3 in [0-5][0-9]s$' <<<"$(j "$CARD | .label")" ||
+    fail "a retry to come: the label under its title is '$(j "$CARD | .label")'"
+  counts_are 'a retry to come' 'plan 1 [working]'
+  can_close 'a retry to come' true
+  turn_retries ABC-122 write-up 3 5
+  word_is 'its 3 retries made' 'Stuck stuck 0'
+  j_is "$CARD | .agent.label" 'agent hit an error: a server error, retried 3 times'
+  j_is "$CARD | .label" null
+  counts_are 'its 3 retries made' 'plan 1 [stuck]'
+  can_close 'its 3 retries made' true
+  rm -f "$(turn_file demo ABC-122 write-up).retries"
+  turn_error ABC-122 write-up billing_error t1 10
+  word_is 'an error never retried' 'Stuck stuck 0'
+  j_is "$CARD | .agent.label" 'agent hit an error: billing'
+  counts_are 'an error never retried' 'plan 1 [stuck]'
+  # In the build phase, from the build phase's turn file alone.
+  q 'delete from handoffs'
+  put 2026-01-01T10:00:00Z start done refresh
+  put 2026-01-01T10:20:00Z build done review
+  latest_ago 60
+  herdr_tabs abc-122-fix-it:t1
+  turn_error ABC-122 write-up rate_limit t1 10
+  word_is "a retry to come in the write-up phase's file alone" 'Stuck stuck 0'
+  turn_error ABC-122 build rate_limit t1 10
+  word_is 'a retry to come in the build phase' 'Retrying working 3'
+  counts_are 'a retry to come in the build phase' 'review 1 [working]'
+}
+
+# The Cards and Steps panels mark a card's agent as stuck by its state, in
+# their own stuck(), which leaves out retrying, an agent that hit an error
+# that ocnus's watch has a retry of to come, as it leaves out delegating and
+# checking, so that no panel marks a Retrying card as stuck. Before this
+# change they marked it.
+case_mods_leave_a_retrying_agent_unmarked() {
+  local mod line state
+  for mod in cards steps; do
+    line=$(grep -E '^const stuck = ' "$ROOT/herdr/mods/$mod/main.js") || { fail "the $mod mod has no stuck()"; continue; }
+    for state in delegating retrying checking; do
+      grep -qF "agent.state !== \"$state\"" <<<"$line" || fail "the $mod mod's stuck() does not leave out $state: $line"
+    done
+  done
+}
+
 # Once no subagent runs, or those recorded were started by a session that
 # no longer runs, the card shows as it did before this change: Working while
 # its agent carries on, and Stuck once its turn has ended without a

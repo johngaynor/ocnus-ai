@@ -14,7 +14,13 @@ The watch retries the errors that waiting can fix:
 - **`unknown`**, an error Claude Code does not name, and one whose type the hook could not read.
 
 It never retries any other, such as a failed sign-in, `authentication_failed`, billing, `billing_error`, an account on hold, `account_on_hold`, or a bad request, `invalid_request`, nor a type Claude Code adds later.
-Until the card list shows such a card apart, it shows it as Stuck with "agent hit an error", while its retries go on too.
+
+## What the card shows
+
+- **While a retry is to come**, the card is not Stuck: [`task log`](task-log.md) says the agent hit an error, which error, which retry is next out of 3 and when it is due, as `agent hit an error: a server error, retry 2 of 3 in 4m 00s`, or `due now` once it is due, and its `--json` agent has the state `retrying`.
+  The card list shows it as Retrying, in Working's colour, with that line under its title, and keeps its Close, since its agent's turn has ended.
+- **Once the 3 retries have been made** and the agent hits such an error again, the card is Stuck, and `task log` says `agent hit an error: a server error, retried 3 times`.
+- **An error that is never retried** makes the card Stuck at once, and `task log` names it, as `agent hit an error: billing`.
 
 ## When
 
