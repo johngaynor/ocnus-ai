@@ -64,8 +64,11 @@
 # picks the machine instead, for ocnus's own test command as above, when
 # the run would wait its turn here: the runs are set to queue, and a run is
 # going in this machine's pool, test-runs/runs in ocnus's folder, as ahead()
-# in test/run.sh counts them. It stays here when the card, from OCNUS_CARD
-# or the task's folder as below, is on the fast track ("fast"), and when
+# in test/run.sh counts them. It stays here when the run goes on the fast
+# track, as test/run.sh decides that: it names areas, and its checkout is in
+# the task's folder of a card on "fast", in one of the spaces' tasks/
+# folders (tests_away_fast). A run of the whole suite, or one outside a
+# task's folder, still waits there, so it may go. It stays here too when
 # OCNUS_TEST_SHARD, OCNUS_TEST_JOBS or OCNUS_TEST_TIMES is set, as above.
 # Otherwise it asks every machine "tests_hosts" names for its status at once,
 # `status` over the same key, which the receiving command answers with one
@@ -109,7 +112,7 @@ tests_away() {
   card=$(printf '%s' "$card" | tr '[:lower:]' '[:upper:]')
   if [ -z "$host" ]; then
     settings_load 2>/dev/null || return 0
-    tests_away_pick "$card" || return 0
+    tests_away_pick || return 0
     host=$TESTS_AWAY_PICKED
     who="$host, which was picked as free,"
   elif ! settings_load; then
@@ -262,19 +265,16 @@ tests_away_command() {
   [ "$(jq -r 'if type == "object" then .name else empty end' package.json 2>/dev/null)" = @johngaynor/ocnus ]
 }
 
-# tests_away_pick <card>: pick a free machine for the run of the card, as
-# the notes above say, into TESTS_AWAY_PICKED, or return 1 when the run
-# stays here. The settings are loaded already. Each machine's ssh runs at
+# tests_away_pick: pick a free machine for the run, as the notes above say,
+# into TESTS_AWAY_PICKED, or return 1 when the run stays here. The settings are loaded already. Each machine's ssh runs at
 # once, in the background, under perl's alarm, which ends it after
 # TESTS_AWAY_PICK_S seconds, and writes its answer to a file of its own in a
 # scratch folder, numbered as the machines are, which goes on every way out.
 tests_away_pick() {
-  local card=$1 line name dest scratch i=0 n pids='' pid magic version cpus load runs missing more free
+  local line name dest scratch i=0 n pids='' pid magic version cpus load runs missing more free
   TESTS_AWAY_PICKED=''
   [ "$SET_SEND" = true ] && [ "$SET_TESTS" = queue ] && [ -n "$SET_HOSTS" ] || return 1
-  while IFS= read -r line; do
-    [ "$line" != "$card" ] || return 1
-  done <<< "$SET_FAST"
+  ! tests_away_fast || return 1
   tests_away_waits || return 1
   scratch=$(mktemp -d "${TMPDIR:-/tmp}/ocnus-pick.XXXXXX" 2>/dev/null) || return 1
   # shellcheck disable=SC2064
@@ -315,6 +315,29 @@ tests_away_pick() {
   rm -rf "$scratch"
   trap - EXIT
   [ -n "$TESTS_AWAY_PICKED" ]
+}
+
+# Whether the run, at the top of the checkout in $PWD, goes on the fast
+# track, as FAST in test/run.sh decides it with the runs set to queue: it
+# names areas, and its checkout is in the task's folder of a card on "fast",
+# in one of the spaces' tasks/ folders, compared as real paths.
+tests_away_fast() {
+  local checkout tasks root task card line
+  [ "${#TESTS_AWAY_AREAS[@]}" -gt 0 ] && [ -n "$SET_FAST" ] || return 1
+  checkout=$(pwd -P) || return 1
+  for tasks in "$ENT_HOME"/spaces/*/tasks; do
+    root=$(cd -P "$tasks" 2>/dev/null && pwd) || continue
+    case $checkout in "$root"/?*) ;; *) continue ;; esac
+    task=${checkout#"$root"/}
+    task=${task%%/*}
+    [[ $task =~ $TESTS_TASK_RE ]] || return 1
+    card=$(printf '%s' "${BASH_REMATCH[1]}" | tr '[:lower:]' '[:upper:]')
+    while IFS= read -r line; do
+      [ "$line" != "$card" ] || return 0
+    done <<< "$SET_FAST"
+    return 1
+  done
+  return 1
 }
 
 # Whether a run started now would wait its turn behind a run going in this

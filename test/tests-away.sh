@@ -596,19 +596,25 @@ case_tests_away_take_run_answers_its_status() {
 # status is answered, but a run sent there cannot reach it, so a run it was
 # picked for runs here, saying so. Each row gives what mac-b and mac-c say
 # (- for no file: mac-b's own take-run answers, and mac-c cannot be
-# reached), a jq filter on the settings, a variable, whether the machines
-# are asked, the machine sent the run, where it ran and the line said. The
-# rows that stay here ask nothing, and those that send it run it there as
-# OCNUS_TEST_ON does. Only the human turns sending on or off: an agent's
+# reached), a jq filter on the settings, a variable, whether the run is in
+# the demo or in a copy of it in ABC-2's task folder, its command, whether
+# the machines are asked, the machine sent the run, where it ran and the
+# line said. The rows that stay here ask nothing, and those that send it run
+# it there as OCNUS_TEST_ON does. A run of a card on the fast track stays
+# here only when test/run.sh would fast-track it: it names areas, in the
+# card's task folder. Its whole suite, or a run outside a task folder whose
+# OCNUS_CARD is on it, would wait its turn, so it goes. Only the human turns sending on or off: an agent's
 # session is refused, with the file left as it was.
 case_tests_away_picks_a_free_machine_by_itself() {
   away_demo
-  local row b c filter set asked sent where said code out calls want before agent
+  local row b c filter set dir cmd asked sent where said code out calls want before agent
+  local task=$HOME/.config/ocnus/spaces/shop/tasks/abc-2-fix/ocnus
   local free4='ocnus-take-run 1 cpus=4 load=0.50 runs=0 missing='
   local free8='ocnus-take-run 1 cpus=8 load=0.00 runs=0 missing='
   local free2='ocnus-take-run 1 cpus=2 load=0.10 runs=0 missing='
-  mkdir -p "$TMP/status"
-  while IFS='|' read -r row b c filter set asked sent where said; do
+  mkdir -p "$TMP/status" "${task%/*}"
+  cp -R "$TMP/demo" "$task"
+  while IFS='|' read -r row b c filter set dir cmd asked sent where said; do
     [ -n "$row" ] || continue
     rm -f "$HOME/ran" "$TMP/mac-b/ran" "$TMP/ssh-calls.log" "$TMP/status/mac-b" "$TMP/status/mac-c"
     rm -rf "$TMP/mac-b/.config/ocnus/test-runs/runs" "$HOME/.config/ocnus/test-runs/runs"
@@ -626,8 +632,9 @@ case_tests_away_picks_a_free_machine_by_itself() {
       : > "$TMP/mac-b/.config/ocnus/test-runs/runs/1.$$.share"
     fi
     code=0
+    [ "$dir" = task ] && dir=$task || dir=$TMP/demo
     # shellcheck disable=SC2086
-    out=$(cd "$TMP/demo" && env ${set#-} "$E" tests run test/run.sh 2>"$TMP/err") || code=$?
+    out=$(cd "$dir" && env ${set#-} "$E" tests run $cmd 2>"$TMP/err") || code=$?
     [ "$code" = 3 ] || fail "$row: exited $code, not 3: $out $(cat "$TMP/err")"
     case $where in
       here)
@@ -654,23 +661,25 @@ case_tests_away_picks_a_free_machine_by_itself() {
     [ "$(sed '$d' "$TMP/err")" = "$said" ] || fail "$row: did not say just '$said': $(cat "$TMP/err")"
     [ -z "$(away_left)" ] || fail "$row: left something behind on mac-a: $(away_left)"
   done <<EOF
-mac-c busy|$free4|${free8/runs=0/runs=1}|-|-|yes|me@mac-b|there|
-more processors|$free4|$free8|-|-|yes|me@mac-c|here|ocnus: running here: mac-c, which was picked as free, did not take the run: it could not be reached at me@mac-c: ssh: connect to host mac-c port 22: Connection refused.
-a tie|$free8|$free8|-|-|yes|me@mac-b|there|
-half loaded|${free8/load=0.00/load=4.00}|$free2|-|-|yes|me@mac-c|here|ocnus: running here: mac-c, which was picked as free, did not take the run: it could not be reached at me@mac-c: ssh: connect to host mac-c port 22: Connection refused.
-a tool missing|${free8/missing=/missing=node,jq}|$free2|-|-|yes|me@mac-c|here|ocnus: running here: mac-c, which was picked as free, did not take the run: it could not be reached at me@mac-c: ssh: connect to host mac-c port 22: Connection refused.
-version 0|${free8/take-run 1/take-run 0}|$free2|-|-|yes|me@mac-c|here|ocnus: running here: mac-c, which was picked as free, did not take the run: it could not be reached at me@mac-c: ssh: connect to host mac-c port 22: Connection refused.
-out of reach|$free4|-|-|-|yes|me@mac-b|there|
-busy when sent|$free4|${free8/runs=0/runs=1}|-|-|yes|me@mac-b|here|ocnus: running here: mac-b, which was picked as free, did not take the run: it refused a run, since this machine is busy with a test run of its own.
-no machine free|${free4/runs=0/runs=1}|${free8/load=0.00/load=7.50}|-|-|yes|-|here|
-send off|$free4|$free8|.tests_send = false|-|no|-|here|
-send left out|$free4|$free8|del(.tests_send)|-|no|-|here|
-runs share|$free4|$free8|.tests = "share"|-|no|-|here|
-no run going here|$free4|$free8|-|-|no|-|here|
-on the fast track|$free4|$free8|.fast = ["ABC-2"]|OCNUS_CARD=abc-2|no|-|here|
-a shard|$free4|$free8|-|OCNUS_TEST_SHARD=1/1|no|-|here|
-jobs|$free4|$free8|-|OCNUS_TEST_JOBS=1|no|-|here|
-times|$free4|$free8|-|OCNUS_TEST_TIMES=$TMP/times|no|-|here|
+mac-c busy|$free4|${free8/runs=0/runs=1}|-|-|-|test/run.sh|yes|me@mac-b|there|
+more processors|$free4|$free8|-|-|-|test/run.sh|yes|me@mac-c|here|ocnus: running here: mac-c, which was picked as free, did not take the run: it could not be reached at me@mac-c: ssh: connect to host mac-c port 22: Connection refused.
+a tie|$free8|$free8|-|-|-|test/run.sh|yes|me@mac-b|there|
+half loaded|${free8/load=0.00/load=4.00}|$free2|-|-|-|test/run.sh|yes|me@mac-c|here|ocnus: running here: mac-c, which was picked as free, did not take the run: it could not be reached at me@mac-c: ssh: connect to host mac-c port 22: Connection refused.
+a tool missing|${free8/missing=/missing=node,jq}|$free2|-|-|-|test/run.sh|yes|me@mac-c|here|ocnus: running here: mac-c, which was picked as free, did not take the run: it could not be reached at me@mac-c: ssh: connect to host mac-c port 22: Connection refused.
+version 0|${free8/take-run 1/take-run 0}|$free2|-|-|-|test/run.sh|yes|me@mac-c|here|ocnus: running here: mac-c, which was picked as free, did not take the run: it could not be reached at me@mac-c: ssh: connect to host mac-c port 22: Connection refused.
+out of reach|$free4|-|-|-|-|test/run.sh|yes|me@mac-b|there|
+busy when sent|$free4|${free8/runs=0/runs=1}|-|-|-|test/run.sh|yes|me@mac-b|here|ocnus: running here: mac-b, which was picked as free, did not take the run: it refused a run, since this machine is busy with a test run of its own.
+no machine free|${free4/runs=0/runs=1}|${free8/load=0.00/load=7.50}|-|-|-|test/run.sh|yes|-|here|
+send off|$free4|$free8|.tests_send = false|-|-|test/run.sh|no|-|here|
+send left out|$free4|$free8|del(.tests_send)|-|-|test/run.sh|no|-|here|
+runs share|$free4|$free8|.tests = "share"|-|-|test/run.sh|no|-|here|
+no run going here|$free4|$free8|-|-|-|test/run.sh|no|-|here|
+areas on the fast track|$free4|$free8|.fast = ["ABC-2"]|-|task|test/run.sh alpha|no|-|here|
+the whole suite on the fast track|$free4|${free8/runs=0/runs=1}|.fast = ["ABC-2"]|-|task|test/run.sh|yes|me@mac-b|there|
+OCNUS_CARD on the fast track|$free4|${free8/runs=0/runs=1}|.fast = ["ABC-2"]|OCNUS_CARD=abc-2|-|test/run.sh alpha|yes|me@mac-b|there|
+a shard|$free4|$free8|-|OCNUS_TEST_SHARD=1/1|-|test/run.sh|no|-|here|
+jobs|$free4|$free8|-|OCNUS_TEST_JOBS=1|-|test/run.sh|no|-|here|
+times|$free4|$free8|-|OCNUS_TEST_TIMES=$TMP/times|-|test/run.sh|no|-|here|
 EOF
 
   printf '%s\n' '{"tests": "queue", "tests_hosts": {"mac-b": "me@mac-b"}}' > "$HOME/.config/ocnus/settings.json"

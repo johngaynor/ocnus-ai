@@ -131,7 +131,9 @@ Only you turn it on or off: run in the session of an agent ocnus started, the co
 - **It picks a free machine.**
   A machine is free when it has no test run going or waiting, has every tool a run needs, and is less than half loaded: its load over the last minute is under half its processors.
   Of the machines that are free, it picks the one with the most processors, and the first by name when several have as many.
-- **It stays here** when no machine is free or answers, when the card is on this machine's fast track, and when the run is a shard or sets `OCNUS_TEST_JOBS` or `OCNUS_TEST_TIMES`.
+- **It stays here** when no machine is free or answers, when the run goes on this machine's fast track, and when the run is a shard or sets `OCNUS_TEST_JOBS` or `OCNUS_TEST_TIMES`.
+  A run goes on the fast track as it does without sending: it names areas, in the task of a card on it (see [test runs](test-runs.md)).
+  A run of the whole suite in that task would still wait its turn, so it may go.
   It says nothing then.
 - **A machine it picked that does not take the run** runs it here, as for a machine `OCNUS_TEST_ON` names, with one line that says the machine was picked, as:
 
