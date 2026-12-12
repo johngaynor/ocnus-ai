@@ -4767,7 +4767,12 @@ case_web_page_retries_an_agent_that_hit_an_error_from_its_view() {
 # Cards; row(id), the button of a card's row or of its card on the board,
 # and li(id), its whole item; settle(); and view.js's WIDE. Each part takes
 # setAttribute, which sets the property of that name, as the menu button's
-# aria-expanded. Fails, saying why, when there is no node.
+# aria-expanded. docOn has each listener app.js put on the document, by its
+# type, each [f, options]; touch(type, x, y, inside) sends each listener of
+# that type, as "touchstart", a touch of one finger at x, y, on a part
+# inside the one a selector names, as ".board", or inside none, null; and
+# prevented has the type of each touch whose preventDefault was called.
+# Fails, saying why, when there is no node.
 page_js() {
   [ -n "$NODE" ] || { echo "there is no node on the PATH the tests started with, and it takes one to run app.js"; return 1; }
   page_code
@@ -4796,7 +4801,9 @@ page_js() {
     const els = Object.fromEntries(["machine", "machines", "host", "heading", "status", "list", "cards", "cards-status", "card-list", "card", "side", "menu", "scrim", "pane"]
       .map((id) => [id, el(id)]));
     els.card.hidden = true;
-    globalThis.document = { getElementById: (id) => els[id], activeElement: null, visibilityState: "visible", addEventListener: () => {} };
+    const docOn = {};
+    globalThis.document = { getElementById: (id) => els[id], activeElement: null, visibilityState: "visible",
+      addEventListener: (type, f, opts) => { (docOn[type] ??= []).push([f, opts]); } };
     const winOn = {};
     const queries = [];
     const media = { matches: true, on: [] };
@@ -4831,6 +4838,13 @@ page_js() {
       const b = { dataset: data };
       b.closest = () => b;
       on[`${id} click`]({ target: b });
+      await settle();
+    };
+    const prevented = [];
+    const touch = async (type, x, y, inside = null) => {
+      const target = { closest: (sel) => (inside && sel.split(",").map((s) => s.trim()).includes(inside) ? target : null) };
+      const e = { target, touches: [{ clientX: x, clientY: y }], preventDefault: () => prevented.push(type) };
+      (docOn[type] ?? []).forEach(([f]) => f(e));
       await settle();
     };
     const li = (id) => els["card-list"].innerHTML.split("<li>").find((p) => p.includes(`data-card="${id}">`)) ?? "";
@@ -5080,6 +5094,86 @@ case_web_page_opens_and_closes_the_drawer() {
 open false false true
 - false true false
 - true true false' ] || fail "the sidebar is not always shown in a wide window, or the drawer does not close as the window crosses WIDE: $out"
+}
+
+# view.js's swipeOf, row by row: from where a touch started and where it is
+# now, x,y each, with the drawer open or closed, whether it opens the drawer,
+# closes it, or neither (-). It opens a closed drawer only from a touch that
+# started 24 to 80 pixels in from the left edge, leaving the very edge to
+# the browser's back, and moved at least 60 right; it closes an open one
+# from a touch that moved at least 60 left; and either moves more across
+# than down (LAB-694).
+case_web_page_tells_a_swipe_that_opens_or_closes_the_drawer() {
+  local rows out
+  rows='10,300 90,300 closed -
+23,300 90,300 closed -
+24,300 84,300 closed open
+30,300 90,300 closed open
+80,300 140,300 closed open
+81,300 160,300 closed -
+100,300 180,300 closed -
+30,300 70,300 closed -
+30,300 100,400 closed -
+30,300 90,300 open -
+200,300 140,300 open close
+200,300 150,300 open -
+200,300 140,380 open -
+200,300 140,300 closed -'
+  out=$(view_js "const rows = $(jq -Rs . <<< "$rows");"'
+    console.log(SWIPE.from, SWIPE.to, SWIPE.far);
+    for (const r of rows.trim().split("\n")) {
+      const [s, n, open] = r.split(" ");
+      const [sx, sy] = s.split(",").map(Number);
+      const [nx, ny] = n.split(",").map(Number);
+      console.log(`${s} ${n} ${open} ${swipeOf({ x: sx, y: sy }, { x: nx, y: ny }, open === "open") ?? "-"}`);
+    }') || { fail "$out"; return; }
+  [ "$out" = "24 80 60
+$rows" ] || fail "swipeOf does not tell the swipes that open and close the drawer: $out"
+}
+
+# The page's app.js, run in node (page_js). In a narrow window, a touch that
+# starts 30 pixels in and moves 70 right opens the drawer, as the menu button
+# does, and one on the open drawer that moves 70 left closes it. One that
+# starts in the board or in an agent's terminal, which scroll sideways, or
+# at the very edge, which is the browser's back, opens nothing. Every touch
+# listener app.js puts on the document is passive, and none calls
+# preventDefault, so the browser keeps its edge swipe. In a wide window a
+# swipe opens nothing: once the window is narrow, the menu button still
+# opens the drawer, as it would not had the swipe opened it (LAB-694).
+case_web_page_swipes_the_drawer() {
+  local out
+  out=$(page_js narrow "" '
+    const drawer = () => [els.side.className || "-", els.side.inert, els.scrim.hidden, els.menu["aria-expanded"]].join(" ");
+    const swipe = async (x, y, x2, y2, inside = null) => { await touch("touchstart", x, y, inside); await touch("touchmove", x2, y2, inside); };
+    await swipe(30, 300, 100, 300);
+    console.log(drawer());
+    await swipe(200, 300, 130, 300);
+    console.log(drawer());
+    await swipe(30, 300, 100, 300, ".board");
+    console.log(drawer());
+    await swipe(30, 300, 100, 300, "#screen-text");
+    console.log(drawer());
+    await swipe(10, 300, 80, 300);
+    console.log(drawer());
+    const touches = Object.entries(docOn).filter(([type]) => type.startsWith("touch"));
+    console.log(touches.map(([type]) => type).sort().join(" "), touches.every(([, fs]) => fs.every(([, o]) => o?.passive === true)), prevented.length);') ||
+    { fail "app.js did not run: $out"; return; }
+  [ "$(sed -n 1p <<< "$out")" = 'open false false true' ] || fail "a swipe right from 30 pixels in does not open the drawer: $out"
+  [ "$(sed -n 2p <<< "$out")" = '- true true false' ] || fail "a swipe left on the open drawer does not close it: $out"
+  [ "$(sed -n 3p <<< "$out")" = '- true true false' ] || fail "a swipe that starts in the board opens the drawer: $out"
+  [ "$(sed -n 4p <<< "$out")" = '- true true false' ] || fail "a swipe that starts in an agent's terminal opens the drawer: $out"
+  [ "$(sed -n 5p <<< "$out")" = '- true true false' ] || fail "a swipe from the very edge, the browser's back, opens the drawer: $out"
+  [ "$(sed -n 6p <<< "$out")" = 'touchmove touchstart true 0' ] || fail "the touch listeners are not all passive, or one calls preventDefault: $out"
+  out=$(wide_page_js "" '
+    const drawer = () => [els.side.className || "-", els.side.inert, els.scrim.hidden, els.menu["aria-expanded"]].join(" ");
+    await touch("touchstart", 30, 300);
+    await touch("touchmove", 100, 300);
+    console.log(drawer());
+    media.matches = false;
+    await click("menu", {});
+    console.log(drawer());') || { fail "app.js did not run: $out"; return; }
+  [ "$out" = '- false true false
+open false false true' ] || fail "a swipe in a wide window opens the drawer: $out"
 }
 
 # From view.js's WIDE, 1024 pixels, style.css lays out the sidebar beside
