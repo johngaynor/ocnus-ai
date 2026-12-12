@@ -65,3 +65,4 @@ ocnus tests fast <card> on    # put a card on the fast track; off takes it off
 - **`tests run <command>` is something else**: it runs a test command, whole suite or part, in any repo, and records the test run in the host's readings while recording is on (see [Recording the host: each test run](../recording-the-host/test-runs.md)).
   The build phase's skills run every test command through it.
   A run of `npm test` through it shares the processors, or waits its turn, as it does run alone.
+- **A run can go to another machine of yours instead**, over SSH, with `OCNUS_TEST_ON` naming it, when that machine is idle and this one is busy (see [Setting up a machine: test runs on another machine](test-runs-on-another-machine.md)).

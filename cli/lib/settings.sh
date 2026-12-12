@@ -19,7 +19,7 @@
 #    "archive": true, "tests": "queue", "approval": {"breakdown": false, "rebuild": false},
 #    "billing": "api", "chain": false, "stack": true, "channel": "next",
 #    "forge": "gitlab", "teams": {"ACME": {"moves": {"prs-open": "Code Review"}}},
-#    "layouts": {"off": ["vibe"]}, "fast": ["LAB-548"]}
+#    "layouts": {"off": ["vibe"]}, "fast": ["LAB-548"], "tests_hosts": {"mac-b": "me@mac-b"}}
 # `install` and `update` make it when it is missing, and never change one
 # that is there, but for the layouts install is given with --leave-out. A
 # profile or a value the file leaves out is the default.
@@ -63,6 +63,12 @@
 # file leaves it out; neither writes it, so a card is on it only once the
 # human puts it there with `ocnus tests fast <card> on` (tests.sh).
 # test/run.sh reads it with jq alone, as it reads "tests".
+# "tests_hosts" maps the name of each machine a run of ocnus's own tests
+# may be sent to, with OCNUS_TEST_ON, to its SSH destination, as
+# {"mac-b": "me@mac-b"}, and names none when the file leaves it out; neither
+# writes it, so a run is sent only once the human has set a machine up and
+# named it there, as guide/setting-up/test-runs-on-another-machine.md says
+# (tests-away.sh).
 # Any other value makes the file not valid settings.
 #
 # Each profile's values reach claude in their own way:
@@ -140,10 +146,11 @@ profile_for() {
 # `update` installs, release or next, the forge, github or gitlab, and the
 # layouts left out, a line each, as the file lists them, or nothing, and the
 # cards on the fast track, a line each in capitals, as the file lists them,
-# or nothing. When the file cannot be read, SETTINGS_WHY says why, as a
+# or nothing, and the machines a test run may be sent to, a line each,
+# "<name> <destination>", or nothing. When the file cannot be read, SETTINGS_WHY says why, as a
 # message that stops a command.
 SET_MODELS=() SET_EFFORTS=() SET_ARCHIVE=false SET_TESTS=share SET_APPROVAL_BREAKDOWN=true SET_APPROVAL_REBUILD=true SET_BILLING=subscription
-SET_CHAIN=true SET_STACK=false SET_CHANNEL=release SET_FORGE=github SET_LAYOUTS_OFF='' SET_FAST=''
+SET_CHAIN=true SET_STACK=false SET_CHANNEL=release SET_FORGE=github SET_LAYOUTS_OFF='' SET_FAST='' SET_HOSTS=''
 SETTINGS_WHY='' SETTINGS_LOADED=0
 
 # Every value the file holds, read with jq: one line for each profile it
@@ -159,9 +166,12 @@ SETTINGS_WHY='' SETTINGS_LOADED=0
 # that is an object whose "off" is a list of strings, a line @layouts and
 # the layout, as JSON, comes next for each layout the list names. When it
 # has a "fast" that is a list of card IDs, a line @fast and the card, in
-# capitals, as JSON, comes next for each card the list names. A line
+# capitals, as JSON, comes next for each card the list names. When it has a
+# "tests_hosts" that is an object of strings, a line @hosts, the machine's
+# name and its destination, each as JSON, comes next for each machine it
+# names. A line
 # starting with ! says what is wrong with the file as a whole, an "approval",
-# a "layouts" or a "fast" of another shape among them, or a "teams" that is not each
+# a "layouts", a "fast" or a "tests_hosts" of another shape among them, or a "teams" that is not each
 # team's map, which teams_why in
 # TEAMS_DEF (moves.sh) tells, and settings_load puts before this. -s reads
 # every value in the file, so that an empty file, or one with two values, is
@@ -169,6 +179,7 @@ SETTINGS_WHY='' SETTINGS_LOADED=0
 SETTINGS_JQ='
   def layouts_why: "its \"layouts\" is " + (.layouts | tojson) + ", which is not an object like {\"off\":[\"vibe\"]}";
   def fast_why: "its \"fast\" is " + (.fast | tojson) + ", which is not a list of card IDs like [\"LAB-548\"]";
+  def hosts_why: "its \"tests_hosts\" is " + (.tests_hosts | tojson) + ", which is not an object of each machine'"'"'s name to its SSH destination like {\"mac-b\":\"me@mac-b\"}";
   if length == 0 then "!it is empty"
   elif length > 1 then "!it holds more than one JSON value"
   else .[0] |
@@ -199,6 +210,11 @@ SETTINGS_JQ='
        elif any(.fast[]; test("^[A-Za-z][A-Za-z0-9]*-[0-9]+$") | not) then "!" + fast_why
        else .fast[] | "@fast\t" + (ascii_upcase | tojson)
        end),
+      (if has("tests_hosts") | not then empty
+       elif (.tests_hosts | type) != "object" then "!" + hosts_why
+       elif any(.tests_hosts[]; type != "string") then "!" + hosts_why
+       else .tests_hosts | to_entries[] | ["@hosts", (.key | tojson), (.value | tojson)] | join("\t")
+       end),
       (if .profiles == null then empty
        elif (.profiles | type) != "object" then "!its \"profiles\" is not an object"
        else .profiles | to_entries[] |
@@ -221,13 +237,14 @@ json_plain() {
 
 # Read the settings file into SET_MODELS, SET_EFFORTS, SET_ARCHIVE,
 # SET_TESTS, SET_APPROVAL_BREAKDOWN, SET_APPROVAL_REBUILD, SET_BILLING,
-# SET_CHAIN, SET_STACK, SET_CHANNEL, SET_FORGE, SET_LAYOUTS_OFF and SET_FAST, or
+# SET_CHAIN, SET_STACK, SET_CHANNEL, SET_FORGE, SET_LAYOUTS_OFF, SET_FAST and
+# SET_HOSTS, or
 # return 1 with SETTINGS_WHY saying what is wrong. With no file there is
 # nothing to read, and no jq is needed.
 settings_load() {
   local out name kind model effort p i why=''
   SET_MODELS=() SET_EFFORTS=() SET_ARCHIVE=false SET_TESTS=share SET_APPROVAL_BREAKDOWN=true SET_APPROVAL_REBUILD=true SET_BILLING=subscription
-  SET_CHAIN=true SET_STACK=false SET_CHANNEL=release SET_FORGE=github SET_LAYOUTS_OFF='' SET_FAST=''
+  SET_CHAIN=true SET_STACK=false SET_CHANNEL=release SET_FORGE=github SET_LAYOUTS_OFF='' SET_FAST='' SET_HOSTS=''
   SETTINGS_WHY='' SETTINGS_LOADED=0
   for p in $PROFILES; do SET_MODELS+=("$DEFAULT_MODEL"); SET_EFFORTS+=("$DEFAULT_EFFORT"); done
   if [ ! -e "$SETTINGS" ] && [ ! -L "$SETTINGS" ]; then SETTINGS_LOADED=1; return 0; fi
@@ -309,6 +326,18 @@ settings_load() {
         SET_FAST=${SET_FAST:+$SET_FAST$'\n'}$(json_plain "$kind")
         continue
       fi
+      # A machine a test run may be sent to: its name, in kind, as a
+      # machine's name is (machine_valid, machine.sh), and its SSH
+      # destination, in model, which may not start with -, so that ssh
+      # cannot take it for an option.
+      if [ "$name" = @hosts ]; then
+        if ! machine_valid "$(json_plain "$kind")" || ! tests_host_valid "$(json_plain "$model")"; then
+          why="its \"tests_hosts\" has $kind: $model, which is not a machine's name, like mac-b, and an SSH destination, like me@mac-b"
+          break
+        fi
+        SET_HOSTS=${SET_HOSTS:+$SET_HOSTS$'\n'}"$(json_plain "$kind") $(json_plain "$model")"
+        continue
+      fi
       # The approval's name is in kind, and its value in model.
       if [ "$name" = @approval ]; then
         case $kind in
@@ -348,6 +377,13 @@ settings_load() {
 
 # Read the settings file, or stop, saying what is wrong with it.
 settings_check() { settings_load || die "$SETTINGS_WHY"; }
+
+# Whether $1 is an SSH destination "tests_hosts" may name: letters, digits,
+# ., _, @ and - alone, spelt out as in valid_group, not starting with -.
+TESTS_HOST_CHARS='abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._@-'
+tests_host_valid() {
+  case ${1:-} in '' | -* | *[!$TESTS_HOST_CHARS]*) return 1 ;; esac
+}
 
 # A profile's model and effort, the default where the file names none.
 profile_model() {

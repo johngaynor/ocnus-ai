@@ -1,0 +1,124 @@
+# Setting up a machine: test runs on another machine
+
+A whole run of ocnus's own tests keeps every processor of a machine busy for about nine minutes, and with the runs set to queue, the next run waits its turn behind it (see [test runs](test-runs.md)).
+When another of your machines sits idle, another Mac or a plain Linux machine, a run can go there instead, over SSH, and come back as if it had run here.
+
+```sh
+OCNUS_TEST_ON=mac-b ocnus tests run npm test -- task-start handoff
+```
+
+- **It sends the worktree as it stands.**
+  `ocnus tests run` makes an archive of the worktree, its uncommitted and untracked changes included, and the files `.gitignore` leaves out left out.
+  It makes it without touching the worktree, its index or the repo: nothing is committed, staged or pushed, and nothing goes to GitHub.
+- **It gives back what the run printed, and how it ended.**
+  The run's stdout comes back on stdout and its stderr on stderr, as a run here prints them, and `ocnus tests run` exits as the run did.
+  The card and its agent stay where they are.
+- **It runs there as a run of that machine's own.**
+  The other machine takes a run only while no test run of its own is going, and the run goes into its test runs, as a run started there does, so that a run started there after it shares the processors with it, or waits its turn.
+  That holds with the machine set up under its owner, as below: under a user of its own, the run is that user's alone (see [A user of its own](#a-user-of-its-own)).
+  It is never on that machine's fast track.
+  `tests ls` on that machine lists it, named by its folder's name, `ocnus`.
+- **Only ocnus's own tests go.**
+  It sends `npm test`, `npm test -- <area>...`, `test/run.sh [<area>...]` or `./test/run.sh [<area>...]`, run at the top of a clone or worktree of ocnus.
+  Any other command, a run with `OCNUS_TEST_SHARD`, `OCNUS_TEST_JOBS` or `OCNUS_TEST_TIMES` set, or a run with no `OCNUS_TEST_ON`, runs here, as it does without it.
+  When `OCNUS_TEST_ON` names a machine your settings do not, it says so in one line, and the run goes here.
+- **Stopping it stops it there.**
+  Ctrl-C or TERM to `ocnus tests run` stops the run on the other machine within a few seconds, and a run that ends or is stopped leaves nothing behind there, nor here.
+
+## Setting a machine up by hand
+
+The other machine needs no clone of ocnus, no ocnus and no page server: only the receiving command, a copy of `cli/take-run`, and an SSH key that runs it and nothing else.
+On this machine, the one the runs go from:
+
+1. Make the key, with no passphrase, since no one is there to type it:
+
+   ```sh
+   mkdir -p ~/.config/ocnus/tests-send
+   ssh-keygen -t ed25519 -N '' -f ~/.config/ocnus/tests-send/id_ed25519
+   ```
+
+2. Add the other machine's host keys to a known hosts file of ocnus's own, which ssh checks it against, refusing a machine whose key has changed:
+
+   ```sh
+   ssh-keyscan mac-b >> ~/.config/ocnus/tests-send/known_hosts
+   ```
+
+   Check what it added against the keys on the other machine, in `/etc/ssh/ssh_host_*.pub`, since `ssh-keyscan` takes whatever answers.
+3. Name the machine in `~/.config/ocnus/settings.json`, beside what the file holds already, with its SSH destination:
+
+   ```json
+   "tests_hosts": {"mac-b": "me@mac-b"}
+   ```
+
+   The name is what `OCNUS_TEST_ON` takes, made of letters, digits, `.`, `_` and `-`, as a machine's name is.
+   The destination is what you would give ssh, as `me@mac-b`, `mac-b.local` or a Tailscale name, made of letters, digits, `.`, `_`, `@` and `-`, and not starting with `-`.
+   A `"tests_hosts"` of another shape makes the file not valid settings.
+
+On the other machine, as its owner, the user you run ocnus's own tests as there, so that a run sent there goes into the same test runs as yours (see [A user of its own](#a-user-of-its-own) for the other choice and its cost):
+
+1. Copy the receiving command from a clone of ocnus, or from the npm package, which ships it, as `$(npm root -g)/@johngaynor/ocnus/cli/take-run`:
+
+   ```sh
+   mkdir -p ~/.local/share/ocnus
+   cp take-run ~/.local/share/ocnus/take-run
+   chmod 755 ~/.local/share/ocnus/take-run
+   ```
+
+2. Name node's folder in `~/.local/share/ocnus/take-run.env`, since a forced command's `PATH` is only the system's, and some of ocnus's tests run the real `node`:
+
+   ```sh
+   echo "NODE_DIR=$(dirname "$(command -v node)")" > ~/.local/share/ocnus/take-run.env
+   ```
+
+   A machine with `node` in `/usr/bin` or `/bin` needs no such file.
+3. Add one line to `~/.ssh/authorized_keys`, with this machine's Tailscale addresses, which `tailscale ip` prints there, the other machine's home, and the public key, `~/.config/ocnus/tests-send/id_ed25519.pub` here:
+
+   ```
+   restrict,from="100.101.102.103,fd7a:115c:a1e0::1",command="/Users/me/.local/share/ocnus/take-run" ssh-ed25519 AAAA… ocnus test runs from mac-a
+   ```
+
+Then a run sent with `OCNUS_TEST_ON=mac-b` goes there.
+
+## What the `authorized_keys` line does
+
+- **`command=`** has sshd run the receiving command whatever the caller asks for, a shell, `scp` and `sftp` included, with what was asked in `SSH_ORIGINAL_COMMAND` (man sshd, AUTHORIZED_KEYS FILE FORMAT).
+  The receiving command takes only `run`, with a header line it checks, then the archive, and refuses anything else, having run nothing.
+- **`restrict`** turns off port, agent and X11 forwarding, a terminal and `~/.ssh/rc` for the key.
+- **`from=`** takes the key only from the addresses it lists, so the key alone, copied elsewhere, opens nothing.
+- **The comment at the end**, `ocnus test runs from mac-a`, says which machine's key it is, so that you can find it and take it out.
+
+## What the receiving command does
+
+- **It checks before it runs anything.**
+  The header has to be `ocnus-run 1 <bytes> <machine> <card> [<area>...]`, with the bytes a whole number up to 256 MB, the machine and the card named as ocnus names them, and each area a test area's name.
+  It refuses, naming what is missing, when the machine lacks a tool ocnus's tests need: `git`, `jq`, `perl`, `ps`, `script`, `shasum`, `sqlite3` or `stty` in `/usr/bin` or `/bin`, `gzip`, `head` or `tar` there, which it runs itself, or `node`.
+  It refuses as busy while a run of that machine's own tests is going.
+- **It runs only the archive's test runner.**
+  It extracts the archive into a throwaway folder, `~/.config/ocnus/test-runs/from/<machine>/<card>-<pid>/ocnus`, refusing one with no `test/run.sh`, and runs its `test/run.sh` with the areas, in a process group of its own.
+  The run gets a clean environment: `PATH`, with node's folder first, `HOME`, `TMPDIR`, and `OCNUS_HOME` and `LANG` when they are set.
+- **It stops the run when the caller goes away.**
+  sshd sends a command run without a terminal no signal when the caller goes away, but closes its stdin, so it stops the run's group when its stdin ends, when its parent has gone, or after 30 minutes.
+- **It leaves nothing behind.**
+  It removes the folder however the run ends, and exits as the run did.
+  On macOS it keeps the machine awake while the run goes.
+- **When it does not take the run**, `ocnus tests run` says why in one line, as `ocnus: mac-b did not take the run: <why>`, and exits non-zero: 64 for a refusal, and 255, ssh's, when ssh could not reach the machine or run the command there.
+  The run does not go here instead.
+
+## A user of its own
+
+The archive's code runs as the user whose `authorized_keys` holds the line, with all that user can reach: anything the archive's tests do, they do as that user.
+Set up under the machine's owner, as above, a run sent there can reach all the owner can, but it is one of the owner's own test runs: the receiving command sees the owner's runs and refuses as busy while one is going, and a run the owner starts after it shares the processors with it, or waits its turn.
+For a real wall between the two machines, you can make a user of its own on the other machine instead, such as `tests`, with nothing in its home but what the runs need, and put the line in its `authorized_keys`, with the destination `tests@mac-b`.
+That wall has a cost: the test runs are kept per user, in each user's `~/.config/ocnus/test-runs`, so a run sent there neither sees the owner's runs nor is seen by them.
+It is taken while the owner has a run going, and the two each take every processor, as runs on two machines would.
+
+## A Linux machine
+
+A plain Linux machine takes runs as a Mac does.
+It needs `bash`, `tar`, `gzip` and `perl`, and the tools above, in `/usr/bin` or `/bin`, which on Debian or Ubuntu are:
+
+```sh
+sudo apt install git jq sqlite3 bsdutils procps perl
+```
+
+`node` comes from wherever you install it, named in `take-run.env` as above.

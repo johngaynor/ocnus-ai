@@ -739,8 +739,10 @@ case_tests_refuses_anything_else() {
   [ "$(jq -c '.tests' "$(settings)")" = '"queue"' ] || fail "a refusal undid the setting: $(cat "$(settings)")"
 }
 
-# A "tests" that is not share or queue makes the file not valid settings:
-# tests, tests --json and status say so, and nothing mends it on top.
+# A "tests" that is not share or queue, or a "tests_hosts" that is not an
+# object of a machine's name to an SSH destination, makes the file not
+# valid settings: tests, tests --json and status say so, and nothing mends
+# it on top.
 case_tests_says_a_broken_value() {
   stub_core
   "$E" install >/dev/null
@@ -760,8 +762,14 @@ case_tests_says_a_broken_value() {
 {"tests":"Queue","profiles":{}}|its "tests" is "Queue", which is not share or queue
 {"tests":true}|its "tests" is true, which is not share or queue
 {"tests":null}|its "tests" is null, which is not share or queue
+{"tests_hosts":["mac-b"]}|its "tests_hosts" is ["mac-b"], which is not an object of each machine's name to its SSH destination
+{"tests_hosts":"mac-b"}|its "tests_hosts" is "mac-b", which is not an object of each machine's name to its SSH destination
+{"tests_hosts":{"mac-b":3}}|its "tests_hosts" is {"mac-b":3}, which is not an object of each machine's name to its SSH destination
+{"tests_hosts":{"mac b":"me@mac-b"}}|its "tests_hosts" has "mac b": "me@mac-b", which is not a machine's name
+{"tests_hosts":{"mac-b":"-oProxyCommand"}}|its "tests_hosts" has "mac-b": "-oProxyCommand", which is not a machine's name
+{"tests_hosts":{"mac-b":"me@mac b"}}|its "tests_hosts" has "mac-b": "me@mac b", which is not a machine's name
 EOF
-  settings_file '{"tests":"queue","archive":true,"profiles":{"build":{"effort":"high"}}}'
+  settings_file '{"tests":"queue","archive":true,"profiles":{"build":{"effort":"high"}},"tests_hosts":{"mac-b":"me@mac-b.local","pi_4":"pi"}}'
   "$E" status >/dev/null || fail "status reported a file with \"tests\": \"queue\""
   "$E" profile ls >/dev/null || fail "profile ls refused a file with \"tests\": \"queue\""
   archive_says on
