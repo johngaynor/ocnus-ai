@@ -143,7 +143,10 @@ The row after the wait, the merge question ocnus's watch records once every chec
 While a card's pull requests wait on you to merge them, `task log` also says when what should happen for them cannot.
 When one is closed without merging, or in conflict with its default branch, and the card has no agent running to wake, since its tab is closed or its shell is back in the foreground, it names the pull request and says so: `acme/api#7 in conflict, no agent running`.
 A parked card says so too, until ocnus's watch has resumed it with what it saw.
-When nothing can watch them, because herdr-core is not running, Herdr's `hc` is not installed, ocnus's watch is not running, or `gh` cannot ask GitHub, such as when it is signed out, it says `nothing watching its pull requests:` and why.
+When nothing can watch them, because herdr-core is not running, Herdr's `hc` is not installed, another machine holds the card in Linear, ocnus's watch is not running, or `gh` cannot ask GitHub, such as when it is signed out, it says `nothing watching its pull requests:` and why.
+For a card another machine holds, which ocnus's watch here leaves alone on purpose (see [Tasks: ocnus's watch on the merges](merge-watch.md)), why names that machine and the commands to go on with the card here, as `task handover` there and `task pickup` here.
+It also gives the command that records the card's merge here once its pull requests have merged, `ocnus task merged <space> <card>` (see [Tasks: `task merged`](task-merged.md)).
+It does not say `ocnus's watch not running` for such a card, though the watch ends when no other card waits.
 When a check has failed on one, with none of its checks still running, and the card has no agent running to wake, it names the pull request and says so, as for one in conflict: `acme/api#7: a check failed, no agent running`.
 While the checks of one still run, it names the pull request and says so, whatever the agent is doing, when there is nothing else to say of it: `acme/api#7: checks running`.
 That is no stall: the card keeps its mark of a wait on you in the Step counts and its word in the card list, where a check that failed marks it stuck, as a conflict does.

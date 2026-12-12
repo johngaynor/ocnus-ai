@@ -122,11 +122,16 @@ case_task_merges_leaves_a_card_another_machine_took() {
 
 # A card that mac-b holds in Linear, which it took nothing from here, as
 # once mac-b wrote it up, is left out of a pass, with a note, and nothing of
-# it is recorded here, so the next pass asks again. Once mac-b's run of it
-# has ended, it holds the card for no machine, and the pass watches it: its
-# merge is recorded here.
+# it is recorded here, so the next pass asks again. With no other card
+# waiting, the pass ends without writing .alive, and task log says that
+# mac-b holds the card, with the commands to go on, task merged among them,
+# as the pass left it in the card's .holder file. Before this change it said
+# only that ocnus's watch was not running, as LAB-645's did. Once mac-b's
+# run of it has ended, it holds the card for no machine, and the pass
+# watches it: its merge is recorded here, and the .holder file goes.
 case_task_merges_leaves_out_a_card_held_elsewhere_and_records_nothing() {
   merges_demo api web
+  local out now holder=$HOME/.config/ocnus/merges/demo/ABC-1.holder
   # No canned answers: the stand-in answers from the attachments it keeps.
   rm -rf "$TMP/linear"
   held_by_b ABC-1
@@ -138,10 +143,19 @@ case_task_merges_leaves_out_a_card_held_elsewhere_and_records_nothing() {
   case $MERGES_OUT in *"$(held_says ABC-1)"*) ;; *) fail "the pass did not say mac-b holds ABC-1: $MERGES_OUT" ;; esac
   [ "$(abc1_rows | grep -c '^handover ')" = 0 ] || fail "recorded a card mac-b holds as handed over: $(abc1_rows)"
   task_whole 'a card mac-b holds'
+  [ ! -e "$HOME/.config/ocnus/merges/.alive" ] || fail "the pass wrote .alive with no card to watch"
+  out=$("$E" task log demo ABC-1 2>&1)
+  now=$(tail -n 1 <<< "$out")
+  case $now in
+    "    now: nothing watching its pull requests: $(held_watch_says ABC-1), for "*) ;;
+    *) fail "task log does not name mac-b and the commands to go on, task merged among them: $out" ;;
+  esac
+  case $now in *"ocnus's watch not running"*) fail "task log says the watch is not running: $now" ;; esac
   b_attachment ended > "$TMP/linear/attachment-ABC-1.json"
   merges --once
   [ "$(abc1_rows | grep -c '^pr done merged$')" = 1 ] ||
     fail "did not record the merge of a card whose run ended on mac-b: $(abc1_rows) $MERGES_OUT"
+  [ ! -e "$holder" ] || fail "left the .holder file of a card it watched: $(cat "$holder")"
 }
 
 # The question about who holds the cards that wait gets the attachments of

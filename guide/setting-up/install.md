@@ -139,6 +139,8 @@ A card waits when its latest hand-off is the `pr` step's question.
 |---|---|---|
 | `watch`, `running`, how long ago its last pass began, and how many cards wait on their merge | herdr-core runs, and the watch began a pass in the last 3 minutes (`merges/.alive`). | not changed |
 | `watch`, `not running`, and that no card waits on its merge | No card waits, so nothing needs it but the half-hourly catch-up, which the launchd agent starts it for. | not changed |
+| `watch`, `not running`, and that no card waits on its merge besides those another machine holds, so nothing here needs it | Each card that waits is one another machine holds, as below. | not changed |
+| `problem`, the card and its space, that another machine holds it in Linear, naming that machine, and the commands to go on, `ocnus task merged` among them | A card waits, and the watch left it alone in the last 3 minutes since another machine holds it in Linear and this machine never held it there (`merges/<space>/<card>.holder`). | non-zero |
 | `problem`, that the watch is not running, or has not begun a pass for how long, with how many cards wait, and to run `ocnus update` | Cards wait, herdr-core runs, and the watch has not begun a pass in the last 3 minutes. | non-zero |
 | `problem`, as above, saying that herdr-core is not running and to start it with `hc server start`, then run `ocnus update` | Cards wait, and herdr-core is not running. | non-zero |
 | `problem`, that `gh` needs signing in, with `gh`'s words, and to run `gh auth login` | Cards wait, and the watch's last pass, in the last 3 minutes, found `gh` signed out or its token refused (`merges/.gh`). | non-zero |
@@ -150,6 +152,8 @@ A card waits when its latest hand-off is the `pr` step's question.
 - `problem`, that the watch is not running, or has not begun a pass for how long, with how many cards wait, and to run `ocnus update`: `update` wakes it.
 - `problem`, as above, saying that herdr-core is not running and to start it with `hc server start`, then run `ocnus update`: An update never starts it.
   With Herdr not installed, it says to install it instead.
+- `problem`, that another machine holds the card in Linear: Go on with the card as the line says, as by handing it over on that machine and picking it up here, or, once its pull requests have merged, record the merge here with `ocnus task merged <space> <card>`.
+  The watch here leaves such a card alone on purpose (see [Tasks: ocnus's watch on the merges](../tasks/merge-watch.md)), so the lines for the watch count only the other cards, and say how many another machine holds besides, and `ocnus update` is no help for it.
 - `note`, that the last pass could not ask GitHub, with `gh`'s words: It asks again each minute.
 
 Then it checks your Linear key (see [Seeing a space's cards](../../herdr/guide/seeing-a-spaces-cards.md)), by asking Linear whose it is, and says where the key is set and one of these:
