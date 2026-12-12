@@ -526,7 +526,9 @@ case_report_says_when_no_work_was_recorded() {
 # CPU counted, and one more is still going, with no time and no CPU yet:
 # api's 8 runs have the time of the 7 that ended, 460 seconds, and their
 # CPU time, 5 * (1 + 3 + 5 + 7 + 9 + 11) seconds. Each repo's runs are summed
-# up, never run by run, and the repos come by name, not by size.
+# up, never run by run, and the repos come by name, not by size. Two of
+# api's runs were sent to mac-b, and are summed up on a line of their own,
+# after api's own, with no CPU time or memory, since they were mac-b's.
 case_report_sums_up_test_runs_by_repo() {
   report_demo
   reading $((NOW - 100)) 10 50 1 50
@@ -540,13 +542,17 @@ case_report_sums_up_test_runs_by_repo() {
   host_test_run ABC-9 api $((NOW + 100)) 10 9999 9999
   host_sql "insert into test_runs (card, repo, started, ended, secs, mem_mb, pid, cut)
       values ('ABC-4', 'api', $((NOW - 1800)), $((NOW - 1700)), 100, 50, 4242, 1);
-    insert into test_runs (card, repo, started, mem_mb, pid) values ('ABC-4', 'api', $((NOW - 600)), 400, 4343);" >/dev/null
+    insert into test_runs (card, repo, started, mem_mb, pid) values ('ABC-4', 'api', $((NOW - 600)), 400, 4343);
+    insert into test_runs (card, repo, started, ended, secs, pid, machine) values
+      ('ABC-5', 'api', $((NOW - 3000)), $((NOW - 1800)), 1200, 5151, 'mac-b'),
+      ('ABC-5', 'api', $((NOW - 1500)), $((NOW - 1200)), 300, 5252, 'mac-b');" >/dev/null
   out=$(report 1h)
   want=$(
     echo 'Steps:'; echo '  none recorded'
     echo 'Phases:'; echo '  none recorded'
     echo 'Test runs:'
     work_line api '8 runs, 7m 40s in all, 1m 06s on average, 1m 50s at the longest; CPU time 3m 00s; memory 1200 MB at most; 1 cut short, 1 still going'
+    work_line 'api on mac-b' '2 runs, 25m 00s in all, 12m 30s on average, 20m 00s at the longest; CPU time not read; memory not read'
     work_line web '6 runs, 7m 00s in all, 1m 10s on average, 2m 00s at the longest; CPU time 3m 30s; memory 1100 MB at most')
   [ "$(report_from "$out" 'Steps:')" = "$want" ] ||
     fail "wrong test runs: $(diff <(printf '%s\n' "$want") <(report_from "$out" 'Steps:'))"
@@ -555,7 +561,7 @@ case_report_sums_up_test_runs_by_repo() {
   # With the cut run and the one still going alone, the time is the cut
   # one's, and no CPU was read. With the one still going alone, no time was
   # either.
-  host_sql 'delete from test_runs where cut = 0 and ended is not null;' >/dev/null
+  host_sql 'delete from test_runs where (cut = 0 and ended is not null) or machine is not null;' >/dev/null
   out=$(report 1h)
   has_line "$out" "$(work_line api '2 runs, 1m 40s in all, 1m 40s on average, 1m 40s at the longest; CPU time not read; memory 400 MB at most; 1 cut short, 1 still going')"
   host_sql 'delete from test_runs where cut = 1;' >/dev/null

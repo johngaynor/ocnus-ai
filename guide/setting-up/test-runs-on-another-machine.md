@@ -17,7 +17,11 @@ OCNUS_TEST_ON=mac-b ocnus tests run npm test -- task-start handoff
   The other machine takes a run only while no test run of its own is going, and the run goes into its test runs, as a run started there does, so that a run started there after it shares the processors with it, or waits its turn.
   That holds with the machine set up under its owner, as below: under a user of its own, the run is that user's alone (see [A user of its own](#a-user-of-its-own)).
   It is never on that machine's fast track.
-  `tests ls` on that machine lists it, named by its folder's name, `ocnus`.
+  `tests ls` on that machine, and its Test runs section and web page where it has ocnus, list it as the card's run from this machine, as `LAB-695 from mac-a`.
+- **It shows here while it goes there.**
+  `tests ls` here, the Test runs section and the web page list it as the card's run on that machine, as `LAB-695 on mac-b`, doing `on mac-b` and holding none of this machine's processors.
+  A run here never waits behind it, since it is not in the test runs that `test/run.sh` counts.
+  While the host is recorded, its row in the host's readings names the machine it ran on (see [Recording the host: each test run](../recording-the-host/test-runs.md)).
 - **Only ocnus's own tests go.**
   It sends `npm test`, `npm test -- <area>...`, `test/run.sh [<area>...]` or `./test/run.sh [<area>...]`, run at the top of a clone or worktree of ocnus.
   Any other command, a run with `OCNUS_TEST_SHARD`, `OCNUS_TEST_JOBS` or `OCNUS_TEST_TIMES` set, or a run with no `OCNUS_TEST_ON`, runs here, as it does without it, unless sending is on (see [Sending a run by itself](#sending-a-run-by-itself)).

@@ -415,8 +415,8 @@ case_recorder_adds_the_new_columns_to_an_older_store() {
 # --- what a reading never holds ---------------------------------------------
 
 # Every value is a number but the card, phase and step of a share, a split
-# and a wait on the model, and a test run's card and repo, which hold only
-# the values ocnus gives them.
+# and a wait on the model, and a test run's card, repo and machine, which
+# hold only the values ocnus gives them: a run here names no machine.
 case_history_names_work_only_by_card_phase_step_and_repo() {
   host_demo; recording_on
   mac_sample 1 1800000000; mac_sample 2 1800000010; host_no_agent 3
@@ -472,7 +472,7 @@ case_history_names_work_only_by_card_phase_step_and_repo() {
   [ "$(host_sql 'select card, repo from test_runs;')" = 'ABC-2|api' ] || fail "did not record the test run: $(test_runs)"
   local table types word card phase step
   for table in readings shares test_runs run_shares splits model_waits; do
-    types=$(host_sql "select group_concat(type, ' ') from pragma_table_info('$table') where name not in ('card', 'phase', 'step', 'repo');")
+    types=$(host_sql "select group_concat(type, ' ') from pragma_table_info('$table') where name not in ('card', 'phase', 'step', 'repo', 'machine');")
     [ -n "$types" ] && [ -z "$(printf '%s\n' $types | grep -Evx 'INTEGER|REAL')" ] ||
       fail "a column of $table is not a number: $types"
   done
@@ -481,7 +481,10 @@ case_history_names_work_only_by_card_phase_step_and_repo() {
       'card:TEXT phase:TEXT step:TEXT' ] || fail "a column of $table but card, phase and step is not a number: $(host_sql "select * from pragma_table_info('$table');")"
   done
   [ "$(host_sql "select group_concat(name || ':' || type, ' ') from pragma_table_info('test_runs') where type not in ('INTEGER', 'REAL');")" = \
-    'card:TEXT repo:TEXT' ] || fail "a column of test_runs but card and repo is not a number: $(host_sql "select * from pragma_table_info('test_runs');")"
+    'card:TEXT repo:TEXT machine:TEXT' ] ||
+    fail "a column of test_runs but card, repo and machine is not a number: $(host_sql "select * from pragma_table_info('test_runs');")"
+  [ "$(host_sql 'select count(*) from test_runs where machine is not null;')" = 0 ] ||
+    fail "a test run here names a machine: $(test_runs)"
   while IFS='|' read -r card phase step; do
     [ -z "$card" ] || [[ $card =~ ^[A-Z][A-Z0-9]*-[0-9]+$ ]] || fail "a share's card is not a card ID: $card"
     case $phase in '' | write-up | build) ;; *) fail "a share's phase is not a phase: $phase" ;; esac

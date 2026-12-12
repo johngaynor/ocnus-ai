@@ -14,6 +14,10 @@ So you can see why the CPU looks as it does, and why a run still shares after a 
 - **A row for each run going**, in the order the runs started, which is the order the waiting ones get their turns.
   A row shows the run's card, such as `LAB-241`, when it was started in a task's folder, and its folder's name otherwise; how it is going, `sharing`, `waiting`, `its turn`, `fast track` or `OCNUS_TEST_JOBS`, with `old mode` after it in yellow for a run started before a switch that still goes the way it started; how long ago it started, its wait for a turn included, such as `13m 02s`; and the processors it holds out of the machine's, such as `5/10`.
   Over a marked row, the tooltip says what the mark means.
+- **A run that goes between machines has a row too** (see [Setting up a machine: test runs on another machine](../../../guide/setting-up/test-runs-on-another-machine.md)).
+  A run sent from here to another machine shows as the card's run on it, such as `LAB-695 on mac-b`, doing `on mac-b`, with none of this machine's processors.
+  On the machine it went to, it shows as the card's run from this one, such as `LAB-695 from mac-a`.
+  A longer name such as these takes more of the row, and how it is going takes less.
 - **It is as tall as what it shows**, with no click: one line with no run going, a row taller for each run going, and smaller again as runs end.
   It resizes its own block, and Herdr keeps that size as a click of the layout's, in `~/.config/herdr-app/layouts/.state/`, never in `default.json`.
 - **It never takes room another section needs.**
