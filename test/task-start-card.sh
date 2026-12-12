@@ -164,6 +164,8 @@ case_task_start_moves_no_card_back() {
 }
 
 # The task is made before the card moves, so a move that fails is a note.
+# Linear out of reach may pass, so the move is kept, for ocnus's watch to
+# make, and the note says so, and why.
 case_task_start_goes_on_when_the_card_cannot_be_moved() {
   task_demo api
   linear_gone_from 2
@@ -171,8 +173,8 @@ case_task_start_goes_on_when_the_card_cannot_be_moved() {
   [ -d "$T/abc-1-x/api" ] || fail "no worktree"
   [ "$(last_call)" = "$(start_tab abc-1-x "$T/abc-1-x/api")" ] || fail "did not open the tab: $(last_call)"
   case $out in
-    *"note      ABC-1 was not moved in Linear: could not reach Linear (curl: (6) Could not resolve host: api.linear.app)"$'\n'*) ;;
-    *) fail "did not say the card was not moved, and why: $out" ;;
+    *"note      ABC-1's move (started) is kept: could not reach Linear (curl: (6) Could not resolve host: api.linear.app); ocnus's watch makes it at "[0-9][0-9]:[0-9][0-9]$'\n'*) ;;
+    *) fail "did not say the move is kept, and why: $out" ;;
   esac
   case $out in *"run this again"*) fail "said to run task start again: $out" ;; esac
   case $out in *"Opened task 'abc-1-x'"*) ;; *) fail "did not say the task was opened: $out" ;; esac

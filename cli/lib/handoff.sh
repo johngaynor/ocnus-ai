@@ -237,14 +237,16 @@ plain_note() { printf '%s' "${1//[[:cntrl:]]/ }"; }
 # phase, next: it starts no run, so the write-up phase and the build phase
 # are one run of the card. Its flags are the notes it printed that still need
 # the human. Either way `task log` shows them under the row; a row with none
-# has no summary or no flags. Then the card's attachment in Linear is
+# has no summary or no flags. A start's row is given to the card's moves kept
+# with no row, as its move, which comes before it, is (kept_claim, in
+# linear-kept.sh). Then the card's attachment in Linear is
 # brought up to date with it, as at any hand-off (holder_sync, in
 # linear-holder.sh), on stderr, as a row that begins a run of the card, which
 # holds it from a run that has ended on another machine (--new).
 # Neither command is ever failed by it: it only says when it could not record.
 #   record_start <space> <card> [start [<flags>] | define|research|quick [<summary> [<flags>]]]
 record_start() {
-  local step=new next=define summary=${4:-} flags=${5:-}
+  local step=new next=define summary=${4:-} flags=${5:-} id=''
   case ${3:-} in
     start) step=start next=refresh summary='' flags=${4:-} ;;
     research | quick) next=$3 ;;
@@ -253,7 +255,8 @@ record_start() {
     say "  note      $SQLITE is not installed, so hand-offs are not recorded"
     return 0
   fi
-  if { store_ready && store_handoff "$1" "$2" "$step" done "$next" "$(plain_note "$summary")" "$(plain_note "$flags")" '' '' '' '' '' '' '' '' >/dev/null; }; then
+  if { store_ready && id=$(store_handoff "$1" "$2" "$step" done "$next" "$(plain_note "$summary")" "$(plain_note "$flags")" '' '' '' '' '' '' '' ''); }; then
+    [ "$step" != start ] || kept_claim "$1" "$2" "$id"
     holder_sync "$1" "$2" --new >&2
   else
     say "  note      could not record the start in $STORE"
@@ -558,7 +561,10 @@ task_handoff() {
   done
   # The card moves in Linear at six hand-offs. The hand-off is recorded by
   # now, so a card that cannot be moved is a note, never a failure. It goes to
-  # stderr, so that stdout is the block as it was recorded.
+  # stderr, so that stdout is the block as it was recorded. A move Linear
+  # refused for its rate limit, or for an error that may pass, is kept, for
+  # ocnus's watch to make once Linear can be asked, which the note says in
+  # place of the card that was not moved (kept_try, in linear-kept.sh).
   #   - The write-up phase asks the human to approve the card: a needs-human
   #     hand-off whose kind is an approval, breakdown's or the quick step's
   #     (ask_kind, in asks.sh). That is written-up, which only a team's map
@@ -588,7 +594,8 @@ task_handoff() {
   #     Whatever records the merge, ocnus's watch on the merges or a
   #     hand-off, moves the card to Done, or where its team's map puts it at
   #     merged, and a slice's parent once its slices are closed, and
-  #     archives what is closed (merge_linear).
+  #     archives what is closed (merge_linear). A move kept for ocnus's
+  #     watch to make is added to the row's flags (kept_try).
   #   - The human has closed the card before it was built: define, plan,
   #     breakdown or research done with merged next, once the human said
   #     the card is done, approved none of what its research found, or said
@@ -621,7 +628,7 @@ task_handoff() {
       holder_approve "$card" >&2
       handoff_keep "$id" "$HOLDER_UNHELD" 'which sub-issues were not held for this machine'
     fi
-    handoff_move "$card" approved "$id"
+    handoff_move "$name" "$card" approved "$id"
     if [ "$step" = breakdown ] && card_researched "$name" "$card"; then
       throw_task_away "$(cd -P "$SPACES/$name" && pwd)" "$card" >&2 ||
         printf "  note      %s's research task was left, as said above. Look at what is there, then remove it yourself (see guide/tasks/research-cards.md): ocnus task start makes the card's task under the same name.\n" "$card" >&2
@@ -632,18 +639,21 @@ task_handoff() {
     # it, or the write-up's.
     session=$(close_kind "$name" "$card")
     [ "$closed" != canceled ] || to=canceled
-    handoff_move "$card" "$to" "$id"
+    handoff_move "$name" "$card" "$to" "$id"
     linear_archive_note "$name" "$card" >&2 || true
     start_close "$name" "$card" "$(cd -P "$SPACES/$name" && pwd)" "$session" >&2
   elif [ "$status" = done ] && [ "$next" = merged ]; then
-    merge_linear "$name" "$card" >&2
+    local merged
+    merged=$(merge_linear "$name" "$card" "$id" 2>&1)
+    [ -z "$merged" ] || printf '%s\n' "$merged" >&2
+    handoff_keep "$id" "$(kept_notes "$merged" kept)" 'which moves were kept'
   elif [ "$step $status $next" = 'build done review' ]; then
-    ! moves_mapped "$card" built || handoff_move "$card" built "$id"
+    ! moves_mapped "$card" built || handoff_move "$name" "$card" built "$id"
   elif [ "$step $status $next" = 'review done pr' ]; then
-    ! moves_mapped "$card" reviewed || handoff_move "$card" reviewed "$id"
+    ! moves_mapped "$card" reviewed || handoff_move "$name" "$card" reviewed "$id"
   elif [ "$status" = needs-human ]; then
     ask_kind "$step" "$options"
-    [ "$ASK_KIND" != approval ] || ! moves_mapped "$card" written-up || handoff_move "$card" written-up "$id"
+    [ "$ASK_KIND" != approval ] || ! moves_mapped "$card" written-up || handoff_move "$name" "$card" written-up "$id"
     handoff_park "$name" "$card" "$id"
   elif [ "$status" = waiting ] || [ "$status" = checking ]; then
     handoff_park "$name" "$card" "$id"
@@ -709,19 +719,17 @@ handoff_park() {
 }
 
 # Move the card in Linear as a hand-off is recorded, as linear_move_note
-# does, saying on stderr what happened to each card, and add each card that
-# was not moved to the row's flags, after any the agent gave, so that
-# `task log` shows it under the row once the tab that said so has gone.
-#   handoff_move <card ID, in upper case> <written-up|approved|built|reviewed|completed|canceled> <the row's id>
+# does, and keep the move for ocnus's watch when Linear refused it for a
+# reason that may pass (kept_try, in linear-kept.sh), saying on stderr what
+# happened to each card, and add each card that was not moved, and each move
+# kept, to the row's flags, after any the agent gave, so that `task log`
+# shows it under the row once the tab that said so has gone.
+#   handoff_move <space> <card ID, in upper case> <written-up|approved|built|reviewed|completed|canceled> <the row's id>
 handoff_move() {
-  local card=$1 to=$2 id=$3 moves line kept=''
-  moves=$(linear_move_note "$card" "$to") || true
+  local space=$1 card=$2 to=$3 id=$4 moves
+  moves=$(kept_try "$space" "$card" "$id" move "$to") || true
   [ -z "$moves" ] || printf '%s\n' "$moves" >&2
-  while IFS= read -r line; do
-    [[ $line =~ $NOT_MOVED_RE ]] || continue
-    kept=${kept:+$kept; }$(plain_note "$line")
-  done <<< "$moves"
-  handoff_keep "$id" "$kept" 'which cards were not moved'
+  handoff_keep "$id" "$(kept_notes "$moves")" 'which cards were not moved'
 }
 
 # Add the text $2 to the flags of the row whose id is $1, after any there,
@@ -746,9 +754,11 @@ handoff_keep() {
 # closed; while any is open, the note names them. For a sliced card of a
 # team with a map, a slice whose merge is recorded counts as closed, and once
 # none is open the sliced card's own merge is recorded in the space too
-# (linear_move). A card the human closed merged nothing, so it is moved by
-# completed instead (handoff_move, in task_handoff), to the first completed
-# status, whatever the map says. Then, with archiving on, archive the card, and every other closed card of
+# (linear_move). A move Linear refused for a reason that may pass is kept
+# for ocnus's watch to make, for the row given, whose flags the caller adds
+# that to (kept_try, in linear-kept.sh). A card the human closed merged
+# nothing, so it is moved by completed instead (handoff_move, in
+# task_handoff), to the first completed status, whatever the map says. Then, with archiving on, archive the card, and every other closed card of
 # the space's teams (archive.sh); with it off, Linear is asked nothing more.
 # A card with a parent or sub-issues is archived with its family, the parent
 # and its slices, once all of them are closed. The moves come first, so the
@@ -756,9 +766,9 @@ handoff_keep() {
 # all of it. It says one line for each thing done or not done. A card that
 # cannot be moved or archived is a note, never a failure, since the merge is
 # recorded by now.
-#   merge_linear <space> <card ID, in upper case>
+#   merge_linear <space> <card ID, in upper case> [<the merge's row id>]
 merge_linear() {
-  linear_move_note "$2" merged "$1" || true
+  kept_try "$1" "$2" "${3:-}" move merged || true
   linear_archive_note "$1" "$2" || true
 }
 
