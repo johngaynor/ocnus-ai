@@ -95,7 +95,9 @@
 # exit, is left as it is, with what is in the way on the merged row's flags,
 # so that `task log` shows it. There is no later try: the card no longer
 # waits, so the human finishes that task. No agent records the merge or runs
-# `task finish` (sdlc-pr).
+# `task finish` (sdlc-pr). A merge the watch never sees, as of a card it
+# leaves alone since Linear says another machine holds it, the human records
+# with `task merged` (task_merged, below), made of the same pieces.
 #
 # Then it runs the chain (merge_chain, in chain.sh): it starts each card the
 # merged card was blocking that is ready, and adds each card started, and
@@ -545,19 +547,27 @@ merge_finish() {
 # flags, which `task log` shows under it: a card that was not moved, then
 # what kept the task from being finished, as `task not finished: …`. They are
 # cut to fit HANDOFF_LINE_MAX, the most a line of a block may hold. It fails
-# when it recorded nothing.
-#   merge_record <space> <card ID, in upper case> <each pull request's URL, a space between>
+# when it recorded nothing. With hand, as `task merged` records a merge the
+# watch did not see (task_merged), the answer is merged on <forge>, recorded
+# with ocnus task merged, and the summary ends Recorded with ocnus task
+# merged.; it still opens Merged on <forge>: <urls>., as review.sh and
+# digest.sh read it.
+#   merge_record <space> <card ID, in upper case> <each pull request's URL, a space between> [hand]
 merge_record() {
-  local space=$1 card=$2 urls=$3 at s c answer summary id notes line kept='' chain
+  local space=$1 card=$2 urls=$3 at s c answer summary id notes line kept='' chain by="Recorded by ocnus's watch."
   at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
   s=$(sql_str "$space") c=$(sql_str "$card")
   answer=$(merges_answer)
-  summary="Merged on $FORGE_NAME: ${urls// /, }. Recorded by ocnus's watch."
+  if [ "${4:-}" = hand ]; then
+    answer="merged on $FORGE_NAME, recorded with ocnus task merged"
+    by='Recorded with ocnus task merged.'
+  fi
+  summary="Merged on $FORGE_NAME: ${urls// /, }. $by"
   # A card the watch merged itself, every pull request of it, in a space with
   # auto merge on, is merged by ocnus.
   if automerge_merged "$space" "$card" "$urls"; then
     answer=$(automerge_answer)
-    summary="Merged by ocnus on $FORGE_NAME: ${urls// /, }. Recorded by ocnus's watch."
+    summary="Merged by ocnus on $FORGE_NAME: ${urls// /, }. $by"
   fi
   # -bail: a statement that fails ends the run, so that the transaction is
   # rolled back rather than going on without it.
@@ -1810,6 +1820,116 @@ task_merges() {
   [ "$once" = 0 ] || return 0
   sleep "$(merges_pause)" || exit 0
   exec "$REPO/cli/ocnus" task merges
+}
+
+# `task merged`: record a card's merge that ocnus's watch did not see, as one
+# it left alone since Linear said another machine held the card, and finish
+# its task, as the watch would have. It is made of the watch's own pieces: it
+# finds the task's branches (task_worktrees), asks the forge about their pull
+# requests in one call (forge_pulls, read by merges_pulls), reads the task's
+# tab (agents_read, card_seen), then merge_record does the rest, with hand:
+# the human's answer, pr done with merged next naming each pull request, the
+# move to Done (merge_linear), the task finished (merge_finish), the chain
+# (merge_chain) and the card's attachment in Linear (holder_sync). It does
+# not ask Linear who holds the card. It refuses, naming why, and records and
+# removes nothing, when the card's latest hand-off is not pr needs-human or
+# pr checking, it has no task here or a worktree is not on a branch, a pull
+# request is open, merged only into the branch below, closed without merging
+# or in conflict, naming each, the forge could not be asked, no pull request
+# is found on any of its branches, it runs in a terminal of the card's tab,
+# or its agent is at work in its tab. With
+# no tab to read, as with herdr-core and the app both down, no agent can be
+# at work in one, so the tab is taken for closed.
+#   task_merged <space> <card>
+task_merged() {
+  local name=${1:-} card=${2:-} dir tdir low scratch sep=$'\x1f' j state url urls='' bad='' nothing latest='' tab='' terms='' t=''
+  local usage='usage: ocnus task merged <space> <card>'
+  nothing='Nothing was recorded or removed.'
+  [ -n "$name" ] || die "$usage"
+  dir=$(space_dir "$name")
+  [ -n "$card" ] ||
+    die "which card? Usage: ocnus task merged $name <card>, like: ocnus task merged $name ABC-122"
+  [[ $card =~ $CARD_RE ]] || die "'$card' is not a card ID like ABC-122."
+  [ "$#" -le 2 ] || die "$usage"
+  card=$(printf '%s' "$card" | tr '[:lower:]' '[:upper:]')
+  have_sqlite || die "$SQLITE is not installed, so no hand-offs are recorded on this machine. $nothing"
+  forge_cli ||
+    die "$FORGE_CLI is not installed, so $FORGE_NAME cannot be asked about the ${FORGE_PULL}s. Install it ($FORGE_CLI_URL), sign in with: $FORGE_LOGIN. $nothing"
+  command -v jq >/dev/null 2>&1 || die "jq is not installed, so ${FORGE_NAME}'s answers cannot be read. Install it. $nothing"
+
+  # Only a card that waits on its merge, as the watch reads one. With no
+  # store, nothing is asked of sqlite3, which would make an empty file in its
+  # place that task log could not read, as merges_waiting leaves it.
+  [ -e "$STORE" ] || die "$card has no hand-offs in '$name', so it does not wait on its merge. $nothing"
+  latest=$(store "$STORE" "select step || ' ' || status from handoffs
+    where space = $(sql_str "$name") and card = $(sql_str "$card") order by id desc limit 1;" 2>/dev/null) ||
+    die "could not read the hand-offs in $STORE. It may not be ocnus's store. $nothing"
+  case $latest in
+    'pr needs-human' | 'pr checking') ;;
+    '') die "$card has no hand-offs in '$name', so it does not wait on its merge. $nothing" ;;
+    'pr done') die "$card's latest hand-off is pr done: its merge is recorded already. $nothing" ;;
+    *) die "$card's latest hand-off is $latest, not the pr step's wait on its merge, pr needs-human or pr checking, so there is no merge to record. $nothing" ;;
+  esac
+  tdir=$(task_folder "$dir" "$card") || exit 1
+  task_worktrees "$dir" "$tdir" "$card" || die "$TASK_WHY $nothing"
+
+  # Its pull requests, in one call, as a pass asks about them.
+  scratch=$(mktemp -d) || die "could not make a folder for ${FORGE_NAME}'s answers. $nothing"
+  # shellcheck disable=SC2064
+  trap "rm -rf $(sh_quote "$scratch")" EXIT
+  : > "$scratch/branches"
+  for ((j = 0; j < ${#TASK_WTS[@]}; j++)); do
+    printf '%s\n' "0$sep${TASK_WTS[j]}$sep${TASK_BRANCHES[j]}" >> "$scratch/branches"
+  done
+  FORGE_SIGN_IN=0 FORGE_CALL_WHY='' FORGE_SIGN_IN_WITH=''
+  forge_pulls "$scratch" < "$scratch/branches" > "$scratch/pulls" || true
+  merges_pulls "$scratch/pulls" > "$scratch/check" 2>/dev/null
+  if [ "$CHECK_FAILED" -gt 0 ]; then
+    if [ "$CHECK_SIGN_IN" = 1 ]; then
+      die "could not ask $FORGE_NAME about $card's ${FORGE_PULL}s: $CHECK_WHY. Sign in with: ${FORGE_SIGN_IN_WITH:-$FORGE_LOGIN}. $nothing"
+    fi
+    die "could not ask $FORGE_NAME about $card's ${FORGE_PULL}s: $CHECK_WHY. $nothing"
+  fi
+  while read -r state url; do
+    case $state in
+      merged) urls=${urls:+$urls }$url ;;
+      open) bad=${bad:+$bad; }"$url is open" ;;
+      closed) bad=${bad:+$bad; }"$url was closed without merging" ;;
+      conflict) bad=${bad:+$bad; }"$url is in conflict with its default branch" ;;
+      below) bad=${bad:+$bad; }"$url has merged into the branch below, not into its default branch yet" ;;
+    esac
+  done < "$scratch/check"
+  rm -rf "$scratch"
+  trap - EXIT
+  [ -z "$bad" ] || die "$card's ${FORGE_PULL}s have not all merged: $bad. $nothing"
+  [ -n "$urls" ] ||
+    die "$FORGE_NAME has no $FORGE_PULL on any of $card's branches, so there is no merge to record. $nothing"
+
+  # Who is in the task's tab, as the watch reads it once the pull requests
+  # have merged.
+  agents_read "$name" "$dir"
+  if [ "$AGENTS_ON" = 1 ]; then
+    low=$(printf '%s' "$card" | tr '[:upper:]' '[:lower:]')
+    # Not from a terminal of the card's tabs, as card_seen and merge_finish
+    # find them: it would read itself as the card's agent, and finishing the
+    # task would end it, as `task close` refuses to.
+    while IFS=$sep read -r tab terms; do
+      case $tab in "$low" | "$low"-*) ;; *) continue ;; esac
+      for t in $terms; do
+        [ "$t" != "${HC_TERMINAL_ID:-}" ] ||
+          die "this runs in the tab of $card's task, $tab, in $t, so it would read itself as the card's agent and end itself with the task. Run it in another terminal. $nothing"
+      done
+    done <<< "$AGENT_TABS"
+    card_seen "$card" "$low" pr
+  else
+    AGENT_SEEN=closed
+  fi
+  case $AGENT_SEEN in
+    closed | none | idle | done) ;;
+    *) die "$card's agent is $AGENT_SEEN in its tab, $AGENT_TAB, so it may be at work. Once its turn is over, or it has exited, run this again. $nothing" ;;
+  esac
+  merge_record "$name" "$card" "$urls" hand ||
+    die "$card's latest hand-off changed while this ran, so it no longer waits on its merge. $nothing"
 }
 
 # How long to sleep after a pass, in seconds: MERGES_PAUSE, or less when a
