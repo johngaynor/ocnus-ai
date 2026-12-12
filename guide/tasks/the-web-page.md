@@ -41,6 +41,8 @@ In a window 1024 pixels wide or wider, as on a laptop, the sidebar always shows 
 Each scrolls on its own, so scrolling a long list of cards leaves the sidebar where it is.
 Below that, as on a phone, the sidebar is a drawer, hidden until you open it with the menu button, ☰, at the left of the bar at the top.
 It slides in from the left over the page, which dims behind it, and a tap outside it, or on one of its entries, closes it.
+A swipe right that starts just in from the left edge of the screen opens it too, and a swipe left closes it, as a chat app's drawer does.
+The swipe from the very edge is still the browser's own, which goes back, as in Safari on an iPhone, and a swipe that starts on the board or in an agent's terminal still scrolls them sideways.
 Resizing the window across 1024 pixels switches between the two layouts with no reload, closes the drawer, and keeps the view that shows, at its address.
 
 ## The machine's CPU and memory
@@ -568,6 +570,7 @@ Only an agent's terminal, and a message to its agent, have a gate of their own: 
 - **The page, in `web/page/`, is a top bar, a sidebar and a main pane that shows one view at a time: the sidebar is a drawer below 1024 pixels wide, for a phone first, and shows beside the main pane from 1024 pixels.**
   It reads at 390 pixels wide without zooming or scrolling sideways, and follows the device's light or dark mode.
   `view.js`'s `WIDE` is the media query for the sidebar beside the main pane, which `style.css`'s `@media` block lays out and `app.js` reads with `matchMedia`, to close the drawer as the window crosses it, and a window with no `matchMedia` counts as narrow.
+  `view.js`'s `swipeOf` tells from where a touch started and where it is now whether it opens the drawer, from 24 to 80 pixels in from the left edge and at least 60 right, or closes it, at least 60 left, with those numbers in `SWIPE`, and `app.js` reads each touch below `WIDE` with passive listeners that never call `preventDefault`, so the browser keeps its swipe from the very edge.
   `view.js`'s `sideHtml` makes the sidebar's entries, and `targetOf` and `hashOf` the views' addresses, `#cards`, `#machine` and a card's, which `app.js` pushes onto the browser's history as it opens each view.
   It needs nothing built and no framework: `view.js` makes the page's title and the HTML of the machine's strip, the questions, the cards and a card's view from what ocnus prints, with what answers each question and each confirm, and what starts, resumes or closes each card, and `app.js` reads it, and the machine's name, from the server, draws it, opens and closes the confirms and a card's view and sends the answers, the starts, the resumes and the closes.
   `view.js`'s `machineLinks` makes the buttons to the other machines' pages, and makes a link only of an address of the form `https://<name on the tailnet>/`.
