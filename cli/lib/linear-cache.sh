@@ -160,7 +160,13 @@ linear_ask_cached() {
     # taken, so that a lock is never seen without it.
     now=$(date +%s)
     if ln -s "$now" "$lock" 2>/dev/null; then
-      (linear_cache_ask "$file" "$@") || code=$?
+      # The lock goes however the asking ends, a Ctrl-C or a kill while it
+      # waits on Linear too: the EXIT trap is its subshell's own, and bash
+      # runs it when a signal ends the subshell, as linear_post's does for
+      # its headers file. A lock left behind would hold every other ask of
+      # the question for LINEAR_WAIT.
+      # shellcheck disable=SC2064
+      (trap "rm -f $(sh_quote "$lock")" EXIT; linear_cache_ask "$file" "$@") || code=$?
       rm -f "$lock" 2>/dev/null || true
       return "$code"
     fi

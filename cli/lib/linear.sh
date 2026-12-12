@@ -55,7 +55,7 @@ linear_tools() {
 # asks to change a card that cannot exist, changes nothing, so it leaves the
 # cache as it is.
 linear_post() {
-  local key=$1 query=$2 vars=${3:-} body out code=0 said reset headers status changes=0
+  local key=$1 query=$2 vars=${3:-} body out code=0 said reset headers status changes=0 leave=''
   local -a dump=()
   reset=$(linear_limited_until)
   [ -z "$reset" ] || die "$(linear_limit_said "$reset")"
@@ -72,11 +72,14 @@ linear_post() {
   # itself, since the local is gone by the time a subshell that returned
   # exits.
   headers=$(mktemp "${TMPDIR:-/tmp}/ocnus-linear.XXXXXX" 2>/dev/null) || headers=''
-  if [ -n "$headers" ]; then
-    # shellcheck disable=SC2064
-    trap "rm -f $(sh_quote "$headers")" EXIT
-    dump=(--dump-header "$headers")
-  fi
+  [ -z "$headers" ] || dump=(--dump-header "$headers")
+  # The trap also empties the cache once more after a mutation, so that an
+  # answer asked while the change was sent is not kept even when a Ctrl-C
+  # ends this before the clearing below it (linear-cache.sh).
+  [ -z "$headers" ] || leave="rm -f $(sh_quote "$headers")"
+  [ "$changes" = 0 ] || leave="${leave:+$leave; }linear_cache_clear"
+  # shellcheck disable=SC2064
+  [ -z "$leave" ] || trap "$leave" EXIT
   # --disable has to be curl's first argument. It keeps a person's ~/.curlrc
   # from changing how Linear's answers are read, as -init /dev/null does for
   # sqlite3 in handoff.sh: a --fail or --include there would make a rejected

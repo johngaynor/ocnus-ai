@@ -336,3 +336,39 @@ case_status_leaves_the_cache_as_it_is() {
   [ "$(abc1_status "$out")" = Backlog ] || fail "did not list the cards after status: $out"
   [ "$(curl_count)" = 3 ] || fail "asked Linear $(curl_count) times, not 3: $(curl_calls)"
 }
+
+# A `task ls` killed while it waits on Linear, as by a Ctrl-C or a caller's
+# time limit, which end its whole process group, lets go of its question's
+# lock, so the next `task ls` asks Linear at once rather than wait on it.
+# Before, the lock was left behind, and every view's read of that question
+# waited 20 seconds on it.
+case_a_question_killed_as_it_waits_leaves_no_lock() {
+  listed_demo
+  unset OCNUS_LINEAR_CACHE
+  linear_answers "$ONE_TEAM"
+  linear_waits_at 1 30
+  local cache=$HOME/.config/ocnus/linear/cache pid n=0 out start
+  # A process group of its own, as a command typed in a terminal has.
+  perl -e 'setpgrp(0, 0); exec @ARGV' "$E" task ls demo --json > "$TMP/listed" 2>&1 &
+  pid=$!
+  until [ "$(curl_count)" -ge 1 ]; do
+    n=$((n + 1))
+    [ "$n" -lt 200 ] || fail "task ls never asked Linear"
+    /bin/sleep 0.05
+  done
+  kill -TERM -- "-$pid" 2>/dev/null || fail "could not stop task ls's process group"
+  wait "$pid" 2>/dev/null && fail "task ls exited zero once killed: $(cat "$TMP/listed")"
+  # The subshell that holds the lock ends a moment after the command does,
+  # as it runs its EXIT trap: two seconds is far more than it takes.
+  n=0
+  while [ -n "$(find "$cache" -name '*.lock' 2>/dev/null)" ]; do
+    n=$((n + 1))
+    [ "$n" -lt 40 ] || fail "left a lock behind: $(ls -l "$cache")"
+    /bin/sleep 0.05
+  done
+  start=$(date +%s)
+  out=$("$E" task ls demo --json) || fail "task ls exited non-zero after the one killed: $out"
+  [ $(( $(date +%s) - start )) -lt 10 ] || fail "task ls waited on the killed one's lock"
+  [ "$(abc1_status "$out")" = Backlog ] || fail "did not list the cards: $out"
+  [ "$(curl_count)" = 2 ] || fail "asked Linear $(curl_count) times, not twice: $(curl_calls)"
+}
