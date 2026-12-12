@@ -1274,7 +1274,7 @@ handover_told_note() {
 task_handover() {
   local name='' card='' check=0 json=0 all=0 tell=0 a dir me low step='' status='' next='' kind='' at log meta back
   local repos='[]' i=0 f='' branch='' wip='' on='' n=0 k=0 g=1 s='' whole='' who='' none='' approved=0 sub=''
-  local parent='' read='' unstarted='[]'
+  local parent='' read='' unstarted='[]' submetas=''
   local put='' put_s='' put_b='' written='' stackrec='' members='' summary='' rc=0
   local kinds=() dirties=() olds=() unreads=() steps=() statuses=() nexts=() overs=() reposs=() branches=() logs=() ats=()
   local settles=() stasks=() r=''
@@ -1507,7 +1507,7 @@ task_handover() {
   if [ -n "$parent" ]; then
     holder_stack_subs "$name" "$parent" "$(printf '%s\n' "${HANDOVER_GROUP[@]}")" 2>/dev/null ||
       die "$HOLDER_WHY, so its slices that have not started could not be handed over with $who. $put_b, but nothing was written in Linear, and $who stays on this machine: run this again."
-    unstarted=$HOLDER_SUBS
+    unstarted=$HOLDER_SUBS submetas=${HOLDER_SUB_METAS:-}
   fi
 
   # A rebase that task restack left to settle, and that is settled, goes to
@@ -1626,6 +1626,7 @@ task_handover() {
   # again, which writes them again.
   if [ "$unstarted" != '[]' ]; then
     # shellcheck disable=SC2046
+    HOLDER_SUB_METAS=$submetas
     holder_release_subs "$parent" "$card" "$who" $(jq -r '.[]' <<< "$unstarted") ||
       die "$HOLDER_WHY $(stack_ids_said "$(printf '%s\n' "${HANDOVER_GROUP[@]}" | jq -Rsc 'split("\n") | map(select(length > 0))')") released in Linear, but recorded here as this machine's still, so that running this again goes on."
     say "  released  ${HOLDER_RELEASED[*]}, slices of $parent that had not started, with $who"

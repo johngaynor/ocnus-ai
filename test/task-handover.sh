@@ -1707,18 +1707,23 @@ case_handover_takes_off_no_other_label() {
 # releases each open sub-issue with it: ABC-123 and ABC-124, which mac-a
 # holds from its approval, and ABC-125, which its approval could not hold.
 # Each reads back released by mac-a at the approval, with ABC-122 as its
-# parent, and none of them, nor the card, keeps a Machine label. ABC-126,
+# parent, and none of them, nor the card, keeps a Machine label. ABC-124,
+# which mac-a took from mac-c, which had it from mac-d, keeps both in taken,
+# so that neither counts as ahead of its log (holder_took). ABC-126,
 # canceled, is left as it is. Its tab is closed, so nothing is put away.
 case_handover_releases_each_sub_issue_of_an_approved_card() {
   approved_demo '{"ABC-123":"Backlog","ABC-124":"Todo","ABC-125":"Backlog","ABC-126":"Canceled"}' 'ABC-123 ABC-124'
-  local out sub
+  local out sub want
+  jq -c '.from = "mac-c" | .taken = ["mac-d"]' <<< "$(held_meta ABC-124)" > "$TMP/linear/attachment-ABC-124.json"
   handover_row "$HOME/.config/ocnus" start needs-human '' '' 'Start it anyway?' 'start | wait'
   tab_closed
   out=$("$E" task handover demo ABC-122 2>&1) || fail "task handover of the sliced card exited non-zero: $out"
   for sub in ABC-123 ABC-124 ABC-125; do
-    [ "$(jq -c '[.machine, .released, .parent, .step, .status, .next, .repos, .log]' <<< "$(held_meta "$sub")")" = \
-      '["mac-a",true,"ABC-122","breakdown","done","start",[],"[]"]' ] ||
-      fail "Linear does not have $sub released by mac-a with ABC-122: $(held_meta "$sub")"
+    want=null
+    [ "$sub" != ABC-124 ] || want='["mac-c","mac-d"]'
+    [ "$(jq -c '[.machine, .released, .parent, .step, .status, .next, .repos, .log, .from, .taken]' <<< "$(held_meta "$sub")")" = \
+      "[\"mac-a\",true,\"ABC-122\",\"breakdown\",\"done\",\"start\",[],\"[]\",null,$want]" ] ||
+      fail "Linear does not have $sub released by mac-a with ABC-122, taken from $want: $(held_meta "$sub")"
     [ "$(machine_label "$sub")" = '' ] || fail "$sub kept a Machine label: $(machine_label "$sub")"
   done
   [ -z "$(held_meta ABC-126)" ] || fail "wrote the canceled ABC-126: $(held_meta ABC-126)"
@@ -1762,7 +1767,8 @@ case_handover_refuses_an_approved_card_whose_sub_issue_cannot_go() {
 
 # B's pickup of a sliced card A released at its approval holds the card and
 # each sub-issue A released with it for mac-b, the card from mac-a and each
-# sub-issue with no machine it came from, with mac-b's
+# sub-issue with no machine it came from, ABC-124 still naming mac-c, which
+# A took it from, among those it was taken from, with mac-b's
 # Machine label on each, and opens no write-up tab. Then it starts each
 # sub-issue, as task start starts it, which stops here, since B's space has
 # no repo: the pickup says why, and how to start each, and goes on to the
@@ -1770,7 +1776,8 @@ case_handover_refuses_an_approved_card_whose_sub_issue_cannot_go() {
 # it alone (case_take_holds_an_approved_card_and_opens_no_tab).
 case_pickup_holds_a_released_card_and_its_sub_issues() {
   approved_demo '{"ABC-123":"Backlog","ABC-124":"Backlog"}' 'ABC-123 ABC-124'
-  local out sub
+  local out sub want
+  jq -c '.from = "mac-c"' <<< "$(held_meta ABC-124)" > "$TMP/linear/attachment-ABC-124.json"
   tab_closed
   "$E" task handover demo ABC-122 >/dev/null 2>&1 || fail "A's handover exited non-zero"
   : > "$TMP/hc-calls.log"; : > "$TMP/herdr-calls.log"
@@ -1781,9 +1788,11 @@ case_pickup_holds_a_released_card_and_its_sub_issues() {
     [ "$(machine_label "$sub")" = mac-b ] || fail "$sub has not mac-b's Machine label alone: $(machine_label "$sub")"
   done
   for sub in ABC-123 ABC-124; do
-    [ "$(jq -c '[.machine, .released, has("from"), .step, .next, has("parent")]' <<< "$(held_meta "$sub")")" = \
-      '["mac-b",false,false,"breakdown","start",false]' ] ||
-      fail "Linear does not have $sub held by mac-b, with no machine it came from: $(held_meta "$sub")"
+    want=null
+    [ "$sub" != ABC-124 ] || want='["mac-c"]'
+    [ "$(jq -c '[.machine, .released, has("from"), .step, .next, has("parent"), .taken]' <<< "$(held_meta "$sub")")" = \
+      "[\"mac-b\",false,false,\"breakdown\",\"start\",false,$want]" ] ||
+      fail "Linear does not have $sub held by mac-b, with no machine it came from, taken from $want: $(held_meta "$sub")"
   done
   case $out in
     *'held      ABC-123 ABC-124, its sub-issues, which mac-a released with it'*'Starting ABC-123, a slice of ABC-122, here'*"ABC-123, a slice of ABC-122, was not started: task start stopped: space 'demo' has no repos. Start it here with: ocnus task start demo ABC-123"*'Starting ABC-124, a slice of ABC-122, here'*"ABC-124, a slice of ABC-122, was not started: task start stopped: space 'demo' has no repos. Start it here with: ocnus task start demo ABC-124"*) ;;
@@ -2510,7 +2519,7 @@ unstarted_demo() {
     > "$TMP/linear/card-ABC-122.json"
   blocked_card_answer ABC-124 'Fourth slice' feat Backlog '{"ABC-123":{"status":"In Progress","parent":"ABC-100"}}' ABC-100 \
     > "$TMP/linear/card-ABC-124.json"
-  b_approval | jq -c '.machine = "mac-a"' > "$TMP/linear/attachment-ABC-124.json"
+  b_approval | jq -c '.machine = "mac-a" | .from = "mac-c"' > "$TMP/linear/attachment-ABC-124.json"
   card_labels ABC-124 "$mine"
   b_approval > "$TMP/linear/attachment-ABC-126.json"
 }
@@ -2518,7 +2527,8 @@ unstarted_demo() {
 # The slices of the stack's card that have not started go with the stack:
 # ABC-124, which mac-a holds from its approval, is released by mac-a with
 # ABC-100 as its parent and ABC-122, the slice handed over, as the stack it
-# went with, its Machine label off, and each slice's attachment names it.
+# went with, still naming mac-c, which mac-a took it from, among those it
+# was taken from, its Machine label off, and each slice's attachment names it.
 # ABC-126, which mac-b holds, stays as it is, saying so, and ABC-120, done,
 # and ABC-125, canceled, are not written. Before that, a handover that
 # cannot ask Linear for ABC-100's sub-issues changes nothing. Then A leaves
@@ -2537,8 +2547,8 @@ case_handover_of_a_stack_releases_its_slices_not_started() {
   [ -d "$SA1" ] && [ -d "$SA2" ] && [ -d "$SA3" ] || fail "did not leave every task as it was"
   mv "$TMP/linear/card-ABC-100.kept" "$TMP/linear/card-ABC-100.json"
   out=$("$E" task handover demo ABC-122 2>&1) || fail "task handover exited non-zero: $out"
-  [ "$(jq -c '[.machine, .released, .parent, .with, .step, .status, .next, .repos, .log]' <<< "$(kept_of ABC-124)")" = \
-    '["mac-a",true,"ABC-100","ABC-122","breakdown","done","start",[],"[]"]' ] ||
+  [ "$(jq -c '[.machine, .released, .parent, .with, .step, .status, .next, .repos, .log, .from, .taken]' <<< "$(kept_of ABC-124)")" = \
+    '["mac-a",true,"ABC-100","ABC-122","breakdown","done","start",[],"[]",null,["mac-c"]]' ] ||
     fail "Linear does not have ABC-124 released by mac-a with the stack: $(kept_of ABC-124)"
   [ "$(machine_label ABC-124)" = '' ] || fail "ABC-124 kept a Machine label: $(machine_label ABC-124)"
   [ "$(kept_of ABC-126)" = "$(b_approval)" ] || fail "changed ABC-126, which mac-b holds: $(kept_of ABC-126)"

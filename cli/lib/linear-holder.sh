@@ -812,6 +812,7 @@ holder_release() {
     HOLDER_WHY="$card was not handed over, since its sub-issues go with it, and not each of them can:$why"$'\n'"Nothing was written in Linear, and $card stays on this machine."
     return 1
   fi
+  HOLDER_SUB_METAS=$metas
   holder_release_subs "$card" '' "$card" ${subs[@]+"${subs[@]}"}
 }
 
@@ -821,21 +822,32 @@ holder_release() {
 # and, when $2 is a card, that card in with: a slice of the stack it was
 # released with, whose pickup holds it again (holder_hold_released), as
 # holder_released_here and holder_elsewhere name it. Then read them all
-# back, in one question. It leaves the IDs it wrote in HOLDER_RELEASED, and
-# fails, saying why in HOLDER_WHY, at the first that cannot be written or
-# does not read back, where $3 is what was not handed over then.
+# back, in one question. Each keeps in taken the machines its attachment
+# before it, from HOLDER_SUB_METAS, which the caller sets to the
+# attachments it read (holder_read_many), named it was taken from, in from
+# or in taken, but this one, so that a machine the sub-issue was taken
+# from is still named wherever it goes (holder_took), as a pickup keeps
+# them (task_pickup, in handover.sh). It leaves the IDs it wrote in
+# HOLDER_RELEASED, and fails, saying why in HOLDER_WHY, at the first that
+# cannot be written or does not read back, where $3 is what was not handed
+# over then.
 #   holder_release_subs <the card they were sliced from> <the stack's card, or ''> <what is handed over> <sub-issue>...
 holder_release_subs() {
-  local card=$1 with=$2 who=$3 me sub at meta said back n=0
+  local card=$1 with=$2 who=$3 me sub at meta said back n=0 old=${HOLDER_SUB_METAS:-} taken
   shift 3
-  HOLDER_RELEASED=() HOLDER_WHY=''
+  HOLDER_RELEASED=() HOLDER_WHY='' HOLDER_SUB_METAS=''
+  [ -n "$old" ] || old='{}'
   [ "$#" != 0 ] || return 0
   me=$(machine_name) || { HOLDER_WHY="this machine has no name"; return 1; }
   for sub in "$@"; do
     at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-    meta=$(jq -cn --arg machine "$me" --arg at "$at" --arg parent "$card" --arg with "$with" '{machine: $machine, released: true, at: $at,
+    taken=$(jq -c --arg c "$sub" --arg me "$me" '(.[$c] // {}) | if type == "object" then . else {} end
+      | (.taken // [] | if type == "array" then . else [] end) + [.from]
+      | map(select(type == "string" and length > 0 and . != $me)) | unique' <<< "$old" 2>/dev/null) || taken='[]'
+    meta=$(jq -cn --arg machine "$me" --arg at "$at" --arg parent "$card" --arg with "$with" --argjson taken "${taken:-[]}" \
+      '{machine: $machine, released: true, at: $at,
       step: "breakdown", status: "done", next: "start", repos: [], log: "[]", parent: $parent}
-      + (if $with == "" then {} else {with: $with} end)')
+      + (if $with == "" then {} else {with: $with} end) + (if $taken == [] then {} else {taken: $taken} end)')
     if ! said=$(holder_write "$sub" "$meta" 2>&1); then
       HOLDER_WHY="could not write $sub's attachment in Linear: $(first_sentence "$said"). So $who was not handed over"
       [ "$n" = 0 ] || HOLDER_WHY="$HOLDER_WHY, though Linear has ${HOLDER_RELEASED[*]} released by $me already"
@@ -878,7 +890,7 @@ holder_release_subs() {
 #   holder_stack_subs <space> <card ID, in upper case> <the slices of the stack, a line each>
 holder_stack_subs() {
   local name=$1 card=$2 stack=$3 me ids metas meta sub holder subs='[]'
-  HOLDER_WHY=''
+  HOLDER_WHY='' HOLDER_SUB_METAS=''
   me=$(machine_name) || { HOLDER_WHY="this machine has no name"; return 1; }
   holder_open_subs "$card" || return 1
   ids=$HOLDER_SUBS HOLDER_SUBS='[]'
@@ -909,7 +921,7 @@ holder_stack_subs() {
       subs=$(jq -c --arg s "$sub" '. + [$s]' <<< "$subs")
     fi
   done
-  HOLDER_SUBS=$subs
+  HOLDER_SUBS=$subs HOLDER_SUB_METAS=$metas
 }
 
 # Hold here each open sub-issue of the card $2 that the machine $3 released
@@ -918,7 +930,8 @@ holder_stack_subs() {
 # with no parent and no from, since $3, which released it, has no row of it
 # and took nothing from it: with from, it would count the sub-issue as
 # taken from it (holder_took) and record a handover row of it at its next
-# look. Then this machine's Machine label goes on it (holder_label, in
+# look. It keeps taken, the machines the sub-issue was taken from, which
+# the release kept (holder_release_subs). Then this machine's Machine label goes on it (holder_label, in
 # linear-machine.sh), and a handover row this machine recorded of it, as
 # its latest row, is dropped (log_import). A sub-issue another machine
 # holds or released, or that $3 released with no parent or with another,

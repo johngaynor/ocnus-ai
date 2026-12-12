@@ -221,6 +221,7 @@ ocnus task handover <space> <card> --tell-agent  # tell the card's agent to stop
   It adds none when this machine is ahead of the attachment: when this machine has hand-offs of the card that the attachment lacks, recorded after every hand-off of the attachment's that this machine lacks, and the attachment says the card was never taken from this machine.
   The attachment says the card was taken from this machine when it names this machine as the one it came from or among those it was taken from, or holds a hand-off of this machine's, as a take carries the whole log of the machine it took the card from.
   Each pickup keeps the machine the attachment named as the one the card came from among those it was taken from, so such a machine stays named however many machines the card goes on to.
+  A handover that releases a sub-issue that has not started with its card keeps them too, as does the pickup that holds it, so the same holds for a sub-issue that goes on with its card.
   So a hand-off this machine recorded before it saw the card taken never makes it ahead, whether or not it could reach Linear then, and neither does one it recorded before its own handover row of the card.
   Those would put the card back where the other machine left it, though it has gone on here since, so the card is kept where this machine's own hand-offs put it, as the next bullet says.
   Times are compared only where the two logs have split, so a machine whose hand-offs are all in the attachment is never ahead, whatever its clock says.
