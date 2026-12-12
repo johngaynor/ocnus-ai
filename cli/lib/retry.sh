@@ -52,9 +52,11 @@
 # A hung agent: one whose call to the model has stopped without the turn
 # ending on an error, as on a request that times out or a connection that
 # drops. Claude Code tells Herdr it is working for as long as it waits, so
-# nothing else sees it: `task log` shows such an agent as hung (card_agent,
-# in agents.sh), and its card as Stuck, and `task close` presses Esc to end
-# its turn before /exit (end_agent, in close.sh).
+# nothing else sees it: `task log` shows such an agent as retrying while the
+# watch has a try of it to come, and its card as Retrying, then as hung once
+# the tries are spent or with the space's retries off, and its card as Stuck
+# (card_agent, in agents.sh), and `task close` presses Esc to end its turn
+# before /exit (end_agent, in close.sh).
 #
 # hang_state counts an agent as hung when all of these hold:
 #   - hc says its terminal is working;
