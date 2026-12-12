@@ -1,7 +1,9 @@
 # Tests for the retries (cli/lib/retry.sh): ocnus's watch types continue
 # into a card's agent that hit an API error waiting can fix, 1, 5 and 15
 # minutes after its latest error, 3 retries in all, and never for an error
-# waiting can't fix. Sourced by test/run.sh.
+# waiting can't fix, and presses Esc in a hung agent, then types continue,
+# 1, 5 and 15 minutes after it is counted as hung, on the same count.
+# Sourced by test/run.sh.
 
 # What the task areas share.
 # shellcheck source=/dev/null
@@ -52,6 +54,27 @@ retry_phase() { if [ "$1" = plan ]; then printf 'write-up'; else printf 'build';
 
 # What the watch typed into a terminal, a line each, as hc was asked.
 retry_sends() { grep '^send ' "$TMP/hc-calls.log" 2>/dev/null || true; }
+# The keys the watch pressed in a terminal, a line each, as hc was asked.
+retry_keys() { grep '^keys ' "$TMP/hc-calls.log" 2>/dev/null || true; }
+
+# ABC-1's agent at the step $1 hung, as hang_state reads it, for $2 seconds:
+# hc says t1 is working, its status unchanged that long, its command line
+# carrying the turn hooks of the step's phase (turn_argv); its turn file
+# says go from t1, written as the tool call it made began, 40 seconds
+# before that, and the .tools file says that call ended $2 seconds ago,
+# with none of t1's open. Once Esc is pressed, hc says t1 is $3: idle, when
+# it is not given, as once the turn has stopped, or working. Run it after
+# retry_card, which lists t1 in the step's tab.
+#   retry_hung <plan | build> <seconds quiet> [idle | working]
+retry_hung() {
+  local phase
+  phase=$(retry_phase "$1")
+  hc_term t1 "${3:-idle}" '' "claude:ABC-1:$phase"
+  mv "$TMP/hc-get-t1.json" "$TMP/hc-get-t1.after-keys.json"
+  hc_term t1 working '' "claude:ABC-1:$phase" "$2"
+  turn_at ABC-1 "$phase" go t1 "$(($2 + 40))"
+  turn_tools ABC-1 "$phase" pre "$(($2 + 40))" t1 post "$2" t1
+}
 
 # ABC-1's messages, each as its text, a bar and its sender, oldest first.
 retry_messages() {
@@ -145,47 +168,189 @@ case_task_merges_retries_an_agent_that_hit_an_error() {
   [ "$(retry_messages | grep -c '')" = "$i" ] || fail "recorded a message it did not send: $(retry_messages)"
 }
 
+# A card's agent hung, as hang_state reads it, for 661 seconds, a minute
+# past the 10 that count it hung, at plan, in the write-up phase, or at
+# build, in the build phase, with the Herdr app running or stopped: a pass
+# of ocnus's watch presses Esc in its terminal once, as typed there, without
+# the watch's own HC_TERMINAL_ID, then, once hc says the agent is idle,
+# types continue into it, counts the try in the count it shares with the
+# error retries, and records it as a message from ocnus's watch, which the
+# card's log shows. It is the first case in which the watch presses a key in
+# an agent. Once Esc is pressed, continue is not typed while hc says the
+# agent is still working, nor once its turn file says a newer go, as the
+# human's prompt writes: the try is counted and recorded as Esc alone.
+# Nothing is pressed for an agent hung 630 seconds, whose try is still to
+# come; for one that has moved on, as one whose turn file was written since
+# or whose tool call ended since; for one hc says is idle, as after the
+# human's own Esc, which writes the .calm file that has the watch pass over
+# it until its turn file changes; while a close waits for its session; in a
+# space whose retries are off; or for a card another machine holds, which
+# is passed over too.
+case_task_merges_recovers_a_hung_agent() {
+  retry_demo
+  local row step herdr phase f out i=0
+  for row in 'plan running' 'plan stopped' 'build running' 'build stopped'; do
+    step=${row%% *} herdr=${row#* }
+    phase=$(retry_phase "$step") f=$(turn_file demo ABC-1 "$phase")
+    rm -rf "$HOME/.config/ocnus/turns"
+    retry_card "$step" 3600 working "$herdr"
+    retry_hung "$step" 661
+    merges --once
+    [ "$MERGES_CODE" = 0 ] || fail "$row: the pass exited $MERGES_CODE: $MERGES_OUT"
+    [ "$(retry_keys)" = 'keys t1 esc' ] || fail "$row: did not press Esc in t1 once: $(retry_keys)"
+    grep -qx 'keys t1 -' "$TMP/hc-callers.log" || fail "$row: pressed it as the watch's terminal: $(cat "$TMP/hc-callers.log")"
+    [ "$(retry_sends)" = 'send t1 -- continue' ] || fail "$row: did not type continue into t1 once: $(retry_sends)"
+    awk '/^keys /{k=NR} /^send /{s=NR} END{exit !(k && s && k < s)}' "$TMP/hc-calls.log" ||
+      fail "$row: did not press Esc before it typed continue: $(cat "$TMP/hc-calls.log")"
+    case $(cat "$f.retries" 2>&1) in "1 "[0-9]*) ;; *) fail "$row: did not count try 1: $(cat "$f.retries" 2>&1)" ;; esac
+    case $MERGES_OUT in *"pressed Esc in ABC-1's agent"*"then typed continue: retry 1 of 3 after a hang"*) ;;
+      *) fail "$row: did not say it pressed Esc and typed continue: $MERGES_OUT" ;; esac
+    i=$((i + 1))
+    [ "$(retry_messages | grep -c '')" = "$i" ] && [ "$(retry_messages | tail -n 1)" = "continue|ocnus's watch, retry 1 of 3 after a hang" ] ||
+      fail "$row: did not record the try as ocnus's watch's: $(retry_messages)"
+    out=$("$E" task log demo ABC-1 2>&1)
+    grep -Eq "  message    sent to the agent by ocnus's watch, retry 1 of 3 after a hang\$" <<< "$out" && grep -qx '    text: continue' <<< "$out" ||
+      fail "$row: the card's log does not show the try: $out"
+  done
+
+  # Once Esc is pressed, continue is held back: each row's name says why.
+  for row in 'hc still says working' 'a prompt taken since'; do
+    rm -rf "$HOME/.config/ocnus/turns"
+    f=$(turn_file demo ABC-1 build)
+    retry_card build 3600 working
+    case $row in
+      'hc still says working') retry_hung build 661 working ;;
+      'a prompt taken since')
+        retry_hung build 661
+        stand_in "$TMP/hc-real" < "$TMP/bin/hc"
+        stand_in "$TMP/bin/hc" <<EOF
+#!/usr/bin/env bash
+[ "\$1" != keys ] || printf 'go %s t1\n' "\$(date +%s)" > "$f"
+exec "$TMP/hc-real" "\$@"
+EOF
+        ;;
+    esac
+    merges --once
+    [ "$row" != 'a prompt taken since' ] || stand_in "$TMP/bin/hc" < "$TMP/hc-real"
+    [ "$MERGES_CODE" = 0 ] || fail "$row: the pass exited $MERGES_CODE: $MERGES_OUT"
+    [ "$(retry_keys)" = 'keys t1 esc' ] || fail "$row: did not press Esc in t1 once: $(retry_keys)"
+    [ -z "$(retry_sends)" ] || fail "$row: typed continue all the same: $(retry_sends)"
+    case $(cat "$f.retries" 2>&1) in "1 "[0-9]*) ;; *) fail "$row: did not count try 1: $(cat "$f.retries" 2>&1)" ;; esac
+    i=$((i + 1))
+    [ "$(retry_messages | grep -c '')" = "$i" ] && [ "$(retry_messages | tail -n 1)" = "Esc|ocnus's watch, retry 1 of 3 after a hang" ] ||
+      fail "$row: did not record the try as Esc alone: $(retry_messages)"
+  done
+
+  # Nothing pressed: each row's name says why, then whether the agent is
+  # passed over until its turn file changes.
+  for row in 'hung 630 seconds|-' 'turn file written since|-' 'a tool call ended since|-' 'hc says idle|calm' \
+      'a close waits|-' 'retries off in the space|-' 'another machine holds the card|calm'; do
+    rm -rf "$HOME/.config/ocnus/turns"
+    rm -f "$P/demo/retry"
+    f=$(turn_file demo ABC-1 build)
+    case ${row%|*} in
+      'hung 630 seconds') retry_card build 3600 working; retry_hung build 630 ;;
+      'turn file written since') retry_card build 3600 working; retry_hung build 661; turn_at ABC-1 build go t1 30 ;;
+      'a tool call ended since') retry_card build 3600 working; retry_hung build 661; turn_tools ABC-1 build pre 701 t1 post 30 t1 ;;
+      'hc says idle') retry_card build 3600 idle; retry_hung build 661; hc_term t1 idle '' claude:ABC-1:build 661 ;;
+      'a close waits') retry_card build 3600 working running closing; retry_hung build 661 ;;
+      'retries off in the space') retry_card build 3600 working; retry_hung build 661; printf 'off\n' > "$P/demo/retry" ;;
+      'another machine holds the card') retry_card build 3600 working; retry_hung build 661; held_by_b ABC-1 ;;
+    esac
+    merges --once
+    [ "$MERGES_CODE" = 0 ] || fail "${row%|*}: the pass exited $MERGES_CODE: $MERGES_OUT"
+    [ -z "$(retry_keys)" ] || fail "${row%|*}: pressed a key in the agent: $(retry_keys)"
+    [ -z "$(retry_sends)" ] || fail "${row%|*}: typed into the agent: $(retry_sends)"
+    [ ! -e "$f.retries" ] || fail "${row%|*}: counted a try: $(cat "$f.retries")"
+    if [ "${row#*|}" = calm ]; then
+      [ "$(cat "$f.calm" 2>&1)" = "$(cat "$f")" ] || fail "${row%|*}: did not pass over the agent till its turn file changes: $(cat "$f.calm" 2>&1)"
+    else
+      [ ! -e "$f.calm" ] || fail "${row%|*}: passed over an agent a later pass may try: $(cat "$f.calm")"
+    fi
+  done
+  rm -f "$P/demo/retry"
+  [ "$(retry_messages | grep -c '')" = "$i" ] || fail "recorded a message it did not send: $(retry_messages)"
+}
+
 # Each retry waits from the agent's latest error: the second 5 minutes, the
-# third 15, and none goes once 3 have been made. Each row: the retries made
+# third 15, and none goes once 3 have been made. Each try for a hung agent
+# waits the same from when it was counted hung, 10 minutes after its last
+# sign of work, on the same count, so an agent retried once for an error has
+# 2 tries left for a hang. Each row: an error or a hang, the retries made
 # before, how long ago the last of them was, how many seconds old the error
-# is, then the retry it types, or none. A hand-off newer than the last
-# retry starts the count afresh, so the error after it gets retry 1 again,
-# as does an error after a hand-off with retries left. The watch sleeps
-# only until the next retry when that comes sooner than its minute, and
-# runs on while one is left, with no card waiting on its merge; once none
-# is left, it ends.
-RETRY_SPACING='0|-|45|none
-0|-|61|1
-1|400|285|none
-1|400|301|2
-2|1000|885|none
-2|1000|901|3
-3|2000|5000|none
-3 after a hand-off|600|61|1
-2 after a hand-off|600|61|1'
+# is, or how long the agent has been quiet, then the retry it types, or
+# none. A hand-off newer than the last retry starts the count afresh, so
+# the error after it gets retry 1 again, as does an error after a hand-off
+# with retries left, and so does a turn that ends without an error, whose
+# stop removes the count. The watch sleeps only until the next retry when
+# that comes sooner than its minute, and runs on while one is left, with no
+# card waiting on its merge; once none is left, it ends.
+RETRY_SPACING='error|0|-|45|none
+error|0|-|61|1
+error|1|400|285|none
+error|1|400|301|2
+error|2|1000|885|none
+error|2|1000|901|3
+error|3|2000|5000|none
+error|3 after a hand-off|600|61|1
+error|2 after a hand-off|600|61|1
+hang|0|-|630|none
+hang|0|-|661|1
+hang|1|1000|885|none
+hang|1|1000|901|2
+hang|2|2000|1485|none
+hang|2|2000|1501|3
+hang|3|3000|5000|none
+hang|3 after a hand-off|600|661|1
+hang|3 then a stop|600|661|1'
 case_task_merges_spaces_the_retries() {
   retry_demo
-  local made last age want f out n
+  local kind made last age want f out n
   f=$(turn_file demo ABC-1 build)
-  while IFS='|' read -r made last age want; do
+  while IFS='|' read -r kind made last age want; do
     rm -rf "$HOME/.config/ocnus/turns"
     case $made in
       *'after a hand-off') retry_card build 120 ;;
       *) retry_card build ;;
     esac
-    turn_error ABC-1 build rate_limit t1 "$age"
     n=${made%% *}
     [ "$n" = 0 ] || turn_retries ABC-1 build "$n" "$last"
-    merges --once
-    [ "$MERGES_CODE" = 0 ] || fail "$made made, error ${age}s old: the pass exited $MERGES_CODE: $MERGES_OUT"
-    if [ "$want" = none ]; then
-      [ -z "$(retry_sends)" ] || fail "$made made, error ${age}s old: retried too soon: $(retry_sends)"
+    if [ "$kind" = hang ]; then
+      # The turn that ended since writes stop, then the agent's next turn
+      # starts.
+      [ "$made" != '3 then a stop' ] || HC_TERMINAL_ID=t1 "$REPO/cli/turn-mark" stop "$f"
+      retry_hung build "$age"
     else
-      [ "$(retry_sends)" = 'send t1 -- continue' ] || fail "$made made, error ${age}s old: did not retry: $(retry_sends)"
-      case $(cat "$f.retries") in "$want "[0-9]*) ;; *) fail "$made made, error ${age}s old: did not count retry $want: $(cat "$f.retries")" ;; esac
-      case $MERGES_OUT in *"retry $want of 3"*) ;; *) fail "$made made, error ${age}s old: did not say retry $want: $MERGES_OUT" ;; esac
+      turn_error ABC-1 build rate_limit t1 "$age"
+    fi
+    merges --once
+    [ "$MERGES_CODE" = 0 ] || fail "$kind, $made made, ${age}s: the pass exited $MERGES_CODE: $MERGES_OUT"
+    if [ "$want" = none ]; then
+      [ -z "$(retry_sends)$(retry_keys)" ] || fail "$kind, $made made, ${age}s: retried too soon: $(retry_keys) $(retry_sends)"
+    else
+      [ "$(retry_sends)" = 'send t1 -- continue' ] || fail "$kind, $made made, ${age}s: did not retry: $(retry_sends)"
+      case $(cat "$f.retries") in "$want "[0-9]*) ;; *) fail "$kind, $made made, ${age}s: did not count retry $want: $(cat "$f.retries")" ;; esac
+      case $MERGES_OUT in *"retry $want of 3"*) ;; *) fail "$kind, $made made, ${age}s: did not say retry $want: $MERGES_OUT" ;; esac
     fi
   done <<< "$RETRY_SPACING"
+
+  # An agent retried once for an error, by the watch, hangs in the turn the
+  # retry started: the hang gets retry 2.
+  rm -rf "$HOME/.config/ocnus/turns"
+  retry_card build
+  turn_error ABC-1 build server_error t1 61
+  merges --once
+  [ "$(retry_sends)" = 'send t1 -- continue' ] || fail "did not retry the error before the hang: $(retry_sends) $MERGES_OUT"
+  # The retry was 1000 seconds ago, and the agent has been quiet for 901.
+  turn_retries ABC-1 build "$(cut -d' ' -f1 "$f.retries")" 1000
+  retry_card build 3600 working
+  retry_hung build 901
+  merges --once
+  [ "$(retry_keys)" = 'keys t1 esc' ] && [ "$(retry_sends)" = 'send t1 -- continue' ] ||
+    fail "did not retry the hang after the error's retry: $(retry_keys) $(retry_sends) $MERGES_OUT"
+  case $(cat "$f.retries") in "2 "[0-9]*) ;; *) fail "the hang did not count retry 2 after the error's 1: $(cat "$f.retries")" ;; esac
+  [ "$(retry_messages | tail -n 2 | tr '\n' '/')" = "continue|ocnus's watch, retry 1 of 3/continue|ocnus's watch, retry 2 of 3 after a hang/" ] ||
+    fail "did not record the error's retry, then the hang's: $(retry_messages)"
 
   # The sleep: the first retry is due in 40 seconds, so the watch sleeps no
   # more than that, and runs on, with no card waiting on its merge.
@@ -200,6 +365,16 @@ case_task_merges_spaces_the_retries() {
   rm -f "$TMP/sleep-calls.log"
   out=$(HC_TERMINAL_ID=t9 "$E" task merges 2>&1) || fail "the watch exited non-zero with a retry 5 minutes on: $out"
   [ "$(sleeps)" = 60 ] || fail "slept '$(sleeps)', not its minute, with the retry minutes away"
+  # A try for a hung agent due in 40 seconds: it sleeps no more than that.
+  rm -rf "$HOME/.config/ocnus/turns"
+  retry_card build 3600 working
+  retry_hung build 620
+  rm -f "$TMP/sleep-calls.log"
+  out=$(HC_TERMINAL_ID=t9 "$E" task merges 2>&1) || fail "the watch exited non-zero with a hang's try to come: $out"
+  case $(sleeps) in [1-9] | [123][0-9] | 40) ;; *) fail "slept '$(sleeps)', not until the hang's try 40 seconds on" ;; esac
+  rm -rf "$HOME/.config/ocnus/turns"
+  retry_card build
+  turn_error ABC-1 build server_error t1 20
   # None left: the watch ends after its pass.
   turn_retries ABC-1 build 3 30
   rm -f "$TMP/sleep-calls.log"

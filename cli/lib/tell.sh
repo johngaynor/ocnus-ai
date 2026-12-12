@@ -24,9 +24,12 @@
 # message was typed all the same.
 #
 # The send is tell_send, which ocnus's watch uses too, to type continue into
-# an agent that hit an error waiting can fix (retry_pass, in retry.sh). It
-# records that message with who sent it, ocnus's watch and which retry it
-# was, which `task log` shows on the message's row.
+# an agent that hit an error waiting can fix (retry_pass, in retry.sh), and
+# into a hung agent once Esc has stopped its turn (hang_pass). It records
+# that message with who sent it, ocnus's watch and which retry it was, which
+# `task log` shows on the message's row. Esc goes with tell_interrupt, after
+# the same checks as a send (tell_check), and is recorded alone when
+# continue is held back.
 
 TELL_USAGE='usage: ocnus task tell <space> <card> <text>'
 
@@ -78,28 +81,27 @@ tell_record() {
       values ($(sql_str "$(date -u +%Y-%m-%dT%H:%M:%SZ)"), $(sql_str "$1"), $(sql_str "$2"), $(sql_str "$3"), $sender);"
 }
 
-# Type the text $4 into the tab of the agent of the card $3 of the space $1,
-# whose folder is $2, as `task tell` does, after --, without HC_TERMINAL_ID
-# and with no --force: the agent card_seen finds in the tab of the phase the
-# card is in (close_kind), while it is idle, done with its turn, working or
-# stopped on an error. With a terminal as $5, as ocnus's watch gives it for
-# a retry, only while the agent is stopped on an error in that terminal. It
-# types nothing for a card another machine holds (holder_check), while
-# Herdr cannot list the space's tabs, while a `task close` waits to put its
-# session away (session_closing), or while the agent waits on a prompt or a
-# dialog, is not running or does not say what it is doing. It sets
-# TELL_TERMINAL and TELL_TAB to the terminal and the tab it typed into once
-# hc says the terminal took the text, and fails with why it did not in
-# TELL_WHY, a sentence that ends "Nothing was typed." TELL_GONE is 1 when it
-# failed because the agent is not stopped on an error in the terminal $5:
-# what Herdr said of it is known, and is something else, so the error is
-# over, as once the human typed in its tab or its tab closed, or the card is
-# another machine's now. It is 0 otherwise, as while what the agent does
-# cannot be told, or a close waits for it.
-#   tell_send <space> <the space's folder> <card ID, in upper case> <text> [<terminal>]
+# Find the agent of the card $3 of the space $1, whose folder is $2, as
+# `task tell` types into it: the agent card_seen finds in the tab of the
+# phase the card is in (close_kind), while it is idle, done with its turn,
+# working or stopped on an error, which leaves AGENT_SEEN, AGENT_MS,
+# AGENT_TAB and AGENT_TERMINAL as card_seen sets them. With a terminal as
+# $4, as ocnus's watch gives it, only while the agent is $5 in that
+# terminal: error, stopped on an error, as when $5 is not given, idle, idle
+# or done with its turn, or working. It finds none for a card another
+# machine holds (holder_check), while Herdr cannot list the space's tabs,
+# while a `task close` waits to put its session away (session_closing), or
+# while the agent waits on a prompt or a dialog, is not running or does not
+# say what it is doing. It fails with why in TELL_WHY, a sentence that ends
+# "Nothing was typed." TELL_GONE is 1 when it failed because the agent is
+# not as $5 says in the terminal $4: what Herdr said of it is known, and is
+# something else, as once the human typed in its tab or its tab closed, or
+# the card is another machine's now. It is 0 otherwise, as while what the
+# agent does cannot be told, or a close waits for it.
+#   tell_check <space> <the space's folder> <card ID, in upper case> [<terminal> [error | idle | working]]
 TELL_TERMINAL='' TELL_TAB='' TELL_WHY='' TELL_GONE=0
-tell_send() {
-  local name=$1 dir=$2 card=$3 text=$4 want=${5:-} low kind step=new t why
+tell_check() {
+  local name=$1 dir=$2 card=$3 want=${4:-} state=${5:-error} low='' kind='' step=new t='' words='stopped on an error'
   TELL_TERMINAL='' TELL_TAB='' TELL_WHY='' TELL_GONE=0
   low=$(printf '%s' "$card" | tr '[:upper:]' '[:lower:]')
   if ! holder_check "$name" "$card"; then
@@ -126,27 +128,90 @@ tell_send() {
     none) TELL_WHY="$card's agent is not running: its tab $AGENT_TAB holds its own shell alone. Nothing was typed." ;;
     *) TELL_WHY="what $card's agent is doing is not known: its tab $AGENT_TAB runs a program that reports no status, or hc cannot answer for it. Nothing was typed." ;;
   esac
-  if [ -n "$want" ] && [ -z "$TELL_WHY" ] && { [ "$AGENT_SEEN" != error ] || [ "$t" != "$want" ]; }; then
-    TELL_WHY="$card's agent is not stopped on an error in $want: it is $AGENT_SEEN${t:+ in $t}. Nothing was typed."
+  case $state in
+    idle) words='idle or done with its turn' ;;
+    working) words=working ;;
+  esac
+  if [ -n "$want" ] && [ -z "$TELL_WHY" ] && { ! tell_state_is "$state" "$AGENT_SEEN" || [ "$t" != "$want" ]; }; then
+    TELL_WHY="$card's agent is not $words in $want: it is $AGENT_SEEN${t:+ in $t}. Nothing was typed."
   fi
   if [ -n "$TELL_WHY" ]; then
-    # With a terminal to retry, the error is over once Herdr says the agent
-    # is doing something else, or is in error in another terminal.
+    # With a terminal given, the agent has moved on once Herdr says it is
+    # doing something else, or is as wanted in another terminal.
     if [ -n "$want" ]; then
       case $AGENT_SEEN in
-        idle | done | working | blocked | closed | none) TELL_GONE=1 ;;
-        error) [ -z "$t" ] || TELL_GONE=1 ;;
+        idle | done | working | blocked | closed | none | error)
+          tell_state_is "$state" "$AGENT_SEEN" && [ -z "$t" ] || TELL_GONE=1
+          ;;
       esac
     fi
     return 1
   fi
+}
 
+# Whether what Herdr says of an agent, $2, is the state $1 tell_check wants:
+# error or working as it is, and idle as idle or done.
+#   tell_state_is <error | idle | working> <what Herdr says>
+tell_state_is() {
+  case $1 in
+    idle) [ "$2" = idle ] || [ "$2" = done ] ;;
+    *) [ "$2" = "$1" ] ;;
+  esac
+}
+
+# Type the text $4 into the tab of the agent of the card $3 of the space $1,
+# whose folder is $2, as `task tell` does, after --, without HC_TERMINAL_ID
+# and with no --force: the agent tell_check finds, while it is idle, done
+# with its turn, working or stopped on an error. With a terminal as $5, as
+# ocnus's watch gives it for a retry, only while the agent is $6 in that
+# terminal: error, stopped on an error, as when $6 is not given, or idle,
+# idle or done with its turn, as once Esc has stopped a hung agent's turn
+# (hang_pass, in retry.sh). It types nothing when tell_check finds no agent.
+# It sets TELL_TERMINAL and TELL_TAB to the terminal and the tab it typed
+# into once hc says the terminal took the text, and fails with why it did
+# not in TELL_WHY, a sentence that ends "Nothing was typed.", with TELL_GONE
+# as tell_check sets it.
+#   tell_send <space> <the space's folder> <card ID, in upper case> <text> [<terminal> [error | idle]]
+tell_send() {
+  local text=$4 t='' why=''
+  tell_check "$1" "$2" "$3" "${5:-}" "${6:-error}" || return 1
+  t=$AGENT_TERMINAL
   if ! why=$(hc_send_command "$t" -- "$text" 2>&1 >/dev/null); then
     why=$(hc_reason "$why")
-    TELL_WHY="hc did not type the message into $t, the terminal of $card's agent in the tab $AGENT_TAB: ${why:-it gave no reason}. Nothing was typed."
+    TELL_WHY="hc did not type the message into $t, the terminal of $3's agent in the tab $AGENT_TAB: ${why:-it gave no reason}. Nothing was typed."
     return 1
   fi
   TELL_TERMINAL=$t TELL_TAB=$AGENT_TAB
+}
+
+# The seconds tell_interrupt waits, after Esc, for the agent's turn to stop.
+TELL_ESC_WAIT=15
+
+# Press Esc in the terminal $4, where the agent of the card $3 of the space
+# $1, whose folder is $2, works, as if pressed in its tab, to end a turn
+# whose call to the model has stopped, as ocnus's watch does for a hung
+# agent (hang_pass, in retry.sh): only while tell_check finds the agent
+# working in that terminal. It presses it with close_press_esc (close.sh),
+# without HC_TERMINAL_ID, then waits for the agent to stop working, with
+# `hc wait` for up to TELL_ESC_WAIT seconds, whatever it is doing then. It
+# sets TELL_TERMINAL and TELL_TAB to the terminal and the tab once hc took
+# the key, and fails with why it did not in TELL_WHY, a sentence that ends
+# "Nothing was pressed.", with TELL_GONE as tell_check sets it.
+#   tell_interrupt <space> <the space's folder> <card ID, in upper case> <terminal>
+tell_interrupt() {
+  local t='' why=''
+  if ! tell_check "$1" "$2" "$3" "$4" working; then
+    TELL_WHY="${TELL_WHY% Nothing was typed.} Nothing was pressed."
+    return 1
+  fi
+  t=$AGENT_TERMINAL
+  if ! why=$(close_press_esc "$t" 2>&1 >/dev/null); then
+    why=$(hc_reason "$why")
+    TELL_WHY="hc did not press Esc in $t, the terminal of $3's agent in the tab $AGENT_TAB: ${why:-it gave no reason}. Nothing was pressed."
+    return 1
+  fi
+  TELL_TERMINAL=$t TELL_TAB=$AGENT_TAB
+  hc_cmd wait "$t" --timeout "$TELL_ESC_WAIT" >/dev/null 2>&1 || true
 }
 
 task_tell() {
