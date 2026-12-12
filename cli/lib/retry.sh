@@ -106,7 +106,10 @@
 # and the time, and typed at a later pass, once hc says the agent is idle
 # or done there and the turn file still holds that line, as when a
 # background shell kept hc saying working through the wait, or Esc took
-# effect late: the watch's own Esc is never taken for the human's.
+# effect late: the watch's own Esc is never taken for the human's. Nor is
+# the human's Esc taken for the watch's: no continue is held back for an
+# agent that took a prompt since Esc, and the try's time is taken before
+# Esc, so that a prompt typed while the watch waits is newer than the try.
 #
 # hang_left and hang_next read the files alone, as retry_left and
 # retry_next do, so that the watch runs on, is woken (merges_wake) and
@@ -385,27 +388,33 @@ hang_pass() {
     [ "$HANG_STATE" = due ] || continue
     nth=$HANG_NTH
     [ "$(turn_line "$space" "$card" "$phase")" = "$line" ] || continue
+    # The try's time is taken before Esc, so that a prompt the human types
+    # while tell_interrupt waits is newer than the try, as hang_files reads
+    # them, and is never taken for the watch's own Esc.
+    at=$(date +%s)
     if ! tell_interrupt "$space" "$dir" "$card" "$term"; then
       [ "$TELL_GONE" = 0 ] || [ "$held" = 1 ] || hang_calm "$f" "$line"
       continue
     fi
-    # The try counts once Esc is pressed, its continue held back until it
-    # is typed.
-    at=$(date +%s)
-    hang_count "$f" "$nth" "$at" esc
+    # The try counts once Esc is pressed. Its continue is held back until
+    # it is typed, but for an agent whose turn file says it took a prompt
+    # since Esc, which needs none, so that no later pass types it.
     why=''
     if [ "$(turn_line "$space" "$card" "$phase")" != "$line" ]; then
-      why="its turn file says it took a prompt since Esc"
-    elif tell_send "$space" "$dir" "$card" continue "$term" idle; then
       hang_count "$f" "$nth" "$at"
-      say "ocnus: pressed Esc in $card's agent, $term in the tab $TELL_TAB, which looked hung, then typed continue: retry $nth of $n after a hang."
-      tell_record "$space" "$card" continue "ocnus's watch, retry $nth of $n after a hang" ||
-        say "  note      the try was made, but could not be recorded in $STORE, so task log does not show it"
-      continue
+      why="types no continue, since its turn file says it took a prompt since Esc"
     else
-      why=${TELL_WHY% Nothing was typed.} why=${why%.}
+      hang_count "$f" "$nth" "$at" esc
+      if tell_send "$space" "$dir" "$card" continue "$term" idle; then
+        hang_count "$f" "$nth" "$at"
+        say "ocnus: pressed Esc in $card's agent, $term in the tab $TELL_TAB, which looked hung, then typed continue: retry $nth of $n after a hang."
+        tell_record "$space" "$card" continue "ocnus's watch, retry $nth of $n after a hang" ||
+          say "  note      the try was made, but could not be recorded in $STORE, so task log does not show it"
+        continue
+      fi
+      why=${TELL_WHY% Nothing was typed.} why="holds continue back, since ${why%.}"
     fi
-    say "ocnus: pressed Esc in $card's agent, $term, which looked hung, and holds continue back, since $why: retry $nth of $n after a hang."
+    say "ocnus: pressed Esc in $card's agent, $term, which looked hung, and $why: retry $nth of $n after a hang."
     tell_record "$space" "$card" Esc "ocnus's watch, retry $nth of $n after a hang" ||
       say "  note      the try was made, but could not be recorded in $STORE, so task log does not show it"
   done

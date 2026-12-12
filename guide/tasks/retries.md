@@ -78,7 +78,7 @@ The watch gets it going again as it does an agent that hit an error: it presses 
   Each wait is counted from when the agent was counted as hung, or from the last try when that came later.
 - **A try counts once Esc is pressed.**
   The watch waits up to 15 seconds for the agent to stop, then types `continue` only while hc says the agent is idle or done in its terminal, and its turn file still holds the line it held before Esc.
-  When you type in its tab between Esc and `continue`, which writes a newer `go`, `continue` is not typed.
+  When you type in its tab between Esc and `continue`, which writes a newer `go`, `continue` is not typed, then or later.
   When the agent is still working, or hc refuses `continue`, it is held back, and the watch types it at a later pass, once hc says the agent is idle or done and its turn file still holds that line, whatever the count.
   hc says an agent is working while a background shell its session started still runs, so for such an agent `continue` waits until that shell ends.
   The count keeps a `continue` held back as the word `esc` after the time.

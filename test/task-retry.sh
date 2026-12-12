@@ -220,9 +220,12 @@ case_task_merges_recovers_a_hung_agent() {
   # idle. The watch's own Esc is not taken for the human's: while the turn
   # file holds the line it held before that Esc, the later pass types
   # continue, once, though the 3 tries are spent, and a pass after that
-  # types nothing more. A prompt taken since moved the turn file on, so
-  # nothing is typed.
-  local try later
+  # types nothing more. A prompt taken while tell_interrupt waits moved the
+  # turn file on, so no continue is held back for it: its count has no esc,
+  # and once the human presses Esc on that turn, 700 seconds on, the later
+  # pass types nothing and passes over the agent, though the prompt's go
+  # was written in the wait, before the pass took the time again.
+  local try='' later='' mark='' stamp='' word='' held='' why=''
   for row in 'hc still says working|1|continue' 'hc refuses the send|1|continue' \
       'a prompt taken since|1|none' 'the third try, hc still says working|3|continue'; do
     IFS='|' read -r row try later <<< "$row"
@@ -238,6 +241,7 @@ case_task_merges_recovers_a_hung_agent() {
         stand_in "$TMP/bin/hc" <<EOF
 #!/usr/bin/env bash
 [ "\$1" != keys ] || printf 'go %s t1\n' "\$(date +%s)" > "$f"
+[ "\$1" != wait ] || /bin/sleep 1
 exec "$TMP/hc-real" "\$@"
 EOF
         ;;
@@ -250,19 +254,29 @@ EOF
     [ "$(retry_keys)" = 'keys t1 esc' ] || fail "$row: did not press Esc in t1 once: $(retry_keys)"
     [ "$(retry_sends)" = "$([ "$row" = 'hc refuses the send' ] && echo 'send t1 -- continue')" ] ||
       fail "$row: typed continue all the same: $(retry_sends)"
-    case $(cat "$f.retries" 2>&1) in "$try "[0-9]*" esc") ;; *) fail "$row: did not count try $try as Esc alone: $(cat "$f.retries" 2>&1)" ;; esac
+    held=' esc' why='holds continue back, since'
+    [ "$later" = continue ] || held='' why='types no continue, since its turn file says it took a prompt since Esc'
+    case $(cat "$f.retries" 2>&1) in "$try "[0-9]*[0-9]"$held") ;; *) fail "$row: did not count try $try as Esc alone: $(cat "$f.retries" 2>&1)" ;; esac
+    case $MERGES_OUT in *"pressed Esc in ABC-1's agent, t1, which looked hung, and $why"*"retry $try of 3 after a hang"*) ;;
+      *) fail "$row: did not say why it typed no continue: $MERGES_OUT" ;; esac
     i=$((i + 1))
     [ "$(retry_messages | grep -c '')" = "$i" ] && [ "$(retry_messages | tail -n 1)" = "Esc|ocnus's watch, retry $try of 3 after a hang" ] ||
       fail "$row: did not record the try as Esc alone: $(retry_messages)"
 
-    # A later pass, with hc saying the agent is idle.
+    # A later pass, with hc saying the agent is idle. The human's prompt
+    # had its turn, and they pressed Esc on it, 700 seconds on.
     rm -f "$TMP/hc-calls.log" "$TMP/hc-callers.log"
     hc_term t1 idle '' claude:ABC-1:build 5
+    if [ "$later" = none ]; then
+      read -r mark stamp word < "$f"; printf '%s %s %s\n' "$mark" "$((stamp - 700))" "$word" > "$f"
+      read -r mark stamp word < "$f.retries"; printf '%s %s%s\n' "$mark" "$((stamp - 700))" "${word:+ $word}" > "$f.retries"
+      rm -f "$f.tools"
+    fi
     merges --once
     [ "$MERGES_CODE" = 0 ] || fail "$row, later: the pass exited $MERGES_CODE: $MERGES_OUT"
     [ -z "$(retry_keys)" ] || fail "$row, later: pressed a key again: $(retry_keys)"
-    [ ! -e "$f.calm" ] || fail "$row, later: took the watch's own Esc for the human's, and passed over the agent: $(cat "$f.calm")"
     if [ "$later" = continue ]; then
+      [ ! -e "$f.calm" ] || fail "$row, later: took the watch's own Esc for the human's, and passed over the agent: $(cat "$f.calm")"
       [ "$(retry_sends)" = 'send t1 -- continue' ] || fail "$row, later: did not type continue once the agent stopped: $(retry_sends) $MERGES_OUT"
       grep -qx 'send t1 -' "$TMP/hc-callers.log" || fail "$row, later: typed it as the watch's terminal's message: $(cat "$TMP/hc-callers.log")"
       case $(cat "$f.retries" 2>&1) in "$try "[0-9]*[0-9]) ;; *) fail "$row, later: did not keep try $try, its continue sent: $(cat "$f.retries" 2>&1)" ;; esac
@@ -276,7 +290,8 @@ EOF
       merges --once
       [ -z "$(retry_keys)$(retry_sends)" ] || fail "$row, after: pressed or typed again: $(retry_keys) $(retry_sends)"
     else
-      [ -z "$(retry_sends)" ] || fail "$row, later: typed into an agent that took a prompt: $(retry_sends)"
+      [ -z "$(retry_sends)" ] || fail "$row, later: took the human's Esc for its own, and typed into an agent that took a prompt: $(retry_sends)"
+      [ "$(cat "$f.calm" 2>&1)" = "$(cat "$f")" ] || fail "$row, later: did not pass over the agent the human stopped: $(cat "$f.calm" 2>&1)"
     fi
   done
 
