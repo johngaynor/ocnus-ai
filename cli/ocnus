@@ -48,6 +48,12 @@ Usage:
                                        turn auto merge on or off in the space, or say whether it
                                        is on (--json for programs): with it on, ocnus's watch
                                        merges a card's pull requests once their checks pass
+  ocnus space retry <name> [on|off|--json]
+                                       turn ocnus's watch's retries off or back on in the space,
+                                       or say whether they are on (--json for programs): with
+                                       them off, an agent that hits an error is not retried, and
+                                       its card shows as Stuck at once; they are on until turned
+                                       off
   ocnus dashboard                      show the Dashboard in Herdr: a space of its own, where the
                                        sidebar's panels show every space at once
   ocnus web [--port <port>]            serve a page that lists the questions that wait on you in

@@ -85,6 +85,10 @@ case_guard_refuses_space_changes() {
   refused space automerge demo off
   refused space automerge demo on --json
   refused space automerge --json
+  refused space retry demo off
+  refused space retry demo on
+  refused space retry demo off --json
+  refused space retry --json
   refused dashboard
 }
 
@@ -545,6 +549,8 @@ space automerge demo
 space automerge demo --json
 space ls
 space ls --json
+space retry demo
+space retry demo --json
 space team demo
 profile ls
 profile ls --json
@@ -794,10 +800,15 @@ case_guard_runs_the_space_reads() {
   case $out in *"Auto merge is off in 'demo'"*) ;; *) fail "space automerge printed: $out" ;; esac
   out=$("$E" space automerge demo --json 2>"$TMP/err") || fail "space automerge --json exited non-zero: $(cat "$TMP/err")"
   [ "$(jq -c .automerge <<< "$out" 2>&1)" = false ] || fail "space automerge --json printed: $out"
+  out=$("$E" space retry demo 2>"$TMP/err") || fail "space retry exited non-zero: $(cat "$TMP/err")"
+  case $out in *"Retries are on in 'demo'"*) ;; *) fail "space retry printed: $out" ;; esac
+  out=$("$E" space retry demo --json 2>"$TMP/err") || fail "space retry --json exited non-zero: $(cat "$TMP/err")"
+  [ "$(jq -c .retry <<< "$out" 2>&1)" = true ] || fail "space retry --json printed: $out"
   [ "$(machine_snapshot)" = "$before" ] || fail "the reads changed the machine"
   [ ! -s "$TMP/herdr-calls.log" ] || fail "a read called Herdr: $(cat "$TMP/herdr-calls.log")"
   refused space new other
   refused space automerge demo on
+  refused space retry demo off
 }
 
 # `pr check`, `pr view` and `pr diff` only read, from GitHub and from the

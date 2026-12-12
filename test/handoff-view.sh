@@ -403,8 +403,9 @@ case_log_shows_a_blocked_agent() {
 # and when it falls due; once the 3 retries are made it is in error with
 # the retries made; and an error that is never retried, or of a type ocnus
 # does not know, is in error at once, named. One kept from another terminal
-# is not the agent's, which stays plain. Before this change every one was
-# plain "agent hit an error".
+# is not the agent's, which stays plain. In a space whose retries are off,
+# a server error the watch would otherwise retry is plain too, in error at
+# once. Before this change every one was plain "agent hit an error".
 case_log_shows_an_agent_that_hit_an_error() {
   planning
   stub_hc_status
@@ -443,6 +444,11 @@ a type ocnus does not know|some_new_error|10|0|t1|error|agent hit an error: some
 a server error from another terminal|server_error|10|0|t2|error|agent hit an error
 ROWS
   rm -f "$(turn_file demo ABC-122 write-up)".*
+  printf 'off\n' > "$P/demo/retry"
+  turn_error ABC-122 write-up server_error t1 10
+  out=$("$E" task log demo ABC-122 --json) || fail "with the retries off, task log --json exited non-zero"
+  j_is .agent.state error; j_is .agent.kind null; j_is .agent.label 'agent hit an error'
+  rm -rf "$HOME/.config/ocnus/turns" "$P/demo/retry"
   put 2026-01-01T10:02:00Z plan needs-human
   for state in error blocked; do
     hc_term t1 "$state" question

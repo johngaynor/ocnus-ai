@@ -530,11 +530,12 @@ card_agent() {
   # error. While a retry is to come the agent is retrying, not in error. Any
   # other agent in error is named by its error, with the retries made when
   # they are spent, or is plain "agent hit an error" when no error was kept,
-  # as for an agent started before the turn hooks kept it.
+  # as for an agent started before the turn hooks kept it, or when the
+  # space's retries are off, as before the retries were.
   local said=''
   if [ "$state" = error ]; then
     retry_state "$space" "$card" "$phase"
-    if [ "$RETRY_STATE" != none ] && [ "$RETRY_TERMINAL" = "$AGENT_TERMINAL" ]; then
+    if [ "$RETRY_STATE" != none ] && [ "$RETRY_STATE" != off ] && [ "$RETRY_TERMINAL" = "$AGENT_TERMINAL" ]; then
       retry_words "$RETRY_TYPE"
       said=$RETRY_WORDS
       case $RETRY_STATE in
