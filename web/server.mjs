@@ -555,11 +555,15 @@ const failed = (error) => ({ status: 502, body: `${JSON.stringify({ error })}\n`
 // Run the copy of cli/ocnus with the arguments, with no shell, for at most
 // `timeout` ms: {stdout} when it ends well, or {error} with what it said,
 // without the name it starts its errors with, and answer, its stdout, when
-// that is a JSON object all the same (objectOf).
+// that is a JSON object all the same (objectOf). Each run is named web, as
+// OCNUS_CALLER, which `ocnus linear usage` counts its Linear requests under
+// (see guide/linear-requests.md), whoever started the server. A relay to
+// another machine is counted by that machine's own server.
 function run(args, timeout) {
+  const env = { ...process.env, OCNUS_CALLER: "web" };
   return new Promise((resolve) => {
     try {
-      execFile(OCNUS, args, { timeout, maxBuffer: MAX_BYTES, encoding: "utf8" }, (err, stdout, stderr) => {
+      execFile(OCNUS, args, { timeout, maxBuffer: MAX_BYTES, encoding: "utf8", env }, (err, stdout, stderr) => {
         if (!err) return resolve({ stdout });
         if (err.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") return resolve({ error: `ocnus answered with more than ${MAX_BYTES / 1024 / 1024} MB.` });
         if (err.killed) return resolve({ error: `ocnus did not answer within ${timeout / 1000}s.` });
