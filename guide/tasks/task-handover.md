@@ -29,6 +29,12 @@ On a machine with no name, both refuse the card and say to run `ocnus install`.
   To build the card here instead, hand it over there, with its sub-issues, as [handing over an approved card](#handing-over-an-approved-card) says, then pick it up here.
   Should that machine be lost, the message says to take the card here with `task pickup <space> <card> --take`, as [taking a card from a machine that is lost](#taking-a-card-from-a-machine-that-is-lost) says.
   A card or sub-issue with no attachment, such as one approved by hand in Linear or one the approval could not hold, starts on any machine.
+- **A card started here while another machine held it approved and unstarted is held here**, from the first hand-off here, or the first pass of ocnus's watch here, that can write Linear.
+  That happens when `task start` here cannot ask Linear who holds the card, as when Linear refuses it with its rate limit, and goes on as if the card were this machine's.
+  The write holds the card here with this machine's log alone, as a run that takes over one that has ended does, and keeps the machine that approved it in the attachment's `taken`, since that machine gave nothing up.
+  So ocnus's watch here sees the card to its merge, recording the merge, moving the card to Done and finishing its task.
+  The machine that approved it sees the card was taken from it, records it as handed over, as [the machine a card was taken from](#the-machine-a-card-was-taken-from) says, and from then on neither its watch nor `task start` there starts it.
+  A card the other machine has started since, whose attachment is past its approval, stays there: no hand-off or watch pass here takes it.
 - **In the build phase, each hand-off pushes the task's commits that origin lacks** to `refs/ocnus/wip/<branch>` on origin first, as a handover pushes them, and names each repo of the task in the attachment, with the commit pushed.
   A worktree whose commits are all in origin's branch of its name, or in its default branch for a branch origin does not have, has nothing to push, and a wip ref an earlier hand-off left for it is deleted from origin.
   A wip ref is pushed in place of the one an earlier hand-off pushed, though the branch was rebased since, but not of one that has moved since that machine last saw it.
