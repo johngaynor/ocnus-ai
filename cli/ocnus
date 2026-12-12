@@ -407,6 +407,11 @@ Usage:
                                        say which cards are on the fast track, whose test runs that
                                        name areas skip the queue, or put a card on it or take it off
                                        (--json for programs)
+  ocnus tests host add <name> <destination> [--from <patterns>]
+                                       set another machine up to take runs of ocnus's own tests:
+                                       make the key, record its host keys, copy the receiving
+                                       command there, name it in the settings, and print the
+                                       authorized_keys line to add there
   ocnus tests run <command> [<arg>...] run a test command as it is, and record the test run while
                                        the host is recorded, as the build phase's skills do
                                        (OCNUS_TEST_ON=<host> sends a run of ocnus's own tests to

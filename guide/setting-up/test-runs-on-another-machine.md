@@ -25,8 +25,36 @@ OCNUS_TEST_ON=mac-b ocnus tests run npm test -- task-start handoff
 - **Stopping it stops it there.**
   Ctrl-C or TERM to `ocnus tests run` stops the run on the other machine within a few seconds, and a run that ends or is stopped leaves nothing behind there, nor here.
 
+## Setting a machine up with one command
+
+On this machine, the one the runs go from, name the other machine and give its SSH destination:
+
+```sh
+ocnus tests host add mac-b me@mac-b
+```
+
+- **It makes ocnus's key for test runs**, `~/.config/ocnus/tests-send/id_ed25519`, with no passphrase, when there is none, and keeps the one that is there.
+- **It records the other machine's host keys** in ocnus's own known hosts, `~/.config/ocnus/tests-send/known_hosts`, from `ssh-keyscan`, each line once.
+  Over Tailscale, the tailnet's own keys vouch for the machine that answers.
+  Over any other network, check what it added against the keys on the other machine, in `/etc/ssh/ssh_host_*.pub`, since `ssh-keyscan` takes whatever answers.
+- **It copies the receiving command there** over your own SSH login, plain `ssh me@mac-b`, not ocnus's key, which only runs the receiving command.
+  It asks the other machine for its home and for `node`, as its login shell finds it, and writes `~/.local/share/ocnus/take-run` there, with `take-run.env` beside it naming node's folder, as the steps by hand below do.
+  It refuses, having changed nothing, when the other machine has no `node`.
+- **It names the machine in your settings**, as `"tests_hosts": {"mac-b": "me@mac-b"}`, beside what the file holds already.
+  `ocnus tests` lists the machines named there.
+- **It prints the `authorized_keys` line** for you to add on the other machine, as the last of the steps by hand there says.
+  The line takes the key from this machine's Tailscale addresses alone, from `tailscale status`.
+  Without Tailscale, give the addresses or patterns yourself, joined with commas, as `ocnus tests host add mac-b me@mac-b --from 192.168.1.0/24`.
+
+It checks the name, the destination, the addresses and the other machine's answers before it changes anything.
+Run again, it keeps the key and prints the same line.
+Only you set a machine up: run from the session of an agent ocnus started, it is refused, and changes nothing.
+
+Then add the line on the other machine, as its owner, to `~/.ssh/authorized_keys`, and a run sent with `OCNUS_TEST_ON=mac-b` goes there.
+
 ## Setting a machine up by hand
 
+These are the steps the command takes, and the one it leaves to you.
 The other machine needs no clone of ocnus, no ocnus and no page server: only the receiving command, a copy of `cli/take-run`, and an SSH key that runs it and nothing else.
 On this machine, the one the runs go from:
 
