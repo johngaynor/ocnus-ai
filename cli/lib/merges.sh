@@ -165,13 +165,16 @@
 # fix, such as a server error or a rate limit, typing continue into its tab
 # 1, 5 and 15 minutes after its latest error, 3 retries in all, with the
 # Herdr app open or closed (retry_pass, in retry.sh), and the watch runs on
-# while a retry is left (retry_left).
+# while a retry is left (retry_left). Then it recovers each card's agent
+# that looks hung, pressing Esc in its tab, then typing continue, 1, 5 and
+# 15 minutes after it is counted as hung, on the same count of 3
+# (hang_pass), and the watch runs on while a try is left (hang_left).
 #
 # After a pass it sleeps MERGES_PAUSE, a minute, or only until the next
-# retry when that comes sooner (merges_pause), then runs itself again with
+# retry or try when that comes sooner (merges_pause), then runs itself again with
 # exec, so that each pass runs the code the machine has then, even after
 # `ocnus update`. It exits once no card waits, no stack is open, no wait
-# for the pull request below is left to wake and no retry is left, having
+# for the pull request below is left to wake and no retry or try is left, having
 # run a catch-up that was due. --once makes one pass.
 #
 # `task handoff` wakes it once it has recorded a pr needs-human, a pr
@@ -182,8 +185,9 @@
 # with `task merges --wake`, so it is back within a minute of herdr-core
 # starting after a restart, however herdr-core was started, and one that died
 # comes back the same way. With no card waiting, a wake starts it only for a
-# catch-up that is due, a stacked start that is due, a stack that is open or
-# a retry that is left, and it ends once none is left. A wake never starts
+# catch-up that is due, a stacked start that is due, a stack that is open,
+# a retry that is left or a try for a hung agent that is, and it ends once
+# none is left. A wake never starts
 # herdr-core, and hc lets one live terminal hold a name, so there is never
 # more than one watch.
 #
@@ -271,9 +275,10 @@ task_worktrees() {
 
 # Start ocnus's watch on the merges while a card waits on its merge, once
 # its catch-up is due (ready_due), while a stacked start is due
-# (stack_due, in stack.sh), while a stack is open (stack_open), or while a
-# retry of an agent that hit an error is left (retry_left, in retry.sh),
-# unless it runs already. Nothing waits
+# (stack_due, in stack.sh), while a stack is open (stack_open), while a
+# retry of an agent that hit an error is left (retry_left, in retry.sh), or
+# while a try for an agent that looks hung is left (hang_left), unless it
+# runs already. Nothing waits
 # on it: it starts in the background,
 # and a wake that fails, as a second one does since the name is taken, is
 # ignored. It never starts herdr-core: with herdr-core not running, nothing is
@@ -282,7 +287,7 @@ task_worktrees() {
 # OCNUS_HOME, so that it reads the same store.
 merges_wake() {
   have_hc && have_sqlite || return 0
-  [ -n "$(merges_waiting 2>/dev/null)" ] || ready_due || stack_due || stack_open || stack_waits_left || retry_left || return 0
+  [ -n "$(merges_waiting 2>/dev/null)" ] || ready_due || stack_due || stack_open || stack_waits_left || retry_left || hang_left || return 0
   hc_cmd server status --json >/dev/null 2>&1 || return 0
   local env=(PATH="$PATH")
   [ -z "${OCNUS_HOME:-}" ] || env+=(OCNUS_HOME="$OCNUS_HOME")
@@ -300,8 +305,9 @@ merges_wake() {
 # loaded, as at login, and every MERGES_PAUSE, a minute, after that. It runs
 # `ocnus task merges --wake` (merges_wake), which starts the watch only
 # while a card waits on its merge, a stack is open, a slice's wait for the
-# pull request below is left to wake or a retry of an agent that hit an
-# error is left, or once its catch-up or a stacked start is due, and
+# pull request below is left to wake, a retry of an agent that hit an
+# error is left or a try for an agent that looks hung is, or once its
+# catch-up or a stacked start is due, and
 # herdr-core runs, so the watch is back within a minute of herdr-core
 # starting. It never starts herdr-core.
 MERGES_LABEL=com.johngaynor.ocnus.merges
@@ -1765,9 +1771,10 @@ merges_kept() {
 # the stack from this one (holder_watch, in linear-holder.sh), then runs the chain's
 # catch-up when one is due (ready_pass), then the stack pass's starts
 # (stack_starts, in stack.sh), then the retries of each agent that hit an
-# error waiting can fix (retry_pass, in retry.sh), and it runs on while a
-# retry is left (retry_left), sleeping only until the next when that comes
-# sooner than a minute (merges_pause).
+# error waiting can fix (retry_pass, in retry.sh), then the tries for each
+# agent that looks hung (hang_pass), and it runs on while a retry is left
+# (retry_left) or a try is (hang_left), sleeping only until the next when
+# that comes sooner than a minute (merges_pause).
 # With --wake it only wakes the watch, as the launchd agent has it do every
 # minute (merges_wake), and says nothing.
 task_merges() {
@@ -1824,10 +1831,12 @@ task_merges() {
   ! stack_due || stack_starts
   # Each agent that hit an error waiting can fix, once its retry is due.
   retry_pass
+  # Each agent that looks hung, once its try is due.
+  hang_pass
   # With no card waiting on its merge, it runs on while a stack is open, a
-  # slice's wait for the pull request below has not woken its agent yet, or
-  # a retry is left.
-  [ -n "$waiting" ] || stack_open || stack_waits_left "$waits" || retry_left || return 0
+  # slice's wait for the pull request below has not woken its agent yet, a
+  # retry is left or a try for a hung agent is.
+  [ -n "$waiting" ] || stack_open || stack_waits_left "$waits" || retry_left || hang_left || return 0
   merges_write .alive "$(date +%s)"
 
   local scratch sep=$'\x1f' space card last='' dir='' tdir i j how note spaces=() cards=() dirs=()
@@ -2028,11 +2037,15 @@ task_merged() {
 }
 
 # How long to sleep after a pass, in seconds: MERGES_PAUSE, or less when a
-# retry falls due sooner (retry_next, in retry.sh), so that it goes within a
-# minute of its time, and at least a second.
+# retry falls due sooner (retry_next, in retry.sh), or a try for a hung agent
+# does (hang_next), so that it goes within a minute of its time, and at
+# least a second.
 merges_pause() {
-  local next pause=$MERGES_PAUSE
-  if next=$(retry_next); then
+  local next='' hang='' pause=$MERGES_PAUSE
+  next=$(retry_next) || next=''
+  hang=$(hang_next) || hang=''
+  [ -z "$hang" ] || { [ -n "$next" ] && [ "$next" -le "$hang" ]; } || next=$hang
+  if [ -n "$next" ]; then
     next=$((next - $(date +%s)))
     [ "$next" -ge "$pause" ] || pause=$next
     [ "$pause" -ge 1 ] || pause=1

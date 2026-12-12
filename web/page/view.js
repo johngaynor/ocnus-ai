@@ -9,7 +9,8 @@
 // card's view, from `task log`, `task events` and `linear read` for the card
 // and its `task brief` and what its agent's terminal shows, from `task
 // screen`; beside a card's row, what starts, resumes or closes
-// it; the sidebar's entries, which open each view in the main pane; this
+// it; the sidebar's entries, which open each view in the main pane, and
+// its sessions, the cards with an agent running or parked, by machine; this
 // machine's strip, its CPU and memory, as the server reads them, and its test runs from `ocnus tests ls --json`; and the
 // buttons beside the name that go to the other machines' pages, from
 // `ocnus web machines --json`. app.js reads them from the server, puts this
@@ -795,7 +796,9 @@ function slicesOf(p) {
 // machines that list it, each {machine, space}, which a Start asks which
 // to run on (pickOf); whether it is elsewhere, another machine's, or listed
 // by none but others; and logMachine, the machine its log row is from, which a Resume and a
-// Close run on.
+// Close run on. need is its place in the log's order of need, from 0, the
+// most urgent, or null for a card the log gives none, which the sidebar's
+// sessions are ordered by (sessions).
 function rowOf(space, id, k, c, depth, on, slices, qs) {
   const card = k?.card ?? c;
   return {
@@ -808,6 +811,7 @@ function rowOf(space, id, k, c, depth, on, slices, qs) {
     machine: has(card?.machine) ? card.machine : null, listed: Array.isArray(card?.listed) ? card.listed : null,
     elsewhere: card?.elsewhere === true,
     logMachine: has(c?.machine) ? c.machine : null,
+    need: Number.isInteger(c?.need) ? c.need : null,
   };
 }
 
@@ -1188,23 +1192,115 @@ export function cardBoard(spaces, acting = new Map(), away = new Map(), picked =
 // is a drawer, hidden until the menu button at the top of the page opens it.
 export const WIDE = "(min-width: 1024px)";
 
+// The swipes that open and close the drawer in a narrow window, in pixels:
+// one that opens it starts `from` to `to` in from the left edge, leaving the
+// strip at the very edge to the browser, whose swipe from there is back, as
+// in Safari on an iPhone, or the system's, as on Android with gesture
+// navigation; and either moves at least `far` across. The numbers are a
+// starting point, to be checked by hand on a real phone.
+export const SWIPE = { from: 24, to: 80, far: 60 };
+
+// What a touch does to the drawer, from where it started, `start` {x, y},
+// and where it is now, `now` {x, y}, in the window's pixels, and whether the
+// drawer is open, `open`: "open" for a closed drawer, when it started SWIPE's
+// from to to pixels in from the left edge and moved at least SWIPE's far
+// right; "close" for an open drawer, when it moved at least far left; null
+// for any other touch. Either moves more across than down, so that a scroll
+// down the page opens and closes nothing.
+export function swipeOf(start, now, open) {
+  const across = now.x - start.x;
+  if (Math.abs(across) <= Math.abs(now.y - start.y)) return null;
+  if (!open && start.x >= SWIPE.from && start.x <= SWIPE.to && across >= SWIPE.far) return "open";
+  if (open && across <= -SWIPE.far) return "close";
+  return null;
+}
+
 // The views the main pane shows one at a time, other than the questions at
 // the page's bare address and a card's view at its own: the cards, and this
 // machine's strip, each at #<view>.
 export const VIEWS = new Set(["cards", "machine"]);
 
+// The states a session's icon tells apart (stateOf), each [its name in
+// words, its glyph], which style.css colours by its class.
+const STATES = new Map([
+  ["stuck", ["Stuck", "!"]], ["parked", ["Parked", "‖"]], ["waiting", ["Waiting on you", "?"]], ["working", ["Working", "●"]],
+]);
+
+// The state of a session, a card's row with its agent running or parked, as
+// cardsBySpace gives it, `r`, for its icon, by the log's mark first, as the
+// card list colours the row: "stuck", for a row the log marks stuck, as one
+// whose step failed; "working" for one it marks working, parked or not, as
+// a card whose pr step waits on its checks or on the slice below is parked,
+// which waits on nothing of the human's; "parked", with no agent until the
+// human answers; "waiting", on the human, with its agent in its tab, for a
+// row the log marks needs-human or ready; and "working" for any other.
+export function stateOf(r) {
+  if (r?.mark === "stuck") return "stuck";
+  if (r?.mark === "working") return "working";
+  if (r?.parked === true) return "parked";
+  if (r?.mark === "needs-human" || r?.mark === "ready") return "waiting";
+  return "working";
+}
+
+// The sessions, every card with an agent running or parked, from the spaces
+// cardsBySpace gives, `spaces`, by machine, each {machine, rows}: the
+// machine its log row is from, the machine that holds it, or the page's own,
+// `me`, or null until its name is read, as with one machine merged names
+// none. The page's own come first, then the others by name, and each
+// machine's rows in the log's order of need, then by ID (`order`'s idOrder,
+// the card list's order.js), across its spaces.
+export function sessions(spaces, order, me = null) {
+  const by = new Map();
+  for (const s of Array.isArray(spaces) ? spaces : []) {
+    for (const r of Array.isArray(s?.rows) ? s.rows : []) {
+      if (!r.running && !r.parked) continue;
+      const machine = r.logMachine ?? r.machine ?? (has(me) ? me : null);
+      if (!by.has(machine)) by.set(machine, []);
+      by.get(machine).push(r);
+    }
+  }
+  const mine = (m) => (m === null || m === me ? 0 : 1);
+  return [...by].map(([machine, rows]) => ({
+    machine, rows: rows.sort((a, b) => (a.need ?? 9) - (b.need ?? 9) || order.idOrder(a.id, b.id)),
+  })).sort((a, b) => mine(a.machine) - mine(b.machine) || byName(a, b));
+}
+
+// A session's button, `r` a row of sessions, carrying its card for app.js
+// as a card's row does, and marked when its card's view is open, `open`
+// {space, card}: the icon for its state (stateOf), with the state's name
+// and the row's word, as "Waiting on you: Merge?", on hover and for a
+// screen reader, then its ID, its title and, in small type, its space.
+function sessionHtml(r, open) {
+  const [name, glyph] = STATES.get(stateOf(r));
+  const said = escape(has(r.word) && r.word !== name ? `${name}: ${r.word}` : name);
+  return `<li><button type="button" class="session"${isOpenRow(r, open) ? ' aria-current="true"' : ""}${cardData(r)}>` +
+    `<span class="state ${stateOf(r)}" role="img" title="${said}" aria-label="${said}">${glyph}</span> ` +
+    `<span class="id">${escape(r.id)}</span>${r.title ? ` <span class="title">${escape(r.title)}</span>` : ""} ` +
+    `<span class="space">${escape(r.space)}</span></button></li>`;
+}
+
 // The sidebar's entries, each a button carrying the view it opens for
 // app.js, the one the main pane shows, `view`, marked as the current page:
 // Needs you, with how many questions wait (waiting), `count`, or none until
-// they are read, null; Cards; and one named for the page's machine,
-// `machine`, or This machine until its name is read, which opens its strip.
-// While a card's view shows, no entry is marked.
-export function sideHtml(view, count = null, machine = null) {
+// they are read, null; the sessions, as sessions gives them, `groups`, under
+// a heading for each machine, named, or This machine until the page's own
+// name is read, with the open card's session marked, `open` {space, card},
+// or a line that says there are none, or nothing until the log is read,
+// null; Cards; and one named for the page's machine, `machine`, or This
+// machine until its name is read, which opens its strip. While a card's
+// view shows, no entry is marked.
+export function sideHtml(view, count = null, machine = null, groups = null, open = null) {
   const entry = (go, label) => `<li><button type="button" class="side-entry" data-go="${go}"` +
     `${view === go ? ' aria-current="page"' : ""}>${label}</button></li>`;
   const n = Number.isInteger(count) ? ` <span class="count">${count}</span>` : "";
-  return `<ul class="side-list">${entry("asks", `Needs you${n}`)}${entry("cards", "Cards")}` +
-    `${entry("machine", has(machine) ? `<span class="machine">${escape(machine)}</span>` : "This machine")}</ul>`;
+  const named = (m) => (has(m) ? `<span class="machine">${escape(m)}</span>` : "This machine");
+  const listed = !Array.isArray(groups) ? ""
+    : `<li class="sessions"><section aria-label="Sessions">${groups.length
+      ? groups.map((g) => `<h2 class="side-heading">${named(g.machine)}</h2>` +
+        `<ul class="session-list">${g.rows.map((r) => sessionHtml(r, open)).join("")}</ul>`).join("")
+      : '<p class="note">No sessions running or parked.</p>'}</section></li>`;
+  return `<ul class="side-list">${entry("asks", `Needs you${n}`)}${listed}${entry("cards", "Cards")}` +
+    `${entry("machine", named(machine))}</ul>`;
 }
 
 // --- a card's view --------------------------------------------------------------

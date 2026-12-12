@@ -14,12 +14,17 @@ turn_hooks_in() { hooks_in | grep -F "'$REPO/cli/turn-mark'" | sort; }
 
 # The turn hooks of the card $1 of demo in the phase $2, as turn_hooks_in
 # prints them: start as a session starts, is resumed or is cleared, go as it
-# is compacted, a prompt is taken and a tool is called, stop as a turn
-# ends, and fail as one ends on an error.
+# is compacted and a prompt is taken, pre as a tool is called, post as one
+# ends or fails, batch as a batch of them resolves, stop as a turn ends, and
+# fail as one ends on an error.
 want_turn_hooks() {
-  local start go stop
+  local start go stop post
   start=$(turn_line start demo "$1" "$2") go=$(turn_line go demo "$1" "$2") stop=$(turn_line stop demo "$1" "$2")
-  printf '%s\n' "PreToolUse * command $go" "SessionStart startup|resume|clear command $start" \
+  post=$(turn_line post demo "$1" "$2")
+  printf '%s\n' "PreToolUse * command $(turn_line pre demo "$1" "$2")" \
+    "PostToolUse * command $post" "PostToolUseFailure * command $post" \
+    "PostToolBatch - command $(turn_line batch demo "$1" "$2")" \
+    "SessionStart startup|resume|clear command $start" \
     "SessionStart compact command $go" "Stop - command $stop" \
     "StopFailure - command $(turn_line fail demo "$1" "$2")" "UserPromptSubmit - command $go" | sort
 }
@@ -38,6 +43,26 @@ turn_is() {
   [ "$at" -ge "$3" ] && [ "$at" -le "$4" ] || fail "the turn file's time is not now ($6): $at not in $3..$4"
 }
 
+# Fail unless the .tools file beside the turn file $1 holds a line for each
+# mark after $5, in order, pre, post or batch, each with a time in whole
+# seconds from $2 to $3 and the terminal $4, and nothing that was in the
+# hook's stdin. $5 says which write it was.
+#   tools_are <turn file> <from> <to> <terminal> <which> [<pre | post | batch>]...
+tools_are() {
+  local f=$1.tools from=$2 to=$3 t=$4 which=$5 mark at term rest n=0 want
+  shift 5
+  [ -f "$f" ] || { fail "no .tools file ($which)"; return; }
+  ! grep -q hunter2 "$f" || fail "wrote what the hook was given in the .tools file ($which): $(cat "$f")"
+  [ "$(grep -c '' "$f")" = "$#" ] || { fail "the .tools file is not $# lines ($which): $(cat "$f")"; return; }
+  while read -r mark at term rest; do
+    n=$((n + 1))
+    want=${!n}
+    [ "$mark" = "$want" ] && [ "$term" = "$t" ] && [ -z "$rest" ] && [[ $at =~ ^[0-9]+$ ]] &&
+      [ "$at" -ge "$from" ] && [ "$at" -le "$to" ] ||
+      fail "line $n of the .tools file is not $want, a time from $from to $to and $t ($which): $(cat "$f")"
+  done < "$f"
+}
+
 # Make hc say that the terminal $1's status last changed $2 seconds ago.
 #   status_since <terminal> <seconds ago>
 status_since() {
@@ -51,9 +76,14 @@ status_since() {
 # run by a shell as Claude Code runs it, in the agent's terminal, with the
 # tool call on stdin, writes that file, with that terminal: start as the
 # session starts, go before a tool runs, and stop once the turn has ended.
+# The hooks of a tool's start and end add to the .tools file beside it, pre
+# and post, each with that terminal, the end's hooks, PostToolUse and
+# PostToolUseFailure, leaving the turn file as it was. The hook of a batch
+# that has resolved, PostToolBatch, writes go and adds batch, and stop
+# empties it.
 case_task_new_and_task_build_give_the_turn_hooks() {
   card_demo
-  local cmd f before after
+  local cmd f before after ev
   "$E" task new demo ABC-122 >/dev/null 2>"$TMP/err" || fail "task new exited non-zero: $(cat "$TMP/err")"
   [ "$(tab_argv | jq -r '.[]' | turn_hooks_in)" = "$(want_turn_hooks ABC-122 write-up)" ] ||
     fail "task new's agent did not start with the turn hooks: $(diff <(want_turn_hooks ABC-122 write-up) <(tab_argv | jq -r '.[]' | turn_hooks_in))"
@@ -71,9 +101,25 @@ case_task_new_and_task_build_give_the_turn_hooks() {
   after=$(/bin/date +%s)
   turn_is "$f" go "$before" "$after" t1 "a tool called"
   ! grep -q hunter2 "$f" || fail "wrote what the tool was called with: $(cat "$f")"
+  tools_are "$f" "$before" "$after" t1 'a tool called' pre
+  for ev in PostToolUse PostToolUseFailure; do
+    cmd=$(tab_argv | jq -r '.[]' | sed -n 's/^--settings=//p' | jq -r ".hooks.$ev[-1].hooks[0].command")
+    printf '%s' "{\"hook_event_name\":\"$ev\",\"tool_name\":\"Bash\",\"tool_response\":\"hunter2\"}" |
+      HC_TERMINAL_ID=t1 sh -c "$cmd" || fail "the $ev turn hook exited non-zero"
+    turn_is "$f" go "$before" "$after" t1 "$ev left the turn file"
+  done
+  tools_are "$f" "$before" "$(/bin/date +%s)" t1 'a tool ended, then failed' pre post post
+  cmd=$(tab_argv | jq -r '.[]' | sed -n 's/^--settings=//p' | jq -r '.hooks.PostToolBatch[-1].hooks[0].command')
+  after=$(/bin/date +%s)
+  printf '%s' '{"hook_event_name":"PostToolBatch","tool_calls":[{"tool_name":"Bash","tool_input":{"command":"echo hunter2"},"tool_response":"hunter2"}]}' |
+    HC_TERMINAL_ID=t1 sh -c "$cmd" || fail "the PostToolBatch turn hook exited non-zero"
+  turn_is "$f" go "$after" "$(/bin/date +%s)" t1 "a batch resolved"
+  ! grep -q hunter2 "$f" || fail "wrote what the batch's tools were called with: $(cat "$f")"
+  tools_are "$f" "$before" "$(/bin/date +%s)" t1 'a batch resolved' pre post post batch
   cmd=$(tab_argv | jq -r '.[]' | sed -n 's/^--settings=//p' | jq -r '.hooks.Stop[0].hooks[0].command')
   HC_TERMINAL_ID=t1 sh -c "$cmd" < /dev/null || fail "the Stop turn hook exited non-zero"
   turn_is "$f" stop "$before" "$(/bin/date +%s)" t1 "the turn ended"
+  [ ! -s "$f.tools" ] || fail "the Stop turn hook did not empty the .tools file: $(cat "$f.tools")"
   cmd=$(tab_argv | jq -r '.[]' | sed -n 's/^--settings=//p' | jq -r '.hooks.StopFailure[0].hooks[0].command')
   printf '%s' '{"hook_event_name":"StopFailure","error":"rate_limit"}' |
     HC_TERMINAL_ID=t1 sh -c "$cmd" || fail "the StopFailure turn hook exited non-zero"
@@ -92,10 +138,18 @@ case_task_new_and_task_build_give_the_turn_hooks() {
 # and the terminal its agent runs in, HC_TERMINAL_ID, replacing what was
 # there, and leaves nothing else in its folder, for each of its marks:
 # start, go, stop and fail, which writes stop, and the error's type alone
-# in the .error file beside it, which stop removes with the .retries. With
+# in the .error file beside it, which stop removes with the .retries. pre,
+# as a tool is called, writes go, and adds a line to the .tools file beside
+# it, "pre <time> <terminal>"; post, as a tool ends or fails, adds
+# "post <time> <terminal>" there and leaves the turn file as it was; batch,
+# as a batch of tool calls resolves, writes go and adds "batch <time>
+# <terminal>", but for a subagent's batch, whose JSON has an agent_id at its
+# top, and one whose JSON with an agent_id in it cannot be read; start, go,
+# stop and fail empty it. With
 # no HC_TERMINAL_ID, or one that is not a terminal's address, it names no
-# terminal. It never reads its stdin but for fail's type, where Claude Code
-# gives a hook what the tool was called with, prints nothing, since what some hooks print goes into the agent's context,
+# terminal. It never reads its stdin but for fail's type and batch's
+# agent_id, where Claude Code gives a hook what the tool was called with,
+# prints nothing, since what some hooks print goes into the agent's context,
 # and exits 0 whatever happens, since a hook that exits 2 stops the tool. A
 # mark it does not know is not written, and once the folder has gone it
 # writes nothing, and makes no folder.
@@ -111,6 +165,48 @@ case_turn_mark_writes_the_whole_turn_file() {
   [ -z "$out" ] || fail "printed something: $out"
   turn_is "$f" go "$before" "$after" t7 go
   ! grep -q hunter2 "$f" || fail "wrote what the tool was called with: $(cat "$f")"
+  # pre and post, as a tool is called and as it ends, two of them at once,
+  # one ending with a failure.
+  local mark line
+  rm -f "$f"
+  for mark in pre pre post post; do
+    [ "$mark" != post ] || printf 'go 5 t7\n' > "$f"
+    out=$(printf '%s\n' '{"hook_event_name":"PostToolUse","tool_input":{"command":"echo hunter2"},"tool_response":"hunter2"}' |
+      HC_TERMINAL_ID=t7 "$REPO/cli/turn-mark" "$mark" "$f" 2>&1) || fail "exited non-zero for $mark: $out"
+    [ -z "$out" ] || fail "printed something for $mark: $out"
+    if [ "$mark" = pre ]; then
+      turn_is "$f" go "$before" "$(/bin/date +%s)" t7 "$mark"
+    else
+      [ "$(cat "$f")" = 'go 5 t7' ] || fail "post changed the turn file: $(cat "$f")"
+    fi
+  done
+  tools_are "$f" "$before" "$(/bin/date +%s)" t7 'two tools called, then ended' pre pre post post
+  # batch, as a batch of tool calls resolves: the main thread's, whose JSON
+  # has no agent_id at its top, as for a session started with --agent, adds
+  # a line, and a subagent's, or JSON with an agent_id that cannot be read,
+  # none.
+  local input adds
+  for input in '{"hook_event_name":"PostToolBatch","tool_calls":[{"tool_name":"Bash","tool_input":{"command":"echo hunter2"},"tool_response":"hunter2"}]}|batch' \
+      '{"agent_type":"ocnus-build","tool_calls":[]}|batch' '{"tool_calls":[{"tool_name":"Agent","tool_input":{"agent_id":"a1"}}]}|batch' '|batch' \
+      '{"agent_id":"a1","agent_type":"ocnus-defects","tool_calls":[{"tool_response":"hunter2"}]}|' 'not json, "agent_id": "a1"|'; do
+    adds=${input##*|} input=${input%|*}
+    printf 'go 5 t7\n' > "$f"
+    : > "$f.tools"
+    out=$(printf '%s' "$input" | HC_TERMINAL_ID=t7 "$REPO/cli/turn-mark" batch "$f" 2>&1) || fail "exited non-zero for batch ($input): $out"
+    [ -z "$out" ] || fail "printed something for batch ($input): $out"
+    turn_is "$f" go "$before" "$(/bin/date +%s)" t7 "batch ($input)"
+    # shellcheck disable=SC2086
+    tools_are "$f" "$before" "$(/bin/date +%s)" t7 "batch ($input)" $adds
+  done
+  # start, go, stop and fail each empty it.
+  for mark in start go stop fail; do
+    printf 'pre 5 t7\n' > "$f.tools"
+    out=$(HC_TERMINAL_ID=t7 "$REPO/cli/turn-mark" "$mark" "$f" </dev/null 2>&1) || fail "exited non-zero for $mark after pre: $out"
+    [ ! -s "$f.tools" ] || fail "$mark did not empty the .tools file: $(cat "$f.tools")"
+    read -r line _ < "$f"
+    [ "$line" = "${mark/fail/stop}" ] || fail "$mark did not write the turn file: $(cat "$f")"
+  done
+  rm -f "$f.error"
   # fail, for a turn that ended on an API error: the turn file says stop,
   # and the .error beside it the error's type from the hook's JSON, alone,
   # with the same time and terminal; a type missing, not a string or not a
@@ -145,7 +241,7 @@ case_turn_mark_writes_the_whole_turn_file() {
     out=$(HC_TERMINAL_ID=$id "$REPO/cli/turn-mark" go "$f" </dev/null 2>&1) || fail "exited non-zero with HC_TERMINAL_ID '$id': $out"
     turn_is "$f" go "$before" "$(/bin/date +%s)" '' "HC_TERMINAL_ID '$id'"
   done
-  for out in "begin $f" "pre $f" "lunch $f" "go" ""; do
+  for out in "begin $f" "prep $f" "lunch $f" "go" "pre" "batch" ""; do
     # shellcheck disable=SC2086
     out=$(HC_TERMINAL_ID=t7 "$REPO/cli/turn-mark" $out </dev/null 2>&1) || fail "exited non-zero with: $out"
     [ -z "$out" ] || fail "printed something: $out"
@@ -153,8 +249,10 @@ case_turn_mark_writes_the_whole_turn_file() {
   [ "$(cut -d' ' -f1 "$f")" = go ] && [ "$(cut -d' ' -f3 "$f")" = '' ] || fail "wrote a mark it does not know: $(cat "$f")"
   [ "$(ls -A "$dir")" = ABC-1.build ] || fail "left something else in the folder: $(ls -A "$dir")"
   rm -rf "$HOME/.config/ocnus/turns"
-  out=$(HC_TERMINAL_ID=t7 "$REPO/cli/turn-mark" go "$f" </dev/null 2>&1) || fail "exited non-zero once the folder had gone: $out"
-  [ -z "$out" ] || fail "printed something once the folder had gone: $out"
+  for mark in go pre post batch; do
+    out=$(HC_TERMINAL_ID=t7 "$REPO/cli/turn-mark" "$mark" "$f" </dev/null 2>&1) || fail "exited non-zero for $mark once the folder had gone: $out"
+    [ -z "$out" ] || fail "printed something for $mark once the folder had gone: $out"
+  done
   [ ! -e "$HOME/.config/ocnus/turns" ] || fail "wrote once the folder had gone: $(find "$HOME/.config/ocnus/turns")"
 }
 

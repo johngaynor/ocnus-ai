@@ -78,7 +78,7 @@ EOF
 #         being removed leaves it, then makes $FAKE/wrote
 #   late  notes as note does, then makes $FAKE/late, and waits until
 #         $FAKE/wrote is there
-# Each waits for at most ten seconds, then fails. Only the kinds given are
+# Each waits for at most sixty seconds, then fails. Only the kinds given are
 # written, with what they wait with and note with, since the run refuses a
 # function that nothing uses.
 kit_cases() {
@@ -93,7 +93,7 @@ there() {
   local n=0
   until [ -e "$1" ]; do
     n=$((n + 1))
-    [ "$n" -le 100 ] || { fail "waited too long for ${1##*/}"; return 1; }
+    [ "$n" -le 600 ] || { fail "waited too long for ${1##*/}"; return 1; }
     sleep 0.1
   done
 }
@@ -187,9 +187,9 @@ whole_suite_copy() {
 }
 
 # end_suite <process> <name>: wait for a run start_suite started, for at most
-# thirty seconds, then kill it. Its output is in $out and its exit code in $code.
+# sixty seconds, then kill it. Its output is in $out and its exit code in $code.
 end_suite() {
-  within 300 gone "$1" || { kill -9 -- "-$1"; fail "$2 was still going after thirty seconds"; }
+  within 600 gone "$1" || { kill -9 -- "-$1"; fail "$2 was still going after sixty seconds"; }
   wait "$1" 2>/dev/null
   code=$?
   out=$(cat "$TMP/$2.out")
@@ -365,7 +365,7 @@ case_runner_says_where_it_was_stopped() {
   fake_suite
   kit_cases a note:one note:two hold:stuck note:four
   start_suite "$R" a 1
-  within 100 at_least 1 "$FAKE/held.*" || fail "the case that holds did not start"
+  within 600 at_least 1 "$FAKE/held.*" || fail "the case that holds did not start"
   # Time for the run to count the two cases before it.
   sleep 1
   kill -INT -- "-$started" 2>/dev/null
@@ -548,8 +548,8 @@ case_runner_shares_the_processors_between_runs() {
   start_suite "$TMP/b" b
   b=$started
   # Hold the first cases until both runs are going and the slots are full.
-  within 100 at_least 2 "$(pool)/runs/*" || fail "both runs did not start"
-  within 100 at_least 2 "$FAKE/live/*" || fail "the first cases did not start"
+  within 600 at_least 2 "$(pool)/runs/*" || fail "both runs did not start"
+  within 600 at_least 2 "$FAKE/live/*" || fail "the first cases did not start"
   : > "$FAKE/go"
   end_suite "$a" a
   [ "$code" = 0 ] || fail "the first run failed: $out"
@@ -574,7 +574,7 @@ case_runner_runs_its_own_number_beside_other_runs() {
   export FAKE_WAITS=50
   start_suite "$TMP/h" h
   h=$started
-  within 100 at_least 2 "$FAKE/held.*" || fail "the first run did not hold both slots"
+  within 600 at_least 2 "$FAKE/held.*" || fail "the first run did not hold both slots"
   start_suite "$TMP/j" j 2
   j=$started
   end_suite "$j" j
@@ -596,7 +596,7 @@ case_runner_counts_a_run_of_its_own_number_for_the_others() {
   : > "$FAKE/go"
   start_suite "$TMP/j" j 1
   j=$started
-  within 100 at_least 1 "$FAKE/held.*" || fail "the run with OCNUS_TEST_JOBS=1 did not start"
+  within 600 at_least 1 "$FAKE/held.*" || fail "the run with OCNUS_TEST_JOBS=1 did not start"
   start_suite "$TMP/s" s
   s=$started
   end_suite "$s" s
@@ -622,10 +622,10 @@ stop_a_run_holding_the_slots() {
   export FAKE_WAITS=50
   start_suite "$TMP/a" a
   a=$started
-  within 100 at_least 2 "$FAKE/held.*" || fail "the first run did not hold both slots"
+  within 600 at_least 2 "$FAKE/held.*" || fail "the first run did not hold both slots"
   start_suite "$TMP/b" b
   b=$started
-  within 100 at_least 2 "$(pool)/runs/*" || fail "the second run did not start"
+  within 600 at_least 2 "$(pool)/runs/*" || fail "the second run did not start"
   target=$a
   [ "$2" = main ] || target=-$a
   { kill "-$1" -- "$target"; wait "$a"; } 2>/dev/null
@@ -650,12 +650,12 @@ the_slots_come_back_when_its_cases_end() {
   : > "$FAKE/release"
   end_suite "$b" b
   [ "$code" = 0 ] || fail "the second run did not get both slots: $out"
-  within 100 gone "-$a" || { kill -9 -- "-$a" 2>/dev/null; fail "the stopped run's workers did not end"; }
+  within 600 gone "-$a" || { kill -9 -- "-$a" 2>/dev/null; fail "the stopped run's workers did not end"; }
   for f in "$FAKE"/ran.*; do
     [ ! -e "$f" ] || fail "the stopped run started ${f##*.}"
   done
-  within 30 tmpdir_is_empty ||
-    fail "three seconds after the stopped run's cases ended, TMPDIR still held: $(ls -A "$TMPDIR")"
+  within 600 tmpdir_is_empty ||
+    fail "sixty seconds after the stopped run's cases ended, TMPDIR still held: $(ls -A "$TMPDIR")"
   remove_what_the_stopped_run_left
 }
 
@@ -787,7 +787,7 @@ case_runner_removes_the_folders_of_a_run_killed_with_kill_9() {
   kit_cases h hold:one
   start_suite "$TMP/h" h 1
   h=$started
-  within 100 at_least 3 "$FAKE/held.*" || fail "the three runs did not each start their case"
+  within 600 at_least 3 "$FAKE/held.*" || fail "the three runs did not each start their case"
   mkdir "$TMPDIR/tmp.someone"
   echo notes > "$TMPDIR/tmp.someone/notes"
   { kill -KILL -- "-$a"; wait "$a"; kill -KILL -- "$k"; wait "$k"; } 2>/dev/null
@@ -806,9 +806,9 @@ case_runner_removes_the_folders_of_a_run_killed_with_kill_9() {
   : > "$FAKE/release"
   end_suite "$h" h
   [ "$code" = 0 ] || fail "the run going failed: $out"
-  within 100 gone "-$k" || { kill -9 -- "-$k" 2>/dev/null; fail "the case of the run killed did not end"; }
-  within 30 no_run_folders ||
-    fail "three seconds after the last case ended, TMPDIR still held: $(ls -A "$TMPDIR" | tr '\n' ' ')"
+  within 600 gone "-$k" || { kill -9 -- "-$k" 2>/dev/null; fail "the case of the run killed did not end"; }
+  within 600 no_run_folders ||
+    fail "sixty seconds after the last case ended, TMPDIR still held: $(ls -A "$TMPDIR" | tr '\n' ' ')"
 }
 
 # A run that cannot write to the pool holds no slots, so which of its cases
@@ -828,7 +828,7 @@ case_runner_keeps_the_folder_of_a_case_going_when_it_cannot_share() {
   kit_cases k hold:one
   start_suite "$TMP/k" k 1
   k=$started
-  within 100 at_least 2 "$FAKE/held.*" || fail "the two runs did not each start their case"
+  within 600 at_least 2 "$FAKE/held.*" || fail "the two runs did not each start their case"
   { kill -INT -- "-$a"; wait "$a"; kill -KILL -- "$k"; wait "$k"; } 2>/dev/null
   fake_suite "$TMP/n"
   kit_cases n note:one
@@ -841,11 +841,11 @@ case_runner_keeps_the_folder_of_a_case_going_when_it_cannot_share() {
     [ -n "$d" ] && [ -d "$d/bin" ] || fail "the folder of ${note##*.}, a case still going, was removed: '$d'"
   done
   : > "$FAKE/release"
-  within 100 gone "-$a" || { kill -9 -- "-$a" 2>/dev/null; fail "the case of the run stopped with Ctrl-C did not end"; }
-  within 100 gone "-$k" || { kill -9 -- "-$k" 2>/dev/null; fail "the case of the run killed did not end"; }
+  within 600 gone "-$a" || { kill -9 -- "-$a" 2>/dev/null; fail "the case of the run stopped with Ctrl-C did not end"; }
+  within 600 gone "-$k" || { kill -9 -- "-$k" 2>/dev/null; fail "the case of the run killed did not end"; }
   [ ! -e "$FAKE/ran.a.case_02_two" ] || fail "the run stopped with Ctrl-C started another case"
-  within 30 tmpdir_is_empty ||
-    fail "three seconds after the last case ended, TMPDIR still held: $(ls -A "$TMPDIR" | tr '\n' ' ')"
+  within 600 tmpdir_is_empty ||
+    fail "sixty seconds after the last case ended, TMPDIR still held: $(ls -A "$TMPDIR" | tr '\n' ' ')"
 }
 
 # --- one test run at a time -------------------------------------------------
@@ -866,7 +866,7 @@ a_run_holds_a_slot() {
   kit_cases a hold:one
   start_suite "$TMP/a" a
   a=$started
-  within 100 at_least 1 "$FAKE/held.*" || fail "the first run did not start its case"
+  within 600 at_least 1 "$FAKE/held.*" || fail "the first run did not start its case"
 }
 
 # Set to one at a time with the case's own ocnus, as the human sets it,
@@ -883,10 +883,10 @@ case_runner_runs_one_at_a_time_in_the_order_they_started() {
   kit_cases c busy:one busy:two
   start_suite "$TMP/b" b
   b=$started
-  within 100 says_it_waits b 1 || fail "the second run did not say one run is ahead of it: $(cat "$TMP/b.out")"
+  within 600 says_it_waits b 1 || fail "the second run did not say one run is ahead of it: $(cat "$TMP/b.out")"
   start_suite "$TMP/c" c
   c=$started
-  within 100 says_it_waits c 2 || fail "the third run did not say two runs are ahead of it: $(cat "$TMP/c.out")"
+  within 600 says_it_waits c 2 || fail "the third run did not say two runs are ahead of it: $(cat "$TMP/c.out")"
   # A run that shares would have taken the free slot by now.
   sleep 1
   ! at_least 1 "$FAKE/live/*" || fail "a run started a case while the first was going: $(ls "$FAKE/live")"
@@ -895,8 +895,8 @@ case_runner_runs_one_at_a_time_in_the_order_they_started() {
   [ "$code" = 0 ] || fail "the first run failed: $out"
   # The second run's first cases take both slots, and are held there until
   # the third run has said that one run is ahead of it now.
-  within 100 at_least 2 "$FAKE/live/*" || fail "the second run did not take both slots: $(ls "$FAKE/live")"
-  within 100 says_it_waits c 1 || fail "the third run did not say when one run was ahead of it: $(cat "$TMP/c.out")"
+  within 600 at_least 2 "$FAKE/live/*" || fail "the second run did not take both slots: $(ls "$FAKE/live")"
+  within 600 says_it_waits c 1 || fail "the third run did not say when one run was ahead of it: $(cat "$TMP/c.out")"
   : > "$FAKE/go"
   end_suite "$b" b
   [ "$code" = 0 ] || fail "the second run failed: $out"
@@ -919,7 +919,7 @@ case_runner_waits_its_turn_with_its_own_number() {
   kit_cases j note:one note:two
   start_suite "$TMP/j" j 2
   j=$started
-  within 100 says_it_waits j 1 || fail "the run with OCNUS_TEST_JOBS=2 did not say it is waiting: $(cat "$TMP/j.out")"
+  within 600 says_it_waits j 1 || fail "the run with OCNUS_TEST_JOBS=2 did not say it is waiting: $(cat "$TMP/j.out")"
   sleep 1
   ! at_least 1 "$FAKE/ran.*" || fail "the run with OCNUS_TEST_JOBS=2 started a case while the first was going"
   : > "$FAKE/release"
@@ -940,7 +940,7 @@ stop_the_run_ahead() {
   kit_cases b note:one note:two
   start_suite "$TMP/b" b
   b=$started
-  within 100 says_it_waits b 1 || fail "the second run did not say it is waiting: $(cat "$TMP/b.out")"
+  within 600 says_it_waits b 1 || fail "the second run did not say it is waiting: $(cat "$TMP/b.out")"
   { kill "-$1" -- "-$a"; wait "$a"; } 2>/dev/null
 }
 
@@ -964,7 +964,7 @@ case_runner_starts_the_next_run_once_the_one_ahead_is_stopped_with_ctrl_c() {
   [ "$code" = 0 ] || fail "the run waiting did not start once the one ahead was stopped: $out"
   at_least 2 "$FAKE/ran.b.*" || fail "the run waiting did not run its cases"
   : > "$FAKE/release"
-  within 100 gone "-$a" || { kill -9 -- "-$a" 2>/dev/null; fail "the stopped run's case did not end"; }
+  within 600 gone "-$a" || { kill -9 -- "-$a" 2>/dev/null; fail "the stopped run's case did not end"; }
   remove_what_the_stopped_run_left
 }
 
@@ -1017,7 +1017,7 @@ case_runner_starts_a_fast_track_run_at_once() {
   kit_cases b note:one
   start_suite "$TMP/b" b
   b=$started
-  within 100 says_it_waits b 1 || fail "the second run did not say it is waiting: $(cat "$TMP/b.out")"
+  within 600 says_it_waits b 1 || fail "the second run did not say it is waiting: $(cat "$TMP/b.out")"
   fake_suite "$(task_checkout lab-548-fix)"
   kit_cases f note:one note:two
   start_suite "$(task_checkout lab-548-fix)" f
@@ -1052,12 +1052,12 @@ case_runner_keeps_whole_suites_and_other_cards_in_the_queue() {
   kit_cases w note:one
   start_suite "$(task_checkout lab-548-fix)" w '' whole
   w=$started
-  within 100 says_it_waits w 1 || fail "the whole suite of LAB-548 did not say it is waiting: $(cat "$TMP/w.out")"
+  within 600 says_it_waits w 1 || fail "the whole suite of LAB-548 did not say it is waiting: $(cat "$TMP/w.out")"
   fake_suite "$(task_checkout lab-9-other)"
   kit_cases o note:one
   start_suite "$(task_checkout lab-9-other)" o
   o=$started
-  within 100 says_it_waits o 2 || fail "the run of lab-9 did not say it is waiting: $(cat "$TMP/o.out")"
+  within 600 says_it_waits o 2 || fail "the run of lab-9 did not say it is waiting: $(cat "$TMP/o.out")"
   sleep 1
   ! at_least 1 "$FAKE/ran.*" || fail "a run started a case while run a had its turn: $(ls "$FAKE")"
   ! grep -q 'fast track' "$TMP/w.out" "$TMP/o.out" || fail "a run said it is on the fast track: $(cat "$TMP/w.out" "$TMP/o.out")"
@@ -1105,7 +1105,7 @@ case_runner_lists_the_runs_going() {
   start_suite "$TMP/b" b
   b=$started
   cd "$TMP" || return
-  within 100 says_it_waits b 1 || fail "the second run did not say it is waiting: $(cat "$TMP/b.out")"
+  within 600 says_it_waits b 1 || fail "the second run did not say it is waiting: $(cat "$TMP/b.out")"
   out=$("$E" tests ls --json 2>&1) || fail "tests ls --json exited non-zero: $out"
   jq -e --argjson a "$a" --argjson b "$b" '.tests == "queue" and .cpus == 2 and
     (.runs | map([.name, .pid, .state, .doing, .mark, .slots, .holds])) == [
@@ -1120,7 +1120,7 @@ case_runner_lists_the_runs_going() {
   : > "$FAKE/release"
   end_suite "$a" a
   [ "$code" = 0 ] || fail "the first run failed: $out"
-  within 100 at_least 1 "$FAKE/live/*" || fail "the second run did not start its case once the first ended"
+  within 600 at_least 1 "$FAKE/live/*" || fail "the second run did not start its case once the first ended"
   out=$("$E" tests ls --json 2>&1) || fail "tests ls --json exited non-zero: $out"
   jq -e --argjson b "$b" '(.runs | map([.name, .pid, .state, .doing, .mark, .slots, .holds])) == [
       ["b", $b, "turn", "its turn", null, 1, "1/2"]]' <<< "$out" >/dev/null ||

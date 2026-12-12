@@ -132,3 +132,23 @@ subagents_seen() {
 subagents_overdue() {
   subagents_seen "$@" && [ "$SUBAGENTS_SECS" -ge "$AGENT_DELEGATE_LIMIT" ]
 }
+
+# Whether a subagent the agent in the terminal $4 of the card $2 of the
+# space $1 started, in the phase $3, runs, whatever its turn file says: the
+# card's folder holds a record of a subagent started from that terminal,
+# one the agent waits on in the foreground, within its turn, or in the
+# background. An agent that waits on one is never hung (hang_state, in
+# retry.sh), however long it runs.
+#   subagents_running <space> <card ID, in upper case> <write-up | build> <terminal>
+subagents_running() {
+  local f type='' at='' term='' rest=''
+  valid_name "$1" && [[ $2 =~ $CARD_RE ]] && [ -n "$4" ] || return 1
+  case $3 in write-up | build) ;; *) return 1 ;; esac
+  for f in "$SUBAGENTS_DIR/$1/$2.$3"/agent.*; do
+    [ -f "$f" ] || continue
+    type='' at='' term='' rest=''
+    read -r type at term rest 2>/dev/null < "$f" || [ -n "$type" ] || continue
+    [ "$term" != "$4" ] || return 0
+  done
+  return 1
+}

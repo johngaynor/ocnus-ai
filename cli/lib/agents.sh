@@ -68,6 +68,13 @@
 #     labelled "subagent running for over 30 minutes: ocnus-defects", and
 #     timed as delegating is. It is not delegating, so its card is Stuck,
 #     and the stall shows.
+#   - While a step is under way, an agent hc says is working, neither
+#     delegating nor overdue, is hung once its call to the model has
+#     stopped: its turn goes on, with no tool, subagent, command or test run
+#     of the card's that it waits on, and with no sign of work for 10
+#     minutes (hang_state, in retry.sh). It is labelled "agent looks hung",
+#     and timed from its last sign of work. Its card is Stuck, as for
+#     overdue, so the stall shows.
 #   - An agent whose question the human dismissed, its latest hand-off an
 #     answer that is ASK_DISMISS (ask_dismissed, in asks.sh), waits for them
 #     to type in its chat, its turn over: done or idle is dismissed then, in
@@ -427,7 +434,7 @@ card_seen() {
 # there is nothing to say, or one line of JSON, {state, kind, tab, label,
 # for, seconds, pulls}. state is blocked, error, stopped, dismissed, not
 # running, unread, busy, closed, conflict, failing, checking, unwatched,
-# behind, asked, delegating, overdue or retrying; kind is permission, question, auth or null; tab is the tab's name,
+# behind, asked, delegating, overdue, hung or retrying; kind is permission, question, auth or null; tab is the tab's name,
 # or null when it is closed or there is no agent; pulls are the URLs of the
 # pull requests the label names, a list that is empty for any state but
 # closed, conflict, failing, checking and behind. for and seconds count from when hc says the status
@@ -438,7 +445,8 @@ card_seen() {
 # subagents it waits on started, which its label names, as "running
 # ocnus-defects", and so they do for overdue, once that first one has run
 # for AGENT_DELEGATE_LIMIT seconds, as "subagent running for over 30
-# minutes: ocnus-defects".
+# minutes: ocnus-defects". For hung, "agent looks hung", they count from
+# the agent's last sign of work (HANG_QUIET, from hang_state in retry.sh).
 # AGENT_LABEL and AGENT_FOR are the label and for as they are, for the card's
 # own log. It runs for every card in the log, so it starts no
 # program for a card with no tab open whose pull requests do not wait on the
@@ -562,6 +570,14 @@ card_agent() {
     # The first of them has run too long, as when one has hung.
     [ "$state" != delegating ] || [ "$SUBAGENTS_SECS" -lt "$AGENT_DELEGATE_LIMIT" ] || state=overdue
   fi
+  # An agent hc says is working on a step under way, whose turn goes on with
+  # nothing of the card's to wait on, and no sign of work for 10 minutes:
+  # its call to the model has stopped (hang_state, in retry.sh). It is hung
+  # wherever ocnus's watch's tries of it stand, off, waiting, due or spent.
+  if [ -z "$state" ] && [ "$under" = 1 ] && [ "$seen" = working ]; then
+    hang_state "$space" "$card" "$phase" "$AGENT_TERMINAL" "$ms"
+    [ "$HANG_STATE" = none ] || state=hung
+  fi
   # An agent that `task new` or `task start` has only just started.
   case $state in
     stopped | 'not running' | unread)
@@ -645,6 +661,7 @@ card_agent() {
     behind) kind='' label="$names behind its default branch, not brought up to date: $MERGES_WHY" ;;
     delegating) kind='' label="running $SUBAGENTS_TYPES" ;;
     overdue) kind='' label="subagent running for over $((AGENT_DELEGATE_LIMIT / 60)) minutes: $SUBAGENTS_TYPES" ;;
+    hung) kind='' label='agent looks hung' ;;
     *) return 0 ;;
   esac
 
@@ -653,7 +670,10 @@ card_agent() {
     '' | *[!0-9]*) ;;
     *) now=$(date +%s); secs=$((now - ms / 1000)); [ "$secs" -ge 0 ] || secs=0 ;;
   esac
-  case $state in delegating | overdue) secs=$SUBAGENTS_SECS ;; esac
+  case $state in
+    delegating | overdue) secs=$SUBAGENTS_SECS ;;
+    hung) secs=$HANG_QUIET ;;
+  esac
   local k=null tb=null list=''
   [ -z "$kind" ] || k="\"$kind\""
   [ "$seen" = closed ] || tb="\"$(json_str "$tab")\""
