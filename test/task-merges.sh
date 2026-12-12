@@ -177,11 +177,12 @@ case_task_merges_leaves_out_a_card_held_elsewhere_and_records_nothing() {
 # records the merge and finishes the task. And when the limit begins after
 # the pass's write, at the move to Done, the merge's write has held the
 # card already, as the first thing the merge asks Linear: the merge is
-# recorded and the task finished, with the card not moved. Before LAB-666,
-# the pass left the card out as mac-b's, and its merge was never recorded;
-# before round 5 of LAB-666, a refused first write left mac-b holding the
-# card after its merge; before round 7, a rate-limited one did, for good;
-# and before round 8, so did a limit that the move reached.
+# recorded and the task finished, with the move to Done kept, for the watch
+# to make once the limit resets, and its flags saying so (LAB-677). Before
+# LAB-666, the pass left the card out as mac-b's, and its merge was never
+# recorded; before round 5 of LAB-666, a refused first write left mac-b
+# holding the card after its merge; before round 7, a rate-limited one did,
+# for good; and before round 8, so did a limit that the move reached.
 case_task_merges_watches_a_card_it_started_over_another_machines_approval() {
   merges_demo api web
   local first move
@@ -239,8 +240,14 @@ case_task_merges_watches_a_card_it_started_over_another_machines_approval() {
     if [ "$first" = move-limited ]; then
       [ "$(abc1_rows | grep -c '^pr done merged$')" = 1 ] || fail "first write move-limited: the merge is not recorded once: $(abc1_rows) $MERGES_OUT"
       case $MERGES_OUT in
-        *"ABC-1 was not moved in Linear: Linear's rate limit was reached"*) ;;
-        *) fail "first write move-limited: did not say the limit kept the card from moving: $MERGES_OUT" ;;
+        *"ABC-1's move (merged) is kept: Linear's rate limit was reached; ocnus's watch makes it at "*) ;;
+        *) fail "first write move-limited: did not say the move is kept until the limit resets: $MERGES_OUT" ;;
+      esac
+      [ "$(kept_rows | cut -d '|' -f 2,4,5,6,9)" = 'ABC-1|move|merged|limit|kept' ] ||
+        fail "first write move-limited: did not keep the move to Done: $(kept_rows)"
+      case $(store_q "select coalesce(flags, '') from handoffs where card = 'ABC-1' and next = 'merged'") in
+        *"ABC-1's move (merged) is kept: Linear's rate limit was reached"*) ;;
+        *) fail "first write move-limited: the merge's flags do not say the move is kept: $(store_q "select flags from handoffs where card = 'ABC-1' and next = 'merged'")" ;;
       esac
     else
       merge_recorded_once "first write $first"
