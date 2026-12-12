@@ -1059,9 +1059,10 @@ stand_sql() {
 #   - none, at start: the card is held, approved with its work not started,
 #     whatever the agent of its write-up phase is doing
 #   - needs-human  its agent is blocked on a prompt in its tab
-#   - working      its agent waits on subagents it runs in the background
-#                  (delegating, in agents.sh)
-#   - stuck        its agent has any other state, as the log says it: it hit
+#   - stuck        its agent has any state but blocked, delegating, an agent
+#                  that waits on subagents it runs in the background, and
+#                  retrying, one that hit an error that ocnus's watch has a
+#                  retry of to come (agents.sh), as the log says it: it hit
 #                  an error, stopped without handing off, had its question
 #                  dismissed, is not running, can't be read, is still
 #                  working 10 minutes after it asked or waits on a subagent
@@ -1069,12 +1070,17 @@ stand_sql() {
 #                  pull request of the card's is closed, in conflict, has
 #                  a check that failed, is unwatched, or is behind its
 #                  default branch and not brought up to date; or its step
-#                  failed. Checks still running (checking) are no state
-#                  here, so such a card is marked as the marks below say
+#                  failed. Checks still running (checking), delegating
+#                  and retrying are no state here, so such a card is
+#                  marked as the marks below say, in the order the card
+#                  list's word takes (cards_sql): stuck when its step
+#                  failed, needs-human or ready when it waits on the
+#                  human, and working otherwise
 #   - ready        it waits on the human at pr, and ocnus's watch says its
 #                  pull requests are ready to merge (the agents table's ready)
 #   - needs-human  it waits on the human
-#   - working      anything else: its step is under way, or its pr step
+#   - working      anything else: its step is under way, its agent
+#                  delegating or retrying among them, or its pr step
 #                  waits for the pull request of the slice below (pr
 #                  waiting), or for the checks of its pull requests (pr
 #                  checking), neither of which is a wait on the human
@@ -1093,8 +1099,7 @@ counts_sql() {
       select stand,
         case when stand = 'start' then null
           when doing = 'blocked' then 'needs-human'
-          when doing = 'delegating' then 'working'
-          when (doing is not null and doing <> 'checking') or status = 'failed' then 'stuck'
+          when (doing is not null and doing not in ('delegating', 'retrying', 'checking')) or status = 'failed' then 'stuck'
           when status = 'needs-human' and stand = 'pr' and ready = 1 then 'ready'
           when status = 'needs-human' then 'needs-human'
           else 'working' end as mark
@@ -1157,7 +1162,7 @@ counts_none() {
 # its mark, the colour the counts give it, and its need, its place in the
 # order of need, from 0, the most urgent:
 #   Stuck       stuck        0  its agent has any state but blocked, asked,
-#                               delegating or checking, checks still
+#                               delegating, retrying or checking, checks still
 #                               running, as the log says it, one that
 #                               can't be read and overdue, a subagent that
 #                               has run for 30 minutes (agents.sh), among
@@ -1181,6 +1186,9 @@ counts_none() {
 #   Delegating  working      3  it is running, and its agent has ended its
 #                               turn to wait on subagents it runs in the
 #                               background (delegating, in agents.sh)
+#   Retrying    working      3  it is running, and its agent hit an error
+#                               that ocnus's watch has a retry of to come
+#                               (retrying, in agents.sh, and retry.sh)
 #   Working     working      3  it is running
 # A card none of these holds for is not running, and its word, mark and need
 # are null. waits is the pull requests a Waiting card waits on, as the log
@@ -1192,8 +1200,9 @@ counts_none() {
 #
 # label is what the card list shows first under the card's title: its
 # agent's label while it is Delegating, naming the subagents it waits on, as
-# "running ocnus-defects", whose time is the agent's for, and null for any
-# other word.
+# "running ocnus-defects", whose time is the agent's for, or while it is
+# Retrying, naming the error and the retry to come, as "agent hit an error:
+# a server error, retry 2 of 3 in 4m 00s", and null for any other word.
 #
 # close is 1 when the card list offers Close on the card's row, which puts
 # its agent's session away (`task close --detach`, in close.sh): the card is
@@ -1203,33 +1212,36 @@ counts_none() {
 # safe to end, or its agent's turn has ended there, idle or done, as while its
 # pull requests wait on the human to merge them, or no agent runs there, or a
 # close already waits for it. A Delegating card has no Close, as a Working
-# one has none, since hc says its agent is working. closing is 1 while such
+# one has none, since hc says its agent is working. A Retrying card has
+# Close, as a Stuck one has, since its agent's turn has ended on the error.
+# closing is 1 while such
 # a close waits in herdr-core for the agent's turn to end (the agents
 # table's closing), when the card list's Close reads Closing….
 #   cards_sql <space>
 cards_sql() {
   printf "shows as (
       select card, stand, running, parked, word,
-        case when word = 'Delegating' then said end as label,
+        case when word in ('Delegating', 'Retrying') then said end as label,
         case when word is null then null when word = 'Stuck' then 'stuck'
-          when word in ('Working', 'Waiting', 'Delegating') then 'working' when word = 'Merge?' and ready = 1 then 'ready'
+          when word in ('Working', 'Waiting', 'Delegating', 'Retrying') then 'working' when word = 'Merge?' and ready = 1 then 'ready'
           else 'needs-human' end as mark,
         case word when 'Stuck' then 0 when 'Permission' then 1 when 'Approve?' then 1
-          when 'Asking' then 1 when 'Merge?' then 2 when 'Waiting' then 3 when 'Delegating' then 3
+          when 'Asking' then 1 when 'Merge?' then 2 when 'Waiting' then 3 when 'Delegating' then 3 when 'Retrying' then 3
           when 'Working' then 3 end as need,
         case when word = 'Waiting' then waits end as waits,
-        coalesce(running and ((word = 'Stuck' and coalesce(doing, '') <> 'unread')
+        coalesce(running and ((word in ('Stuck', 'Retrying') and coalesce(doing, '') <> 'unread')
           or seen in ('idle', 'done', 'none') or closing), 0) as close,
         closing
       from (
         select *,
-          case when (doing is not null and doing not in ('blocked', 'asked', 'delegating', 'checking')) or status = 'failed' then 'Stuck'
+          case when (doing is not null and doing not in ('blocked', 'asked', 'delegating', 'retrying', 'checking')) or status = 'failed' then 'Stuck'
             when doing = 'blocked' and prompt = 'permission' then 'Permission'
             when asked = 'approval' then 'Approve?'
             when doing = 'blocked' or asked = 'choice' then 'Asking'
             when asked = 'merge' then 'Merge?'
             when status in ('waiting', 'checking') then 'Waiting'
             when doing = 'delegating' and running then 'Delegating'
+            when doing = 'retrying' and running then 'Retrying'
             when running then 'Working' end as word
         from (
           select latest.card as card, stand, status, coalesce(ready, 0) as ready,

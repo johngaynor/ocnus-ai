@@ -107,6 +107,14 @@ The card list shows it as Delegating, with that label under its title.
 Once the first of them has run for 30 minutes, the card is stuck instead, as `subagent running for over 30 minutes: ocnus-defects  for 31m 05s`, its `--json` agent has the state `overdue`, and the card list shows it as Stuck.
 See [Tasks: the subagent hooks](subagents.md).
 
+It names the error an agent hit, as `agent hit an error: billing`, once the [turn hooks](turn-ends.md) have kept which error it was.
+While ocnus's watch still has a retry of the error to come, the card is not stuck: its `--json` agent has the state `retrying`, and the label says which retry is next out of 3 and when it is due, as `agent hit an error: a server error, retry 2 of 3 in 4m 00s`, or `due now`.
+The card list shows it as Retrying, with that label under its title.
+Once the 3 retries have been made and the agent hits such an error again, the card is stuck, its `--json` agent has the state `error`, and the label says how many retries were made, as `agent hit an error: a server error, retried 3 times`.
+An error that is never retried, such as a failed sign-in, billing or a bad request, makes the card stuck at once, named, as `agent hit an error: a failed sign-in`.
+With no error kept, as for an agent started before the turn hooks kept it, the label is plain `agent hit an error`.
+See [Tasks: retrying an agent that hit an error](retries.md).
+
 It also marks a card whose agent is out of date: an agent in its tab, working, waiting on you, idle, done or with an error, whose session started before its phase's profile last changed, as after an `ocnus update` that changed what the profile gives an agent.
 Such an agent keeps the tools its profile gave it as it started, so it may not be able to do what its skills say now.
 The list says `, out of date` after where the card stands, and the card's own log ends with a line that names the profile and the command that starts the card's session afresh on the profile as it is now:
