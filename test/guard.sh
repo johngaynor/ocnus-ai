@@ -751,6 +751,36 @@ options: CSV | JSON' || fail "could not record a question to start from"
     fail "a read asked hc for more than what a terminal is doing: $(grep -Evx 'get t1 --json|ls --json --label ocnus\.space=demo|ls --json|server status --json' "$TMP/hc-calls.log")"
 }
 
+# A worktree's copy leaves the cache of Linear's answers as it is, with the
+# cache on (linear-cache.sh): `task ls`, whose questions the cache serves,
+# asks Linear and keeps no answer, and `status`, whose check of the key
+# asks to change a card that cannot exist, empties nothing. Before, that
+# check emptied the real cache, and made it when it was not there.
+case_guard_leaves_the_cache_of_linears_answers_as_it_is() {
+  guard_machine
+  unset OCNUS_LINEAR_CACHE
+  local cache=$HOME/.config/ocnus/linear/cache row before out
+  mkdir -p "$cache"
+  printf '%s\n{}\n' "$(date +%s)" > "$cache/kept.answer"
+  as_worktree
+  for row in status 'task ls demo --json'; do
+    rm -f "$TMP/linear/count" "$TMP/curl-calls.log" "$TMP/linear/"*.json
+    case $row in
+      status) linear_answers '{"data":{"viewer":{"id":"u-1","name":"Ada Lovelace"}}}' "$NO_SUCH_CARD" ;;
+      *) linear_answers "$TEAM_CARDS" ;;
+    esac
+    before=$(machine_snapshot)
+    # shellcheck disable=SC2086
+    out=$("$E" $row 2>&1) || true
+    [ "$(machine_snapshot)" = "$before" ] ||
+      fail "$row changed the machine: $(diff <(printf '%s\n' "$before") <(machine_snapshot))"
+    case $row in
+      status) grep -q 'issueUpdate' "$TMP/curl-calls.log" || fail "status did not check that the key can change cards: $out" ;;
+      *) [ "$(curl_count)" = 1 ] || fail "$row did not ask Linear: $(curl_calls)" ;;
+    esac
+  done
+}
+
 # What the agents used is read in a worktree as the usual copy reads it: the
 # figures in a card's log, in its JSON and in the space's list, and, with
 # billing on api, the spend `usage` gives. The cost file is opened

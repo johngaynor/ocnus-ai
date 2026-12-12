@@ -102,6 +102,10 @@ setup() {
   # one-off install: it overrides the channel the install cases check, and
   # the cases that need it set it themselves.
   unset OCNUS_NPM_SPEC
+  # The cache of Linear's answers off (linear-cache.sh): a case gives each
+  # call to the stand-in for Linear its own answer, and counts its calls,
+  # so every question is asked. The cases of the cache turn it on.
+  export OCNUS_LINEAR_CACHE=0
   P=$HOME/.config/ocnus/spaces
   mkdir -p "$APP/mods" "$APP/layouts" "$TMP/bin"
   # Stub herdr-app: logs calls, and the environment each one sees in
