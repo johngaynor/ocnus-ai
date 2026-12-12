@@ -617,33 +617,43 @@ written_ago() { perl -e 'utime $ARGV[0], $ARGV[0], $ARGV[1] or exit 1' "$(($(dat
 # beside it counts them, no subagent from its terminal runs, its command
 # line carries the turn hooks that mark a batch of tool calls that has
 # resolved, and for 10 minutes there has been no turn mark, no .tools line,
-# no change of hc's status and no write to its session's transcript. The
-# log says `agent looks hung` in place of where the card stands, timed from
-# its last sign of work, in the plain list, in --json and on the card's own
-# now: line. A tool another terminal left open does not hold it off, nor
-# does a call 30 minutes ago with no end, as a denied call has, once a batch
-# of its terminal's has resolved since. Each other row changes one thing
-# from the hung one, and gives no state: the same at 9 minutes, a tool
+# no change of hc's status and no write to its session's transcript. While
+# ocnus's watch has a try of it to come, the agent is retrying, not hung:
+# the log says `agent looks hung`, the try that is next out of 3 and when
+# it falls due, as `agent looks hung, retry 1 of 3 due now`, in place of
+# where the card stands, timed from its last sign of work, in the plain
+# list, in --json and on the card's own now: line. So it does with a try
+# made 5 seconds ago, retry 2 of 3 next. Once the 3 tries are made it is
+# hung, with the tries made, and so it is with the space's retries off,
+# with the plain label. A tool another terminal left open does not hold it
+# off, nor does a call 30 minutes ago with no end, as a denied call has,
+# once a batch of its terminal's has resolved since. Each row with no
+# state changes one thing from the hung one: the same at 9 minutes, a tool
 # called 30 minutes ago that has not ended, as a foreground command or test
 # run, the same with a batch of another terminal's since, a subagent from
 # its terminal, its turn file at stop while hc says working, as when the
 # agent ended its turn to wait for a background command, its transcript
 # written 2 minutes ago, hc's status changed 2 minutes ago, and a command
 # line without the hook that marks a batch, as an agent started before it
-# was given one has. Before this change no working agent got a state from
-# its own silence.
+# was given one has. Before this change a hung agent was hung, and its card
+# Stuck, while a try of it was to come.
 case_log_tells_a_hung_agent_from_a_busy_one() {
   reviewing
-  local session=0b1c2d3e-0000-4000-8000-000000000001 log row hung label='agent looks hung'
+  local session=0b1c2d3e-0000-4000-8000-000000000001 log row state label due='agent looks hung, retry 1 of 3 due now'
   session_at ABC-122 build "$session" 2026-01-01T10:00:00Z
   log=$HOME/.claude/projects/-demo-tasks-abc-122-fix-it/$session.jsonl
   mkdir -p "${log%/*}"
-  for row in 'quiet for 11 minutes|hung' "another terminal's tool open|hung" 'a denied call, then its batch|hung' \
-      'quiet for 9 minutes|' 'a tool called 30 minutes ago, not ended|' "the same, then another terminal's batch|" \
-      'a subagent from its terminal|' 'its turn ended, hc says working|' 'its transcript written 2 minutes ago|' \
-      "hc's status changed 2 minutes ago|" 'no hook for a batch that has resolved|'; do
-    hung=${row#*|} row=${row%|*}
-    rm -rf "$HOME/.config/ocnus/turns" "$(subs_dir build)"
+  # <what>|<state, or none>|<label, as a pattern>
+  for row in "quiet for 11 minutes|retrying|$due" "another terminal's tool open|retrying|$due" \
+      "a denied call, then its batch|retrying|$due" \
+      'a try made 5 seconds ago|retrying|agent looks hung, retry 2 of 3 in 4m [0-5][0-9]s' \
+      'its 3 tries made|hung|agent looks hung, retried 3 times' 'retries off in the space|hung|agent looks hung' \
+      'quiet for 9 minutes||' 'a tool called 30 minutes ago, not ended||' "the same, then another terminal's batch||" \
+      'a subagent from its terminal||' 'its turn ended, hc says working||' 'its transcript written 2 minutes ago||' \
+      "hc's status changed 2 minutes ago||" 'no hook for a batch that has resolved||'; do
+    label=${row##*|} row=${row%|*}
+    state=${row#*|} row=${row%|*}
+    rm -rf "$HOME/.config/ocnus/turns" "$(subs_dir build)" "$P/demo/retry"
     hc_term t1 working '' claude:ABC-122:build 660
     turn_at ABC-122 build go t1 690
     turn_tools ABC-122 build pre 700 t1 post 660 t1
@@ -652,6 +662,9 @@ case_log_tells_a_hung_agent_from_a_busy_one() {
     case $row in
       "another terminal's tool open") turn_tools ABC-122 build pre 1800 t2 pre 700 t1 post 660 t1 ;;
       'a denied call, then its batch') turn_tools ABC-122 build pre 1800 t1 batch 1790 t1 pre 700 t1 post 660 t1 ;;
+      'a try made 5 seconds ago') turn_retries ABC-122 build 1 5 ;;
+      'its 3 tries made') turn_retries ABC-122 build 3 5 ;;
+      'retries off in the space') printf 'off\n' > "$P/demo/retry" ;;
       "the same, then another terminal's batch") turn_tools ABC-122 build pre 1800 t1 batch 1790 t2 pre 700 t1 post 660 t1 ;;
       'quiet for 9 minutes')
         hc_term t1 working '' claude:ABC-122:build 540
@@ -667,12 +680,14 @@ case_log_tells_a_hung_agent_from_a_busy_one() {
       'no hook for a batch that has resolved') hc_term t1 working '' agent 660 ;;
     esac
     out=$("$E" task log demo --json) || fail "$row: task log --json exited non-zero"
-    if [ -z "$hung" ]; then
+    if [ -z "$state" ]; then
       [ "$(j "$CARD | .agent")" = null ] || fail "$row: the agent is $(j "$CARD | .agent"), not null"
       continue
     fi
-    [ "$(j "$CARD | .agent.state")" = hung ] || { fail "$row: the agent is $(j "$CARD | .agent"), not hung"; continue; }
-    j_is "$CARD | .agent.kind" null; j_is "$CARD | .agent.label" "$label"
+    [ "$(j "$CARD | .agent.state")" = "$state" ] || { fail "$row: the agent is $(j "$CARD | .agent"), not $state"; continue; }
+    j_is "$CARD | .agent.kind" null
+    grep -Eq "^$label\$" <<<"$(j "$CARD | .agent.label")" ||
+      fail "$row: the agent's label is '$(j "$CARD | .agent.label")', not like '$label'"
     j_is "$CARD | .agent.tab" abc-122-fix-it; j_is "$CARD | .agent.pulls | length" 0
     [ "$(j "$CARD | .agent.seconds")" -ge 660 ] && [ "$(j "$CARD | .agent.seconds")" -lt 690 ] 2>/dev/null ||
       fail "$row: timed $(j "$CARD | .agent.seconds") seconds, not from its last sign of work"
@@ -682,7 +697,7 @@ case_log_tells_a_hung_agent_from_a_busy_one() {
     grep -Eq "^    now: $label, for 11m [0-5][0-9]s\$" <<<"$(tail -n 1 <<<"$out")" ||
       fail "$row: the card's log does not end with now: and its label: $out"
     out=$("$E" task log demo ABC-122 --json) || fail "$row: task log --json for the card exited non-zero"
-    j_is .agent.state hung
+    j_is .agent.state "$state"
   done
 }
 

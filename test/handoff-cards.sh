@@ -809,12 +809,17 @@ case_log_words_an_agent_whose_subagent_has_run_30_minutes() {
 }
 
 # A card whose agent looks hung, working on a step under way with no sign
-# of work for 10 minutes and nothing of the card's to wait on, is Stuck, as
-# its agent's state, hung, says: marked stuck in the counts too, and its row
-# has Close. At 9 minutes it is Working, as an agent hc says is working
-# always was, and so is one waiting on a tool it called 30 minutes ago that
-# has not ended. Before this change no agent hc says is working was Stuck
-# from its own silence.
+# of work for 10 minutes and nothing of the card's to wait on, is Retrying
+# while ocnus's watch has a try of it to come, as its agent's state,
+# retrying, says: the working mark, need 3, in the counts too, with its
+# agent's label under its title, naming the try to come, and Close on its
+# row, which presses Esc to end the hung turn. Once the 3 tries are made it
+# is Stuck, as its agent's state, hung, says, with the tries made in the
+# agent's label and none under its title, marked stuck in the counts too,
+# with Close, and so it is at once in a space whose retries are off. At 9
+# minutes it is Working, as an agent hc says is working always was, and so
+# is one waiting on a tool it called 30 minutes ago that has not ended.
+# Before this change it was Stuck while a try of it was to come.
 case_log_words_a_hung_agent() {
   reviewing
   hc_term t1 working '' claude:ABC-122:build 540
@@ -828,11 +833,25 @@ case_log_words_a_hung_agent() {
   turn_tools ABC-122 build pre 1800 t1
   word_is 'a tool called 30 minutes ago, not ended' 'Working working 3'
   turn_tools ABC-122 build pre 700 t1 post 660 t1
-  word_is 'quiet for 11 minutes' 'Stuck stuck 0'
-  j_is "$CARD | .agent.state" hung
-  j_is "$CARD | .label" null
-  counts_are 'quiet for 11 minutes' 'review 1 [stuck]'
+  word_is 'quiet for 11 minutes' 'Retrying working 3'
+  j_is "$CARD | .agent.state" retrying
+  j_is "$CARD | .label" 'agent looks hung, retry 1 of 3 due now'
+  counts_are 'quiet for 11 minutes' 'review 1 [working]'
   can_close 'quiet for 11 minutes' true
+  turn_retries ABC-122 build 3 5
+  word_is 'its 3 tries made' 'Stuck stuck 0'
+  j_is "$CARD | .agent.state" hung
+  j_is "$CARD | .agent.label" 'agent looks hung, retried 3 times'
+  j_is "$CARD | .label" null
+  counts_are 'its 3 tries made' 'review 1 [stuck]'
+  can_close 'its 3 tries made' true
+  rm -f "$(turn_file demo ABC-122 build).retries"
+  printf 'off\n' > "$P/demo/retry"
+  word_is 'retries off in the space' 'Stuck stuck 0'
+  j_is "$CARD | .agent.state" hung
+  j_is "$CARD | .agent.label" 'agent looks hung'
+  counts_are 'retries off in the space' 'review 1 [stuck]'
+  can_close 'retries off in the space' true
 }
 
 # A card still waiting on its agent's question, whose tab has read as

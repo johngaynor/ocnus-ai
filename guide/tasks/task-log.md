@@ -107,14 +107,18 @@ The card list shows it as Delegating, with that label under its title.
 Once the first of them has run for 30 minutes, the card is stuck instead, as `subagent running for over 30 minutes: ocnus-defects  for 31m 05s`, its `--json` agent has the state `overdue`, and the card list shows it as Stuck.
 See [Tasks: the subagent hooks](subagents.md).
 
-It says when a card's agent looks hung, as `agent looks hung  for 11m 05s`, timed from the agent's last sign of work, as when its call to the model has stopped without the turn ending on an error.
+It says when a card's agent looks hung, as `agent looks hung, retry 1 of 3 due now  for 11m 05s`, timed from the agent's last sign of work, as when its call to the model has stopped without the turn ending on an error.
 Herdr says such an agent is working, so it showed as nothing to worry about until someone looked in its tab.
 An agent is hung when hc says it is working on a step under way, its turn goes on, as the [turn hooks](turn-ends.md) say, and it waits on nothing of the card's: no tool call of its runs, such as a command or test run in the foreground, and no subagent of its runs, in the foreground or the background.
 And for 10 minutes there has been no sign of work: no turn mark, no tool call started or ended, no change of the status hc gives, and no write to its session's transcript.
-The card is stuck then: its `--json` agent has the state `hung`, and the card list shows it as Stuck.
+While ocnus's watch still has a try of it to come, Esc then `continue`, the card is not stuck: its `--json` agent has the state `retrying`, and the label says which try is next out of 3 and when it is due, as `agent looks hung, retry 1 of 3 in 45s`, or `due now`.
+The card list shows it as Retrying, with that label under its title.
+Once the 3 tries, which it shares with the retries of an error, have been made and the agent is counted as hung again, the card is stuck: its `--json` agent has the state `hung`, the label says how many tries were made, as `agent looks hung, retried 3 times`, and the card list shows it as Stuck.
+With the space's retries off, the card is stuck as soon as the agent is counted as hung, its agent `hung` and its label plain `agent looks hung`.
 An agent that ended its turn to wait for a command or test run it started in the background is never hung, however long that runs, since its turn has ended.
 A command it left running in the background while its turn goes on does not hold the hang off: only what it waits on does.
 Nor is an agent hung whose session was started before the turn hooks marked a batch of tool calls that has resolved, as such a session marks none, until it is started again.
+See [Tasks: retrying an agent that hit an error](retries.md#a-hung-agent).
 
 It names the error an agent hit, as `agent hit an error: billing`, once the [turn hooks](turn-ends.md) have kept which error it was.
 While ocnus's watch still has a retry of the error to come, the card is not stuck: its `--json` agent has the state `retrying`, and the label says which retry is next out of 3 and when it is due, as `agent hit an error: a server error, retry 2 of 3 in 4m 00s`, or `due now`.
