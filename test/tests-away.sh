@@ -4,14 +4,15 @@
 #
 # Each case has two homes. mac-a is the case's own HOME, the machine the run
 # is sent from, with a demo repo whose package.json names @johngaynor/ocnus,
-# a bare origin it was pushed to, and settings naming mac-b and mac-c in
-# "tests_hosts". mac-b is $TMP/mac-b, the machine the run goes to, which has
-# a copy of cli/take-run and nothing else of ocnus. A stand-in ssh plays
+# a bare origin it was pushed to, and settings naming mac-b, mac-c and mac-d
+# in "tests_hosts". mac-b is $TMP/mac-b, the machine the run goes to, which
+# has a copy of cli/take-run and nothing else of ocnus. A stand-in ssh plays
 # sshd: for me@mac-b, it runs that copy as a forced command runs, with
 # SSH_ORIGINAL_COMMAND set to the command words, HOME set to $TMP/mac-b and
 # no other variable of the case's, from a process of its own that stands for
 # sshd, so that the run is stopped only by what reaches it over the wire.
-# Any other destination cannot be reached, as ssh says.
+# me@mac-d refuses the key, and any other destination cannot be reached, as
+# ssh says of each.
 
 # The demo's test runner, which the archive takes to mac-b. With no area,
 # or alpha and beta, it prints a line to stdout and one to stderr that read
@@ -44,7 +45,7 @@ away_demo() {
   export TMPDIR=$TMP/a-tmp
   mkdir -p "$TMPDIR" "$TMP/mac-b/.local/share/ocnus" "$TMP/mac-b/node-bin" "$TMP/mac-b-tmp" "$HOME/.config/ocnus"
   machine_named mac-a
-  printf '%s\n' '{"tests_hosts": {"mac-b": "me@mac-b", "mac-c": "me@mac-c"}}' > "$HOME/.config/ocnus/settings.json"
+  printf '%s\n' '{"tests_hosts": {"mac-b": "me@mac-b", "mac-c": "me@mac-c", "mac-d": "me@mac-d"}}' > "$HOME/.config/ocnus/settings.json"
   stub_caffeinate
   stand_in "$TMP/mac-b/.local/share/ocnus/take-run" < "$ROOT/cli/take-run"
   printf '#!/bin/sh\nexit 0\n' | stand_in "$TMP/mac-b/node-bin/node"
@@ -62,6 +63,10 @@ while [ "\$#" -gt 0 ]; do
 done
 dest=\$1
 shift
+if [ "\$dest" = me@mac-d ]; then
+  echo "\$dest: Permission denied (publickey)." >&2
+  exit 255
+fi
 if [ "\$dest" != me@mac-b ]; then
   echo "ssh: connect to host \${dest#*@} port 22: Connection refused" >&2
   exit 255
@@ -299,45 +304,77 @@ EOF
   [ -z "$(away_from)" ] || fail "left the run's folder: $(away_from)"
 }
 
-# When the machine does not take the run, `tests run` says why in one line
-# and exits as ssh did: 255 for one ssh cannot reach, with what ssh said,
-# and 64 for a refusal, here of a machine busy with a run of its own.
-# Neither runs the tests here. A machine "tests_hosts" does not name runs
-# the tests here, saying so, and a run with OCNUS_TEST_JOBS set, or with an
-# option to test/run.sh, runs them here without a word.
+# When the machine does not take the run, `tests run` runs it here instead,
+# after one line that says why: for one ssh cannot reach, or whose key it
+# refuses, with what ssh said, for a refusal of the receiving command, here
+# of a machine busy with a run of its own, one with no node or an older
+# take-run, and for a connection lost after the run started there, whose
+# lines it has passed on already. It exits as the run here did, and leaves
+# nothing behind on mac-a. A run mac-b takes passes on how it ended there,
+# with no such line. A machine "tests_hosts" does not name runs the tests
+# here, saying so, and a run with OCNUS_TEST_JOBS set, or with an option to
+# test/run.sh, runs them here without a word. On a machine with node in
+# /usr/bin or /bin, which take-run looks in too, node cannot be missing, so
+# that row is not run there.
 case_tests_away_says_why_a_machine_did_not_take_the_run() {
   away_demo
-  local row host set cmd want said code out
-  while IFS='|' read -r row host set cmd want said; do
+  local row host set cmd want where said code out
+  while IFS='|' read -r row host set cmd want where said; do
     [ -n "$row" ] || continue
     rm -f "$HOME/ran" "$TMP/mac-b/ran"
     rm -rf "$TMP/mac-b/.config/ocnus/test-runs/runs"
-    if [ "$row" = busy ]; then
-      mkdir -p "$TMP/mac-b/.config/ocnus/test-runs/runs"
-      : > "$TMP/mac-b/.config/ocnus/test-runs/runs/1.$$.share"
-    fi
+    stand_in "$TMP/mac-b/.local/share/ocnus/take-run" < "$ROOT/cli/take-run"
+    printf 'NODE_DIR=%s\n' "$TMP/mac-b/node-bin" > "$TMP/mac-b/.local/share/ocnus/take-run.env"
+    case $row in
+      busy)
+        mkdir -p "$TMP/mac-b/.config/ocnus/test-runs/runs"
+        : > "$TMP/mac-b/.config/ocnus/test-runs/runs/1.$$.share"
+        ;;
+      'no node')
+        [ ! -x /usr/bin/node ] && [ ! -x /bin/node ] || continue
+        mkdir -p "$TMP/empty"
+        printf 'NODE_DIR=%s\n' "$TMP/empty" > "$TMP/mac-b/.local/share/ocnus/take-run.env"
+        ;;
+      'an older take-run')
+        printf '#!/bin/sh\necho "ocnus-take-run: refused a header of a version that is not 0" >&2\nexit 64\n' |
+          stand_in "$TMP/mac-b/.local/share/ocnus/take-run"
+        ;;
+      'lost partway')
+        printf '#!/bin/sh\necho "ocnus-take-run: started" >&2\necho "there: partway"\nexit 255\n' |
+          stand_in "$TMP/mac-b/.local/share/ocnus/take-run"
+        ;;
+    esac
     code=0
     # shellcheck disable=SC2086
     out=$(cd "$TMP/demo" && env OCNUS_TEST_ON="$host" ${set#-} "$E" tests run $cmd 2>"$TMP/err") || code=$?
     [ "$code" = "$want" ] || fail "$row: exited $code, not $want: $out $(cat "$TMP/err")"
-    if [ "$want" = 3 ]; then
-      [ -e "$HOME/ran" ] || fail "$row: did not run the tests here: $out $(cat "$TMP/err")"
-      [ ! -e "$TMP/mac-b/ran" ] || fail "$row: ran the tests on mac-b"
-    else
-      [ ! -e "$HOME/ran" ] && [ ! -e "$TMP/mac-b/ran" ] || fail "$row: ran the tests"
+    case $where in
+      here)
+        [ -e "$HOME/ran" ] || fail "$row: did not run the tests here: $out $(cat "$TMP/err")"
+        [ ! -e "$TMP/mac-b/ran" ] || fail "$row: ran the tests on mac-b"
+        ;;
+      there)
+        [ -e "$TMP/mac-b/ran" ] || fail "$row: did not run the tests on mac-b: $out $(cat "$TMP/err")"
+        [ ! -e "$HOME/ran" ] || fail "$row: ran the tests here too"
+        ;;
+    esac
+    # The run prints the demo's own line on stderr after what was said.
+    [ "$(tail -n 1 "$TMP/err")" = 'err: staged unstaged untracked' ] || fail "$row: did not print the run's stderr: $(cat "$TMP/err")"
+    [ "$(sed '$d' "$TMP/err")" = "$said" ] || fail "$row: did not say just '$said': $(cat "$TMP/err")"
+    if [ "$row" = 'lost partway' ]; then
+      case $out in *'there: partway'*'out: staged unstaged untracked'*) ;; *) fail "$row: did not pass on mac-b's line, then the run here's: $out" ;; esac
     fi
-    # A run here prints the demo's own line on stderr after what was said.
-    if [ "$want" = 3 ]; then
-      [ "$(tail -n 1 "$TMP/err")" = 'err: staged unstaged untracked' ] || fail "$row: did not print the run's stderr: $(cat "$TMP/err")"
-      [ "$(sed '$d' "$TMP/err")" = "$said" ] || fail "$row: did not say just '$said': $(cat "$TMP/err")"
-    else
-      [ "$(cat "$TMP/err")" = "$said" ] || fail "$row: did not say why in one line: $(cat "$TMP/err")"
-    fi
+    [ -z "$(away_left)" ] || fail "$row: left something behind on mac-a: $(away_left)"
   done <<EOF
-unreachable|mac-c|-|test/run.sh|255|ocnus: mac-c did not take the run: ssh could not run it on me@mac-c: ssh: connect to host mac-c port 22: Connection refused.
-busy|mac-b|-|test/run.sh|64|ocnus: mac-b did not take the run: it refused a run, since this machine is busy with a test run of its own.
-not named|mac-z|-|test/run.sh|3|ocnus: OCNUS_TEST_ON names mac-z, which "tests_hosts" in $HOME/.config/ocnus/settings.json does not name, so the run goes here.
-jobs|mac-b|OCNUS_TEST_JOBS=1|test/run.sh|3|
-an option|mac-b|-|./test/run.sh --case x|3|
+unreachable|mac-c|-|test/run.sh|3|here|ocnus: running here: mac-c did not take the run: it could not be reached at me@mac-c: ssh: connect to host mac-c port 22: Connection refused.
+a refused key|mac-d|-|test/run.sh|3|here|ocnus: running here: mac-d did not take the run: it could not be reached at me@mac-d: me@mac-d: Permission denied (publickey).
+busy|mac-b|-|test/run.sh|3|here|ocnus: running here: mac-b did not take the run: it refused a run, since this machine is busy with a test run of its own.
+no node|mac-b|-|test/run.sh|3|here|ocnus: running here: mac-b did not take the run: it refused a run, since this machine has no node.
+an older take-run|mac-b|-|test/run.sh|3|here|ocnus: running here: mac-b did not take the run: it refused a header of a version that is not 0.
+lost partway|mac-b|-|test/run.sh|3|here|ocnus: running here: mac-b lost the connection to me@mac-b after the run started there, so it starts again here.
+taken|mac-b|-|test/run.sh|3|there|
+not named|mac-z|-|test/run.sh|3|here|ocnus: OCNUS_TEST_ON names mac-z, which "tests_hosts" in $HOME/.config/ocnus/settings.json does not name, so the run goes here.
+jobs|mac-b|OCNUS_TEST_JOBS=1|test/run.sh|3|here|
+an option|mac-b|-|./test/run.sh --case x|3|here|
 EOF
 }
