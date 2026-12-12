@@ -126,6 +126,7 @@ When the pull requests of a card at `checking` merge before the watch has asked,
   After the retries, each pass presses Esc in each card's agent that looks hung, then types `continue`, 1, 5 and 15 minutes after it is counted as hung, on the count of 3 it shares with the retries, on any step, whether or not the card waits on its merge (see [Tasks: retrying an agent that hit an error](retries.md#a-hung-agent)).
   It runs on while a try is left, and sleeps only until the next one when that comes sooner than its minute.
   It passes over an agent it finds not working, as once you pressed Esc yourself, until that agent's turn file changes, so that it does not run on for it.
+  A `continue` it held back after its own Esc, as while the agent still said working, it types at a later pass, once the agent has stopped.
 - **On GitLab.**
   With the forge on GitLab (see [Setting up a machine: the forge](../setting-up/forge.md)), it asks GitLab about the merge requests instead, GitLab's word for pull requests, with `glab api graphql` at the host in each repo's `origin`, gitlab.com or a GitLab of your own, in calls of up to 10 repos on one host, as GitLab caps how much one call may ask.
   It names each worktree's repo by the full path in its `origin`, with its subgroups, and reads GitLab's states as it reads GitHub's: one GitLab says conflicts is in conflict, one GitLab can merge whose pipeline passed, or that has none, is ready, and one merged into another branch than the default branch counts as merged once its head is in the default branch.

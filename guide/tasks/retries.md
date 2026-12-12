@@ -78,9 +78,11 @@ The watch gets it going again as it does an agent that hit an error: it presses 
   Each wait is counted from when the agent was counted as hung, or from the last try when that came later.
 - **A try counts once Esc is pressed.**
   The watch waits up to 15 seconds for the agent to stop, then types `continue` only while hc says the agent is idle or done in its terminal, and its turn file still holds the line it held before Esc.
-  So when you type in its tab between Esc and `continue`, which writes a newer `go`, or the agent is still working, `continue` is held back.
-  hc says an agent is working while a background shell its session started still runs, so `continue` is held back for such an agent too.
-- **`task log` shows each try** among the card's hand-offs, as `sent to the agent by ocnus's watch, retry 1 of 3 after a hang`, with the text `continue`, or `Esc` when `continue` was held back.
+  When you type in its tab between Esc and `continue`, which writes a newer `go`, `continue` is not typed.
+  When the agent is still working, or hc refuses `continue`, it is held back, and the watch types it at a later pass, once hc says the agent is idle or done and its turn file still holds that line, whatever the count.
+  hc says an agent is working while a background shell its session started still runs, so for such an agent `continue` waits until that shell ends.
+  The count keeps a `continue` held back as the word `esc` after the time.
+- **`task log` shows each try** among the card's hand-offs, as `sent to the agent by ocnus's watch, retry 1 of 3 after a hang`, with the text `continue`, or `Esc` when `continue` was held back, and then `continue`, with the same try, once it is typed.
 - **It holds on any step, in the write-up phase or the build phase**, with the Herdr app open or closed, while herdr-core runs, and the watch runs while a try is left, as for the errors.
 - **With the space's retries off**, nothing is pressed or typed into a hung agent.
 
@@ -94,4 +96,5 @@ It presses and types nothing when:
 
 An agent the watch finds not working, as once you pressed Esc yourself, which leaves its turn file at `go`, or one whose tab has closed, whose card another machine holds or whose space has gone, would keep the watch running for good.
 So the watch writes the turn file's line to `<card>.<phase>.calm`, and passes over that agent until its turn file holds another line, as once it takes a prompt or calls a tool.
+It never takes its own Esc for yours: an agent whose `continue` it holds back is not passed over while it is idle or still working in its terminal.
 One whose agent cannot be read now, as while hc cannot answer for it or a close waits for it, is read again at the next pass.

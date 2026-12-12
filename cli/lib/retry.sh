@@ -102,6 +102,11 @@
 # or an agent still working, holds continue back. The try counts once Esc
 # is pressed, and is recorded as a message from ocnus's watch, "retry 1 of 3
 # after a hang", as continue, or as Esc alone when continue was held back.
+# A continue held back is kept in .retries, as the word esc after the count
+# and the time, and typed at a later pass, once hc says the agent is idle
+# or done there and the turn file still holds that line, as when a
+# background shell kept hc saying working through the wait, or Esc took
+# effect late: the watch's own Esc is never taken for the human's.
 #
 # hang_left and hang_next read the files alone, as retry_left and
 # retry_next do, so that the watch runs on, is woken (merges_wake) and
@@ -110,7 +115,8 @@
 # or whose tab has closed, or whose card another machine holds now, would
 # keep the watch running for good: hang_pass writes the turn file's line to
 # <turn file>.calm, and hang_files passes over the agent until the turn file
-# holds another line. With the space's retries off, hang_files passes over
+# holds another line. An agent whose continue the watch holds back is never
+# passed over so while it is idle or still working in its terminal. With the space's retries off, hang_files passes over
 # every agent of the space, so nothing is pressed or typed into a hung agent
 # there, and its card shows as Stuck (card_agent, in agents.sh).
 
@@ -239,17 +245,21 @@ hang_due() {
 # tool open, as hang_state counts them (hang_tools); there has been no turn
 # mark and no line of .tools for HANG_SECS; the space's retries are on
 # (retry_on); it is the turn file of the phase the card is in (close_kind,
-# in close.sh); and the count it shares with the error retries has a try
-# left (hang_due). It sets HANG_SPACE, HANG_CARD, HANG_PHASE, HANG_TERMINAL
-# and HANG_LINE, the turn file's line, and HANG_STATE, waiting or due, with
-# HANG_NTH and HANG_DUE, as hang_due gives them from the last of those
-# marks. hc's status and the session's transcript may tell of work since,
-# which hang_state reads, so hang_pass reads the agent afresh before a try.
+# in close.sh); and either the count it shares with the error retries has a
+# try left (hang_due), or the watch's last try pressed Esc and held continue
+# back, with no mark since (retry_count's RETRY_HELD), so that continue is
+# yet to be typed, whatever the count. It sets HANG_SPACE, HANG_CARD,
+# HANG_PHASE, HANG_TERMINAL and HANG_LINE, the turn file's line, HANG_HELD,
+# 1 for a continue held back and 0 otherwise, and HANG_STATE, with HANG_NTH
+# and HANG_DUE, as hang_due gives them from the last of those marks, waiting
+# or due unless a continue is held back. hc's status and the session's
+# transcript may tell of work since, which hang_state reads, so hang_pass
+# reads the agent afresh before a try.
 #   hang_files <turn file>
-HANG_SPACE='' HANG_CARD='' HANG_PHASE='' HANG_TERMINAL='' HANG_LINE=''
+HANG_SPACE='' HANG_CARD='' HANG_PHASE='' HANG_TERMINAL='' HANG_LINE='' HANG_HELD=0
 hang_files() {
   local f=$1 base=${1##*/} space=${1%/*} line='' mark='' at='' term='' calm='' out='' n='' tools='' phase=write-up
-  HANG_SPACE=${space##*/} HANG_CARD=${base%.*} HANG_PHASE=${base##*.} HANG_TERMINAL='' HANG_LINE=''
+  HANG_SPACE=${space##*/} HANG_CARD=${base%.*} HANG_PHASE=${base##*.} HANG_TERMINAL='' HANG_LINE='' HANG_HELD=0
   HANG_STATE=none HANG_NTH=0 HANG_DUE=''
   valid_name "$HANG_SPACE" && [[ $HANG_CARD =~ $CARD_RE ]] || return 1
   case $HANG_PHASE in write-up | build) ;; *) return 1 ;; esac
@@ -272,7 +282,12 @@ hang_files() {
   [ "$(close_kind "$HANG_SPACE" "$HANG_CARD")" != build ] || phase=build
   [ "$HANG_PHASE" = "$phase" ] || return 1
   hang_due "$HANG_SPACE" "$HANG_CARD" "$HANG_PHASE" "$at"
-  case $HANG_STATE in waiting | due) ;; *) return 1 ;; esac
+  # The watch's own Esc is the last the files tell of, its continue held
+  # back: the try came after every mark.
+  [ "$RETRY_HELD" = 1 ] && [ "$RETRY_LAST" -gt "$at" ] && HANG_HELD=1
+  if [ "$HANG_HELD" = 0 ]; then
+    case $HANG_STATE in waiting | due) ;; *) return 1 ;; esac
+  fi
   HANG_TERMINAL=$term HANG_LINE=$line
 }
 
@@ -317,28 +332,53 @@ hang_calm() {
 # ocnus's watch's pass on the hung agents: press Esc in each card's agent
 # whose try is due, then type continue into it, as the notes above say,
 # count the try in the .retries file and record it as a message from
-# ocnus's watch. An agent Herdr says is not working in the terminal its turn
-# file names, as once the human pressed Esc or its tab closed, or whose card
-# is another machine's now or whose space has gone, is passed over until its
-# turn file changes (hang_calm). One whose agent cannot be read now, as
-# while hc cannot answer for it or a close waits for it, is left for the
-# next pass.
+# ocnus's watch. A try whose continue was held back is kept in .retries
+# with the word esc, and a later pass types that continue once hc says the
+# agent is idle or done in its terminal, its turn file holding the line it
+# held before Esc, then keeps the try without the word: the watch's own Esc
+# is never taken for the human's. An agent Herdr says is not working in
+# the terminal its turn file names, as once the human pressed Esc or its
+# tab closed, or whose card is another machine's now or whose space has
+# gone, is passed over until its turn file changes (hang_calm). One whose
+# agent cannot be read now, as while hc cannot answer for it or a close
+# waits for it, is left for the next pass.
 hang_pass() {
-  local f='' dir='' n=${#RETRY_WAITS[@]} space='' card='' phase='' term='' line='' nth=0 text='' why=''
+  local f='' dir='' n=${#RETRY_WAITS[@]} space='' card='' phase='' term='' line='' nth=0 held=0 made=0 last=0 at='' why=''
   have_hc || return 0
   for f in "$TURNS_DIR"/*/*.write-up "$TURNS_DIR"/*/*.build; do
     [ -f "$f" ] && hang_files "$f" || continue
     space=$HANG_SPACE card=$HANG_CARD phase=$HANG_PHASE term=$HANG_TERMINAL line=$HANG_LINE
+    held=$HANG_HELD made=$RETRY_COUNT last=$RETRY_LAST
     dir=''
     [ ! -d "$SPACES/$space" ] || dir=$(cd -P "$SPACES/$space" && pwd) || dir=''
     if [ -z "$dir" ]; then
       hang_calm "$f" "$line"
       continue
     fi
+    # The continue of the watch's last try, held back after its Esc, once
+    # the agent has stopped there.
+    if [ "$held" = 1 ]; then
+      AGENT_SEEN='' AGENT_TERMINAL=''
+      if tell_send "$space" "$dir" "$card" continue "$term" idle; then
+        hang_count "$f" "$made" "$last"
+        say "ocnus: typed continue into $card's agent, $term in the tab $TELL_TAB, now that it has stopped after the Esc of retry $made of $n after a hang."
+        tell_record "$space" "$card" continue "ocnus's watch, retry $made of $n after a hang" ||
+          say "  note      the continue was sent, but could not be recorded in $STORE, so task log does not show it"
+        continue
+      fi
+      # Not to be read now, or moved on, but for an agent still working in
+      # that terminal, whose next try may be due.
+      [ "$TELL_GONE" = 1 ] || continue
+      if [ "$AGENT_SEEN" != working ] || [ "$AGENT_TERMINAL" != "$term" ]; then
+        hang_calm "$f" "$line"
+        continue
+      fi
+    fi
     # Afresh: working in that terminal, as Herdr says, and hung, with its
-    # try due, as hang_state reads it.
+    # try due, as hang_state reads it. An agent with a continue held back
+    # that stops meanwhile gets it at the next pass.
     if ! tell_check "$space" "$dir" "$card" "$term" working; then
-      [ "$TELL_GONE" = 0 ] || hang_calm "$f" "$line"
+      [ "$TELL_GONE" = 0 ] || [ "$held" = 1 ] || hang_calm "$f" "$line"
       continue
     fi
     hang_state "$space" "$card" "$phase" "$term" "$AGENT_MS"
@@ -346,28 +386,38 @@ hang_pass() {
     nth=$HANG_NTH
     [ "$(turn_line "$space" "$card" "$phase")" = "$line" ] || continue
     if ! tell_interrupt "$space" "$dir" "$card" "$term"; then
-      [ "$TELL_GONE" = 0 ] || hang_calm "$f" "$line"
+      [ "$TELL_GONE" = 0 ] || [ "$held" = 1 ] || hang_calm "$f" "$line"
       continue
     fi
-    # The try counts once Esc is pressed.
-    { printf '%s %s\n' "$nth" "$(date +%s)" > "$f.retries.new" && mv -f "$f.retries.new" "$f.retries"; } 2>/dev/null ||
-      rm -f "$f.retries.new"
-    text=Esc why=''
+    # The try counts once Esc is pressed, its continue held back until it
+    # is typed.
+    at=$(date +%s)
+    hang_count "$f" "$nth" "$at" esc
+    why=''
     if [ "$(turn_line "$space" "$card" "$phase")" != "$line" ]; then
       why="its turn file says it took a prompt since Esc"
     elif tell_send "$space" "$dir" "$card" continue "$term" idle; then
-      text=continue
+      hang_count "$f" "$nth" "$at"
+      say "ocnus: pressed Esc in $card's agent, $term in the tab $TELL_TAB, which looked hung, then typed continue: retry $nth of $n after a hang."
+      tell_record "$space" "$card" continue "ocnus's watch, retry $nth of $n after a hang" ||
+        say "  note      the try was made, but could not be recorded in $STORE, so task log does not show it"
+      continue
     else
       why=${TELL_WHY% Nothing was typed.} why=${why%.}
     fi
-    if [ "$text" = continue ]; then
-      say "ocnus: pressed Esc in $card's agent, $term in the tab $TELL_TAB, which looked hung, then typed continue: retry $nth of $n after a hang."
-    else
-      say "ocnus: pressed Esc in $card's agent, $term, which looked hung, but typed no continue, since $why: retry $nth of $n after a hang."
-    fi
-    tell_record "$space" "$card" "$text" "ocnus's watch, retry $nth of $n after a hang" ||
+    say "ocnus: pressed Esc in $card's agent, $term, which looked hung, and holds continue back, since $why: retry $nth of $n after a hang."
+    tell_record "$space" "$card" Esc "ocnus's watch, retry $nth of $n after a hang" ||
       say "  note      the try was made, but could not be recorded in $STORE, so task log does not show it"
   done
+}
+
+# Write the .retries file beside the turn file $1: the count $2, the time of
+# the last retry $3, and the word $4 when it is given, esc for a hang's try
+# whose continue is held back (retry_count).
+#   hang_count <turn file> <count> <seconds> [esc]
+hang_count() {
+  { printf '%s %s%s\n' "$2" "$3" "${4:+ $4}" > "$1.retries.new" && mv -f "$1.retries.new" "$1.retries"; } 2>/dev/null ||
+    rm -f "$1.retries.new" 2>/dev/null || true
 }
 
 # The seconds after the agent's latest error that each retry waits, the
@@ -464,16 +514,19 @@ retry_state() {
 # The retries ocnus's watch has made of the agent of the card $2 of the
 # space $1, in the phase $3, for an error or a hang alike, which share the
 # count, as RETRY_COUNT, and when it made the last of them, as RETRY_LAST,
-# in seconds since 1970, as <turn file>.retries keeps them. A hand-off
-# newer than the last retry starts the count afresh: none, with RETRY_LAST
-# 0. With no file, or one that cannot be read, there are none.
+# in seconds since 1970, as <turn file>.retries keeps them, "<count> <time>",
+# with a third word, esc, while the last was a hang's try whose continue was
+# held back after Esc (hang_pass): RETRY_HELD is 1 then, and 0 otherwise. A
+# hand-off newer than the last retry starts the count afresh: none, with
+# RETRY_LAST and RETRY_HELD 0. With no file, or one that cannot be read,
+# there are none.
 #   retry_count <space> <card ID, in upper case> <write-up | build>
-RETRY_COUNT=0 RETRY_LAST=0
+RETRY_COUNT=0 RETRY_LAST=0 RETRY_HELD=0
 retry_count() {
-  local file=$TURNS_DIR/$1/$2.$3.retries count=0 last=0 handed=''
-  RETRY_COUNT=0 RETRY_LAST=0
+  local file=$TURNS_DIR/$1/$2.$3.retries count=0 last=0 word='' handed=''
+  RETRY_COUNT=0 RETRY_LAST=0 RETRY_HELD=0
   if [ -f "$file" ]; then
-    read -r count last 2>/dev/null < "$file" || true
+    read -r count last word 2>/dev/null < "$file" || true
     case $count in '' | *[!0123456789]*) count=0 ;; esac
     case $last in '' | *[!0123456789]*) last=0 ;; esac
   fi
@@ -481,9 +534,10 @@ retry_count() {
   if [ "$count" -gt 0 ] && have_sqlite && [ -f "$STORE" ]; then
     handed=$(store "$STORE" "select cast(strftime('%s', at) as integer) from handoffs
       where space = $(sql_str "$1") and card = $(sql_str "$2") order by id desc limit 1;" 2>/dev/null) || handed=''
-    case $handed in '' | *[!0123456789]*) ;; *) [ "$handed" -le "$last" ] || count=0 last=0 ;; esac
+    case $handed in '' | *[!0123456789]*) ;; *) [ "$handed" -le "$last" ] || count=0 last=0 word='' ;; esac
   fi
   RETRY_COUNT=$count RETRY_LAST=$last
+  [ "$count" = 0 ] || [ "$word" != esc ] || RETRY_HELD=1
 }
 
 # Whether a retry is left, due or waiting, for any card's agent in any

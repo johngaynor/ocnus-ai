@@ -177,8 +177,10 @@ case_task_merges_retries_an_agent_that_hit_an_error() {
 # error retries, and records it as a message from ocnus's watch, which the
 # card's log shows. It is the first case in which the watch presses a key in
 # an agent. Once Esc is pressed, continue is not typed while hc says the
-# agent is still working, nor once its turn file says a newer go, as the
-# human's prompt writes: the try is counted and recorded as Esc alone.
+# agent is still working, nor while hc refuses it, nor once its turn file
+# says a newer go, as the human's prompt writes: the try is counted and
+# recorded as Esc alone, and a later pass that finds the agent idle, its
+# turn file as it was, types continue then, once.
 # Nothing is pressed for an agent hung 630 seconds, whose try is still to
 # come; for one that has moved on, as one whose turn file was written since
 # or whose tool call ended since; for one hc says is idle, as after the
@@ -213,13 +215,23 @@ case_task_merges_recovers_a_hung_agent() {
       fail "$row: the card's log does not show the try: $out"
   done
 
-  # Once Esc is pressed, continue is held back: each row's name says why.
-  for row in 'hc still says working' 'a prompt taken since'; do
+  # Once Esc is pressed, continue is held back: each row's name says why,
+  # then the try, then what a later pass types once hc says the agent is
+  # idle. The watch's own Esc is not taken for the human's: while the turn
+  # file holds the line it held before that Esc, the later pass types
+  # continue, once, though the 3 tries are spent, and a pass after that
+  # types nothing more. A prompt taken since moved the turn file on, so
+  # nothing is typed.
+  local try later
+  for row in 'hc still says working|1|continue' 'hc refuses the send|1|continue' \
+      'a prompt taken since|1|none' 'the third try, hc still says working|3|continue'; do
+    IFS='|' read -r row try later <<< "$row"
     rm -rf "$HOME/.config/ocnus/turns"
     f=$(turn_file demo ABC-1 build)
     retry_card build 3600 working
     case $row in
       'hc still says working') retry_hung build 661 working ;;
+      'hc refuses the send') retry_hung build 661; : > "$TMP/hc-send-fails" ;;
       'a prompt taken since')
         retry_hung build 661
         stand_in "$TMP/hc-real" < "$TMP/bin/hc"
@@ -229,16 +241,43 @@ case_task_merges_recovers_a_hung_agent() {
 exec "$TMP/hc-real" "\$@"
 EOF
         ;;
+      'the third try, hc still says working') turn_retries ABC-1 build 2 2000; retry_hung build 1501 working ;;
     esac
     merges --once
     [ "$row" != 'a prompt taken since' ] || stand_in "$TMP/bin/hc" < "$TMP/hc-real"
+    rm -f "$TMP/hc-send-fails"
     [ "$MERGES_CODE" = 0 ] || fail "$row: the pass exited $MERGES_CODE: $MERGES_OUT"
     [ "$(retry_keys)" = 'keys t1 esc' ] || fail "$row: did not press Esc in t1 once: $(retry_keys)"
-    [ -z "$(retry_sends)" ] || fail "$row: typed continue all the same: $(retry_sends)"
-    case $(cat "$f.retries" 2>&1) in "1 "[0-9]*) ;; *) fail "$row: did not count try 1: $(cat "$f.retries" 2>&1)" ;; esac
+    [ "$(retry_sends)" = "$([ "$row" = 'hc refuses the send' ] && echo 'send t1 -- continue')" ] ||
+      fail "$row: typed continue all the same: $(retry_sends)"
+    case $(cat "$f.retries" 2>&1) in "$try "[0-9]*" esc") ;; *) fail "$row: did not count try $try as Esc alone: $(cat "$f.retries" 2>&1)" ;; esac
     i=$((i + 1))
-    [ "$(retry_messages | grep -c '')" = "$i" ] && [ "$(retry_messages | tail -n 1)" = "Esc|ocnus's watch, retry 1 of 3 after a hang" ] ||
+    [ "$(retry_messages | grep -c '')" = "$i" ] && [ "$(retry_messages | tail -n 1)" = "Esc|ocnus's watch, retry $try of 3 after a hang" ] ||
       fail "$row: did not record the try as Esc alone: $(retry_messages)"
+
+    # A later pass, with hc saying the agent is idle.
+    rm -f "$TMP/hc-calls.log" "$TMP/hc-callers.log"
+    hc_term t1 idle '' claude:ABC-1:build 5
+    merges --once
+    [ "$MERGES_CODE" = 0 ] || fail "$row, later: the pass exited $MERGES_CODE: $MERGES_OUT"
+    [ -z "$(retry_keys)" ] || fail "$row, later: pressed a key again: $(retry_keys)"
+    [ ! -e "$f.calm" ] || fail "$row, later: took the watch's own Esc for the human's, and passed over the agent: $(cat "$f.calm")"
+    if [ "$later" = continue ]; then
+      [ "$(retry_sends)" = 'send t1 -- continue' ] || fail "$row, later: did not type continue once the agent stopped: $(retry_sends) $MERGES_OUT"
+      grep -qx 'send t1 -' "$TMP/hc-callers.log" || fail "$row, later: typed it as the watch's terminal's message: $(cat "$TMP/hc-callers.log")"
+      case $(cat "$f.retries" 2>&1) in "$try "[0-9]*[0-9]) ;; *) fail "$row, later: did not keep try $try, its continue sent: $(cat "$f.retries" 2>&1)" ;; esac
+      case $MERGES_OUT in *"typed continue into ABC-1's agent"*"retry $try of 3 after a hang"*) ;;
+        *) fail "$row, later: did not say it typed continue: $MERGES_OUT" ;; esac
+      i=$((i + 1))
+      [ "$(retry_messages | grep -c '')" = "$i" ] && [ "$(retry_messages | tail -n 1)" = "continue|ocnus's watch, retry $try of 3 after a hang" ] ||
+        fail "$row, later: did not record the continue: $(retry_messages)"
+      # And no more after that.
+      rm -f "$TMP/hc-calls.log"
+      merges --once
+      [ -z "$(retry_keys)$(retry_sends)" ] || fail "$row, after: pressed or typed again: $(retry_keys) $(retry_sends)"
+    else
+      [ -z "$(retry_sends)" ] || fail "$row, later: typed into an agent that took a prompt: $(retry_sends)"
+    fi
   done
 
   # Nothing pressed: each row's name says why, then whether the agent is
