@@ -111,8 +111,8 @@ case_tests_run_records_a_test_run() {
     *) fail "did not run the command under time -l, with its file in the host folder: $(time_calls)" ;;
   esac
   row=$(host_sql "select card, repo, started between $before and $after, ended between started and $after, secs, cpu_secs,
-    mem_mb, typeof(watch_secs), watch_secs >= 0, pid > 0, cut from test_runs;")
-  [ "$row" = 'ABC-2|api|1|1|12.34|4.0|200|real|1|1|0' ] || fail "wrong row: $(test_runs)"
+    mem_mb, typeof(watch_secs), watch_secs >= 0, pid > 0, cut, typeof(machine) from test_runs;")
+  [ "$row" = 'ABC-2|api|1|1|12.34|4.0|200|real|1|1|0|null' ] || fail "wrong row: $(test_runs)"
   # time's file is gone with the run.
   [ -z "$(ls "$(host_dir)" | grep -v '^readings\.db')" ] || fail "left a file in the host folder: $(ls -A "$(host_dir)")"
   # From any folder in the worktree, and from the repo's own checkout, the

@@ -277,6 +277,45 @@ case_tests_ls_shows_a_run_on_the_fast_track() {
   end_runs
 }
 
+# --- runs between machines --------------------------------------------------
+
+# A run sent here from another machine runs in the folder cli/take-run made
+# for it, from/<machine>/<card>-<pid>/ocnus, and is named by its card and
+# that machine, with from set; one in a folder there that does not parse is
+# named by its folder's name. A run sent from here to another machine is
+# listed from its away/ marker while its process lives, after the runs here,
+# named by its card and that machine, with on set, state away, no number and
+# none of the processors. A marker whose process has gone, or whose name
+# does not parse, has no line, and the pool is left as it was.
+case_tests_ls_names_a_run_from_or_on_another_machine() {
+  local f o a g before out
+  going "$(runs_pool)/from/mac-a/lab-695-4242/ocnus"; f=$GOING
+  going "$(runs_pool)/from/mac-a/odd/ocnus"; o=$GOING
+  going "$P/demo/tasks/lab-695-show-it/ocnus"; a=$GOING
+  gone_pid; g=$GONE
+  stub_getconf 10
+  run_entries "1.$f.share" "2.$o.share"
+  mkdir -p "$(runs_pool)/away"
+  : > "$(runs_pool)/away/$a.mac-b"
+  : > "$(runs_pool)/away/$g.mac-c"
+  : > "$(runs_pool)/away/x.mac-b"
+  : > "$(runs_pool)/away/$a.mac b"
+  before=$(pool_snapshot)
+  out=$(ls_json)
+  jq -e --argjson a "$a" '.runs | map([.number, .pid == $a, .name, .card, .from, .on, .state, .doing, .slots, .holds]) == [
+    [1, false, "LAB-695 from mac-a", "LAB-695", "mac-a", null, "share", "sharing", 0, "0/10"],
+    [2, false, "ocnus", null, null, null, "share", "sharing", 0, "0/10"],
+    [null, true, "LAB-695 on mac-b", "LAB-695", null, "mac-b", "away", "on mac-b", 0, "0/10"]]' <<< "$out" >/dev/null ||
+    fail "tests ls --json did not name the run from mac-a and the run on mac-b: $out"
+  out=$(ls_plain)
+  has_run_line 'LAB-695 from mac-a +sharing +[0-9][0-9dhms ]* ago +0/10 processors' "$out"
+  has_run_line 'LAB-695 on mac-b +on mac-b +[0-9][0-9dhms ]* ago +0/10 processors' "$out"
+  [ "$(printf '%s\n' "$out" | sed 1d | grep -c '')" = 3 ] || fail "tests ls did not list three runs: $out"
+  [ "$(pool_snapshot)" = "$before" ] ||
+    fail "tests ls changed the pool: $(diff <(printf '%s\n' "$before") <(pool_snapshot))"
+  end_runs
+}
+
 # guide/setting-up/test-runs.md names `ocnus tests fast` in its block of the
 # `ocnus tests` commands, and says what the fast track does: that only you
 # put a card on it, and that a run of the whole suite still waits its turn.

@@ -42,9 +42,21 @@
 # When ssh ends with 255, or with 64 before the receiving command said it
 # started, it says why in one line first:
 #   ocnus: <machine> did not take the run: <why>
+#
+# While the run goes there, a marker in the pool test/run.sh keeps,
+# test-runs/away/<this process's pid>.<machine>, says so, for `tests ls`
+# here to list it (tests_ls in tests.sh). run.sh never reads away/, so a
+# run here never waits behind it. And while the host is recorded, with the
+# card and repo tests_run_repo finds, the run gets its row in test_runs as
+# it starts, with the machine, this process's pid and its start, and its end
+# and seconds as it ends, but no CPU, memory or fingerprint, since the run
+# was the other machine's (host.sh). The marker is removed on every way out,
+# and the row too when the receiving command never said it started, since
+# no run ran.
 
 TESTS_AWAY_KEYS=$ENT_HOME/tests-send
 TESTS_AWAY_SCRATCH='' TESTS_AWAY_SSH='' TESTS_AWAY_WRITER='' TESTS_AWAY_FILTER='' TESTS_AWAY_GOT=''
+TESTS_AWAY_MARKER='' TESTS_AWAY_ROW=''
 TESTS_AWAY_AREAS=()
 # What an area's name may hold, spelt out, as in valid_group.
 TESTS_AWAY_AREA_CHARS='abcdefghijklmnopqrstuvwxyz0123456789-'
@@ -95,6 +107,7 @@ tests_away() {
   : > "$TESTS_AWAY_SCRATCH/before"
   mkfifo "$TESTS_AWAY_SCRATCH/in" "$TESTS_AWAY_SCRATCH/err" ||
     tests_away_cannot "$host" 2 'it could not make the FIFOs ssh reads and writes'
+  tests_away_mark "$host"
 
   # The filter on ssh's stderr: the receiving command's own lines go to the
   # file said, and every other line to stderr, but those that come before
@@ -214,6 +227,22 @@ tests_away_pack() {
   ) || return 1
 }
 
+# Mark the run as gone to the machine $1, and record its row while the
+# host is recorded, as the notes above say. Neither stops the run when it
+# cannot be made.
+tests_away_mark() {
+  local marker=$TESTS_POOL/away/$$.$1 id
+  if mkdir -p "$TESTS_POOL/away" 2>/dev/null && { : > "$marker"; } 2>/dev/null; then
+    TESTS_AWAY_MARKER=$marker
+  fi
+  tests_run_repo || return 0
+  host_table >/dev/null 2>&1 || return 0
+  id=$(store "$HOST_DB" "insert into test_runs (card, repo, started, pid, machine)
+    values ($(sql_str "$TESTS_CARD"), $(sql_str "$TESTS_REPO"), $(date +%s), $$, $(sql_str "$1"));
+    select last_insert_rowid();" 2>/dev/null) || id=
+  case $id in '' | *[!0-9]*) ;; *) TESTS_AWAY_ROW=$id ;; esac
+}
+
 # Say in one line why the machine $1 did not take the run, and exit $2.
 tests_away_cannot() {
   printf 'ocnus: %s did not take the run: %s.\n' "$1" "$3" >&2
@@ -229,14 +258,26 @@ tests_away_stop() {
   exec 3>&-
 }
 
-# The EXIT trap: stop what is still going, and remove the scratch folder,
-# with its FIFOs, objects and archive. Signals are ignored first, so that
-# one cannot end it part-way.
+# The EXIT trap: stop what is still going, remove the marker, end the run's
+# row, or remove it when the run never started there, and remove the
+# scratch folder, with its FIFOs, objects and archive. Signals are ignored
+# first, so that one cannot end it part-way.
 tests_away_clean() {
+  local ended
   trap '' HUP INT TERM
   exec 3>&-
   [ -z "$TESTS_AWAY_SSH" ] || kill -TERM "$TESTS_AWAY_SSH" 2>/dev/null || true
   [ -z "$TESTS_AWAY_WRITER" ] || kill -TERM "$TESTS_AWAY_WRITER" 2>/dev/null || true
   [ -z "$TESTS_AWAY_FILTER" ] || kill -TERM "$TESTS_AWAY_FILTER" 2>/dev/null || true
+  [ -z "$TESTS_AWAY_MARKER" ] || rm -f "$TESTS_AWAY_MARKER"
+  if [ -n "$TESTS_AWAY_ROW" ]; then
+    if grep -qx 'ocnus-take-run: started' "$TESTS_AWAY_SCRATCH/said" 2>/dev/null; then
+      ended=$(date +%s)
+      store "$HOST_DB" "update test_runs set ended = $ended, secs = $ended - started
+        where id = $TESTS_AWAY_ROW and ended is null;" >/dev/null 2>&1 || true
+    else
+      store "$HOST_DB" "delete from test_runs where id = $TESTS_AWAY_ROW;" >/dev/null 2>&1 || true
+    fi
+  fi
   [ -z "$TESTS_AWAY_SCRATCH" ] || rm -rf "$TESTS_AWAY_SCRATCH"
 }

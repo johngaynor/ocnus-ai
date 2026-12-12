@@ -20,6 +20,10 @@
     `shasum` runs as part of watching the run, so its CPU is in the run's `watch_secs`; without it, `cmd` is empty and the run is still recorded.
   - **Its row** goes in the table `test_runs` as it starts, and gets its end and its figures when the job ends, or on Ctrl-C, `TERM` or a hangup, which go on to the command first.
     A run whose process has gone with no end, as after `kill -9`, is ended by the recorder at its next reading, as cut short, with the CPU the recorder counted of it as its CPU, or none when it counted none.
+  - **A run sent to another machine**, with `OCNUS_TEST_ON` (see [Setting up a machine: test runs on another machine](../setting-up/test-runs-on-another-machine.md)), gets its row too, with the machine it ran on.
+    It goes in as the run starts there, and gets its end and its seconds when it ends there or is stopped.
+    It has no CPU, memory or fingerprint, since the run used the other machine's.
+    A run the other machine did not take, which never started there, has no row.
 
   | Column | What it holds |
   |---|---|
@@ -32,3 +36,4 @@
   | `pid` | Its job's process, by which the recorder tells a run that has gone |
   | `cut` | 1 when the recorder ended it, 0 otherwise |
   | `cmd` | The fingerprint of its command; empty in a run from before they were kept |
+  | `machine` | The machine it was sent to and ran on; empty for a run here |

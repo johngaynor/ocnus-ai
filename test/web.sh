@@ -5784,7 +5784,7 @@ case_web_page_shows_the_test_runs() {
     const open = hostStrip(host, "mac-a", true);
     console.log(open.slice(open.indexOf("<ol")));
     const each = (state) => ({ name: state, state, doing: state, age: "1s", holds: "1/10" });
-    console.log(hostStrip({ machine: "mac-a", tests: { tests: "share", runs: ["share", "jobs", "turn", "fast", "wait"].map(each) } }, "mac-a"));
+    console.log(hostStrip({ machine: "mac-a", tests: { tests: "share", runs: ["share", "jobs", "turn", "fast", "away", "wait"].map(each) } }, "mac-a"));
     const old = { number: 4, pid: 104, name: "LAB-7", state: "share", doing: "sharing", mark: "old mode",
       tip: "Started before the switch to queue, so it still shares the processors", age: "3m 02s", holds: "2/10" };
     const marked = hostStrip({ machine: "mac-a", tests: { tests: "queue", note: null, runs: [old] } }, "mac-a", true);
@@ -5799,8 +5799,8 @@ case_web_page_shows_the_test_runs() {
     fail "the folded strip is not one line of the test runs going and waiting, and the setting: $(sed -n 2p <<< "$out")"
   [ "$(sed -n 3p <<< "$out")" = '<ol class="test-runs"><li class="test-run"><span class="name">LAB-248</span> <span class="doing">its turn</span> <span class="age">4m 10s ago</span> <span class="holds">10/10 processors</span></li><li class="test-run"><span class="name">&#60;b&#62;ocnus</span> <span class="doing">waiting</span> <span class="age">1m 05s ago</span> <span class="holds">0/10 processors</span></li><li class="test-run"><span class="name">LAB-12</span> <span class="doing">waiting</span> <span class="age">12s ago</span> <span class="holds">0/10 processors</span></li></ol>' ] ||
     fail "the opened strip does not give a row for each run, in tests ls's order: $(sed -n 3p <<< "$out")"
-  [ "$(sed -n 4p <<< "$out")" = '<button type="button" class="tests-line" data-tests="" aria-expanded="false">Tests: 4 going, 1 waiting · share</button>' ] ||
-    fail "a run sharing, on OCNUS_TEST_JOBS, with its turn or on the fast track is not counted as going: $(sed -n 4p <<< "$out")"
+  [ "$(sed -n 4p <<< "$out")" = '<button type="button" class="tests-line" data-tests="" aria-expanded="false">Tests: 5 going, 1 waiting · share</button>' ] ||
+    fail "a run sharing, on OCNUS_TEST_JOBS, with its turn, on the fast track or on another machine is not counted as going: $(sed -n 4p <<< "$out")"
   [ "$(sed -n 5p <<< "$out")" = '<ol class="test-runs"><li class="test-run" title="Started before the switch to queue, so it still shares the processors"><span class="name">LAB-7</span> <span class="doing">sharing</span> <span class="mark">old mode</span> <span class="age">3m 02s ago</span> <span class="holds">2/10 processors</span></li></ol>' ] ||
     fail "a run's row does not give its mark, with what it means as its title: $(sed -n 5p <<< "$out")"
   [ "$(sed -n 6p <<< "$out")" = '<button type="button" class="tests-line" data-tests="" aria-expanded="false" disabled>No test runs going · share</button>' ] ||

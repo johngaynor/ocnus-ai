@@ -341,3 +341,55 @@ jobs|mac-b|OCNUS_TEST_JOBS=1|test/run.sh|3|
 an option|mac-b|-|./test/run.sh --case x|3|
 EOF
 }
+
+# While the host is recorded, a run sent to mac-b gets one row in test_runs,
+# as the card's in its repo, with machine mac-b, its start, its end and its
+# seconds, and no CPU, memory or fingerprint, since it ran there; a run
+# stopped partway gets its end too. While a run goes there, its away/ marker
+# in the pool here names this command's process and mac-b, for tests ls
+# (test/test-runs.sh), and it is gone once the run ends. A run mac-b
+# refused, which never started there, leaves no row and no marker.
+case_tests_away_records_the_run_with_its_machine() {
+  # The host recorded, as `host on` leaves it, then the real ps, sleep and
+  # date back, and away_demo's ssh in place of stub_host's.
+  space_made demo
+  stub_core
+  stub_host
+  stub_time 1.00 0.50 0.10 1048576
+  "$E" host on >/dev/null 2>"$TMP/err" || fail "host on exited non-zero: $(cat "$TMP/err")"
+  rm -f "$TMP/bin/ps" "$TMP/bin/sleep" "$TMP/bin/date"
+  away_demo
+  space_repo_made demo "$TMP/demo"
+  local away=$HOME/.config/ocnus/test-runs/away code=0 row pid n=0 before after
+  before=$(date +%s)
+  (cd "$TMP/demo" && OCNUS_TEST_ON=mac-b OCNUS_SPACE=demo OCNUS_CARD=ABC-2 "$E" tests run npm test >/dev/null 2>"$TMP/err") || code=$?
+  after=$(date +%s)
+  [ "$code" = 3 ] || fail "exited $code, not 3 as the run did: $(cat "$TMP/err")"
+  row=$(host_sql "select card, repo, machine, started between $before and $after, ended between started and $after,
+    secs = ended - started, typeof(cpu_secs), typeof(mem_mb), typeof(watch_secs), typeof(cmd), pid > 0, cut from test_runs;")
+  [ "$row" = 'ABC-2|demo|mac-b|1|1|1|null|null|null|null|1|0' ] || fail "wrong row for the run on mac-b: $row"
+  [ -z "$(ls -A "$away" 2>/dev/null)" ] || fail "left its marker in the pool: $(ls -A "$away")"
+  [ ! -e "$TMP/time-pid" ] || fail "ran the run here under time"
+
+  rm -f "$TMP/mac-b/run.pid"
+  (cd "$TMP/demo" && OCNUS_TEST_ON=mac-b OCNUS_SPACE=demo OCNUS_CARD=ABC-2 exec "$E" tests run test/run.sh sleepy </dev/null >/dev/null 2>"$TMP/err") &
+  pid=$!
+  until [ -s "$TMP/mac-b/run.pid" ] || [ "$n" -ge 200 ]; do sleep 0.05; n=$((n + 1)); done
+  [ -s "$TMP/mac-b/run.pid" ] || fail "the run did not start on mac-b: $(cat "$TMP/err")"
+  [ "$(ls -A "$away" 2>/dev/null)" = "$pid.mac-b" ] || fail "did not mark the run as on mac-b while it went: $(ls -A "$away" 2>/dev/null)"
+  [ "$(host_sql "select machine, ended is null from test_runs order by id desc limit 1;")" = 'mac-b|1' ] ||
+    fail "the run going has no row without an end: $(host_sql 'select * from test_runs;')"
+  kill -TERM "$pid"
+  wait "$pid" 2>/dev/null || true
+  [ -z "$(ls -A "$away" 2>/dev/null)" ] || fail "left its marker in the pool once stopped: $(ls -A "$away")"
+  [ "$(host_sql "select machine, ended >= started from test_runs order by id desc limit 1;")" = 'mac-b|1' ] ||
+    fail "the run stopped has no end: $(host_sql 'select * from test_runs;')"
+
+  mkdir -p "$TMP/mac-b/.config/ocnus/test-runs/runs"
+  : > "$TMP/mac-b/.config/ocnus/test-runs/runs/1.$$.share"
+  code=0
+  (cd "$TMP/demo" && OCNUS_TEST_ON=mac-b OCNUS_SPACE=demo OCNUS_CARD=ABC-2 "$E" tests run npm test >/dev/null 2>"$TMP/err") || code=$?
+  [ "$code" = 64 ] || fail "exited $code, not 64 for a refusal: $(cat "$TMP/err")"
+  [ "$(host_sql 'select count(*) from test_runs;')" = 2 ] || fail "kept a row for a run mac-b refused: $(host_sql 'select * from test_runs;')"
+  [ -z "$(ls -A "$away" 2>/dev/null)" ] || fail "left its marker in the pool after a refusal: $(ls -A "$away")"
+}

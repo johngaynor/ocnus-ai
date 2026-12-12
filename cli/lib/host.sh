@@ -113,16 +113,18 @@ HOST_PRUNE_EVERY=360
 # not numbers.
 #
 # And one row a test run (tests.sh): its card and its repo, the folder name
-# the space's repos file gives, the only columns that are not numbers; when
-# it started and ended, in seconds since 1970; how long it took, secs, to
-# 0.01 s; the CPU its command and everything that command waited for used,
-# cpu_secs; the most memory its processes held at once, mem_mb; the CPU that
-# watching it used, watch_secs, which counts as recording's own; the pid of
-# its job while it runs; cut, 1 when the recorder ended it, as its process
-# had gone with no end written, after kill -9, and 0 otherwise; and the
-# fingerprint of its command, cmd, in a column HOST_ADDED gives it. A value
-# not known is empty. A cut run's CPU is what the recorder counted of it,
-# and empty when it counted none.
+# the space's repos file gives; when it started and ended, in seconds since
+# 1970; how long it took, secs, to 0.01 s; the CPU its command and
+# everything that command waited for used, cpu_secs; the most memory its
+# processes held at once, mem_mb; the CPU that watching it used, watch_secs,
+# which counts as recording's own; the pid of its job while it runs; cut, 1
+# when the recorder ended it, as its process had gone with no end written,
+# after kill -9, and 0 otherwise; the fingerprint of its command, cmd; and
+# the machine it was sent to, machine, a machine's name (machine_valid),
+# empty for a run here. cmd and machine are in columns HOST_ADDED gives
+# them, and card, repo and machine are the only columns that are not
+# numbers. A value not known is empty. A cut run's CPU is what the recorder
+# counted of it, and empty when it counted none.
 #
 # And one row a test run going, for each reading, by its at: run, the id of
 # its row in test_runs; the share of all cores' time its processes used,
@@ -187,14 +189,17 @@ readings.cores integer
 readings.working integer
 readings.waiting integer
 shares.working integer
-test_runs.cmd integer'
+test_runs.cmd integer
+test_runs.machine text'
 # cores is how many cores the reading counted, so that a share of all cores'
 # time can be made CPU time again: share * secs * cores / 100 seconds.
 # working and waiting are how many of the agents open were working and how
 # many were waiting (host_agents), and a share's working is 1 when its agent
 # was working and 0 otherwise. A reading or share made before them has none.
 # A test run's cmd is the fingerprint of its command (tests_run), and one
-# made before it has none.
+# made before it has none. Its machine is the one `tests run` sent it to,
+# with OCNUS_TEST_ON (tests_away), and empty for a run here: such a run has
+# no cmd, no memory and no CPU, since they were the other machine's.
 HOST_COLUMNS='at, secs, agents, cpu_busy, cpu_system, cpu_p, cpu_e, cpu_self,
   cpu_agents, cpu_rest, mem_pressure, mem_used_mb, mem_agents_mb, mem_rest_mb,
   swap_used_mb, swap_ins, swap_outs, compressed_mb,
