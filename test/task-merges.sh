@@ -122,11 +122,16 @@ case_task_merges_leaves_a_card_another_machine_took() {
 
 # A card that mac-b holds in Linear, which it took nothing from here, as
 # once mac-b wrote it up, is left out of a pass, with a note, and nothing of
-# it is recorded here, so the next pass asks again. Once mac-b's run of it
-# has ended, it holds the card for no machine, and the pass watches it: its
-# merge is recorded here.
+# it is recorded here, so the next pass asks again. With no other card
+# waiting, the pass ends without writing .alive, and task log says that
+# mac-b holds the card, with the commands to go on, task merged among them,
+# as the pass left it in the card's .holder file. Before this change it said
+# only that ocnus's watch was not running, as LAB-645's did. Once mac-b's
+# run of it has ended, it holds the card for no machine, and the pass
+# watches it: its merge is recorded here, and the .holder file goes.
 case_task_merges_leaves_out_a_card_held_elsewhere_and_records_nothing() {
   merges_demo api web
+  local out now holder=$HOME/.config/ocnus/merges/demo/ABC-1.holder
   # No canned answers: the stand-in answers from the attachments it keeps.
   rm -rf "$TMP/linear"
   held_by_b ABC-1
@@ -138,10 +143,19 @@ case_task_merges_leaves_out_a_card_held_elsewhere_and_records_nothing() {
   case $MERGES_OUT in *"$(held_says ABC-1)"*) ;; *) fail "the pass did not say mac-b holds ABC-1: $MERGES_OUT" ;; esac
   [ "$(abc1_rows | grep -c '^handover ')" = 0 ] || fail "recorded a card mac-b holds as handed over: $(abc1_rows)"
   task_whole 'a card mac-b holds'
+  [ ! -e "$HOME/.config/ocnus/merges/.alive" ] || fail "the pass wrote .alive with no card to watch"
+  out=$("$E" task log demo ABC-1 2>&1)
+  now=$(tail -n 1 <<< "$out")
+  case $now in
+    "    now: nothing watching its pull requests: $(held_watch_says ABC-1), for "*) ;;
+    *) fail "task log does not name mac-b and the commands to go on, task merged among them: $out" ;;
+  esac
+  case $now in *"ocnus's watch not running"*) fail "task log says the watch is not running: $now" ;; esac
   b_attachment ended > "$TMP/linear/attachment-ABC-1.json"
   merges --once
   [ "$(abc1_rows | grep -c '^pr done merged$')" = 1 ] ||
     fail "did not record the merge of a card whose run ended on mac-b: $(abc1_rows) $MERGES_OUT"
+  [ ! -e "$holder" ] || fail "left the .holder file of a card it watched: $(cat "$holder")"
 }
 
 # The question about who holds the cards that wait gets the attachments of
@@ -2145,4 +2159,91 @@ case_task_merges_takes_the_machine_label_off_at_the_merge() {
   [ -z "$(machine_label ABC-1)" ] || fail "did not take the Machine label off at the merge: $(label_changes)"
   [ "$(label_changes)" = '{"id":"uuid-ABC-1","input":{"removedLabelIds":["machine-mac-a"]}}' ] ||
     fail "did not take mac-a's label off alone: $(label_changes)"
+}
+
+# --- tasks: `task merged`, a merge the watch did not see ---------------------
+
+# Run `task merged demo` for the card $1, in the terminal $2, t9 when left
+# out, none of the task's, leaving what it said in MERGES_OUT and its exit
+# code in MERGES_CODE, as merges leaves them.
+merged_run() {
+  MERGES_CODE=0
+  MERGES_OUT=$(HC_TERMINAL_ID=${2:-t9} "$E" task merged demo "$1" 2>&1) || MERGES_CODE=$?
+}
+
+# Both of ABC-1's pull requests have merged, but the watch left the card
+# alone, since mac-b holds it in Linear, as LAB-645 was left. `task merged`
+# records the merge as the watch would have, whichever machine Linear says
+# holds it: the human's answer, timed as the wait it ends, then pr done with
+# merged next, naming each pull request, then the move to Done, and it
+# finishes the task, so that task log shows the card merged. Before this
+# change nothing recorded such a merge: the card stayed waiting in task log
+# and In Review in Linear, and kept its task.
+case_task_merged_records_a_merge_the_watch_did_not_see() {
+  merges_demo api web
+  herdr_as stopped
+  held_by_b ABC-1
+  both_merged
+  merged_run abc-1
+  [ "$MERGES_CODE" = 0 ] || fail "task merged exited $MERGES_CODE: $MERGES_OUT"
+  merge_recorded_once 'task merged'
+  [ "$(abc1_rows | tail -n 3 | tr '\n' ' ')" = 'pr needs-human  pr answered  pr done merged ' ] ||
+    fail "did not record the answer, then the merge: $(abc1_rows)"
+  [ "$(store_q "select answer from handoffs where card = 'ABC-1' and status = 'answered'")" = \
+    'merged on GitHub, recorded with ocnus task merged' ] ||
+    fail "recorded another answer: $(store_q "select answer from handoffs where card = 'ABC-1'")"
+  [ "$(store_q "select summary from handoffs where card = 'ABC-1' and next = 'merged'")" = \
+    "Merged on GitHub: $API_PR, $WEB_PR. Recorded with ocnus task merged." ] ||
+    fail "the merge's summary is not as the command records it: $(store_q "select summary from handoffs where next = 'merged'")"
+  task_finished 'task merged'
+}
+
+# `task merged` refuses a card whose pull requests have not all merged,
+# naming each one that has not, or why it found none: api's open, closed
+# without merging or in conflict, no pull request on either branch, and
+# GitHub answering with an error. It refuses too, with both merged, when it
+# runs in a terminal of the card's tab, with the agent idle there, which it
+# would read as the card's agent and end with the task; and on a machine
+# with no store, which it leaves with none, so that task log still says no
+# hand-off is recorded, rather than failing on an empty file. Each exits
+# non-zero, records nothing, asks Linear to change nothing and leaves the
+# task whole.
+case_task_merged_refuses_a_card_not_all_merged() {
+  merges_demo api web
+  herdr_as stopped
+  local before row api says term db=$HOME/.config/ocnus/ocnus.db out
+  before=$(abc1_rows)
+  for row in open closed conflict none error own-tab no-store; do
+    merges_reset
+    rm -f "$TMP/hc-ls.json" "$TMP"/hc-get-t1.json
+    herdr_tabs 1:t5
+    term=t9
+    gh_answers web "$(pr_answer MERGED "$WEB_PR" 600)"
+    case $row in
+      open) api=$(pr_answer OPEN "$API_PR" 600) says="$API_PR is open" ;;
+      closed) api=$(pr_answer CLOSED "$API_PR" 600) says="$API_PR was closed without merging" ;;
+      conflict) api=$(pr_answer OPEN "$API_PR" 600 CONFLICTING) says="$API_PR is in conflict with its default branch" ;;
+      none) api='[]' says="no pull request on any of ABC-1's branches"; gh_answers web '[]' ;;
+      error) api='' says='could not ask GitHub'; gh_fails_at api 1 ;;
+      own-tab)
+        api=$(pr_answer MERGED "$API_PR" 600) says="this runs in the tab of ABC-1's task, abc-1-x, in t1"
+        core_terminals abc-1-x:t1; hc_term t1 idle; herdr_tabs abc-1-x:t1; term=t1 ;;
+      no-store) api=$(pr_answer MERGED "$API_PR" 600) says="ABC-1 has no hand-offs in 'demo'"; mv "$db" "$db.kept" ;;
+    esac
+    [ -z "$api" ] || gh_answers api "$api"
+    merged_run ABC-1 "$term"
+    [ "$MERGES_CODE" != 0 ] || fail "$row: task merged exited 0: $MERGES_OUT"
+    case $MERGES_OUT in
+      *"$says"*'Nothing was recorded or removed.'*) ;;
+      *) fail "$row: did not say '$says', and that nothing was recorded or removed: $MERGES_OUT" ;;
+    esac
+    if [ "$row" = no-store ]; then
+      [ ! -e "$db" ] || fail "no-store: left a store behind: $(ls -l "$db")"
+      out=$("$E" task log demo 2>&1) || fail "no-store: task log failed after it: $out"
+      [ "$out" = "No hand-offs recorded in 'demo'." ] || fail "no-store: task log says: $out"
+      mv "$db.kept" "$db"
+    fi
+    nothing_recorded "$row" "$before"
+    task_whole "$row"
+  done
 }

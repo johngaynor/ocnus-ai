@@ -70,6 +70,7 @@ The words these docs use, such as step, phase and harness, are in [GLOSSARY.md](
 - [Tasks: `task handover` and `task pickup`](guide/tasks/task-handover.md)
 - [Tasks: `task log`](guide/tasks/task-log.md)
 - [Tasks: `task ls`](guide/tasks/task-ls.md)
+- [Tasks: `task merged`](guide/tasks/task-merged.md)
 - [Tasks: `task miss`](guide/tasks/task-miss.md)
 - [Tasks: `task new`](guide/tasks/task-new.md)
 - [Tasks: `task replay`](guide/tasks/task-replay.md)
