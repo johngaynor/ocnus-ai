@@ -78,14 +78,15 @@ setup() {
   unset CLAUDE_CONFIG_DIR OCNUS_HARNESS OCNUS_SETUP OCNUS_SQLITE LINEAR_API_KEY
   # Nor may a run asking a worktree's copy to act on the real machine, nor
   # the card and space `task build` names to the agent running the tests, nor
-  # the profile Claude Code names to it: `task answer` refuses to run in the
-  # session of an agent ocnus started, and a build agent running the tests
-  # is not the agent in a case. Nor may a model the human has `task brief`
+  # the caller ocnus names it (OCNUS_CALLER), which would count a case's
+  # Linear requests as that agent's, nor the profile Claude Code names to
+  # it: `task answer` refuses to run in the session of an agent ocnus
+  # started, and a build agent running the tests is not the agent in a case. Nor may a model the human has `task brief`
   # make its briefs on. Nor may the terminal herdr-core names to whatever
   # runs the tests in it (HC_TERMINAL_ID), which `task new` and `task start`
   # ask hc about as their own (in_chat and in_agent, in task.sh): a case
   # that runs a command in a terminal names it itself.
-  unset OCNUS_LIVE OCNUS_SPACE OCNUS_CARD CLAUDE_CODE_AGENT OCNUS_BRIEF_MODEL HC_TERMINAL_ID
+  unset OCNUS_LIVE OCNUS_SPACE OCNUS_CARD OCNUS_CALLER CLAUDE_CODE_AGENT OCNUS_BRIEF_MODEL HC_TERMINAL_ID
   # Nor may what the banner reads: a case sets its own, for the terminal
   # in_terminal gives it.
   unset NO_COLOR TERM
@@ -101,6 +102,10 @@ setup() {
   # one-off install: it overrides the channel the install cases check, and
   # the cases that need it set it themselves.
   unset OCNUS_NPM_SPEC
+  # The cache of Linear's answers off (linear-cache.sh): a case gives each
+  # call to the stand-in for Linear its own answer, and counts its calls,
+  # so every question is asked. The cases of the cache turn it on.
+  export OCNUS_LINEAR_CACHE=0
   P=$HOME/.config/ocnus/spaces
   mkdir -p "$APP/mods" "$APP/layouts" "$TMP/bin"
   # Stub herdr-app: logs calls, and the environment each one sees in

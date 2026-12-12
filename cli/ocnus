@@ -391,6 +391,10 @@ Usage:
                                        say where a team's cards go in Linear at each of ocnus's
                                        moves, or set one to one of the team's statuses, by its
                                        name, or to leave, or clear it
+  ocnus linear usage [--json]          say how many requests ocnus sent Linear with the saved key
+                                       over the last hour, by caller and by command, how many
+                                       Linear said were left, and whether its rate limit holds
+                                       ocnus (--json for programs)
   ocnus tests [share|queue|--json]     say whether the runs of ocnus's own tests on this
                                        machine share its processors or go one at a time, or set it
                                        (--json for programs)
@@ -494,7 +498,9 @@ KEY_EXPORTED=${LINEAR_API_KEY:+1}
 # OCNUS_LIVE is skipped too: it lets a worktree's copy change the
 # machine, so it is set for one run, never left on in the file (guard.sh).
 # So are OCNUS_SPACE and OCNUS_CARD, which `task build` sets for its
-# agent alone: in the file, they would name a card to every test run.
+# agent alone: in the file, they would name a card to every test run. And so
+# is OCNUS_CALLER, which names who sent each Linear request (linear-usage.sh):
+# in the file, it would name every command one caller.
 # HERDR_APP_HOME and CLAUDE_CONFIG_DIR are exported, so a program ocnus
 # starts finds the same folders it does. The Linear key is not: only
 # ocnus reads it, and it hands it to curl on stdin.
@@ -530,7 +536,7 @@ load_env() {
     [[ $line =~ $re ]] || continue
     name=${BASH_REMATCH[2]} value=${BASH_REMATCH[3]}
     case $name in
-      OCNUS_HOME | OCNUS_LIVE | OCNUS_SPACE | OCNUS_CARD) continue ;;
+      OCNUS_HOME | OCNUS_LIVE | OCNUS_SPACE | OCNUS_CARD | OCNUS_CALLER) continue ;;
       OCNUS_* | LINEAR_API_KEY | ANTHROPIC_API_KEY | HERDR_APP_HOME | CLAUDE_CONFIG_DIR) ;;
       *) continue ;;
     esac
@@ -643,6 +649,11 @@ guard_worktree "$@"
 
 # The forge, GitHub or GitLab, as the settings file says (forge.sh).
 forge_pick
+
+# The command, as the request log names it (linear-usage.sh): its first
+# word, and the second, as in `linear read`, unless that is a flag.
+OCNUS_COMMAND=${1:-help}
+case ${2:-} in '' | -*) ;; *) OCNUS_COMMAND="$OCNUS_COMMAND $2" ;; esac
 
 # help opens with the banner, in a terminal that can show it (banner.sh),
 # and so does install, from progress_begin, where the picture it shows while

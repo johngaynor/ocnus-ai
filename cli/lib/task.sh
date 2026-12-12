@@ -104,6 +104,9 @@ profile_args() {
   PROFILE_ARGS=("--agent=$profile" --strict-mcp-config "--mcp-config=$PROFILE_MCP"
     "--model=$(profile_model "$settings")" "--effort=$(profile_effort "$settings")")
   account_args "$(usage_status_line "$3" "$4" "$5")"
+  # Each Linear request the agent's commands send is counted as its card's
+  # (linear-usage.sh). env takes it after its -u words, as it must.
+  AGENT_ENV+=("OCNUS_CALLER=agent:$4")
   more=$ACCOUNT_SETTINGS
   ask=$(ask_hooks "$3" "$4") || ask=''
   rule=$(rule_hooks) || rule=''

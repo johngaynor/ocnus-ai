@@ -83,7 +83,9 @@ DIGEST_TITLES_QUERY='query($filter: IssueFilter, $first: Int) {
 # them, as one JSON object of each ID Linear has to its title, with every
 # control character made a space, as `task ls` shows titles. It stops, as
 # die does, saying why on stderr, when curl, jq or a key is missing, or when
-# Linear cannot be asked or its answer read.
+# Linear cannot be asked or its answer read. The Shipped section asks it on
+# a timer, so it asks through the cache (linear_ask_cached, in
+# linear-cache.sh).
 #   digest_titles <the cards, as a JSON list>
 digest_titles() {
   local key='' ids='' count=0 at=0 vars='' data='' titles='{}'
@@ -99,7 +101,7 @@ digest_titles() {
            | map({and: [{team: {key: {eq: (.[0] | sub("-[0-9]+$"; ""))}}},
                          {number: {in: map(sub("^.*-"; "") | tonumber)}}]}))}}' <<< "$ids" 2>/dev/null) ||
       die "could not put a question to Linear together."
-    data=$(linear_ask "$key" "$DIGEST_TITLES_QUERY" "$vars") || exit 1
+    data=$(linear_ask_cached "$key" "$DIGEST_TITLES_QUERY" "$vars") || exit 1
     # Judged by what jq prints: some versions exit zero on an empty answer,
     # and an answer with no list of cards is not Linear saying it has none.
     titles=$(jq -c --argjson titles "$titles" "$PLAIN_DEF"'

@@ -109,9 +109,12 @@ first_message() { sed -e "s/{card}/$1/g" -e "s/{space}/demo/g" "$REPO/prompts/ta
 start_logged() { grep -Eq '  new +done, then define$' <<< "$("$E" task log demo "$1" 2>/dev/null)"; }
 HEX32='[0-9a-f]{32}'
 
-# The words claude starts after, which take ANTHROPIC_API_KEY and
-# ANTHROPIC_AUTH_TOKEN out of its environment, then claude.
-NO_ANTHROPIC='["env","-u","ANTHROPIC_API_KEY","-u","ANTHROPIC_AUTH_TOKEN","claude"]'
+# The words claude starts after for the card $1, which take
+# ANTHROPIC_API_KEY and ANTHROPIC_AUTH_TOKEN out of its environment and name
+# the agent the caller of its Linear requests, then claude.
+no_anthropic() {
+  printf '["env","-u","ANTHROPIC_API_KEY","-u","ANTHROPIC_AUTH_TOKEN","OCNUS_CALLER=agent:%s","claude"]' "$1"
+}
 
 # --- tasks: starting the work -----------------------------------------------
 

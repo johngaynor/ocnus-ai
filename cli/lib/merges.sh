@@ -1779,6 +1779,10 @@ task_merges() {
     '') ;;
     *) die "$MERGES_USAGE" ;;
   esac
+  # Each Linear request the watch sends, and the commands it runs send, is
+  # counted as the watch's (linear-usage.sh). An agent it starts names
+  # itself, as profile_args has it.
+  export OCNUS_CALLER=watch
   have_sqlite || die "$SQLITE is not installed, so no hand-offs are recorded on this machine."
   forge_cli ||
     die "$FORGE_CLI is not installed, so $FORGE_NAME cannot be asked about the ${FORGE_PULL}s. Install it ($FORGE_CLI_URL), sign in with: $FORGE_LOGIN"

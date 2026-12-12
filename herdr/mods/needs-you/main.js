@@ -152,6 +152,14 @@ const LOG_DUE_MS = LOG_MS - LOOK_MS / 2;
 const BRIEF_TIMEOUT_MS = 180000;
 // How this mod's own link into the repo that ships it ends.
 const LINKED_AT = "/herdr/mods/needs-you";
+// Who this mod's runs of ocnus send their Linear requests as, which `ocnus
+// linear usage` counts them under (OCNUS_CALLER, see guide/linear-requests.md),
+// and dashboard for its read of every space's cards, which the Dashboard
+// shows. Herdr's exec takes no environment, so ocnus runs through env, which
+// sets it.
+const CALLER = "needs-you";
+const DASHBOARD_CALLER = "dashboard";
+const ENV = "/usr/bin/env";
 const SPINNER = "mods/workspace-chrome/spinner.svg";
 // The heads of the graph's arrows, Herdr's own chevrons, ARROW_PX square.
 const ARROW_DOWN = "mods/workspace-chrome/chevron-down.svg";
@@ -830,15 +838,25 @@ export default class NeedsYou extends View {
   // answer never does, because its failure may be a timeout with the first
   // run still answering.
   async ocnus(args, { fallback = false, timeout = TIMEOUT_MS } = {}) {
+    // ocnus, through env, as the caller, or dashboard for task ls --all. env
+    // exits 127 when it finds no such command, and 126 when it cannot run it,
+    // saying so, where exec would have rejected for the command itself: so
+    // does this.
+    const caller = args[0] === "task" && args[1] === "ls" && args[2] === "--all" ? DASHBOARD_CALLER : CALLER;
+    const viaEnv = async (cmd) => {
+      const r = await exec(ENV, [`OCNUS_CALLER=${caller}`, cmd, ...args], { timeout });
+      if ((r.code === 126 || r.code === 127) && r.stderr.startsWith("env: ")) throw new Error(r.stderr.trim());
+      return r;
+    };
     try {
-      return await exec(this.cmd, args, { timeout });
+      return await viaEnv(this.cmd);
     } catch (e) {
       if (!fallback || this.cmd !== "ocnus") throw e;
       const link = await exec("readlink", [`${appHome()}/mods/needs-you`]);
       const at = link.stdout.trim();
       if (link.code !== 0 || !at.endsWith(LINKED_AT)) throw e;
       this.cmd = `${at.slice(0, -LINKED_AT.length)}/cli/ocnus`;
-      return exec(this.cmd, args, { timeout });
+      return viaEnv(this.cmd);
     }
   }
 

@@ -162,12 +162,43 @@ log_export() {
 # the log's order, for this machine, named $4: a row whose origin is this
 # machine counts by its id here, and any other by its origin and its id
 # there. So a card that comes back to a machine it was on gets only the rows
-# it has not seen.
-#   log_missing_sql <space> <card ID, in upper case> <the log> <this machine's name>
+# it has not seen. It prints several tables, a comma between them, for the
+# with of the statement that uses them:
+#   - lacking, the rows of the log that the card's log here does not have;
+#   - extra, the card's rows here, but a handover row, that the log does
+#     not have, by the same rule, recorded after this machine's latest
+#     handover row of the card, if it has one: a row before it is one this
+#     machine recorded before it saw the card go (holder_moved records the
+#     handover row once task_handoff has stored the row);
+#   - missing, the rows to add: none when this machine is ahead of the log,
+#     and lacking otherwise.
+# This machine is ahead when the log has rows it lacks, holds no row first
+# recorded here, and this machine has a row of extra recorded after the
+# newest of them, as when it carried the card on while the log's machine,
+# which never had it from here, still held it in Linear (LAB-645): those
+# rows would put the card back where that machine left it, so they are
+# left out (log_ahead). A log that holds a row first recorded here comes
+# from a machine that carried the card on from this one's rows, as a take
+# carries the whole log of the machine it took the card from. Times are
+# compared only where the two logs have split, so a machine whose rows are
+# all in the log is never ahead, whatever its clock says, and a card that
+# comes back to a machine it was on still gets the rows recorded since.
+# With --lacking, missing is lacking, whatever extra holds: for a log that
+# is a part of the card's, such as the merge of a slice below that a stack
+# carries (stack_merged_sql, in stack.sh), and for a caller that has the
+# attachment and judged this machine not ahead of it, as one whose
+# attachment says the card was taken from here (holder_took), though its
+# log holds none of this machine's rows: the rows this machine recorded
+# before it saw the card taken, whether or not it could record its
+# handover then, never make it ahead.
+#   log_missing_sql <space> <card ID, in upper case> <the log> <this machine's name> [--lacking]
 log_missing_sql() {
-  local s c
+  local s c ahead='0'
   s=$(sql_str "$1") c=$(sql_str "$2")
-  printf "missing as (
+  [ "${5:-}" = --lacking ] ||
+    ahead="not exists (select 1 from json_each($(sql_str "$3")) as o where json_extract(o.value, '\$.origin') = $(sql_str "$4"))
+      and exists (select 1 from extra where extra.at > (select max(json_extract(r, '\$.at')) from lacking))"
+  printf "lacking as (
       select j.key as nth, j.value as r, json_extract(j.value, '\$.origin') as origin,
         cast(json_extract(j.value, '\$.id') as text) as origin_id
       from json_each(%s) as j
@@ -175,20 +206,51 @@ log_missing_sql() {
         and ((json_extract(j.value, '\$.origin') = %s and h.origin is null
             and cast(h.id as text) = cast(json_extract(j.value, '\$.id') as text))
           or (h.origin = json_extract(j.value, '\$.origin')
-            and h.origin_id = cast(json_extract(j.value, '\$.id') as text)))))" \
-    "$(sql_str "$3")" "$s" "$c" "$(sql_str "$4")"
+            and h.origin_id = cast(json_extract(j.value, '\$.id') as text))))),
+    extra as (
+      select h.id, h.at from handoffs h
+      where h.space = %s and h.card = %s and h.step <> 'handover'
+        and h.id > coalesce((select max(id) from handoffs
+          where space = h.space and card = h.card and step = 'handover'), 0)
+        and not exists (select 1 from json_each(%s) as j
+          where (json_extract(j.value, '\$.origin') = %s and h.origin is null
+              and cast(h.id as text) = cast(json_extract(j.value, '\$.id') as text))
+            or (h.origin = json_extract(j.value, '\$.origin')
+              and h.origin_id = cast(json_extract(j.value, '\$.id') as text)))),
+    missing as (select * from lacking where not (%s))" \
+    "$(sql_str "$3")" "$s" "$c" "$(sql_str "$4")" "$s" "$c" "$(sql_str "$3")" "$(sql_str "$4")" "$ahead"
 }
 
 # How many of the rows of the log $3 the card's log in the space does not
-# have yet (log_missing_sql), or fail when the store cannot be read.
-#   log_missing <space> <card ID, in upper case> <the log> <this machine's name>
+# have yet and would add (log_missing_sql's missing), or fail when the store
+# cannot be read.
+#   log_missing <space> <card ID, in upper case> <the log> <this machine's name> [--lacking]
 log_missing() {
   store_ready || return 1
   printf '%s\n' "with $(log_missing_sql "$@") select count(*) from missing;" | store "$STORE"
 }
 
+# When this machine is ahead of the log $3 (log_missing_sql), print the
+# card's latest row here, but a handover row, and how many of the log's
+# rows it lacks, on one line, \x1f between them: its step, its status, its
+# next, or nothing, its time and the count. Otherwise print nothing. It
+# fails when the store cannot be read.
+#   log_ahead <space> <card ID, in upper case> <the log> <this machine's name> [--lacking]
+log_ahead() {
+  local s c
+  s=$(sql_str "$1") c=$(sql_str "$2")
+  store_ready || return 1
+  printf '%s\n' "with $(log_missing_sql "$@")
+    select h.step, h.status, coalesce(h.next, ''), h.at, (select count(*) from lacking)
+    from handoffs h
+    where h.space = $s and h.card = $c and h.step <> 'handover'
+      and exists (select 1 from lacking) and not exists (select 1 from missing)
+    order by h.id desc limit 1;" | store -separator $'\x1f' "$STORE"
+}
+
 # Add to the card's log in the space each row of the log $3 that it does not
-# have yet (log_missing_sql), in the log's order, after the rows it has, each
+# have yet and would add (log_missing_sql's missing: none when this machine
+# is ahead of the log), in the log's order, after the rows it has, each
 # with its time, its lines and where it was first recorded, in one
 # statement. The SQL goes to sqlite3 on stdin, since a long log is too long
 # for an argument. Then, when the card's latest row is still the row a
@@ -205,8 +267,8 @@ log_import() {
 
 # The statements of log_import, without the transaction around them, so
 # that task pickup can import the logs of every slice of a stack in one
-# (handover.sh), and none of them when one fails.
-#   log_import_sql <space> <card ID, in upper case> <the log> <this machine's name>
+# (handover.sh), and none of them when one fails. --lacking is log_missing_sql's.
+#   log_import_sql <space> <card ID, in upper case> <the log> <this machine's name> [--lacking]
 log_import_sql() {
   local s c
   s=$(sql_str "$1") c=$(sql_str "$2")
@@ -462,7 +524,11 @@ def take_unstarted($machine): taken_but($machine; "");'
 # it at every hand-off here. Nor does it write
 # when this machine released the card, nor when the attachment's log has
 # hand-offs this machine lacks, as once a pickup here stopped part way: the
-# write would lose them. Once it has written the attachment, the card's
+# write would lose them. But it writes when this machine is ahead of that
+# log (log_missing_sql), as once a take here kept a card that this machine
+# had carried past it (task_pickup, in handover.sh): its hand-offs are left
+# out here, so the attachment carries this machine's log in place of them.
+# Once it has written the attachment, the card's
 # Machine label follows it (holder_label, in linear-machine.sh): this
 # machine's, or none once the row written ends the card's run, done with
 # merged next. It never fails: each thing that goes wrong is a note on
@@ -471,7 +537,7 @@ def take_unstarted($machine): taken_but($machine; "");'
 #   holder_sync <space> <card ID, in upper case> [--new]
 holder_sync() {
   local name=$1 card=$2 new=0 me old='' holder='' released='' n row step='' status='' next='' log at meta said
-  local repos='[]' kind sep=$'\x1f' claim=false unstarted=false stack='' group=''
+  local repos='[]' kind sep=$'\x1f' claim=false unstarted=false stack='' group='' lack=''
   [ "${3:-}" != --new ] || new=1
   me=$(holder_on) || return 0
   ! handed_over "$name" "$card" || return 0
@@ -499,7 +565,11 @@ holder_sync() {
       holder_note "$card is released by $me in Linear, so its attachment there was left as it is. To go on with it here, pick it up again with: ocnus task pickup $name $card"
       return 0
     else
-      n=$(log_missing "$name" "$card" "$(jq -r '.log' <<< "$old")" "$me" 2>/dev/null) || n=''
+      # A card taken from here is one this machine is never ahead on
+      # (log_missing_sql).
+      lack=''
+      ! holder_took "$old" "$me" || lack=--lacking
+      n=$(log_missing "$name" "$card" "$(jq -r '.log' <<< "$old")" "$me" ${lack:+"$lack"} 2>/dev/null) || n=''
       if [ "$n" != 0 ]; then
         holder_note "$card's attachment in Linear has hand-offs that this machine's log lacks, as when a pickup here stopped part way, so it was left as it is. Add them with: ocnus task pickup $name $card"
         return 0
@@ -808,6 +878,7 @@ holder_release() {
     HOLDER_WHY="$card was not handed over, since its sub-issues go with it, and not each of them can:$why"$'\n'"Nothing was written in Linear, and $card stays on this machine."
     return 1
   fi
+  HOLDER_SUB_METAS=$metas
   holder_release_subs "$card" '' "$card" ${subs[@]+"${subs[@]}"}
 }
 
@@ -817,21 +888,32 @@ holder_release() {
 # and, when $2 is a card, that card in with: a slice of the stack it was
 # released with, whose pickup holds it again (holder_hold_released), as
 # holder_released_here and holder_elsewhere name it. Then read them all
-# back, in one question. It leaves the IDs it wrote in HOLDER_RELEASED, and
-# fails, saying why in HOLDER_WHY, at the first that cannot be written or
-# does not read back, where $3 is what was not handed over then.
+# back, in one question. Each keeps in taken the machines its attachment
+# before it, from HOLDER_SUB_METAS, which the caller sets to the
+# attachments it read (holder_read_many), named it was taken from, in from
+# or in taken, but this one, so that a machine the sub-issue was taken
+# from is still named wherever it goes (holder_took), as a pickup keeps
+# them (task_pickup, in handover.sh). It leaves the IDs it wrote in
+# HOLDER_RELEASED, and fails, saying why in HOLDER_WHY, at the first that
+# cannot be written or does not read back, where $3 is what was not handed
+# over then.
 #   holder_release_subs <the card they were sliced from> <the stack's card, or ''> <what is handed over> <sub-issue>...
 holder_release_subs() {
-  local card=$1 with=$2 who=$3 me sub at meta said back n=0
+  local card=$1 with=$2 who=$3 me sub at meta said back n=0 old=${HOLDER_SUB_METAS:-} taken
   shift 3
-  HOLDER_RELEASED=() HOLDER_WHY=''
+  HOLDER_RELEASED=() HOLDER_WHY='' HOLDER_SUB_METAS=''
+  [ -n "$old" ] || old='{}'
   [ "$#" != 0 ] || return 0
   me=$(machine_name) || { HOLDER_WHY="this machine has no name"; return 1; }
   for sub in "$@"; do
     at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-    meta=$(jq -cn --arg machine "$me" --arg at "$at" --arg parent "$card" --arg with "$with" '{machine: $machine, released: true, at: $at,
+    taken=$(jq -c --arg c "$sub" --arg me "$me" '(.[$c] // {}) | if type == "object" then . else {} end
+      | (.taken // [] | if type == "array" then . else [] end) + [.from]
+      | map(select(type == "string" and length > 0 and . != $me)) | unique' <<< "$old" 2>/dev/null) || taken='[]'
+    meta=$(jq -cn --arg machine "$me" --arg at "$at" --arg parent "$card" --arg with "$with" --argjson taken "${taken:-[]}" \
+      '{machine: $machine, released: true, at: $at,
       step: "breakdown", status: "done", next: "start", repos: [], log: "[]", parent: $parent}
-      + (if $with == "" then {} else {with: $with} end)')
+      + (if $with == "" then {} else {with: $with} end) + (if $taken == [] then {} else {taken: $taken} end)')
     if ! said=$(holder_write "$sub" "$meta" 2>&1); then
       HOLDER_WHY="could not write $sub's attachment in Linear: $(first_sentence "$said"). So $who was not handed over"
       [ "$n" = 0 ] || HOLDER_WHY="$HOLDER_WHY, though Linear has ${HOLDER_RELEASED[*]} released by $me already"
@@ -874,7 +956,7 @@ holder_release_subs() {
 #   holder_stack_subs <space> <card ID, in upper case> <the slices of the stack, a line each>
 holder_stack_subs() {
   local name=$1 card=$2 stack=$3 me ids metas meta sub holder subs='[]'
-  HOLDER_WHY=''
+  HOLDER_WHY='' HOLDER_SUB_METAS=''
   me=$(machine_name) || { HOLDER_WHY="this machine has no name"; return 1; }
   holder_open_subs "$card" || return 1
   ids=$HOLDER_SUBS HOLDER_SUBS='[]'
@@ -905,7 +987,7 @@ holder_stack_subs() {
       subs=$(jq -c --arg s "$sub" '. + [$s]' <<< "$subs")
     fi
   done
-  HOLDER_SUBS=$subs
+  HOLDER_SUBS=$subs HOLDER_SUB_METAS=$metas
 }
 
 # Hold here each open sub-issue of the card $2 that the machine $3 released
@@ -914,7 +996,8 @@ holder_stack_subs() {
 # with no parent and no from, since $3, which released it, has no row of it
 # and took nothing from it: with from, it would count the sub-issue as
 # taken from it (holder_took) and record a handover row of it at its next
-# look. Then this machine's Machine label goes on it (holder_label, in
+# look. It keeps taken, the machines the sub-issue was taken from, which
+# the release kept (holder_release_subs). Then this machine's Machine label goes on it (holder_label, in
 # linear-machine.sh), and a handover row this machine recorded of it, as
 # its latest row, is dropped (log_import). A sub-issue another machine
 # holds or released, or that $3 released with no parent or with another,

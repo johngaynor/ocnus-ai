@@ -127,6 +127,14 @@ const TAKE_MS = 5000;
 const DRAWN_MS = 100;
 // How this mod's own link into the repo that ships it ends.
 const LINKED_AT = "/herdr/mods/card-list";
+// Who this mod's runs of ocnus send their Linear requests as, which `ocnus
+// linear usage` counts them under (OCNUS_CALLER, see guide/linear-requests.md),
+// and dashboard for its read of every space's cards, which the Dashboard
+// shows. Herdr's exec takes no environment, so ocnus runs through env, which
+// sets it.
+const CALLER = "card-list";
+const DASHBOARD_CALLER = "dashboard";
+const ENV = "/usr/bin/env";
 // The shared value that names the card whose agent is open on the right of
 // the layout: { space, card }.
 const OPEN = "ocnus.open";
@@ -859,15 +867,25 @@ export default class CardList extends View {
   // start. A start never does, because its failure may be a timeout with the
   // first run still opening the tab.
   async ocnus(args, { fallback = false, timeout = TIMEOUT_MS } = {}) {
+    // ocnus, through env, as the caller, or dashboard for task ls --all. env
+    // exits 127 when it finds no such command, and 126 when it cannot run it,
+    // saying so, where exec would have rejected for the command itself: so
+    // does this.
+    const caller = args[0] === "task" && args[1] === "ls" && args[2] === "--all" ? DASHBOARD_CALLER : CALLER;
+    const viaEnv = async (cmd) => {
+      const r = await exec(ENV, [`OCNUS_CALLER=${caller}`, cmd, ...args], { timeout });
+      if ((r.code === 126 || r.code === 127) && r.stderr.startsWith("env: ")) throw new Error(r.stderr.trim());
+      return r;
+    };
     try {
-      return await exec(this.cmd, args, { timeout });
+      return await viaEnv(this.cmd);
     } catch (e) {
       if (!fallback || this.cmd !== "ocnus") throw e;
       const link = await exec("readlink", [`${appHome()}/mods/card-list`]);
       const at = link.stdout.trim();
       if (link.code !== 0 || !at.endsWith(LINKED_AT)) throw e;
       this.cmd = `${at.slice(0, -LINKED_AT.length)}/cli/ocnus`;
-      return exec(this.cmd, args, { timeout });
+      return viaEnv(this.cmd);
     }
   }
 

@@ -26,3 +26,55 @@ The first command after the reset asks Linear again, with no restart.
 The card list, the Dashboard and the web page read the cards again on their next refresh.
 ocnus's watch records the merges it sees on GitHub once the limit has reset, since the card's move to Done and its attachment in Linear would be held back during it.
 Its look for ready cards, which a limit stopped, is due again at the reset, so it starts then the cards it could not start before (see [Tasks: ocnus's watch on the merges](tasks/merge-watch.md)).
+
+## Sharing the answers
+
+The card list, the Dashboard, Needs you, the Shipped section and the web page each ask Linear the same questions on their own timers.
+So ocnus keeps Linear's answers to the questions they repeat on the machine for a short time, in `~/.config/ocnus/linear/cache`, and every command that asks the same question meanwhile gets the same answer, with no request of its own.
+Those questions are `task ls`'s, for the open cards, their sub-issues and their blockers, and the Shipped section's, for the titles of the day's cards.
+An answer is served for 40 seconds after its question was sent, or for as many seconds as `OCNUS_LINEAR_CACHE` says, and `0` asks Linear every time (see [ocnus's variables](../herdr/guide/ocnuss-variables.md)).
+While one command asks a question, another that asks the same waits for its answer, up to the 20 seconds ocnus waits for Linear, so `task ls --all` asks once for a team that two spaces share.
+
+A change made in Linear itself shows in the views within two minutes: the 40 seconds an answer is served, the views' longest refresh, which is a minute, and the 20 seconds a command may wait on another's answer.
+A change ocnus makes shows on the views' next refresh, since every change ocnus sends Linear empties the cache, before it is sent and once Linear has answered, and an answer to a question sent before the change is not kept.
+`linear read`, and the read-back `linear section` checks a write with, never use the cache, so they always show the card as Linear has it now.
+A worktree's copy of ocnus asks Linear every time, and leaves the cache as it is.
+
+## Counting the requests
+
+ocnus notes each request it sends Linear with the key in `~/.config/ocnus/linear/requests`: when, who sent it, the command, Linear's HTTP status, and how many requests Linear's headers said were left and when they reset.
+A request ocnus does not send, since Linear's rate limit holds it, or since the cache has its answer, is not noted.
+A worktree's copy of ocnus notes the requests of the commands it may run too, since they spend the same key's requests.
+`ocnus linear usage` adds up the last hour of it, by caller and by command, each with the most first:
+
+```
+42 Linear requests in the last hour, with the saved key.
+
+By caller:
+      20  agent:ABC-122
+      12  watch
+      10  other
+
+By command:
+      30  linear read
+      12  task merges
+
+Linear said 2458 were left at the last request, until 15:05.
+```
+
+It ends by saying when Linear's rate limit holds ocnus until, while it does.
+`ocnus linear usage --json` gives the same for programs: `total`, `callers` and `commands`, `remaining` and `resets`, and `limited_until`, each time in seconds since the epoch, or `null` when it is not known.
+It reads the file alone, asks Linear nothing and changes nothing, so a worktree's copy of ocnus may run it.
+
+The caller is `OCNUS_CALLER`, which ocnus sets for each one it starts, and the Herdr mods and the web page set as they run ocnus, so that every command it runs is counted under it:
+
+- `agent:` and its card, for a card's agent, which `task new`, `task build`, `task resume` and `task restart` start.
+- `chat:` and its kind, `brainstorm`, `orchestrate` or `admin`, for a chat.
+- `watch`, for ocnus's watch on the merges and the commands it runs; an agent the watch starts is counted under its own card.
+- `cards`, `card-list`, `needs-you` and `digest`, for the Herdr mod of that name, which names itself as it runs ocnus.
+- `dashboard`, for a Herdr mod's read of every space's cards, `task ls --all`, which the Dashboard shows.
+- `web`, for the web page: each command its server runs on this machine, which for a page that shows another machine's work is that machine's server's to count.
+- `other`, for anything else, such as a command you run yourself.
+
+The command is the first two words of the ocnus command line, such as `linear read` or `task ls`, or the first alone when the second is a flag.
+Once the file passes 5000 lines, ocnus trims it to the last day, and to its newest 3000 lines, which always hold the last hour, since Linear allows the key 2500 requests an hour.

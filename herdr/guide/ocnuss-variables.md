@@ -16,6 +16,8 @@ Each can be exported in your shell, or written as a `NAME=value` line in ocnus's
 | `CLAUDE_CONFIG_DIR` | Claude Code's folder, where skills and phase profiles are linked and the dev profiles written, and where `task brief` finds the transcript of an agent's session. |
 | `OCNUS_HOME` | ocnus's own folder. |
 | `OCNUS_LIVE` | `1` lets the copy of ocnus in a git worktree of its repo change the machine, for that run (see [Changing things](changing-things.md)). |
+| `OCNUS_LINEAR_CACHE` | How many seconds the views share one answer from Linear to a question they repeat, such as `task ls`'s, or `0` to ask Linear every time (see [Linear requests](../../guide/linear-requests.md#sharing-the-answers)). |
+| `OCNUS_CALLER` | Who sends the Linear requests of every command run with it, which `ocnus linear usage` counts them under (see [Linear requests](../../guide/linear-requests.md#counting-the-requests)). |
 | `OCNUS_SPACE`, `OCNUS_CARD` | The space and the card `task build` names to its agent, so that every command the agent runs has them, and `ocnus tests run` records its test runs as that card's (see [Recording the host](../../guide/recording-the-host/test-runs.md)). |
 
 - `LINEAR_API_KEY`: `ocnus linear key` writes this line for you.
@@ -34,6 +36,10 @@ Each can be exported in your shell, or written as a `NAME=value` line in ocnus's
 - `OCNUS_HOME`: `~/.config/ocnus` when it is not set.
   Export only: it says where the env file is, so the file cannot set it.
 - `OCNUS_LIVE`: Export only, best on the command line: the file cannot set it, so it is never left on.
+- `OCNUS_LINEAR_CACHE`: `40` when it is not set, or is not a number.
+- `OCNUS_CALLER`: `other` when it is not set.
+  Set by ocnus for each agent, as `agent:` and its card, for each chat, as `chat:` and its kind, and for ocnus's watch, as `watch`: the file cannot set it, so it never names every command one caller.
+  The `card-list`, `cards`, `digest` and `needs-you` mods set it as they run ocnus, each to its own name, or to `dashboard` for a read of every space's cards, and the web page's server sets it to `web` (see [Linear requests](../../guide/linear-requests.md#counting-the-requests)).
 - `OCNUS_SPACE`, `OCNUS_CARD`: Set by `task build`: the file cannot set them, so a test run outside an agent's tab is never named a card.
 
 - **Use the file for anything a Herdr mod's run of ocnus needs.**

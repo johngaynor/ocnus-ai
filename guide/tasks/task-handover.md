@@ -224,6 +224,15 @@ ocnus task handover <space> <card> --tell-agent  # tell the card's agent to stop
   Once it reads back as held here, the card gets this machine's label from the `Machine` label group, and the label of the machine it came from comes off, as [the Machine label](machine-label.md) says, after a take too.
 - **It adds the card's hand-offs to this machine's**, in order and each once, so that `task log` shows every hand-off the other machine had.
   A card that comes back to a machine it was on gets only the hand-offs that machine has not seen, after its own handover, which stays in its log.
+  It adds none when this machine is ahead of the attachment: when this machine has hand-offs of the card that the attachment lacks, recorded after every hand-off of the attachment's that this machine lacks, and the attachment says the card was never taken from this machine.
+  The attachment says the card was taken from this machine when it names this machine as the one it came from or among those it was taken from, or holds a hand-off of this machine's, as a take carries the whole log of the machine it took the card from.
+  Each pickup keeps the machine the attachment named as the one the card came from among those it was taken from, so such a machine stays named however many machines the card goes on to.
+  A handover that releases a sub-issue that has not started with its card keeps them too, as does the pickup that holds it, so the same holds for a sub-issue that goes on with its card.
+  So a hand-off this machine recorded before it saw the card taken never makes it ahead, whether or not it could reach Linear then, and neither does one it recorded before its own handover row of the card.
+  Those would put the card back where the other machine left it, though it has gone on here since, so the card is kept where this machine's own hand-offs put it, as the next bullet says.
+  Times are compared only where the two logs have split, so a machine whose hand-offs are all in the attachment is never ahead, whatever its clock says.
+- **A card this machine is ahead on is kept where it is**, with no task made, no tab opened and nothing started, as [taking a card from a machine that is lost](#taking-a-card-from-a-machine-that-is-lost) says.
+  The pickup holds it here, then writes the attachment again with this machine's log, and says which of its hand-offs here it kept the card at and how many of the attachment's it did not add.
 - **A card approved whose build phase has not started gets no write-up tab**: the pickup holds it here and adds its hand-offs, then starts its build phase here, as [`task start`](task-start.md) starts it, so that you run nothing more.
   Each open sub-issue that the machine it came from released with it is held here too, with this machine's `Machine` label, and it is they that start, each in order, and not the card.
   A card with no open sub-issue starts itself.
@@ -245,6 +254,7 @@ ocnus task handover <space> <card> --tell-agent  # tell the card's agent to stop
 - **A card waiting on its merge is watched on this machine from then on**: its latest hand-off, the question to merge its pull requests, comes with its log, so ocnus's watch on the merges here wakes its agent when one comes into conflict with its default branch or is closed without merging, and records the merge and finishes the task once they have all merged.
   The fresh agent asks you to merge them again, and runs no watch of its own.
 - **A pickup that stopped part way can be run again**: while the attachment says this machine holds the card, a pickup goes on when this machine's log lacks hand-offs the attachment has, and refuses once it has them all.
+  It goes on too while this machine is ahead of the attachment, and keeps the card where it is, so that the attachment carries this machine's log.
 
 ## Handing a stack over
 
@@ -304,6 +314,12 @@ ocnus task handover <space> <card> --tell-agent  # tell the card's agent to stop
   That happens when no hand-off on the machine it came from could push the card's commits to origin, as from a repo with no origin or a worktree on no branch, so there is nothing here to make its task from.
   It says so, and that the card stays on that machine, to be handed over there once that machine is back.
   A card approved whose build phase has not started has no task to name either, and is taken all the same, then starts its build phase here, as above.
+- **A card this machine carried past the attachment stays where this machine's hand-offs put it**, as when it started the card, built it and opened its pull requests while Linear still had another machine holding it, as with LAB-645.
+  The take adds none of the attachment's hand-offs, which were recorded before this machine's latest and would put the card back where the other machine left it.
+  It holds the card here, writes the attachment again with this machine's log, and says which hand-off here it kept the card at and how many of the attachment's hand-offs it did not add.
+  It makes no task, opens no tab and starts nothing, since this machine has the card's task and session already, and the chain does not start it.
+  ocnus's watch here goes on with the card from its latest hand-off here, as before the take: a card at its question to merge is watched until its pull requests merge, and its merge is recorded.
+  A plain pickup of such a card, once the other machine has released it, does the same.
 
 ## Taking a stack from a machine that is lost
 
