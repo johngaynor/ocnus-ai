@@ -572,10 +572,11 @@ card_agent() {
   fi
   # An agent hc says is working on a step under way, whose turn goes on with
   # nothing of the card's to wait on, and no sign of work for 10 minutes:
-  # its call to the model has stopped (hang_state, in retry.sh).
+  # its call to the model has stopped (hang_state, in retry.sh). It is hung
+  # wherever ocnus's watch's tries of it stand, off, waiting, due or spent.
   if [ -z "$state" ] && [ "$under" = 1 ] && [ "$seen" = working ]; then
     hang_state "$space" "$card" "$phase" "$AGENT_TERMINAL" "$ms"
-    [ "$HANG_STATE" != hung ] || state=hung
+    [ "$HANG_STATE" = none ] || state=hung
   fi
   # An agent that `task new` or `task start` has only just started.
   case $state in

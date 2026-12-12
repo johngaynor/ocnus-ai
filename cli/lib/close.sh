@@ -218,7 +218,8 @@ close_doing_in() {
       doing=idle
     elif [ "${6:-}" = hung ]; then
       hang_state "$3" "$4" "$5" "$2" "$ms" "$got"
-      [ "$HANG_STATE" != hung ] || doing=hung
+      # Hung wherever ocnus's watch's tries of it stand.
+      [ "$HANG_STATE" = none ] || doing=hung
     fi
   fi
   if [ "$doing" = unknown ] && turn_rest "$3" "$4" "$5" "$2" "$got"; then doing=idle; fi

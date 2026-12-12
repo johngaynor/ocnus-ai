@@ -547,9 +547,11 @@ summary: Merged.'; do
 
 # `task merges --wake`, which the launchd agent runs every minute, wakes the
 # watch as the other wakes do: it starts ocnus-merges while a card waits
-# on its merge, or a retry of an agent that hit an error waiting can fix is
-# left, herdr-core runs and no watch runs. It starts nothing with no card
-# waiting and no retry left, as in a space whose retries are off, while a
+# on its merge, a retry of an agent that hit an error waiting can fix is
+# left, or a try for an agent that looks hung, quiet for 10 minutes, is,
+# herdr-core runs and no watch runs. It starts nothing with no card
+# waiting and no retry or try left, as in a space whose retries are off, for
+# an agent the watch passes over until its turn file changes, while a
 # watch holds the name, which hc refuses a second
 # terminal, or with herdr-core stopped, which it never starts. It says
 # nothing, and exits zero, whatever it found.
@@ -563,9 +565,15 @@ case_task_merges_wake_starts_the_watch_only_when_needed() {
 
   # With no card waiting, a retry of ABC-1's agent that is left, due or to
   # come, starts it, and one spent, for an error waiting can't fix or in a
-  # space whose retries are off does not.
-  local row
-  for row in 'to come|1' 'due|1' 'spent|0' 'not retryable|0' 'due, retries off|0'; do
+  # space whose retries are off does not. So does a try for its agent that
+  # looks hung, its turn going on with no tool open and no mark for over 10
+  # minutes, but not once the 3 are spent, with the retries off, nor while
+  # its .calm file holds its turn file's line, as once the watch found the
+  # agent not working.
+  local row f
+  f=$(turn_file demo ABC-1 build)
+  for row in 'to come|1' 'due|1' 'spent|0' 'not retryable|0' 'due, retries off|0' \
+      'hang to come|1' 'hang spent|0' 'hang, retries off|0' 'hang passed over|0'; do
     rm -rf "$HOME/.config/ocnus/turns"
     rm -f "$P/demo/retry"
     case ${row%|*} in
@@ -574,6 +582,12 @@ case_task_merges_wake_starts_the_watch_only_when_needed() {
       spent) turn_error ABC-1 build server_error t1 61 && turn_retries ABC-1 build 3 0 ;;
       'not retryable') turn_error ABC-1 build billing_error t1 61 ;;
       'due, retries off') turn_error ABC-1 build server_error t1 61 && printf 'off\n' > "$P/demo/retry" ;;
+      hang*) turn_at ABC-1 build go t1 680 && turn_tools ABC-1 build pre 680 t1 post 640 t1 ;;
+    esac
+    case ${row%|*} in
+      'hang spent') turn_retries ABC-1 build 3 0 ;;
+      'hang, retries off') printf 'off\n' > "$P/demo/retry" ;;
+      'hang passed over') cp "$f" "$f.calm" ;;
     esac
     hc_forget
     out=$("$E" task merges --wake 2>&1) || fail "exited non-zero with a retry ${row%|*}: $out"

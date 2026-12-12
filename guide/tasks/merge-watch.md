@@ -10,7 +10,7 @@ ocnus task merges [--once | --wake]
 Recording the agent's question with the pull requests' links, the pr step's `needs-human`, or its wait for their checks, `checking`, wakes it, and so do `task new`, `task start`, `task build` and `ocnus update`, which wakes it for the cards that were waiting before it was there.
 So does the launchd agent, `~/Library/LaunchAgents/com.johngaynor.ocnus.merges.plist`, that `install` and `update` write and load (see [Setting up a machine](../setting-up/install.md)), which runs `ocnus task merges --wake` once it is loaded, as at login, and every minute after: after a restart, the watch is back within a minute of herdr-core starting, whether the Herdr app, the phone or an `ocnus` command started it, and a watch that died comes back the same way.
 `--wake` only wakes it, and says nothing.
-It starts only while a card waits on its merge, while a retry of an agent that hit an error is left, or once its half-hourly look for ready cards is due, as in [Tasks: the chain](the-chain.md), and herdr-core is running; it never starts herdr-core, and never runs twice.
+It starts only while a card waits on its merge, while a retry of an agent that hit an error is left, while a try for an agent that looks hung is left, or once its half-hourly look for ready cards is due, as in [Tasks: the chain](the-chain.md), and herdr-core is running; it never starts herdr-core, and never runs twice.
 Every minute, it asks GitHub about the pull requests of every card whose latest hand-off is the pr step's question, or its wait for the checks, in any space and however long ago, in one call, with `gh api graphql`, however many cards wait and in however many spaces and repos; past 100 worktrees, it asks in calls of 100.
 It names each worktree's repo by its `origin`, `https://github.com/<owner>/<name>` or `git@github.com:<owner>/<name>`, and its branch.
 Only the branch's newest pull request counts, and an open one that GitHub says conflicts with its default branch is in conflict; while GitHub is still working that out, it is open.
@@ -122,6 +122,11 @@ When the pull requests of a card at `checking` merge before the watch has asked,
 - **The retries.**
   Each pass also types `continue` into each card's agent that hit an API error waiting can fix, such as a server error or a rate limit, 1, 5 and 15 minutes after its latest error, 3 retries in all, on any step, whether or not the card waits on its merge (see [Tasks: retrying an agent that hit an error](retries.md)).
   It runs on while a retry is left, and sleeps only until the next one when that comes sooner than its minute.
+- **The hang pass.**
+  After the retries, each pass presses Esc in each card's agent that looks hung, then types `continue`, 1, 5 and 15 minutes after it is counted as hung, on the count of 3 it shares with the retries, on any step, whether or not the card waits on its merge (see [Tasks: retrying an agent that hit an error](retries.md#a-hung-agent)).
+  It runs on while a try is left, and sleeps only until the next one when that comes sooner than its minute.
+  It passes over an agent it finds not working, as once you pressed Esc yourself, until that agent's turn file changes, so that it does not run on for it.
+  A `continue` it held back after its own Esc, as while the agent still said working, it types at a later pass, once the agent has stopped.
 - **On GitLab.**
   With the forge on GitLab (see [Setting up a machine: the forge](../setting-up/forge.md)), it asks GitLab about the merge requests instead, GitLab's word for pull requests, with `glab api graphql` at the host in each repo's `origin`, gitlab.com or a GitLab of your own, in calls of up to 10 repos on one host, as GitLab caps how much one call may ask.
   It names each worktree's repo by the full path in its `origin`, with its subgroups, and reads GitLab's states as it reads GitHub's: one GitLab says conflicts is in conflict, one GitLab can merge whose pipeline passed, or that has none, is ready, and one merged into another branch than the default branch counts as merged once its head is in the default branch.
