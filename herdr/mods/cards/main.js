@@ -108,9 +108,11 @@ const SAMPLE_AGENTS = new Map([
 
 // Whether what `task log` says about a card's agent marks it: any state
 // but delegating, an agent that waits on subagents it runs in the
-// background, which is working, and checking, a pull request whose checks
-// are still running, which is no stall.
-const stuck = (agent) => Boolean(agent) && agent.state !== "delegating" && agent.state !== "checking";
+// background, which is working, retrying, an agent that hit an error that
+// ocnus's watch has a retry of to come, which the watch is seeing to, and
+// checking, a pull request whose checks are still running, which is no
+// stall.
+const stuck = (agent) => Boolean(agent) && agent.state !== "delegating" && agent.state !== "retrying" && agent.state !== "checking";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -417,7 +419,8 @@ export default class Cards extends View {
 
   // A card: its ID, its title and its button, with a mark before the button
   // when its agent is stuck or has stopped, but not when it waits on
-  // subagents it runs in the background, which is working (delegating).
+  // subagents it runs in the background, which is working (delegating), nor
+  // when ocnus's watch has a retry of its error to come (retrying).
   // `open`: its tab, or null. `starting`: the card being started, if any.
   // `agent`: what `task log` says about its agent, or null.
   row(space, card, open, starting, agent, t) {
@@ -454,7 +457,8 @@ export default class Cards extends View {
 
   // On the sidebar's rail: the card's number, in the colour of the mark when
   // its agent is stuck or has stopped, but not when it waits on subagents
-  // it runs in the background (delegating) or its checks still run
+  // it runs in the background (delegating), ocnus's watch has a retry of
+  // its error to come (retrying) or its checks still run
   // (checking), with what `task log` says in its
   // tooltip. A click does what its button would.
   compact(space, card, open, starting, agent, t) {

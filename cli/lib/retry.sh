@@ -55,6 +55,32 @@ RETRY_WAITS=(60 300 900)
 # The types of error a retry is for, a space before and after each.
 RETRY_TYPES=' server_error overloaded rate_limit max_output_tokens unknown '
 
+# The plain words for the type of error $1, as RETRY_WORDS, for what `task
+# log` says of an agent that hit it (card_agent, in agents.sh): one for each
+# of the 13 types Claude Code's StopFailure gives, as "a server error" for
+# server_error. A type it does not know, as one Claude Code adds later, is
+# given as it is written.
+#   retry_words <type>
+RETRY_WORDS=''
+retry_words() {
+  case $1 in
+    server_error) RETRY_WORDS='a server error' ;;
+    overloaded) RETRY_WORDS='an overloaded API' ;;
+    rate_limit) RETRY_WORDS='a rate limit' ;;
+    max_output_tokens) RETRY_WORDS='the output limit' ;;
+    unknown) RETRY_WORDS='an unknown error' ;;
+    authentication_failed) RETRY_WORDS='a failed sign-in' ;;
+    billing_error) RETRY_WORDS='billing' ;;
+    account_on_hold) RETRY_WORDS='an account on hold' ;;
+    oauth_org_not_allowed) RETRY_WORDS='an organisation not allowed' ;;
+    invalid_request) RETRY_WORDS='a bad request' ;;
+    model_not_found) RETRY_WORDS='a model not found' ;;
+    verification_required) RETRY_WORDS='verification required' ;;
+    cloud_credential_error) RETRY_WORDS='cloud credentials' ;;
+    *) RETRY_WORDS=$1 ;;
+  esac
+}
+
 # The space, the card and the phase of the .error file $1, as RETRY_SPACE,
 # RETRY_CARD and RETRY_PHASE: turns/<space>/<card>.<phase>.error. It fails
 # for a file of any other name.
