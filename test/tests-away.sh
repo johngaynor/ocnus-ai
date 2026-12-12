@@ -431,7 +431,7 @@ case_tests_host_add_makes_copies_names_and_prints() {
   out=$("$E" tests host add mac-b me@mac-b 2>"$TMP/err") || code=$?
   [ "$code" = 0 ] || { fail "exited $code: $out $(cat "$TMP/err")"; return; }
   [ -f "$keys/id_ed25519" ] && [ -f "$keys/id_ed25519.pub" ] || fail "did not make the key and its .pub: $(ls -la "$keys" 2>&1)"
-  [ "$(stat -f %Lp "$keys/id_ed25519" 2>/dev/null || stat -c %a "$keys/id_ed25519")" = 600 ] || fail "the key is not mode 600: $(ls -la "$keys")"
+  [ "$(perl -e 'printf "%o\n", (stat $ARGV[0])[2] & 07777' "$keys/id_ed25519")" = 600 ] || fail "the key is not mode 600: $(ls -la "$keys")"
   ssh-keygen -y -P '' -f "$keys/id_ed25519" >/dev/null 2>&1 || fail "the key has a passphrase, or is not a key"
   grep -qx 'mac-b ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHostKeyOfMacB' "$keys/known_hosts" &&
     grep -qx 'mac-b ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYHostKeyOfMacB' "$keys/known_hosts" ||
