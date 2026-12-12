@@ -432,6 +432,11 @@ answer_spaces() {
 # does once ocnus web has.
 start_server() {
   local dir=${2:-$TMP}
+  # Emptied here, not by the redirections below alone: the background child
+  # empties them only once it runs, and on a busy machine the wait can run
+  # first and find the last server's listening line in this folder.
+  : > "$dir/server.out"
+  : > "$dir/server.err"
   "$NODE" "$REPO/web/server.mjs" --port 0 --ocnus "$dir/bin/ocnus-for-web" --host "${3:-mac.example.ts.net}" --machine "${4:-mac-a}" \
     --login "${1-owner@example.com}" > "$dir/server.out" 2> "$dir/server.err" &
   echo "$!" > "$dir/server.pid"
