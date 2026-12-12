@@ -323,10 +323,13 @@ holder_took() {
 # metadata $3 names another machine, which holds the card, not released,
 # at an approval it has not started (approved_unstarted, in handover.sh),
 # in a run that has not ended (holder_ended); and the card's log here has a
-# start, done, recorded here, with no new, handover or merge row after it,
-# which would begin another run of it, hand it over or end its run. A card
-# that machine has started since, whose attachment is past its approval,
-# is not one: it stays there (holder_elsewhere).
+# start, done, recorded here, with no new or handover row after it, which
+# would begin another run of it or hand it over, nor a merge row with a row
+# after it, as of a run here that ended before another began. The merge row
+# that is the card's latest is this run's own: the merge's write holds the
+# card at its merge (merge_record, in merges.sh), when Linear refused every
+# write before it. A card that machine has started since, whose attachment
+# is past its approval, is not one: it stays there (holder_elsewhere).
 #   holder_unstarted_elsewhere <space> <card ID, in upper case> <the attachment's metadata> <this machine's name>
 holder_unstarted_elsewhere() {
   local name=$1 card=$2 meta=$3 me=$4 step='' status='' next='' s c n=''
@@ -340,7 +343,8 @@ holder_unstarted_elsewhere() {
   n=$(store "$STORE" "select count(*) from handoffs h where h.space = $s and h.card = $c
     and h.step = 'start' and h.status = 'done' and h.origin is null
     and not exists (select 1 from handoffs a where a.space = $s and a.card = $c and a.id > h.id
-      and (a.step in ('new', 'handover') or (a.status = 'done' and a.next = 'merged')));" 2>/dev/null) || n=''
+      and (a.step in ('new', 'handover') or (a.status = 'done' and a.next = 'merged'
+        and exists (select 1 from handoffs b where b.space = $s and b.card = $c and b.id > a.id))));" 2>/dev/null) || n=''
   case $n in '' | 0 | *[!0-9]*) return 1 ;; esac
 }
 

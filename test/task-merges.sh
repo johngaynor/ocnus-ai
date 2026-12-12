@@ -168,29 +168,42 @@ case_task_merges_leaves_out_a_card_held_elsewhere_and_records_nothing() {
 # A card this machine started while mac-b held it approved and unstarted,
 # as LAB-645 was, is watched here: one pass holds it on mac-a, taken from
 # mac-b, records the answer and then the merge, moves the card to Done and
-# finishes its task. Before LAB-666, the pass left the card out as mac-b's,
-# and its merge was never recorded.
+# finishes its task. So it is too when Linear refuses the pass's first
+# write, as with its rate limit: the merge's own write holds the card then,
+# at its merge. Before LAB-666, the pass left the card out as mac-b's, and
+# its merge was never recorded; and before round 3 of LAB-666, a refused
+# first write left mac-b holding the card after its merge.
 case_task_merges_watches_a_card_it_started_over_another_machines_approval() {
   merges_demo api web
-  # No canned answers but the move's: the stand-in answers from the
-  # attachments it keeps. The pass asks who holds the cards that wait, then
-  # the hold's read, write and Machine label take four calls, so the move's
-  # three answers come from the sixth call on.
-  rm -rf "$TMP/linear"
-  held_by_b ABC-1
-  b_approval > "$TMP/linear/attachment-ABC-1.json"
-  move_answer ABC-1 'In Review' > "$TMP/linear/6.json"
-  moved_answer Done > "$TMP/linear/7.json"
-  blocks_answer ABC-1 Done > "$TMP/linear/8.json"
-  both_merged
-  merges --once
-  [ "$MERGES_CODE" = 0 ] || fail "the pass exited $MERGES_CODE: $MERGES_OUT"
-  merge_recorded_once "a card started over mac-b's approval"
-  grep -qx "pr needs-human  pr answered  pr done merged " <<<"$(abc1_rows | tail -n 3 | tr '\n' ' ')" ||
-    fail "did not record the answer, then the merge: $(abc1_rows)"
-  task_finished "a card started over mac-b's approval"
-  [ "$(jq -c '[.machine, .taken]' "$TMP/linear/attachment-ABC-1.json")" = '["mac-a",["mac-b"]]' ] ||
-    fail "Linear does not have the card held by mac-a, taken from mac-b: $(cat "$TMP/linear/attachment-ABC-1.json")"
+  local first move
+  for first in written refused; do
+    merges_reset
+    # No canned answers but the move's, and the refusal: the stand-in answers
+    # from the attachments it keeps. The pass asks who holds the cards that
+    # wait, then reads the hold and writes it, which with the Machine label
+    # takes four calls, so the move's three answers come from the sixth call
+    # on; or, with the write refused at the third, from the fourth.
+    rm -rf "$TMP/linear"
+    held_by_b ABC-1
+    b_approval > "$TMP/linear/attachment-ABC-1.json"
+    move=6
+    if [ "$first" = refused ]; then
+      echo '{"errors":[{"message":"Rate limit exceeded","extensions":{"code":"RATELIMITED"}}]}' > "$TMP/linear/3.json"
+      move=4
+    fi
+    move_answer ABC-1 'In Review' > "$TMP/linear/$move.json"
+    moved_answer Done > "$TMP/linear/$((move + 1)).json"
+    blocks_answer ABC-1 Done > "$TMP/linear/$((move + 2)).json"
+    both_merged
+    merges --once
+    [ "$MERGES_CODE" = 0 ] || fail "first write $first: the pass exited $MERGES_CODE: $MERGES_OUT"
+    merge_recorded_once "first write $first"
+    grep -qx "pr needs-human  pr answered  pr done merged " <<<"$(abc1_rows | tail -n 3 | tr '\n' ' ')" ||
+      fail "first write $first: did not record the answer, then the merge: $(abc1_rows)"
+    task_finished "first write $first"
+    [ "$(jq -c '[.machine, .taken, .step, .next]' "$TMP/linear/attachment-ABC-1.json")" = '["mac-a",["mac-b"],"pr","merged"]' ] ||
+      fail "first write $first: Linear does not have the card held by mac-a at its merge, taken from mac-b: $(cat "$TMP/linear/attachment-ABC-1.json") $MERGES_OUT"
+  done
 }
 
 # The question about who holds the cards that wait gets the attachments of
