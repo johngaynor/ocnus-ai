@@ -30,7 +30,13 @@
 # goes to that machine over SSH instead, and its lines and exit code come
 # back as if it had run here (tests_away, tests-away.sh). `ocnus tests host
 # add` sets such a machine up, which only the human does (tests_host_add,
-# tests-away.sh).
+# tests-away.sh). When that machine does not take the run, because ssh
+# cannot reach it or its key is refused, because it refuses the run, as
+# when it is busy, lacks a tool or is too old, or because it ends any other
+# way before the run starts there, when this machine cannot send it, and
+# when the connection is lost after the run started there, the run goes
+# here instead, after one line on stderr that says why, as:
+#   ocnus: running here: <machine> did not take the run: <why>.
 
 # What `ocnus tests` takes after it.
 TAKES_TESTS='share or queue, or nothing to say which is set (--json for programs), or ls to list the test runs going (ls --json for programs), or fast to list the cards on the fast track (fast --json for programs) or fast <card> on|off to put one on it or take it off, or host add <name> <destination> to set a machine up to take test runs, or run and a test command'
@@ -535,6 +541,7 @@ tests_run() {
   [ "$#" -gt 0 ] || die "$TESTS_RUN_USAGE"
   tests_awake
   tests_away "$@"
+  [ -z "${TESTS_AWAY_WHY:-}" ] || printf 'ocnus: running here: %s.\n' "$TESTS_AWAY_WHY" >&2
   tests_run_repo || exec "$@"
   host_table >/dev/null 2>&1 || true
   # time writes into this file. Made here, just before the job starts, so
