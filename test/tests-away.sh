@@ -308,8 +308,11 @@ EOF
 # after one line that says why: for one ssh cannot reach, or whose key it
 # refuses, with what ssh said, for a refusal of the receiving command, here
 # of a machine busy with a run of its own, one with no node or an older
-# take-run, and for a connection lost after the run started there, whose
-# lines it has passed on already. It exits as the run here did, and leaves
+# take-run, for a receiving command that ends any other way before the run
+# starts, as one gone from where the key's command names it, for a run
+# this machine cannot send, here for want of a scratch folder, and for a
+# connection lost after the run started there, whose lines it has passed
+# on already. It exits as the run here did, and leaves
 # nothing behind on mac-a. A run mac-b takes passes on how it ended there,
 # with no such line. A machine "tests_hosts" does not name runs the tests
 # here, saying so, and a run with OCNUS_TEST_JOBS set, or with an option to
@@ -337,6 +340,10 @@ case_tests_away_says_why_a_machine_did_not_take_the_run() {
         ;;
       'an older take-run')
         printf '#!/bin/sh\necho "ocnus-take-run: refused a header of a version that is not 0" >&2\nexit 64\n' |
+          stand_in "$TMP/mac-b/.local/share/ocnus/take-run"
+        ;;
+      gone)
+        printf '#!/bin/sh\necho "sh: take-run: No such file or directory" >&2\nexit 127\n' |
           stand_in "$TMP/mac-b/.local/share/ocnus/take-run"
         ;;
       'lost partway')
@@ -371,6 +378,8 @@ a refused key|mac-d|-|test/run.sh|3|here|ocnus: running here: mac-d did not take
 busy|mac-b|-|test/run.sh|3|here|ocnus: running here: mac-b did not take the run: it refused a run, since this machine is busy with a test run of its own.
 no node|mac-b|-|test/run.sh|3|here|ocnus: running here: mac-b did not take the run: it refused a run, since this machine has no node.
 an older take-run|mac-b|-|test/run.sh|3|here|ocnus: running here: mac-b did not take the run: it refused a header of a version that is not 0.
+gone|mac-b|-|test/run.sh|3|here|ocnus: running here: mac-b did not take the run: it ended with 127 before the run started: sh: take-run: No such file or directory.
+no scratch folder|mac-b|TMPDIR=$TMP/none|test/run.sh|3|here|ocnus: running here: mac-b was not sent the run: it could not make a scratch folder.
 lost partway|mac-b|-|test/run.sh|3|here|ocnus: running here: mac-b lost the connection to me@mac-b after the run started there, so it starts again here.
 taken|mac-b|-|test/run.sh|3|there|
 not named|mac-z|-|test/run.sh|3|here|ocnus: OCNUS_TEST_ON names mac-z, which "tests_hosts" in $HOME/.config/ocnus/settings.json does not name, so the run goes here.

@@ -116,10 +116,12 @@ ocnus: running here: mac-b did not take the run: it refused a run, since this ma
 
 - **ssh cannot reach the machine**, or the machine refuses the key, which ssh ends with 255 before the run starts: the line says it could not be reached, with what ssh said.
 - **The receiving command refuses the run**, with 64 before the run starts: the line gives its why, such as busy, a tool missing there, or a header of a version it does not take, from a receiving command older or newer than this machine's ocnus.
+- **The receiving command ends any other way before the run starts**, as with 127 when it is gone from where the key's `command=` names it, or 126 when it cannot be run: the line gives how it ended, with the last thing said.
+- **This machine cannot send the run**, since it cannot make its scratch folder, the archive of the worktree or the FIFOs ssh reads and writes: the line says the machine was not sent the run, and why.
 - **The connection is lost after the run started there**, which ssh ends with 255: the lines the run printed there have been passed on already, and the line says the run starts again here, as `ocnus: running here: mac-b lost the connection to me@mac-b after the run started there, so it starts again here.`
 
 Everything sending the run made here, its FIFOs, its scratch objects and its archive, is removed before the run here starts.
-Any other exit is the run's own, and `ocnus tests run` exits with it, as the run there ended.
+Once the run has started there, any other exit is the run's own, and `ocnus tests run` exits with it, as the run there ended.
 A run stopped with Ctrl-C or TERM is not run here.
 
 ## A user of its own

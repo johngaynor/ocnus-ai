@@ -41,16 +41,19 @@
 # archive are removed on every way out, and this command exits as ssh did.
 #
 # But when the machine does not take the run, the run goes here instead:
-# when ssh ends with 255 before the receiving command says it started, as
-# when it cannot reach the machine or the machine refuses its key, when the
-# receiving command refuses the run, which it does with 64 before it says
-# it started, as when it is busy, lacks a tool or is too old for the
-# header, and when ssh ends with 255 after it started, as when the
+# when ssh ends in any way before the receiving command says it started,
+# since nothing ran there then, as with 255 when it cannot reach the
+# machine or the machine refuses its key, with 64 when the receiving
+# command refuses the run, as when it is busy, lacks a tool or is too old
+# for the header, or with 127 when the receiving command is gone; when this
+# machine cannot send it, for want of a scratch folder, the archive or the
+# FIFOs; and when ssh ends with 255 after it started, as when the
 # connection is lost partway, though the lines the run printed there have
 # been passed on already. tests_away then removes all it made, puts its
 # traps back, sets TESTS_AWAY_WHY to the machine and why, and returns, and
 # `tests run` says so in one line before it runs the command here:
 #   ocnus: running here: <machine> did not take the run: <why>.
+#   ocnus: running here: <machine> was not sent the run: <why>.
 #   ocnus: running here: <machine> lost the connection to <where> after the
 #   run started there, so it starts again here.
 # A run this command was told to stop, with INT, TERM or HUP, is not run
@@ -98,9 +101,16 @@ tests_away() {
   trap 'tests_away_stop INT' INT
   trap 'tests_away_stop TERM' TERM
   trap 'tests_away_stop HUP' HUP
-  TESTS_AWAY_SCRATCH=$(mktemp -d "${TMPDIR:-/tmp}/ocnus-away.XXXXXX") ||
-    tests_away_cannot "$host" 2 'it could not make a scratch folder'
-  tests_away_pack || tests_away_cannot "$host" 2 "it could not make the archive of the worktree: $(tail -n 1 "$TESTS_AWAY_SCRATCH/said" 2>/dev/null)"
+  if ! TESTS_AWAY_SCRATCH=$(mktemp -d "${TMPDIR:-/tmp}/ocnus-away.XXXXXX" 2>/dev/null); then
+    tests_away_here "$host was not sent the run: it could not make a scratch folder"
+    return 0
+  fi
+  if ! tests_away_pack; then
+    line=$(tail -n 1 "$TESTS_AWAY_SCRATCH/said" 2>/dev/null) || line=''
+    line=${line%.}
+    tests_away_here "$host was not sent the run: it could not make the archive of the worktree${line:+: $line}"
+    return 0
+  fi
   {
     printf 'ocnus-run 1 %s %s %s' "$(wc -c < "$TESTS_AWAY_SCRATCH/run.tgz" | tr -d ' ')" "$machine" "$card"
     [ "${#TESTS_AWAY_AREAS[@]}" = 0 ] || printf ' %s' "${TESTS_AWAY_AREAS[@]}"
@@ -108,8 +118,10 @@ tests_away() {
   } > "$TESTS_AWAY_SCRATCH/header"
   : > "$TESTS_AWAY_SCRATCH/said"
   : > "$TESTS_AWAY_SCRATCH/before"
-  mkfifo "$TESTS_AWAY_SCRATCH/in" "$TESTS_AWAY_SCRATCH/err" ||
-    tests_away_cannot "$host" 2 'it could not make the FIFOs ssh reads and writes'
+  if ! mkfifo "$TESTS_AWAY_SCRATCH/in" "$TESTS_AWAY_SCRATCH/err" 2>/dev/null; then
+    tests_away_here "$host was not sent the run: it could not make the FIFOs ssh reads and writes"
+    return 0
+  fi
 
   # The filter on ssh's stderr: the receiving command's own lines go to the
   # file said, and every other line to stderr, but those that come before
@@ -173,23 +185,20 @@ tests_away() {
         line=${line%.}
         TESTS_AWAY_WHY="$host did not take the run: it refused ${line:-the run}"
         ;;
-      *) cat "$TESTS_AWAY_SCRATCH/before" >&2 ;;
+      *)
+        # Any other end before it started, as 127 for a receiving command
+        # gone from where the key's command names it: nothing ran there.
+        line=$(grep -v '^[[:space:]]*$' "$TESTS_AWAY_SCRATCH/before" | tail -n 1) || line=''
+        line=${line%.}
+        TESTS_AWAY_WHY="$host did not take the run: it ended with $code before the run started${line:+: $line}"
+        ;;
     esac
   elif [ "$code" = 255 ]; then
     TESTS_AWAY_WHY="$host lost the connection to $dest after the run started there, so it starts again here"
   fi
   if [ -n "$TESTS_AWAY_WHY" ] && [ -z "$TESTS_AWAY_STOPPED" ]; then
-    # The stop traps stay set while it removes what it made, so that a
-    # signal then is not lost, and the run is not started here after it.
-    tests_away_drop
-    trap - EXIT HUP INT TERM
-    TESTS_AWAY_SCRATCH='' TESTS_AWAY_WRITER=''
-    case $TESTS_AWAY_STOPPED in
-      '') return 0 ;;
-      HUP) exit 129 ;;
-      INT) exit 130 ;;
-      *) exit 143 ;;
-    esac
+    tests_away_here "$TESTS_AWAY_WHY"
+    return 0
   fi
   exit "$code"
 }
@@ -244,10 +253,22 @@ tests_away_pack() {
   ) || return 1
 }
 
-# Say in one line why the machine $1 did not take the run, and exit $2.
-tests_away_cannot() {
-  printf 'ocnus: %s did not take the run: %s.\n' "$1" "$3" >&2
-  exit "$2"
+# The run goes here instead, as the notes above say, for the why $1: remove
+# all that sending it made, with the stop traps still set, so that a signal
+# then is not lost, and the run is not started here after it. Then put the
+# traps back, and set TESTS_AWAY_WHY to $1 for `tests run` to say. When a
+# signal came, it exits as a stopped command does instead.
+tests_away_here() {
+  TESTS_AWAY_WHY=$1
+  tests_away_drop
+  trap - EXIT HUP INT TERM
+  TESTS_AWAY_SCRATCH='' TESTS_AWAY_SSH='' TESTS_AWAY_WRITER='' TESTS_AWAY_FILTER=''
+  case $TESTS_AWAY_STOPPED in
+    '') return 0 ;;
+    HUP) exit 129 ;;
+    INT) exit 130 ;;
+    *) exit 143 ;;
+  esac
 }
 
 # The trap for a signal, $1: stop ssh and the writer, and close fd 3, so

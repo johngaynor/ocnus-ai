@@ -31,8 +31,10 @@
 # back as if it had run here (tests_away, tests-away.sh). When that machine
 # does not take the run, because ssh cannot reach it or its key is refused,
 # because it refuses the run, as when it is busy, lacks a tool or is too
-# old, or because the connection is lost after the run started there, the
-# run goes here instead, after one line on stderr that says why:
+# old, or because it ends any other way before the run starts there, when
+# this machine cannot send it, and when the connection is lost after the
+# run started there, the run goes here instead, after one line on stderr
+# that says why, as:
 #   ocnus: running here: <machine> did not take the run: <why>.
 
 # What `ocnus tests` takes after it.
