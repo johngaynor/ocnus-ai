@@ -26,7 +26,9 @@
 # ~/.local/share/ocnus/take-run.env names on a line NODE_DIR=<folder>. And
 # it refuses as busy while a run of this machine's own tests is going: an
 # entry of the pool test/run.sh keeps, test-runs/runs in ocnus's folder,
-# whose pid is live.
+# whose pid is live. The pool is the one of the user sshd runs this as, so
+# the guide sets the key up under the machine's owner, whose runs it is to
+# see and share with; under a user of its own, it sees only that user's.
 #
 # Then it extracts the archive into a throwaway folder,
 #   <ocnus's folder>/test-runs/from/<machine>/<card in lower case>-<pid>/ocnus

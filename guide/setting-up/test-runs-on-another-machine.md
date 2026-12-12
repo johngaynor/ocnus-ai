@@ -15,6 +15,7 @@ OCNUS_TEST_ON=mac-b ocnus tests run npm test -- task-start handoff
   The card and its agent stay where they are.
 - **It runs there as a run of that machine's own.**
   The other machine takes a run only while no test run of its own is going, and the run goes into its test runs, as a run started there does, so that a run started there after it shares the processors with it, or waits its turn.
+  That holds with the machine set up under its owner, as below: under a user of its own, the run is that user's alone (see [A user of its own](#a-user-of-its-own)).
   It is never on that machine's fast track.
   `tests ls` on that machine lists it, named by its folder's name, `ocnus`.
 - **Only ocnus's own tests go.**
@@ -46,14 +47,14 @@ On this machine, the one the runs go from:
 3. Name the machine in `~/.config/ocnus/settings.json`, beside what the file holds already, with its SSH destination:
 
    ```json
-   "tests_hosts": {"mac-b": "tests@mac-b"}
+   "tests_hosts": {"mac-b": "me@mac-b"}
    ```
 
    The name is what `OCNUS_TEST_ON` takes, made of letters, digits, `.`, `_` and `-`, as a machine's name is.
-   The destination is what you would give ssh, as `tests@mac-b`, `mac-b.local` or a Tailscale name, made of letters, digits, `.`, `_`, `@` and `-`, and not starting with `-`.
+   The destination is what you would give ssh, as `me@mac-b`, `mac-b.local` or a Tailscale name, made of letters, digits, `.`, `_`, `@` and `-`, and not starting with `-`.
    A `"tests_hosts"` of another shape makes the file not valid settings.
 
-On the other machine, as the user the runs are to run as:
+On the other machine, as its owner, the user you run ocnus's own tests as there, so that a run sent there goes into the same test runs as yours (see [A user of its own](#a-user-of-its-own) for the other choice and its cost):
 
 1. Copy the receiving command from a clone of ocnus, or from the npm package, which ships it, as `$(npm root -g)/@johngaynor/ocnus/cli/take-run`:
 
@@ -73,7 +74,7 @@ On the other machine, as the user the runs are to run as:
 3. Add one line to `~/.ssh/authorized_keys`, with this machine's Tailscale addresses, which `tailscale ip` prints there, the other machine's home, and the public key, `~/.config/ocnus/tests-send/id_ed25519.pub` here:
 
    ```
-   restrict,from="100.101.102.103,fd7a:115c:a1e0::1",command="/Users/tests/.local/share/ocnus/take-run" ssh-ed25519 AAAA… ocnus test runs from mac-a
+   restrict,from="100.101.102.103,fd7a:115c:a1e0::1",command="/Users/me/.local/share/ocnus/take-run" ssh-ed25519 AAAA… ocnus test runs from mac-a
    ```
 
 Then a run sent with `OCNUS_TEST_ON=mac-b` goes there.
@@ -106,7 +107,10 @@ Then a run sent with `OCNUS_TEST_ON=mac-b` goes there.
 ## A user of its own
 
 The archive's code runs as the user whose `authorized_keys` holds the line, with all that user can reach: anything the archive's tests do, they do as that user.
-For a real wall between the two machines, make a user of its own on the other machine, such as `tests`, with nothing in its home but what the runs need, and put the line in its `authorized_keys`.
+Set up under the machine's owner, as above, a run sent there can reach all the owner can, but it is one of the owner's own test runs: the receiving command sees the owner's runs and refuses as busy while one is going, and a run the owner starts after it shares the processors with it, or waits its turn.
+For a real wall between the two machines, you can make a user of its own on the other machine instead, such as `tests`, with nothing in its home but what the runs need, and put the line in its `authorized_keys`, with the destination `tests@mac-b`.
+That wall has a cost: the test runs are kept per user, in each user's `~/.config/ocnus/test-runs`, so a run sent there neither sees the owner's runs nor is seen by them.
+It is taken while the owner has a run going, and the two each take every processor, as runs on two machines would.
 
 ## A Linux machine
 

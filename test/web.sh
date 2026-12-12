@@ -7551,10 +7551,12 @@ case_web_page_opens_on_the_board_when_wide() {
 }
 
 # The npm package has web/, which ocnus web serves from on an install from
-# npm as on a clone, and herdr/, whose card list's order.js it serves.
+# npm as on a clone, herdr/, whose card list's order.js it serves, and
+# cli/take-run, which the guide to test runs on another machine says to copy
+# from it (test/tests-away.sh).
 case_web_ships_in_the_npm_package() {
   local dir
-  for dir in web/ herdr/; do
+  for dir in web/ herdr/ cli/take-run; do
     [ "$(jq --arg d "$dir" '.files | index($d) != null' "$ROOT/package.json" 2>/dev/null)" = true ] ||
       fail "the files in package.json do not cover $dir: $(jq -c .files "$ROOT/package.json")"
   done

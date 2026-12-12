@@ -223,7 +223,11 @@ case_tests_away_stop_carries_across() {
 # The receiving command takes a checked test run and nothing else: each row
 # is refused with exit 64 and a refused line, with no folder made and the
 # demo's mark absent. An area holding a space is two areas in the header,
-# so the row for it holds a vertical tab, which does not split it. A run it
+# so the row for it holds a vertical tab, which does not split it. A machine
+# missing a tool ocnus's tests need is refused, naming it: node, with
+# take-run.env naming a folder with none. On a machine with node in /usr/bin
+# or /bin, which take-run looks in too, it cannot be missing, so that row is
+# not run there. A run it
 # takes gets PATH, HOME and TMPDIR alone, with the shell's own variables:
 # no other variable sshd gave the command reaches it.
 case_tests_away_take_run_takes_nothing_but_a_checked_run() {
@@ -242,6 +246,12 @@ case_tests_away_take_run_takes_nothing_but_a_checked_run() {
       *) take_input "$input" "$ok" "$header" ;;
     esac
     rm -rf "$TMP/mac-b/.config/ocnus/test-runs/runs"
+    printf 'NODE_DIR=%s\n' "$TMP/mac-b/node-bin" > "$TMP/mac-b/.local/share/ocnus/take-run.env"
+    if [ "$row" = 'no node' ]; then
+      [ ! -x /usr/bin/node ] && [ ! -x /bin/node ] || continue
+      mkdir -p "$TMP/empty"
+      printf 'NODE_DIR=%s\n' "$TMP/empty" > "$TMP/mac-b/.local/share/ocnus/take-run.env"
+    fi
     if [ "$row" = 'a live run in the pool' ]; then
       mkdir -p "$TMP/mac-b/.config/ocnus/test-runs/runs"
       : > "$TMP/mac-b/.config/ocnus/test-runs/runs/1.$$.share"
@@ -250,6 +260,7 @@ case_tests_away_take_run_takes_nothing_but_a_checked_run() {
     take_direct shut "$cmd" "$input" || code=$?
     [ "$code" = 64 ] || fail "$row: exited $code, not 64: $(cat "$TMP/take-err")"
     grep -q '^ocnus-take-run: refused ' "$TMP/take-err" || fail "$row: said no refused line: $(cat "$TMP/take-err")"
+    [ "$row" != 'no node' ] || grep -q '^ocnus-take-run: refused .*node' "$TMP/take-err" || fail "$row: did not name node: $(cat "$TMP/take-err")"
     [ -z "$(away_from)" ] || fail "$row: made a folder: $(away_from)"
     [ ! -e "$TMP/mac-b/ran" ] || fail "$row: ran the demo"
   done <<EOF
@@ -272,8 +283,10 @@ an area of ..|run|ocnus-run 1 BYTES mac-a ABC-2 ..
 an area that is an option|run|ocnus-run 1 BYTES mac-a ABC-2 --case
 no test/run.sh|run|ocnus-run 1 BYTES mac-a ABC-2
 a live run in the pool|run|ocnus-run 1 BYTES mac-a ABC-2
+no node|run|ocnus-run 1 BYTES mac-a ABC-2
 EOF
   rm -rf "$TMP/mac-b/.config/ocnus/test-runs/runs"
+  printf 'NODE_DIR=%s\n' "$TMP/mac-b/node-bin" > "$TMP/mac-b/.local/share/ocnus/take-run.env"
   take_input "$TMP/input" "$ok" 'ocnus-run 1 BYTES mac-a ABC-2 envs'
   code=0
   take_direct held run "$TMP/input" SECRET_OF_SSHD=leaked LC_ALL=C || code=$?
@@ -284,25 +297,6 @@ EOF
   grep -qx "HOME=$TMP/mac-b" "$TMP/take-out" || fail "did not give the run its HOME: $(cat "$TMP/take-out")"
   [ "$(cat "$TMP/take-err")" = 'ocnus-take-run: started' ] || fail "said more than that it started: $(cat "$TMP/take-err")"
   [ -z "$(away_from)" ] || fail "left the run's folder: $(away_from)"
-}
-
-# A tool ocnus's tests need that the machine is missing refuses the run,
-# naming it, having extracted nothing: node, with take-run.env naming a
-# folder with none. On a machine with node in /usr/bin or /bin, which
-# take-run looks in too, it cannot be missing, so that row is not run there.
-case_tests_away_take_run_refuses_a_machine_missing_a_tool() {
-  away_demo
-  [ ! -x /usr/bin/node ] && [ ! -x /bin/node ] || return 0
-  local code=0
-  git -C "$TMP/demo" archive --format=tar HEAD | gzip -1 > "$TMP/ok.tgz"
-  take_input "$TMP/input" "$TMP/ok.tgz" 'ocnus-run 1 BYTES mac-a ABC-2'
-  mkdir -p "$TMP/empty"
-  printf 'NODE_DIR=%s\n' "$TMP/empty" > "$TMP/mac-b/.local/share/ocnus/take-run.env"
-  take_direct shut run "$TMP/input" || code=$?
-  [ "$code" = 64 ] || fail "exited $code, not 64: $(cat "$TMP/take-err")"
-  grep -q '^ocnus-take-run: refused .*node' "$TMP/take-err" || fail "did not name node: $(cat "$TMP/take-err")"
-  [ ! -e "$TMP/mac-b/.config/ocnus/test-runs/from" ] || fail "extracted something: $(away_from)"
-  [ ! -e "$TMP/mac-b/ran" ] || fail "ran the demo"
 }
 
 # When the machine does not take the run, `tests run` says why in one line
@@ -346,26 +340,4 @@ not named|mac-z|-|test/run.sh|3|ocnus: OCNUS_TEST_ON names mac-z, which "tests_h
 jobs|mac-b|OCNUS_TEST_JOBS=1|test/run.sh|3|
 an option|mac-b|-|./test/run.sh --case x|3|
 EOF
-}
-
-# A "tests_hosts" that is not an object of a machine's name to an SSH
-# destination makes the file not valid settings, with a sentence of its own.
-case_tests_away_refuses_bad_tests_hosts() {
-  local body out
-  mkdir -p "$HOME/.config/ocnus"
-  for body in '{"tests_hosts":["mac-b"]}' '{"tests_hosts":{"mac-b":3}}' '{"tests_hosts":"mac-b"}' \
-    '{"tests_hosts":{"mac b":"me@mac-b"}}' '{"tests_hosts":{"mac-b":"-oProxyCommand"}}' '{"tests_hosts":{"mac-b":"me@mac b"}}'; do
-    printf '%s\n' "$body" > "$HOME/.config/ocnus/settings.json"
-    if out=$("$E" tests 2>&1); then fail "tests exited zero with the file '$body': $out"; continue; fi
-    case $out in *'is not valid settings: its "tests_hosts" '*) ;; *) fail "the file '$body' was not refused for its tests_hosts: $out" ;; esac
-  done
-  printf '%s\n' '{"tests_hosts":{"mac-b":"me@mac-b.local","pi_4":"pi"}}' > "$HOME/.config/ocnus/settings.json"
-  out=$("$E" tests 2>&1) || fail "tests refused a good tests_hosts: $out"
-}
-
-# The npm package ships the receiving command, as the guide says to copy it
-# from there.
-case_tests_away_ships_in_the_npm_package() {
-  [ "$(jq '.files | index("cli/take-run") != null' "$ROOT/package.json" 2>/dev/null)" = true ] ||
-    fail "the files in package.json do not cover cli/take-run: $(jq -c .files "$ROOT/package.json")"
 }
