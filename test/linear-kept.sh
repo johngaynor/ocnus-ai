@@ -1,10 +1,12 @@
-# Tests for the moves Linear refuses: a move of a card's status that a
-# hand-off, `task start` or ocnus's watch makes, and that Linear refuses for
-# its rate limit or an error that may pass, is kept on this machine, and
-# ocnus's watch makes it once Linear can be asked, unless a newer change in
-# Linear has overtaken it (linear-kept.sh). No case reaches Linear: a
-# stand-in curl answers from canned files (stub_linear, in
-# helpers/linear.sh). Sourced by test/run.sh.
+# Tests for the writes Linear refuses: a move of a card's status, or a write
+# of its attachment or its Machine label, that a hand-off, `task start` or
+# ocnus's watch makes, and that Linear refuses for its rate limit or an
+# error that may pass, is kept on this machine, and ocnus's watch makes it
+# once Linear can be asked, unless a newer change in Linear has overtaken it
+# (linear-kept.sh). No case reaches Linear: a stand-in curl answers from
+# canned files (stub_linear), or keeps each card's attachment and labels as
+# Linear does (stub_linear_holder, both in helpers/linear.sh). Sourced by
+# test/run.sh.
 
 # What the Linear areas share, for what a question to Linear costs.
 # shellcheck source=/dev/null
@@ -117,6 +119,100 @@ case_a_move_linear_refused_is_kept() {
     case $out in *"was not moved"*) fail "$path, $refusal: said the card was not moved, though its move is kept: $out" ;; esac
     case $flags in *"$want"*) ;; *) fail "$path, $refusal: the row's flags do not say the move is kept: $flags" ;; esac
   done <<< "$KEPT_ROWS"
+}
+
+# The attachment the stand-in Linear keeps for the card $1, as
+# [machine, released, step, status, next], or nothing.
+held_by_kept() { jq -c '[.machine, .released, .step, .status, .next]' "$TMP/linear/attachment-$1.json" 2>/dev/null || true; }
+
+# A hold of a card, the write of its attachment and then its Machine label,
+# and the holds of its open sub-issues at its approval, that Linear refuses
+# for its rate limit, or for an error that may pass, are kept, as a move is:
+# the hold of the merge ocnus's watch records, a hand-off's hold and the
+# approval's sub-issues' holds. The row's flags say each is kept, in place of
+# the note that it was not written. Once Linear can be asked, `task merges
+# --once`, a process of its own, as after a restart, makes each, with the
+# card's attachment and its sub-issues' held by mac-a, each with mac-a's
+# Machine label, or none once the card's run has ended. Each row: the path,
+# what Linear refuses and at which HTTP status, then the card, and the kind
+# of write kept and what it takes. Before this change, each was a note and
+# nothing more, and Linear kept saying an older holder.
+KEPT_HOLDS='merge|write|429|ABC-1|hold|sync
+handoff|read|429|ABC-122|hold|sync
+approval|write|503|ABC-122|subs|approved'
+case_a_hold_linear_refused_is_kept_then_made() {
+  export TZ=$KEPT_ZONE
+  merges_demo api
+  herdr_as stopped
+  machine_named mac-a
+  export LINEAR_API_KEY=$KEY
+  local path refused status card kind arg reset id out flags want said due sub why
+  while IFS='|' read -r path refused status card kind arg; do
+    linear_forgotten
+    store_q "delete from linear_writes;" >/dev/null 2>&1 || true
+    reset=$(( $(date +%s) + 1500 ))
+    stub_linear_holder
+    holder_refuses "$refused" "$status" "$reset"
+    case $path in
+      merge)
+        gh_answers api "$(pr_answer MERGED "$API_PR" 600)"
+        merges --once
+        [ "$MERGES_CODE" = 0 ] || fail "$path: the pass exited $MERGES_CODE: $MERGES_OUT"
+        out=$MERGES_OUT ;;
+      handoff)
+        out=$(printf '%s\n' "$DONE_BLOCK" | "$E" task handoff demo "$card" 2>&1) || fail "$path: task handoff exited non-zero: $out" ;;
+      approval)
+        sliced_card_answer ABC-122 '{"ABC-123":"Backlog","ABC-124":"Backlog"}' > "$TMP/linear/card.json"
+        # Calls 1 to 4 read the sub-issues and their attachments, and write
+        # two, which Linear refuses; then the approval's move.
+        move_answer ABC-122 Backlog '' "[$(move_card ABC-123 Backlog),$(move_card ABC-124 Backlog)]" > "$TMP/linear/5.json"
+        for n in 6 7 8; do moved_answer Todo > "$TMP/linear/$n.json"; done
+        out=$(printf '%s\n' "$APPROVE_BLOCK" | "$E" task handoff demo "$card" 2>&1) || fail "$path: task handoff exited non-zero: $out" ;;
+    esac
+    id=$(store_q "select max(id) from handoffs where card = '$card'")
+    flags=$(store_q "select coalesce(flags, '') from handoffs where id = $id")
+    case $status in
+      429) said="Linear's rate limit was reached" due=$reset ;;
+      *) said='Linear answered with an error: Service unavailable'
+         due=$(kept_rows | grep -F "|$card|$id|$kind|" | cut -d '|' -f 8) ;;
+    esac
+    why=passing
+    [ "$status" != 429 ] || why=limit
+    [ "$(kept_rows | grep -F "|$card|$id|$kind|")" = "demo|$card|$id|$kind|$arg|$why|1|$due|kept" ] ||
+      fail "$path: did not keep the $kind: $(kept_rows)"
+    [ "$status" = 429 ] || { [ "$due" -gt "$(date +%s)" ] && [ "$due" -le $(( $(date +%s) + 60 )) ]; } ||
+      fail "$path: the $kind is not due a minute on: $due"
+    want="$card's $kind ($arg) is kept: $said; ocnus's watch makes it at $(kept_clock "$due")"
+    case $out in *"$want"*) ;; *) fail "$path: did not say the $kind is kept, '$want': $out" ;; esac
+    case $out in *'was not held for'* | *'could not ask Linear who holds'* | *"could not write $card's attachment"*)
+      fail "$path: noted the write was not made, though it is kept: $out" ;; esac
+    case $flags in *"$want"*) ;; *) fail "$path: the row's flags do not say the $kind is kept: $flags" ;; esac
+    [ "$path" != approval ] || [ -z "$(cat "$TMP/linear/attachment-ABC-123.json" "$TMP/linear/attachment-ABC-124.json" 2>/dev/null)" ] ||
+      fail "$path: the stand-in kept a write it refused"
+
+    # Linear can be asked again, and each kept write is due.
+    holder_refuses "$refused" none
+    rm -f "$TMP/linear/"[0-9]*.json
+    linear_limited $(( $(date +%s) - 1 ))
+    store_q "update linear_writes set due = strftime('%s', 'now') - 1;" >/dev/null
+    merges --once
+    [ "$MERGES_CODE" = 0 ] || fail "$path: the pass that makes the kept writes exited $MERGES_CODE: $MERGES_OUT"
+    [ "$(kept_rows | grep -F "|$card|$id|$kind|" | cut -d '|' -f 9)" = made ] ||
+      fail "$path: did not make the kept $kind: $(kept_rows) $MERGES_OUT"
+    case $path in
+      merge)
+        [ "$(held_by_kept ABC-1)" = '["mac-a",false,"pr","done","merged"]' ] && [ -z "$(machine_label ABC-1)" ] ||
+          fail "$path: Linear does not hold ABC-1 for mac-a at its merge, with no label: $(held_by_kept ABC-1) $(machine_label ABC-1) $MERGES_OUT" ;;
+      handoff)
+        [ "$(held_by_kept ABC-122)" = '["mac-a",false,"define","done","plan"]' ] && [ "$(machine_label ABC-122)" = mac-a ] ||
+          fail "$path: Linear does not hold ABC-122 for mac-a, with its label: $(held_by_kept ABC-122) $(machine_label ABC-122) $MERGES_OUT" ;;
+      approval)
+        for sub in ABC-123 ABC-124; do
+          [ "$(held_by_kept "$sub")" = '["mac-a",false,"breakdown","done","start"]' ] && [ "$(machine_label "$sub")" = mac-a ] ||
+            fail "$path: Linear does not hold $sub for mac-a, with its label: $(held_by_kept "$sub") $(machine_label "$sub") $MERGES_OUT"
+        done ;;
+    esac
+  done <<< "$KEPT_HOLDS"
 }
 
 # Linear answers the card's history, with no change in it, then refuses the
@@ -356,4 +452,142 @@ case_status_says_how_many_writes_wait_for_linear() {
   out=$("$E" status 2>&1) || true
   [ -z "$(kept_line "$out")" ] || fail "status named kept writes once each was made: $out"
   [ "$(curl_count)" = 0 ] || fail "asked Linear while it limits the key: $(curl_calls)"
+}
+
+# A kept hold or label is made once it is due, unless what Linear holds now
+# says to leave it, and one that fails for good is not tried again. Before
+# a label, the watch reads the card's history: a label of the Machine group
+# added or taken off since the label was kept, as when another machine took
+# the card, drops it, and the flags of the row it was kept for name it as
+# dropped, while a change of another group's label does not. A hold asks no
+# such question: its own read of the card's attachment decides, and one that
+# finds mac-b holding the card drops it, writing nothing. A label that
+# Linear's Machine group cannot give, as when it has no such group, is
+# marked failed, its flags name why, and the next pass asks Linear nothing.
+# The kept hold is a hand-off's, kept while the rate limit held, and the
+# kept label is that hold made a label on, as a pickup keeps one
+# (test/task-handover.sh). Each row: the kind of write kept and what it
+# takes, the card's history, by the seconds from when it was kept and what
+# changed, what else Linear has, then what becomes of the write. Before this
+# change, nothing made a hold or label Linear refused.
+KEPT_HOLD_ENDS='label|on|30 +machine|-|dropped
+label|on|30 +type|-|made
+hold|sync|-|held by mac-b|dropped
+label|on|-|no group|failed'
+case_what_becomes_of_a_kept_hold_or_label_once_it_is_due() {
+  export TZ=$KEPT_ZONE
+  local kind arg history has end id at entries flags want
+  demo
+  make_store
+  machine_named mac-a
+  export LINEAR_API_KEY=$KEY
+  stub_gh
+  while IFS='|' read -r kind arg history has end; do
+    rm -rf "$TMP/linear" "$TMP/curl-calls.log" "$HOME/.config/ocnus/linear"
+    store_q "delete from handoffs where card = 'ABC-122'; delete from linear_writes;" >/dev/null 2>&1 || true
+    stub_linear_holder
+    linear_limited $(( $(date +%s) + 600 ))
+    printf '%s\n' "$DONE_BLOCK" | "$E" task handoff demo ABC-122 >/dev/null 2>"$TMP/err" ||
+      fail "$kind $arg, $has: task handoff exited non-zero: $(cat "$TMP/err")"
+    [ "$(curl_count)" = 0 ] || fail "$kind $arg, $has: asked Linear while it limits the key: $(curl_calls)"
+    id=$(store_q "select max(id) from handoffs where card = 'ABC-122'")
+    store_q "update linear_writes set kind = '$kind', arg = '$arg';" >/dev/null
+    # The reset has come.
+    linear_limited $(( $(date +%s) - 1 ))
+    store_q "update linear_writes set due = strftime('%s', 'now') - 1;" >/dev/null
+    at=$(store_q "select strftime('%s', at) from linear_writes")
+    # shellcheck disable=SC2086
+    set -- $history
+    entries=()
+    while [ "$#" -ge 2 ]; do entries+=("$((at + $1))" "$2"); shift 2; done
+    [ "$kind" != label ] || history_answer ABC-122 ${entries[@]+"${entries[@]}"} > "$TMP/linear/1.json"
+    case $has in
+      'held by mac-b') b_attachment > "$TMP/linear/attachment-ABC-122.json" ;;
+      'no group') machine_group ;;
+    esac
+    merges --once
+    [ "$MERGES_CODE" = 0 ] || fail "$kind $arg, $has: the pass exited $MERGES_CODE: $MERGES_OUT"
+    [ "$(kept_rows | cut -d '|' -f 9)" = "$end" ] || fail "$kind $arg, $history, $has: the $kind is not $end: $(kept_rows) $MERGES_OUT"
+    if [ "$kind" = label ]; then
+      grep -qF 'history(first: 50)' <<< "$(sent_body 1)" || fail "$kind $arg: did not read the card's history first: $(curl_calls | head -n 1)"
+      [ "$(sent_body 1 | question_cost)" -le 100 ] || fail "$kind $arg: the history's question costs $(sent_body 1 | question_cost)"
+    else
+      ! grep -qF 'history(first: 50)' "$TMP/curl-calls.log" || fail "$kind $arg: read the card's history for a hold: $(curl_calls)"
+    fi
+    flags=$(store_q "select coalesce(flags, '') from handoffs where id = $id")
+    case $end in
+      dropped)
+        [ -z "$(attachments_sent)$(label_changes)" ] || fail "$kind $arg, $has: wrote in Linear what it dropped: $(attachments_sent) $(label_changes)"
+        case $kind in
+          label) want="dropped: ABC-122's kept label (on), since its Machine label changed in Linear after it was kept" ;;
+          hold) want="dropped: ABC-122's kept hold (sync), since its hold in Linear changed after it was kept, so it was left as it is" ;;
+        esac
+        case $flags in *"$want") ;; *) fail "$kind $arg, $has: the flags do not name the $kind as dropped: $flags" ;; esac
+        [ "$kind" != hold ] || [ "$(jq -r .machine "$TMP/linear/attachment-ABC-122.json")" = mac-b ] ||
+          fail "$kind $arg: changed mac-b's attachment: $(cat "$TMP/linear/attachment-ABC-122.json")" ;;
+      made)
+        [ "$(machine_label ABC-122)" = mac-a ] || fail "$kind $arg, $history: did not put mac-a's label on: $(label_changes) $MERGES_OUT"
+        case $flags in *dropped* | *failed*) fail "$kind $arg, $history: the flags say the $kind was not made: $flags" ;; esac ;;
+      failed)
+        [ -z "$(label_changes)" ] || fail "$kind $arg, $has: changed the card's labels: $(label_changes)"
+        want="failed: ABC-122's kept label (on): Linear has no label group called Machine in team ABC or the workspace, so ABC-122 carries no Machine label."
+        case $flags in *"$want"*) ;; *) fail "$kind $arg, $has: the flags do not name why the label failed: $flags" ;; esac
+        rm -f "$TMP/curl-calls.log"
+        merges --once
+        [ "$(curl_count)" = 0 ] || fail "$kind $arg, $has: tried a label that failed for good again: $(curl_calls)" ;;
+    esac
+  done <<< "$KEPT_HOLD_ENDS"
+}
+
+# Two hand-offs of one card while Linear's rate limit holds keep two holds,
+# and the later one replaces the earlier, which is never made: once the
+# limit resets, `task merges --once` writes the card's attachment once, at
+# the later hand-off, with mac-a's Machine label. A hold that a hand-off
+# makes at once replaces one kept before it the same way: a third hand-off
+# under the limit keeps a hold, a fourth after the reset writes it, and the
+# watch's pass writes nothing. Before this change, no hold was kept, and
+# with each kept, each would be written, the earlier ones for nothing, and
+# after the later one.
+case_the_later_kept_hold_of_a_card_is_made_alone() {
+  local first second
+  demo
+  make_store
+  machine_named mac-a
+  export LINEAR_API_KEY=$KEY
+  stub_gh
+  stub_linear_holder
+  linear_limited $(( $(date +%s) + 600 ))
+  printf '%s\n' "$DONE_BLOCK" | "$E" task handoff demo ABC-122 >/dev/null 2>"$TMP/err" ||
+    fail "the first hand-off exited non-zero: $(cat "$TMP/err")"
+  printf 'step: plan\nstatus: done\nnext: breakdown\nsummary: Wrote the Plan.\n' | "$E" task handoff demo ABC-122 >/dev/null 2>"$TMP/err" ||
+    fail "the second hand-off exited non-zero: $(cat "$TMP/err")"
+  first=$(store_q "select min(id) from handoffs where card = 'ABC-122'")
+  second=$(store_q "select max(id) from handoffs where card = 'ABC-122'")
+  [ "$(kept_rows | cut -d '|' -f 2-5,9)" = "ABC-122|$first|hold|sync|replaced
+ABC-122|$second|hold|sync|kept" ] || fail "the second hold did not replace the first: $(kept_rows)"
+  linear_limited $(( $(date +%s) - 1 ))
+  store_q "update linear_writes set due = strftime('%s', 'now') - 1;" >/dev/null
+  merges --once
+  [ "$MERGES_CODE" = 0 ] || fail "the pass exited $MERGES_CODE: $MERGES_OUT"
+  [ "$(attachments_sent | grep -c '')" = 1 ] || fail "did not write the attachment once: $(attachments_sent) $MERGES_OUT"
+  [ "$(held_by_kept ABC-122)" = '["mac-a",false,"plan","done","breakdown"]' ] && [ "$(machine_label ABC-122)" = mac-a ] ||
+    fail "Linear does not hold ABC-122 for mac-a at the later hand-off: $(held_by_kept ABC-122) $(machine_label ABC-122)"
+  [ "$(kept_rows | cut -d '|' -f 9 | tr '\n' ' ')" = 'replaced made ' ] || fail "did not make the later hold alone: $(kept_rows)"
+
+  linear_limited $(( $(date +%s) + 600 ))
+  printf 'step: plan\nstatus: done\nnext: breakdown\nsummary: Wrote the Plan again.\n' | "$E" task handoff demo ABC-122 >/dev/null 2>"$TMP/err" ||
+    fail "the third hand-off exited non-zero: $(cat "$TMP/err")"
+  [ "$(kept_rows | cut -d '|' -f 9 | tr '\n' ' ')" = 'replaced made kept ' ] || fail "the third hand-off did not keep its hold: $(kept_rows)"
+  linear_limited $(( $(date +%s) - 1 ))
+  rm -f "$TMP/curl-calls.log"
+  printf 'step: define\nstatus: done\nnext: plan\nsummary: Wrote it up again.\n' | "$E" task handoff demo ABC-122 >/dev/null 2>"$TMP/err" ||
+    fail "the fourth hand-off exited non-zero: $(cat "$TMP/err")"
+  [ "$(attachments_sent | grep -c '')" = 1 ] && [ "$(held_by_kept ABC-122)" = '["mac-a",false,"define","done","plan"]' ] ||
+    fail "the fourth hand-off did not write the attachment: $(attachments_sent) $(held_by_kept ABC-122)"
+  [ "$(kept_rows | cut -d '|' -f 9 | tr '\n' ' ')" = 'replaced made replaced ' ] ||
+    fail "the hold the fourth hand-off made did not replace the one kept: $(kept_rows)"
+  store_q "update linear_writes set due = strftime('%s', 'now') - 1;" >/dev/null
+  rm -f "$TMP/curl-calls.log"
+  merges --once
+  [ -z "$(attachments_sent)" ] || fail "the pass wrote a hold that one made since replaced: $(attachments_sent)"
 }

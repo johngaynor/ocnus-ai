@@ -3745,6 +3745,59 @@ case_handover_and_pickup_move_the_machine_label() {
     fail "the card's other labels did not stay: $(cat "$TMP/linear/labels-ABC-122.json")"
 }
 
+# The Machine label of B's pickup, which Linear refuses for an error that
+# may pass, is kept on B, in place of the note that it was not changed, and
+# B's watch makes it once Linear can be asked, as it makes a kept move. B
+# picks the card up while Linear refuses the question for its label, then
+# hands it over, and the handover's label off, kept the same way, replaces
+# the pickup's label on: B's watch makes the later one alone, so no change
+# ever puts mac-b's label on, and the card ends with none. B then picks the
+# card up again, still refused, and B's watch puts mac-b's label on, with
+# the card's other labels left as they are. Before this change, each
+# refused label was a note, and the card stayed with the label it had.
+case_a_machine_label_linear_refused_is_kept_then_made() {
+  handover_demo
+  local out
+  tab_closed
+  stub_gh
+  card_labels ABC-122 '[{"id":"type-fix","name":"fix","parent":{"name":"Type"}},{"id":"machine-mac-a","name":"mac-a","parent":{"name":"Machine"}}]'
+  "$E" task handover demo ABC-122 >/dev/null 2>&1 || fail "task handover on A exited non-zero"
+  agent_stub claude
+  holder_refuses label 503
+  out=$(as_b task pickup demo ABC-122 2>&1) || fail "task pickup on B exited non-zero: $out"
+  case $out in
+    *"ABC-122's label (on) is kept: Linear answered with an error: Service unavailable; ocnus's watch makes it at "*) ;;
+    *) fail "the pickup did not say its label is kept: $out" ;;
+  esac
+  case $out in *"could not ask Linear for ABC-122's Machine label"*) fail "the pickup noted the label was not changed, though it is kept: $out" ;; esac
+  handover_row "$TMP/b" breakdown needs-human '' '' 'Approve ABC-122?' 'approve | change'
+  out=$(as_b task handover demo ABC-122 2>&1) || fail "task handover on B exited non-zero: $out"
+  case $out in *"ABC-122's label (off) is kept: "*) ;; *) fail "the handover did not say its label is kept: $out" ;; esac
+  [ "$(b_q "select kind || ' ' || arg || ' ' || state from linear_writes order by id")" = 'label on replaced
+label off kept' ] || fail "the handover's label did not replace the pickup's: $(b_q 'select * from linear_writes')"
+  [ "$(b_q "select count(*) from handoffs h join linear_writes w on w.row = h.id where h.card = 'ABC-122' and h.step = 'handover'")" = 1 ] ||
+    fail "the handover's label is not kept for its row: $(b_q 'select * from linear_writes')"
+  holder_refuses label none
+  b_q "update linear_writes set due = strftime('%s', 'now') - 1;" >/dev/null
+  rm -f "$TMP/curl-calls.log"
+  out=$(HC_TERMINAL_ID=t9 as_b task merges --once 2>&1) || fail "B's pass exited non-zero: $out"
+  [ -z "$(machine_label ABC-122)" ] && [ -z "$(label_changes)" ] ||
+    fail "B's pass did not make the later label alone: $(machine_label ABC-122) $(label_changes) $out"
+  [ "$(b_q "select state from linear_writes order by id" | tr '\n' ' ')" = 'replaced made ' ] ||
+    fail "B's pass did not mark the label made: $(b_q 'select * from linear_writes')"
+  holder_refuses label 503
+  out=$(as_b task pickup demo ABC-122 2>&1) || fail "task pickup on B, again, exited non-zero: $out"
+  holder_refuses label none
+  b_q "update linear_writes set due = strftime('%s', 'now') - 1;" >/dev/null
+  rm -f "$TMP/curl-calls.log"
+  out=$(HC_TERMINAL_ID=t9 as_b task merges --once 2>&1) || fail "B's second pass exited non-zero: $out"
+  [ "$(machine_label ABC-122)" = mac-b ] || fail "B's pass did not put mac-b's label on: $(label_changes) $out"
+  [ "$(label_changes)" = '{"id":"uuid-ABC-122","input":{"addedLabelIds":["machine-mac-b"]}}' ] ||
+    fail "B's pass did not put mac-b's label on alone: $(label_changes)"
+  [ "$(jq -r '[.[].name] | join(",")' "$TMP/linear/labels-ABC-122.json")" = fix,mac-b ] ||
+    fail "the card's other labels did not stay: $(cat "$TMP/linear/labels-ABC-122.json")"
+}
+
 # A take on mac-b of a card that mac-a holds, its hand-offs having put
 # mac-a's label on it, leaves the card with mac-b's label alone, in one
 # change that takes mac-a's off.

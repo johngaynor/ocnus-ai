@@ -1284,7 +1284,7 @@ task_handover() {
   local parent='' read='' unstarted='[]' submetas=''
   local put='' put_s='' put_b='' written='' stackrec='' members='' summary='' rc=0
   local kinds=() dirties=() olds=() unreads=() steps=() statuses=() nexts=() overs=() reposs=() branches=() logs=() ats=()
-  local settles=() stasks=() r=''
+  local settles=() stasks=() r='' id=''
   local told='' tmsgs=() tphases=() ttolds=() twaits=() tquiets=() tsents=() tbefores=()
   for a in "$@"; do
     case $a in
@@ -1642,17 +1642,22 @@ task_handover() {
   # Only now is each slice recorded as handed over here.
   for ((k = 0; k < g; k++)); do
     s=${HANDOVER_GROUP[$k]}
-    # Released, so no machine's Machine label is on it (linear-machine.sh).
-    holder_label "$s" off
+    # Released, so no machine's Machine label is on it (linear-machine.sh). A
+    # change Linear refused for a reason that may pass is kept for ocnus's
+    # watch to make, and given the handover's row once it is recorded
+    # (kept_write, kept_claim, in linear-kept.sh).
+    kept_write "$name" "$s" '' label off
     if [ "$k" = 0 ] && [ "$unstarted" != '[]' ]; then
-      for sub in "${HOLDER_RELEASED[@]}"; do holder_label "$sub" off; done
+      for sub in "${HOLDER_RELEASED[@]}"; do kept_write "$name" "$sub" '' label off; done
     fi
     summary="Handed over by $me at ${ats[$k]}: released in Linear, for another machine to pick up with task pickup."
     [ "$g" = 1 ] ||
       summary="Handed over by $me at ${ats[$k]}, with the rest of its stack of slices: released in Linear, for another machine to pick up with task pickup, which picks up the stack whole."
-    { store_ready && store_handoff "$name" "$s" handover done '' "$summary" \
-        '' '' '' '' '' '' '' '' '' >/dev/null; } ||
+    id=''
+    { store_ready && id=$(store_handoff "$name" "$s" handover done '' "$summary" \
+        '' '' '' '' '' '' '' '' ''); } ||
       die "$s is released in Linear, but its handover could not be recorded in $STORE, so this machine still has it as its own. Don't go on with it here: pick it up on the other machine, or here, with: ocnus task pickup $name $s"
+    kept_claim "$name" "$s" "$id"
     say "Handed over $s: Linear has it released by $me, with its $(printf '%s' "${logs[$k]}" | jq length 2>/dev/null || echo '') hand-offs, at ${steps[$k]} ${statuses[$k]}${nexts[$k]:+, then ${nexts[$k]}}"
   done
   # An approved card's sub-issues are released too, so no machine's Machine
@@ -1663,7 +1668,7 @@ task_handover() {
   # in close.sh): detached in herdr-core, so that a handover run in that tab
   # ends too.
   if [ "$approved" = 1 ]; then
-    for sub in ${HOLDER_RELEASED[@]+"${HOLDER_RELEASED[@]}"}; do holder_label "$sub" off; done
+    for sub in ${HOLDER_RELEASED[@]+"${HOLDER_RELEASED[@]}"}; do kept_write "$name" "$sub" '' label off; done
     handover_label_off "$card"
     if command -v jq >/dev/null 2>&1 && have_hc; then
       agents_read "$name" "$dir"
@@ -2008,8 +2013,11 @@ task_pickup() {
     fi
     PU_METAS[$k]=$meta
     # Held here, so this machine's Machine label is on it, and no other
-    # machine's (linear-machine.sh).
-    holder_label "$c" on
+    # machine's (linear-machine.sh). A change Linear refused for a reason
+    # that may pass is kept for ocnus's watch to make, and given the card's
+    # latest row once its rows are recorded below (kept_write, kept_claim,
+    # in linear-kept.sh).
+    kept_write "$name" "$c" '' label on
   done
 
   # A stack's record, then every log, before the tasks are kept: a failure
@@ -2056,6 +2064,11 @@ task_pickup() {
     UNDO_DIR='' UNDO_DONE=()
     trap - EXIT INT TERM
   fi
+  # Each card's Machine label kept above is the card's latest row's now
+  # (kept_claim, in linear-kept.sh).
+  for ((k = 0; k < count; k++)); do
+    kept_claim "$name" "${PU_CARDS[$k]}" "$(kept_last_row "$name" "${PU_CARDS[$k]}")"
+  done
   for ((k = 0; k < count; k++)); do
     c=${PU_CARDS[$k]} from=${PU_FROMS[$k]} released=${PU_RELEASED[$k]} kind=${PU_KINDS[$k]}
     # A card kept, which this machine carried past its attachment, stays at
@@ -2067,7 +2080,7 @@ task_pickup() {
     # left as they are, and nothing starts it.
     if [ "$kind" = kept ]; then
       IFS=$'\x1f' read -r kstep kstatus knext kat kn <<< "${PU_KEPT[$k]}"
-      holder_sync "$name" "$c"
+      kept_write "$name" "$c" "$(kept_last_row "$name" "$c")" hold sync
       if [ "$kn" = 1 ]; then rows="the 1 hand-off there that its log lacks, from $from, was"
       else rows="the $kn hand-offs there that its log lacks, from $from, were"
       fi

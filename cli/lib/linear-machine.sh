@@ -51,11 +51,18 @@ MACHINE_QUERY='query($card: String!, $team: String!, $machine: String!, $group: 
 # is read back. With on, any other machine's label comes off in the same
 # change. It never fails what called it: each thing that goes wrong is a
 # note on stderr (holder_note, in linear-holder.sh), and a machine with no
-# name or no key (holder_on) asks Linear nothing.
+# name or no key (holder_on) asks Linear nothing. It says how it ended in
+# HOLDER_LABELLED, for a write Linear refused that is kept for ocnus's watch
+# to make (kept_run, in linear-kept.sh): done, when the labels are as they
+# should be, or nothing was to be asked; missing, when the group or this
+# machine's label is missing in Linear; or failed, when Linear could not be
+# asked, refused the change or answered with what ocnus cannot read.
 #   holder_label <card ID, in upper case> <on|off>
+HOLDER_LABELLED=''
 holder_label() {
   local card=$1 how=$2 me vars data plan add remove saved lost want=''
-  me=$(holder_on) || return 0
+  HOLDER_LABELLED=failed
+  me=$(holder_on) || { HOLDER_LABELLED=done; return 0; }
   [ "$how" = off ] || want=$me
   vars=$(jq -cn --arg card "$card" --arg team "${card%-*}" --arg machine "$me" --arg group "$MACHINE_GROUP" \
     '{card: $card, team: $team, machine: $machine, group: $group}' 2>/dev/null) || {
@@ -90,9 +97,11 @@ holder_label() {
   case $(printf '%s' "$plan" | jq -r '.state' 2>/dev/null) in
     ok) ;;
     nogroup)
+      HOLDER_LABELLED=missing
       holder_note "Linear has no label group called $MACHINE_GROUP in team ${card%-*} or the workspace, so $card carries no $MACHINE_GROUP label. ocnus makes no label and no group: make a label group called $MACHINE_GROUP in Linear, with a label in it named $me, as this machine names itself in ocnus."
       return 0 ;;
     nolabel)
+      HOLDER_LABELLED=missing
       holder_note "Linear's $MACHINE_GROUP label group has no label named $me, as this machine names itself in ocnus, in team ${card%-*} or the workspace, so $card carries no $MACHINE_GROUP label. ocnus makes no label: add a label named $me to the $MACHINE_GROUP group in Linear."
       return 0 ;;
     *)
@@ -101,7 +110,7 @@ holder_label() {
   esac
   add=$(jq -c '.add' <<< "$plan")
   remove=$(jq -c '.remove' <<< "$plan")
-  [ "$add" != '[]' ] || [ "$remove" != '[]' ] || return 0
+  [ "$add" != '[]' ] || [ "$remove" != '[]' ] || { HOLDER_LABELLED=done; return 0; }
   if ! data=$(linear_update "$LINEAR_API_KEY" "$(jq -r '.id' <<< "$plan")" \
       "$(jq -cn --argjson add "$add" --argjson remove "$remove" \
         '{} + (if $add == [] then {} else {addedLabelIds: $add} end) + (if $remove == [] then {} else {removedLabelIds: $remove} end)')" \
@@ -109,6 +118,7 @@ holder_label() {
     holder_note "could not change $card's $MACHINE_GROUP label in Linear, so it was left as it is: $(first_sentence "$data")."
     return 0
   fi
+  HOLDER_LABELLED=done
   # What Linear says the card now has: this machine's label alone, or none.
   saved=$(printf '%s' "$data" | jq -r --arg group "$MACHINE_GROUP" \
     '[.issueUpdate.issue.labels.nodes[]? | select(.parent.name? == $group) | .name] | join(", ")' 2>/dev/null) || saved='?'

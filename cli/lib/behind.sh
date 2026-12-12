@@ -321,8 +321,10 @@ behind_checked() {
 # checking, get nothing. The agent is told nothing: the question it was
 # parked on drops out of `task asks` and Needs you, as any question no
 # longer the latest does, and merges_ask asks it again. Then the card's
-# attachment in Linear is brought up to date (holder_sync). It fails when
-# the store could not be written.
+# attachment in Linear is brought up to date (holder_sync), kept for the
+# watch to make when Linear refused it for a reason that may pass
+# (kept_write, in linear-kept.sh). It fails when the store could not be
+# written.
 #   behind_recheck <space> <card ID, in upper case> <the note>
 behind_recheck() {
   local space=$1 card=$2 note=$3 s c at id
@@ -338,7 +340,7 @@ behind_recheck() {
     commit;") || return 1
   case $id in '' | *[!0123456789]*) return 0 ;; esac
   say "$card in '$space': its ${FORGE_PULL}s' checks run again on the update, so the human is asked to merge them again once those pass"
-  holder_sync "$space" "$card"
+  kept_write "$space" "$card" "$id" hold sync
 }
 
 # Take the commit the forge made on a pull request's branch, its merge or its
