@@ -128,6 +128,37 @@ history_then_refused() {
   if [ "$1" = limit ]; then refused_at 2 "$2"; else linear_status_at 2 502; fi
 }
 
+# The lines `task log` printed, $1, for the card's kept writes, each as its
+# text alone, after the time and the word linear, in the order printed.
+logged_writes() { sed -n 's/^[^ ]*  linear     //p' <<< "$1"; }
+
+# Fail unless `task log` ends naming ABC-122's kept move as what is still to
+# be written, which ocnus's watch makes at the time $2, in seconds since the
+# epoch. $1 says what the row is.
+#   log_waits <row> <time>
+log_waits() {
+  local out
+  out=$("$E" task log demo ABC-122 2>&1) || fail "$1: task log exited non-zero: $out"
+  [ "$(tail -n 1 <<< "$out")" = "    waiting for Linear: ABC-122's move (merged); ocnus's watch makes it at $(kept_clock "$2")" ] ||
+    fail "$1: task log does not end naming the move still to be written, made at $(kept_clock "$2"): $out"
+}
+
+# Fail unless `task log` shows ABC-122's kept move ended, as the line $2,
+# after the line it was kept on, and no longer names it as still to be
+# written. $1 says what the row is.
+#   log_ended <row> <the line>
+log_ended() {
+  local out
+  out=$("$E" task log demo ABC-122 2>&1) || fail "$1: task log exited non-zero: $out"
+  case $(logged_writes "$out" | sed -n 1p) in
+    "kept: ABC-122's move (merged), Linear's rate limit was reached; ocnus's watch makes it at "*) ;;
+    *) fail "$1: task log no longer shows when the move was kept: $out" ;;
+  esac
+  [ "$(logged_writes "$out" | sed -n 2p)" = "$2" ] ||
+    fail "$1: task log does not show '$2' after the line the move was kept on: $out"
+  case $out in *'waiting for Linear:'*) fail "$1: task log still names the move as still to be written: $out" ;; esac
+}
+
 # A kept move is made once it is due, unless a newer change in Linear has
 # overtaken it, a move that fails for good is not tried again, and one that
 # Linear refuses again is put off. Before each, the watch reads the card's
@@ -141,10 +172,14 @@ history_then_refused() {
 # error that may pass is put off 5, 15 and 60 minutes, then hourly. One
 # refused again for the rate limit is put off until its reset, and the pass
 # stops there, leaving the next kept move, and asks Linear nothing more while
-# the limit holds. Each row: the card's history, by the seconds from when the
-# move was kept and the status it went to, what Linear answers the move, then
-# what becomes of it. Before this change, nothing made such a move, and no
-# case read a card's history.
+# the limit holds. `task log` shows the move after the row it was kept for,
+# with why and when ocnus's watch makes it, and ends naming it as still to be
+# written, until it has ended, when it shows that after it: written:,
+# dropped: or failed:, as the row's flags say. Each row: the card's history,
+# by the seconds from when the move was kept and the status it went to, what
+# Linear answers the move, then what becomes of it. Before this change,
+# nothing made such a move, no case read a card's history, and no case read
+# a kept move in `task log`.
 KEPT_ENDS='changed after|30 s-review|moved|dropped
 changed before|-30 s-review -10 -|moved|made
 unchanged|-|moved|made
@@ -155,7 +190,7 @@ case_what_becomes_of_a_kept_move_once_it_is_due() {
   export TZ=$KEPT_ZONE
   demo
   stub_gh
-  local row history answer end at id flags want reset before after due tries wait
+  local row history answer end at id flags want reset before after due tries wait out
   while IFS='|' read -r row history answer end; do
     linear_forgotten
     store_q "delete from handoffs where card = 'ABC-122'; delete from linear_writes;" >/dev/null
@@ -164,6 +199,12 @@ case_what_becomes_of_a_kept_move_once_it_is_due() {
     hand "$MERGE_BLOCK" >/dev/null 2>"$TMP/err" || fail "$row: task handoff exited non-zero: $(cat "$TMP/err")"
     [ "$(curl_count)" = 0 ] || fail "$row: asked Linear while it limits the key: $(curl_calls)"
     id=$(q "select max(id) from handoffs where card = 'ABC-122'")
+    due=$(kept_rows | cut -d '|' -f 8)
+    out=$("$E" task log demo ABC-122 2>&1) || fail "$row: task log exited non-zero: $out"
+    want="kept: ABC-122's move (merged), Linear's rate limit was reached; ocnus's watch makes it at $(kept_clock "$due")"
+    [ "$(grep -v '^ ' <<< "$out" | sed -n '/  pr  *done, then merged/{n;p;}' | sed 's/^[^ ]*  linear     //')" = "$want" ] ||
+      fail "$row: task log does not show the move kept, '$want', after the merge's row: $out"
+    log_waits "$row" "$due"
     # The reset has come.
     linear_limited $(( $(date +%s) - 1 ))
     store_q "update linear_writes set due = due - 700;" >/dev/null
@@ -194,14 +235,17 @@ case_what_becomes_of_a_kept_move_once_it_is_due() {
       dropped)
         [ -z "$(changes_sent)" ] || fail "$row: made a move a newer change overtook: $(changes_sent)"
         want="dropped: ABC-122's kept move (merged), since its status changed in Linear after it was kept"
-        case $flags in *"$want") ;; *) fail "$row: the flags do not name the move as dropped: $flags" ;; esac ;;
+        case $flags in *"$want") ;; *) fail "$row: the flags do not name the move as dropped: $flags" ;; esac
+        log_ended "$row" "$want" ;;
       made)
         case $(changes_sent) in *'"id":"id-ABC-122"'*'"stateId":"s-done"'*) ;; *) fail "$row: did not move the card to Done: $(changes_sent)" ;; esac
-        case $flags in *dropped* | *failed*) fail "$row: the flags say the move was not made: $flags" ;; esac ;;
+        case $flags in *dropped* | *failed*) fail "$row: the flags say the move was not made: $flags" ;; esac
+        log_ended "$row" "written: ABC-122's move (merged)" ;;
       failed)
         [ -z "$(changes_sent)" ] || fail "$row: asked Linear to change a card it has not: $(changes_sent)"
         want="failed: ABC-122's kept move (merged): ABC-122 was not moved in Linear: Linear answered with an error: Entity not found: Issue"
         case $flags in *"$want") ;; *) fail "$row: the flags do not name why the move failed: $flags" ;; esac
+        log_ended "$row" "$want"
         rm -f "$TMP/curl-calls.log"
         merges --once
         [ "$(curl_count)" = 0 ] || fail "$row: tried a move that failed for good again: $(curl_calls)" ;;
@@ -214,6 +258,7 @@ case_what_becomes_of_a_kept_move_once_it_is_due() {
             fail "$row: went on to the next kept move past the rate limit: $(curl_calls) $(kept_rows)"
           case $MERGES_OUT in *"$want"*"; ocnus's watch tries it again at $(kept_clock "$reset")"*) ;;
             *) fail "$row: did not say the move is kept still, till the reset: $MERGES_OUT" ;; esac
+          log_waits "$row" "$reset"
           rm -f "$TMP/curl-calls.log"
           merges --once
           [ "$(curl_count)" = 0 ] || fail "$row: asked Linear while the limit holds: $(curl_calls)"
@@ -227,6 +272,7 @@ case_what_becomes_of_a_kept_move_once_it_is_due() {
             fail "$row: try $tries did not put the move off $wait seconds: due $due, run from $before to $after"
           case $MERGES_OUT in *"$want"*"; ocnus's watch tries it again at $(kept_clock "$due")"*) ;;
             *) fail "$row: try $tries did not say the move is kept still, and till when: $MERGES_OUT" ;; esac
+          log_waits "$row, try $tries" "$due"
           [ "$tries" -lt 5 ] || break
           # The move falls due again, and Linear refuses it again.
           linear_forgotten
@@ -240,4 +286,74 @@ case_what_becomes_of_a_kept_move_once_it_is_due() {
         done ;;
     esac
   done <<< "$KEPT_ENDS"
+}
+
+# While a write of the card is still kept, the card's log still ends with
+# what ocnus sees of its agent, the now: line, which the brief skill and the
+# docs read as its last line: the line that names what is still to be
+# written comes before it, after what the card has used in all. The move is
+# kept for ABC-122 while its agent waits on a permission prompt in its plan
+# step. Before round 2 of this change, the waiting line came after now:.
+case_a_kept_write_leaves_the_now_line_last() {
+  export TZ=$KEPT_ZONE
+  planning
+  stub_hc_status
+  herdr_tabs ABC-122:t1
+  hc_term t1 blocked permission
+  local out reset
+  linear_for_moves
+  reset=$(( $(date +%s) + 600 ))
+  linear_limited "$reset"
+  out=$(printf '%s\n' "$MERGE_BLOCK" | "$E" task handoff demo ABC-123 2>&1) || fail "could not record ABC-123's merge: $out"
+  store_q "insert into linear_writes (at, space, card, row, kind, arg, why, tries, due, state)
+    select at, space, 'ABC-122', null, kind, 'approved', why, tries, due, state from linear_writes;" >/dev/null
+  out=$("$E" task log demo ABC-122 2>&1) || fail "task log exited non-zero: $out"
+  grep -Eq '^    now: agent waiting on a permission prompt, for ' <<< "$(tail -n 1 <<< "$out")" ||
+    fail "the log does not end with what the card's agent is doing: $out"
+  [ "$(tail -n 2 <<< "$out" | sed -n 1p)" = "    waiting for Linear: ABC-122's move (approved); ocnus's watch makes it at $(kept_clock "$reset")" ] ||
+    fail "the line before now: does not name the move still to be written: $out"
+}
+
+# The line `ocnus status` printed, $1, for the writes kept on the machine,
+# among the Linear key's lines, or nothing when there is none there.
+kept_line() { sed -n '/^Linear key: /,/^[^ ]/{/^  kept /p;}' <<< "$1"; }
+
+# ocnus status says, under the Linear key, how many writes Linear refused
+# wait on this machine, in every space, and when ocnus's watch makes the
+# next: the first due, or the rate limit's reset when that comes later. It
+# says nothing of them with none: before any was kept, with no table for
+# them, and once each has been made. Two merges recorded while the limit
+# holds keep two moves, due at its reset. Before this change, status said
+# nothing of them.
+case_status_says_how_many_writes_wait_for_linear() {
+  export TZ=$KEPT_ZONE
+  demo
+  stub_gh
+  local out reset card
+  out=$("$E" status 2>&1) || true
+  [ -z "$(kept_line "$out")" ] || fail "status named kept writes before any was kept: $out"
+  linear_for_moves
+  reset=$(( $(date +%s) + 600 ))
+  linear_limited "$reset"
+  for card in ABC-122 ABC-123; do
+    out=$(printf '%s\n' "$MERGE_BLOCK" | "$E" task handoff demo "$card" 2>&1) || fail "could not record $card's merge: $out"
+  done
+  [ "$(kept_rows | cut -d '|' -f 2,9 | tr '\n' ' ')" = 'ABC-122|kept ABC-123|kept ' ] || fail "did not keep both moves: $(kept_rows)"
+  store_q "update linear_writes set due = due + 600 where card = 'ABC-123';" >/dev/null
+  out=$("$E" status 2>&1) || true
+  [ "$(kept_line "$out")" = "  kept       2 writes wait for Linear on this machine; ocnus's watch makes the next at $(kept_clock "$reset")" ] ||
+    fail "status did not say 2 writes wait, and that the watch makes the next at the reset: $out"
+  # The limit holds past the first move's time.
+  linear_limited $((reset + 300))
+  out=$("$E" status 2>&1) || true
+  [ "$(kept_line "$out")" = "  kept       2 writes wait for Linear on this machine; ocnus's watch makes the next at $(kept_clock $((reset + 300)))" ] ||
+    fail "status did not say the watch makes the next at the limit's reset: $out"
+  store_q "update linear_writes set state = 'made' where card = 'ABC-122';" >/dev/null
+  out=$("$E" status 2>&1) || true
+  [ "$(kept_line "$out")" = "  kept       1 write waits for Linear on this machine; ocnus's watch makes it at $(kept_clock $((reset + 600)))" ] ||
+    fail "status did not say 1 write waits, made at its time: $out"
+  store_q "update linear_writes set state = 'made';" >/dev/null
+  out=$("$E" status 2>&1) || true
+  [ -z "$(kept_line "$out")" ] || fail "status named kept writes once each was made: $out"
+  [ "$(curl_count)" = 0 ] || fail "asked Linear while it limits the key: $(curl_calls)"
 }

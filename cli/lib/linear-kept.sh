@@ -25,7 +25,12 @@
 # (kept_left), sleeping only until the next is due when that comes sooner
 # than its minute (kept_next). The table outlives the command that kept a
 # move and a restart of the watch, which the launchd agent's wake brings
-# back.
+# back. `task log` shows each kept write of a card among its rows, and what
+# is still to be written on a line after what the card has used in all,
+# before any line on what its agent is doing (task_log, in handoff.sh), and
+# `ocnus status` how many wait on the machine (kept_count, kept_due, in
+# cmd_status): both only read the table, and only when it is there, since a
+# worktree's copy runs them with the store open read-only.
 
 # How long after a refusal that may pass, other than the rate limit, a move
 # is first due again, in seconds: a minute.
@@ -72,6 +77,54 @@ kept_ready() {
 kept_has_table() {
   have_sqlite && [ -e "$STORE" ] &&
     [ "$(store "$STORE" "select count(*) from sqlite_master where type = 'table' and name = 'linear_writes';" 2>/dev/null)" = 1 ]
+}
+
+# The words for a write, as ocnus names it in the line on a row's flags that
+# says it is kept (kept_try), in `task log`'s lines for it and in the line
+# there that names what is still to be written (task_log, in handoff.sh): the
+# card's ID, the kind of write and what it takes, as "ABC-122's move
+# (merged)" for a move, the one kind kept today, and any kind kept later.
+#   kept_what <card ID> <kind> <what it takes>
+kept_what() { printf "%s's %s (%s)" "$1" "$2" "$3"; }
+
+# Why Linear last refused a kept write, in words, from its why in the table:
+# limit, for its rate limit, or passing, for an error that may pass, which
+# the row's flags name in full.
+#   kept_reason <limit|passing>
+kept_reason() {
+  case $1 in
+    limit) printf '%s' "Linear's rate limit was reached" ;;
+    *) printf '%s' 'Linear could not be asked' ;;
+  esac
+}
+
+# How many writes are kept on this machine, waiting for Linear, in every
+# space, for `ocnus status`: 0 with none, and with no linear_writes table,
+# which reading never makes (kept_has_table), or a store that cannot be read.
+kept_count() {
+  local n=0
+  if kept_has_table; then
+    n=$(store "$STORE" "select count(*) from linear_writes where state = 'kept';" 2>/dev/null) || n=0
+  fi
+  case $n in '' | *[!0123456789]*) n=0 ;; esac
+  printf '%s\n' "$n"
+}
+
+# The time the next kept write falls due, in seconds since the epoch, or the
+# rate limit's reset when that comes later, since nothing is asked until
+# then: of the card given, in the space given, or of every kept write on this
+# machine. A time that has passed is printed too. It fails when none is
+# kept. It reads the store alone.
+#   kept_due [<space> <card ID, in upper case>]
+kept_due() {
+  local next reset which=''
+  kept_has_table || return 1
+  [ "$#" -lt 2 ] || which=" and space = $(sql_str "$1") and card = $(sql_str "$2")"
+  next=$(store "$STORE" "select min(due) from linear_writes where state = 'kept'$which;" 2>/dev/null) || return 1
+  case $next in '' | *[!0123456789]*) return 1 ;; esac
+  reset=$(linear_limited_until)
+  [ -z "$reset" ] || [ "$next" -ge "$reset" ] || next=$reset
+  printf '%s\n' "$next"
 }
 
 # A time, in seconds since the epoch, as ocnus says it: HH:MM in the
@@ -214,7 +267,7 @@ kept_try() {
     [ -n "$line" ] || continue
     [[ $line =~ $NOT_MOVED_RE ]] || say "$line"
   done <<< "$KEPT_SAID"
-  say "$card's $kind ($arg) is kept: $said; ocnus's watch makes it at $(kept_clock "$due")"
+  say "$(kept_what "$card" "$kind" "$arg") is kept: $said; ocnus's watch makes it at $(kept_clock "$due")"
   merges_wake
 }
 
@@ -254,16 +307,12 @@ kept_left() {
 
 # The time the next kept write falls due, in seconds since the epoch, for the
 # watch to sleep no longer than till then, or the rate limit's reset when that
-# comes later, since nothing is asked until then. It fails when none waits:
-# none is kept, or the next is due already, which the pass has tried, and the
-# next pass, a minute on, tries again.
+# comes later, since nothing is asked until then (kept_due). It fails when
+# none waits: none is kept, or the next is due already, which the pass has
+# tried, and the next pass, a minute on, tries again.
 kept_next() {
-  local next reset
-  kept_has_table || return 1
-  next=$(store "$STORE" "select min(due) from linear_writes where state = 'kept';" 2>/dev/null) || return 1
-  case $next in '' | *[!0123456789]*) return 1 ;; esac
-  reset=$(linear_limited_until)
-  [ -z "$reset" ] || [ "$next" -ge "$reset" ] || next=$reset
+  local next
+  next=$(kept_due) || return 1
   [ "$next" -gt "$(date +%s)" ] || return 1
   printf '%s\n' "$next"
 }
