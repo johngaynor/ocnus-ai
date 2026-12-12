@@ -128,8 +128,15 @@
 # projects/<path>/merge_requests/<iid>`, REST, as `task replay` asks, with
 # the project's full path URL-encoded, its slashes as %2F, answers the merge
 # request of that iid from the project's latest answer, in REST's shape: its
-# iid, web_url and state, and its merge_commit_sha and squash_commit_sha, the
-# answer's own (mr_merge_commit, mr_squash_commit), else null. It fails as
+# iid, web_url and state, its merge_commit_sha and squash_commit_sha, the
+# answer's own (mr_merge_commit, mr_squash_commit), else null, its
+# target_branch, its targetBranch, else the project's default branch, and
+# its sha, its diffHeadSha, else null. `glab api --hostname <host>
+# projects/<path, URL-encoded>/merge_requests?source_branch=<branch,
+# URL-encoded>&state=<state>&per_page=<n>`, with any other parameters, as
+# gitlab_below_landed asks, answers the merge requests of that branch in
+# that state, or in any for all, newest first, per_page of them at most,
+# each in the same shape. It fails as
 # GitLab does, with its message, then glab's (HTTP <code>), for a merge
 # request the answer does not have, 404 Not found, and for a host that
 # refuses glab's token, 401 Unauthorized, and is refused for a path that is
@@ -274,6 +281,45 @@ if [ "$*" = 'api user' ] || [ "$*" = 'api version' ]; then
   exit 0
 fi
 
+# glab api projects/<path, URL-encoded>/merge_requests?source_branch=<branch,
+# URL-encoded>&state=<state>&...&per_page=<n>: the project's merge requests
+# from that branch, from its latest answer, in the state asked for, opened,
+# closed, merged or all, newest first, per_page of them at most, each in
+# REST's shape, as one merge request is below; 401 with no token.
+re='^projects/([^/?]+)/merge_requests[?](.*)$'
+if [ "$#" = 2 ] && [ "$1" = api ] && [[ $2 =~ $re ]]; then
+  enc=${BASH_REMATCH[1]} query=${BASH_REMATCH[2]} slash=%2F
+  logged "$*"
+  path=${enc//$slash//}
+  [ "$(jq -rn --arg p "$path" '$p | @uri')" = "$enc" ] ||
+    { echo "glab stand-in: the project's path is not URL-encoded: $2" >&2; exit 2; }
+  if [ -f "$at/signed-out" ]; then
+    echo '{"message":"401 Unauthorized"}'
+    echo 'glab: 401 Unauthorized (HTTP 401)' >&2
+    exit 1
+  fi
+  benc='' state=opened per=20
+  IFS='&' read -r -a params <<< "$query"
+  for p in ${params[@]+"${params[@]}"}; do
+    case $p in
+      source_branch=*) benc=${p#source_branch=} ;;
+      state=*) state=${p#state=} ;;
+      per_page=*) per=${p#per_page=} ;;
+    esac
+  done
+  branch=${benc//$slash//}
+  [ "$(jq -rn --arg b "$branch" '$b | @uri')" = "$benc" ] ||
+    { echo "glab stand-in: the branch is not URL-encoded: $2" >&2; exit 2; }
+  key=$(key_of "$host" "$path")
+  latest "$key" | jq -c --arg b "$branch" --arg s "$state" --argjson per "$per" --arg default "$(default_of "$key")" \
+    '[.[] | select((.sourceBranch // $b) == $b and ($s == "all" or .state == $s))]
+     | sort_by(.createdAt // "") | reverse | .[:$per]
+     | map({iid: (.webUrl | capture("/merge_requests/(?<n>[0-9]+)$").n | tonumber), web_url: .webUrl, state,
+         merge_commit_sha: (.mergeCommitSha // null), squash_commit_sha: (.squashCommitSha // null),
+         target_branch: (.targetBranch // $default), sha: (.diffHeadSha // null)})'
+  exit 0
+fi
+
 # glab api projects/<path, URL-encoded>/merge_requests/<iid>: one merge
 # request in REST's shape, from the project's latest answer; 404 for one it
 # does not have, and 401 with no token. With ?include_rebase_in_progress=true,
@@ -337,9 +383,10 @@ if [ "$#" = 2 ] && [ "$1" = api ] && [[ $2 =~ $re ]]; then
   [ -n "$sha" ] || [ -z "$branch" ] ||
     sha=$(git --git-dir="$origin" rev-parse -q --verify "refs/heads/$branch^{commit}" 2>/dev/null) || sha=''
   jq -c --argjson iid "$iid" --arg sha "$sha" --arg e "$(cat "$TMP/glab/$key/$iid.rebase-error" 2>/dev/null)" \
-    --argjson rebase "$([ -z "$what" ] && echo false || echo true)" \
+    --argjson rebase "$([ -z "$what" ] && echo false || echo true)" --arg default "$(default_of "$key")" \
     '{iid: $iid, web_url: .webUrl, state, merge_commit_sha: (.mergeCommitSha // null),
-      squash_commit_sha: (.squashCommitSha // null)}
+      squash_commit_sha: (.squashCommitSha // null), target_branch: (.targetBranch // $default),
+      sha: (.diffHeadSha // null)}
      + (if $rebase then {rebase_in_progress: false, merge_error: (if $e == "" then null else $e end),
           source_branch: (.sourceBranch // null),
           sha: (if $sha != "" then $sha else (.diffHeadSha // null) end)} else {} end)' <<< "$mr"
@@ -392,7 +439,7 @@ fi
 
 if [ "${1:-} ${2:-}" != 'api graphql' ]; then
   logged "$*"
-  echo "glab stand-in: answers only glab api graphql, glab api user, glab api version, glab api projects/<path>/merge_requests/<iid>, its rebase, glab api projects/<path>/repository/branches/<branch> and glab mr diff, not: $*" >&2
+  echo "glab stand-in: answers only glab api graphql, glab api user, glab api version, glab api projects/<path>/merge_requests/<iid>, its rebase, glab api projects/<path>/merge_requests?source_branch=<branch>, glab api projects/<path>/repository/branches/<branch> and glab mr diff, not: $*" >&2
   exit 2
 fi
 

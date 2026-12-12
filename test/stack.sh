@@ -60,16 +60,92 @@ commit_on_origin() {
   git -C "$TMP/elsewhere" push -q origin "$2"
 }
 
-# Squash the branch $2 into main on the origin of the repo $1, as GitHub or
-# GitLab merges a pull request by squash: one commit of its own on main,
-# which holds none of the branch's. The branch's head goes to the ref $3 on
-# origin first, where the forge keeps the pull request's head.
+# Squash the branch $2 into the branch $4, main when left out, on the origin
+# of the repo $1, as GitHub or GitLab merges a pull request by squash: one
+# commit of its own on $4, which holds none of the branch's. The branch's
+# head goes to the ref $3 on origin first, where the forge keeps the pull
+# request's head.
+#   squash_on_origin <repo> <branch> <ref> [<into>]
 squash_on_origin() {
   git -C "$1" push -q origin "$(on_origin "$1" "$2"):$3"
-  elsewhere "$1" main
+  elsewhere "$1" "${4:-main}"
   git -C "$TMP/elsewhere" merge -q --squash "origin/$2" >/dev/null
   git -C "$TMP/elsewhere" commit -q -m "Squash $2"
-  git -C "$TMP/elsewhere" push -q origin main
+  git -C "$TMP/elsewhere" push -q origin "${4:-main}"
+}
+# Rebase the branch $2 onto the branch $4, main when left out, on the origin
+# of the repo $1, and bring $4 up to it, as GitHub's rebase merge and
+# GitLab's merge after a rebase merge a pull request: each of the branch's
+# commits is made again on $4, by the forge, so that none of the branch's
+# own is in $4, even where it could have gone in as it is. The branch's head
+# goes to the ref $3 on origin first, where the forge keeps the pull
+# request's head.
+#   rebase_on_origin <repo> <branch> <ref> [<into>]
+rebase_on_origin() {
+  git -C "$1" push -q origin "$(on_origin "$1" "$2"):$3"
+  elsewhere "$1" "$2"
+  git -C "$TMP/elsewhere" -c user.name=forge -c user.email=forge@forge \
+    rebase -q --force-rebase "origin/${4:-main}" >/dev/null
+  git -C "$TMP/elsewhere" push -q origin "HEAD:refs/heads/${4:-main}"
+}
+# Merge api's branch $2 into its branch $3 on origin, by $1: squash, merge,
+# a merge commit, ff, a fast-forward, or rebase, as the forge merges a pull
+# request, its head kept at the ref $4 on origin first; or gl-rebase, as
+# GitLab merges one after a rebase: it makes each commit of the branch again
+# on $3, pushes them to the branch, keeps that head at the ref, then brings
+# $3 up to it, so that the ref holds none of the branch's commits as they
+# were. MERGED_AS is then the commit it merged as, the head of $3, which the
+# forge gives as the pull request's merge_commit_sha.
+#   merge_by <squash|merge|ff|rebase|gl-rebase> <branch> <into> <ref>
+MERGED_AS=''
+merge_by() {
+  # The branch may hold commits made elsewhere, as by an earlier merge_by,
+  # which api does not have until it fetches them.
+  git -C "$API" fetch -q origin
+  case $1 in
+    squash) squash_on_origin "$API" "$2" "$4" "$3" ;;
+    rebase) rebase_on_origin "$API" "$2" "$4" "$3" ;;
+    merge)
+      git -C "$API" push -q origin "$(on_origin "$API" "$2"):$4"
+      merge_on_origin "$API" "$2" "$3"
+      ;;
+    ff) git -C "$API" push -q origin "$(on_origin "$API" "$2"):$4" "$(on_origin "$API" "$2"):refs/heads/$3" ;;
+    gl-rebase)
+      elsewhere "$API" "$2"
+      git -C "$TMP/elsewhere" -c user.name=forge -c user.email=forge@forge \
+        rebase -q --force-rebase "origin/$3" >/dev/null
+      git -C "$TMP/elsewhere" push -q -f origin "HEAD:refs/heads/$2" "HEAD:$4" "HEAD:refs/heads/$3"
+      ;;
+    *) fail "merge_by takes squash, merge, ff, rebase or gl-rebase, not '$1'" ;;
+  esac
+  MERGED_AS=$(on_origin "$API" "$3")
+}
+# Whether the commit $1 is in api's main on origin.
+in_main() {
+  git -C "$API" fetch -q origin main
+  git -C "$API" merge-base --is-ancestor "$1" origin/main
+}
+
+# Give the case what the demo $1, such as stacked_demo, makes, afresh, for
+# another row of a table-driven case. The first call for a demo runs it and
+# keeps what it made in the case's folder, $TMP/afresh.<demo>, with the
+# shell variables it set beside it, as stacked_vars gives them; each call
+# after it puts that back, as stacked_copy does, so that each row starts
+# from the same place.
+#   demo_afresh <demo>
+demo_afresh() {
+  local keep=$TMP/afresh.$1 name
+  if [ ! -d "$keep" ]; then
+    "$1"
+    mkdir "$keep"
+    for name in $(ls -A "$TMP"); do
+      case $name in afresh.* | repo) continue ;; esac
+      cp -pR "$TMP/$name" "$keep/$name" || fail "could not keep what $1 made"
+    done
+    stacked_vars > "$keep.vars"
+  else
+    stacked_copy "$keep" "$keep.vars" || fail "could not put back what $1 made"
+  fi
 }
 
 # How many merges the card $1 has.
@@ -515,6 +591,44 @@ gitlab_below_merges_demo() {
   else merge_on_origin "$API" "$B1"
   fi
   gl_now "$(gl_mr "$B1" "$MR1" merged)" "$(gl_mr "$B2" "$MR2" opened "${1:-$B1}")"
+}
+
+# On GitLab too, a stacked slice's merge request merged into the slice
+# below's branch, then the one below merged into main by squash or after a
+# rebase, has its merge recorded, and its task finished, in one pass with
+# the merge below. Each row is how MR2 merged into ABC-101's branch, then how
+# MR1 merged into main: squashed, which GitLab gives as its
+# squash_commit_sha, then squashed; fast-forwarded, for which GitLab gives
+# neither commit, so its head is the commit it merged as, then merged after
+# GitLab's rebase, which makes MR2's commit again in MR1's head; squashed,
+# then merged after GitLab's rebase, so that the squash commit is on no
+# branch, and is fetched from origin by its hash, as GitLab lets one be.
+case_stack_records_a_merge_request_merged_into_a_branch_squashed_below_on_gitlab() {
+  local row m2 mr2
+  for row in squash:squash ff:gl-rebase squash:gl-rebase; do
+    demo_afresh gitlab_stacked_demo
+    git --git-dir="$API.origin.git" config uploadpack.allowAnySHA1InWant true
+    commit_in "$W2" two.txt
+    git -C "$W2" push -q -u origin "$B2"
+    reviewed ABC-102
+    pr_waits ABC-102 "$MR2"
+    merge_by "${row%:*}" "$B2" "$B1" refs/merge-requests/8/head
+    m2=$MERGED_AS
+    merge_by "${row#*:}" "$B1" main refs/merge-requests/7/head
+    ! in_main "$(head_of "$W2")" || fail "$row: ABC-102's head is in main, so the row shows nothing"
+    mr2=$(gl_mr "$B2" "$MR2" merged "$B1" "$(head_of "$W2")")
+    [ "${row%:*}" != squash ] || mr2=$(mr_squash_commit "$mr2" "$m2")
+    gl_now "$(gl_mr "$B1" "$MR1" merged)" "$mr2"
+    ANSWERS=()
+    above_answer ABC-102
+    merge_answers ABC-101
+    merge_answers ABC-102
+    linear_next "${ANSWERS[@]}"
+    merges_pass
+    [ "$(merged_rows ABC-101)" = 1 ] || fail "$row: did not record the merge below: $MERGES_OUT"
+    [ "$(merged_rows ABC-102)" = 1 ] || fail "$row: did not record the merge of the slice merged into it: $MERGES_OUT"
+    [ ! -e "$W2" ] || fail "$row: did not finish ABC-102's task: $MERGES_OUT"
+  done
 }
 
 # Slices stack on GitLab too. With the forge on GitLab, stack on is taken,
@@ -1469,6 +1583,201 @@ case_stack_records_a_merge_only_in_the_default_branch() {
   merges_pass
   [ "$(merged_rows ABC-101)" = 1 ] || fail "did not record the merge below: $MERGES_OUT"
   [ "$(merged_rows ABC-102)" = 1 ] || fail "did not record the merge once its head is in main: $MERGES_OUT"
+}
+
+# ABC-102's pull request merged into ABC-101's branch, by $1, then ABC-101's
+# into main, by $2, each as merge_by merges, as on LAB-622: so the commit at
+# the head of ABC-102's pull request is not in main when either is a squash
+# or a rebase. GitHub says each has merged, ABC-102's into ABC-101's branch,
+# with the commit it merged as there. It fails when ABC-102's head is in main
+# all the same, as no such row is.
+#   merged_through_below <squash|merge|ff> <squash|rebase>
+merged_through_below() {
+  local m2
+  commit_in "$W2" two.txt
+  git -C "$W2" push -q -u origin "$B2"
+  reviewed ABC-102
+  pr_waits ABC-102 "$PR2"
+  merge_by "$1" "$B2" "$B1" refs/pull/8/head
+  m2=$MERGED_AS
+  merge_by "$2" "$B1" main refs/pull/7/head
+  ! in_main "$(head_of "$W2")" || fail "ABC-102's head is in main after $1 then $2, so the row shows nothing"
+  gh_now "$(pr_of "$B1" "$PR1" MERGED)" "$(pr_merge_commit "$(pr_of "$B2" "$PR2" MERGED "$B1" "$(head_of "$W2")")" "$m2")"
+}
+
+# A stacked slice's pull request merged into the slice below's branch, then
+# the one below merged into main by squash or rebase, as ocnus merges by
+# squash (LAB-578): no commit of the slice's head is in main, yet its work
+# is, through the pull request below. One pass records the merges of both,
+# moves both cards to Done and finishes ABC-102's task. Each row is how
+# ABC-102's merged into ABC-101's branch, then how ABC-101's merged into
+# main: the first is LAB-622's.
+case_stack_records_a_slice_merged_into_a_branch_squashed_below() {
+  local row
+  for row in squash:squash merge:squash squash:rebase; do
+    demo_afresh stacked_demo
+    merged_through_below "${row%:*}" "${row#*:}"
+    ANSWERS=()
+    above_answer ABC-102
+    merge_answers ABC-101
+    merge_answers ABC-102
+    linear_next "${ANSWERS[@]}"
+    merges_pass
+    [ "$(merged_rows ABC-101)" = 1 ] || fail "$row: did not record the merge below: $MERGES_OUT"
+    [ "$(merged_rows ABC-102)" = 1 ] || fail "$row: did not record the merge of the slice merged into it: $MERGES_OUT"
+    [ "$(changes_sent | grep -c '')" = 2 ] || fail "$row: did not move both cards to Done: $(changes_sent)"
+    [ ! -e "$W2" ] || fail "$row: did not finish ABC-102's task: $MERGES_OUT"
+  done
+}
+
+# Three slices, each stacked on the one before it, as
+# case_stack_merges_three_slices_from_the_bottom starts them, with no agent
+# in a tab, so that nothing holds a task; then each slice's pull request
+# merged into the branch of the one below by squash, from the top, and
+# ABC-101's into main by squash. One pass follows each down to main, records
+# all three merges and finishes the tasks of ABC-102 and ABC-103.
+case_stack_records_a_chain_squashed_from_the_bottom() {
+  stacked_demo
+  local m2 m3
+  commit_in "$W2" two.txt
+  git -C "$W2" push -q -u origin "$B2"
+  ANSWERS=()
+  above_answer ABC-102 "[$(waiting_card ABC-103 Todo "$(slice_below ABC-102)" both ABC-100)]"
+  start_answers ABC-103 'Third slice' "$(slice_below ABC-102)"
+  linear_next "${ANSWERS[@]}"
+  reviewed ABC-102
+  pr_waits ABC-102 "$PR2"
+  gh_now "$(pr_of "$B1" "$PR1" OPEN)" "$(pr_of "$B2" "$PR2" OPEN "$B1")"
+  merges_pass
+  [ "$(head_of "$W3" 2>&1)" = "$(head_of "$W2")" ] || fail "the third slice did not start on the second: $MERGES_OUT"
+  commit_in "$W3" three.txt
+  git -C "$W3" push -q -u origin "$B3"
+  linear_next "$(blocks_answer ABC-103 'In Progress')"
+  reviewed ABC-103
+  pr_waits ABC-103 "$PR3"
+  merge_by squash "$B3" "$B2" refs/pull/9/head
+  m3=$MERGED_AS
+  merge_by squash "$B2" "$B1" refs/pull/8/head
+  m2=$MERGED_AS
+  merge_by squash "$B1" main refs/pull/7/head
+  gh_now "$(pr_of "$B1" "$PR1" MERGED)" \
+    "$(pr_merge_commit "$(pr_of "$B2" "$PR2" MERGED "$B1" "$(head_of "$W2")")" "$m2")" \
+    "$(pr_merge_commit "$(pr_of "$B3" "$PR3" MERGED "$B2" "$(head_of "$W3")")" "$m3")"
+  ANSWERS=()
+  above_answer ABC-103
+  merge_answers ABC-101
+  merge_answers ABC-102
+  merge_answers ABC-103
+  linear_next "${ANSWERS[@]}"
+  merges_pass
+  local card
+  for card in ABC-101 ABC-102 ABC-103; do
+    [ "$(merged_rows "$card")" = 1 ] || fail "did not record $card's merge: $MERGES_OUT"
+  done
+  [ ! -e "$W2" ] || fail "did not finish ABC-102's task: $(store_q "select flags from handoffs where card = 'ABC-102' and next = 'merged'")"
+  [ ! -e "$W3" ] || fail "did not finish ABC-103's task: $(store_q "select flags from handoffs where card = 'ABC-103' and next = 'merged'")"
+}
+
+# ABC-102's pull request merged into ABC-101's branch, but its work never
+# reached main, so its merge is not recorded, its task stays and nothing
+# moves in Linear for it. Rows: ABC-101's pull request was closed without
+# merging; ABC-101's merged into main by squash before ABC-102's merged into
+# its branch, so main holds none of ABC-102's work. The row whose pull
+# request below is still open is
+# case_stack_records_a_merge_only_in_the_default_branch's.
+case_stack_leaves_a_slice_whose_work_missed_the_default_branch() {
+  local row m2 moved
+  for row in closed squashed-first; do
+    demo_afresh stacked_demo
+    commit_in "$W2" two.txt
+    git -C "$W2" push -q -u origin "$B2"
+    reviewed ABC-102
+    pr_waits ABC-102 "$PR2"
+    ANSWERS=()
+    above_answer ABC-102
+    if [ "$row" = closed ]; then
+      merge_by squash "$B2" "$B1" refs/pull/8/head
+      m2=$MERGED_AS
+      gh_now "$(pr_of "$B1" "$PR1" CLOSED)" "$(pr_merge_commit "$(pr_of "$B2" "$PR2" MERGED "$B1" "$(head_of "$W2")")" "$m2")"
+      moved=0
+    else
+      merge_by squash "$B1" main refs/pull/7/head
+      merge_by squash "$B2" "$B1" refs/pull/8/head
+      m2=$MERGED_AS
+      gh_now "$(pr_of "$B1" "$PR1" MERGED)" "$(pr_merge_commit "$(pr_of "$B2" "$PR2" MERGED "$B1" "$(head_of "$W2")")" "$m2")"
+      merge_answers ABC-101
+      moved=1
+    fi
+    linear_next "${ANSWERS[@]}"
+    merges_pass
+    [ "$(merged_rows ABC-102)" = 0 ] || fail "$row: recorded the merge of a slice whose work missed main: $MERGES_OUT"
+    [ -d "$W2" ] || fail "$row: finished the task of a slice whose work missed main"
+    [ "$(changes_sent | grep -c '')" = "$moved" ] || fail "$row: moved a card for ABC-102 in Linear: $(changes_sent)"
+  done
+}
+
+# On GitLab, where a commit in the head below that makes the same change as
+# the one a merge request merged as counts too (forge_holds with patch), a
+# merge request merged into ABC-101's branch after ABC-101's had merged into
+# main by squash, and so after GitLab kept its head, still never reached
+# main: its merge is not recorded and its task stays. The merge below is.
+# Rows: MR2 squashed into ABC-101's branch, or fast-forwarded into it.
+case_stack_leaves_a_merge_request_whose_work_missed_the_default_branch_on_gitlab() {
+  local row mr2
+  for row in squash ff; do
+    demo_afresh gitlab_stacked_demo
+    commit_in "$W2" two.txt
+    git -C "$W2" push -q -u origin "$B2"
+    reviewed ABC-102
+    pr_waits ABC-102 "$MR2"
+    merge_by squash "$B1" main refs/merge-requests/7/head
+    merge_by "$row" "$B2" "$B1" refs/merge-requests/8/head
+    mr2=$(gl_mr "$B2" "$MR2" merged "$B1" "$(head_of "$W2")")
+    [ "$row" != squash ] || mr2=$(mr_squash_commit "$mr2" "$MERGED_AS")
+    gl_now "$(gl_mr "$B1" "$MR1" merged)" "$mr2"
+    ANSWERS=()
+    above_answer ABC-102
+    merge_answers ABC-101
+    linear_next "${ANSWERS[@]}"
+    merges_pass
+    [ "$(merged_rows ABC-101)" = 1 ] || fail "$row: did not record the merge below: $MERGES_OUT"
+    [ "$(merged_rows ABC-102)" = 0 ] || fail "$row: recorded the merge of a merge request whose work missed main: $MERGES_OUT"
+    [ -d "$W2" ] || fail "$row: finished the task of a merge request whose work missed main"
+  done
+}
+
+# Work pushed to ABC-102's branch after its pull request merged into
+# ABC-101's is not in main, though the rest of its work is. The watch
+# records the merge, but leaves the task, naming the commit on the merge's
+# flags, and task finish refuses it, naming the commit too.
+case_stack_keeps_work_pushed_after_a_merge_into_the_branch_below() {
+  stacked_demo
+  local m2 h2 late out
+  commit_in "$W2" two.txt
+  git -C "$W2" push -q -u origin "$B2"
+  reviewed ABC-102
+  pr_waits ABC-102 "$PR2"
+  merge_by squash "$B2" "$B1" refs/pull/8/head
+  m2=$MERGED_AS h2=$(head_of "$W2")
+  commit_in "$W2" late.txt
+  git -C "$W2" push -q origin "$B2"
+  late=$(git -C "$W2" rev-parse --short HEAD)
+  merge_by squash "$B1" main refs/pull/7/head
+  gh_now "$(pr_of "$B1" "$PR1" MERGED)" "$(pr_merge_commit "$(pr_of "$B2" "$PR2" MERGED "$B1" "$h2")" "$m2")"
+  ANSWERS=()
+  above_answer ABC-102
+  merge_answers ABC-101
+  merge_answers ABC-102
+  linear_next "${ANSWERS[@]}"
+  merges_pass
+  [ "$(merged_rows ABC-102)" = 1 ] || fail "did not record the merge: $MERGES_OUT"
+  [ -d "$W2" ] || fail "finished a task with work pushed after its merge"
+  case $(store_q "select flags from handoffs where card = 'ABC-102' and next = 'merged'") in
+    *'task not finished'*"$late change late.txt"*) ;;
+    *) fail "the merge's flags do not name the work kept: $(store_q "select flags from handoffs where card = 'ABC-102' and next = 'merged'")" ;;
+  esac
+  out=$("$E" task finish demo ABC-102 2>&1) && fail "task finish finished a task with work pushed after its merge: $out"
+  case $out in *"$late change late.txt"*) ;; *) fail "task finish did not name the work kept: $out" ;; esac
 }
 
 # --- never under an agent at work, and forced only with lease ---------------

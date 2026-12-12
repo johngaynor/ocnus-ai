@@ -314,6 +314,73 @@ case_task_finish_removes_a_task_merged_by_squash() {
   done
 }
 
+# The branch of a slice below ABC-1's, which ABC-1's pull request goes
+# into, and the URL of that slice's pull request, 5, on the forge.
+BELOW=feat/abc-0-below
+below_url() {
+  if [ "$FORGE_ON" = github ]; then echo "https://github.com/acme/$1/pull/5"
+  else echo "https://gitlab.com/acme/sub/$1/-/merge_requests/5"
+  fi
+}
+
+# Push the branch of the repo $1's worktree in ABC-1's task to origin, and
+# to the ref where the forge keeps its pull request's head, then squash it
+# into BELOW there, a branch made from main, and squash BELOW into main, its
+# head kept at the ref of its pull request first, as a stacked slice's pull
+# request merges into the slice below's branch and the slice below's then
+# merges by squash. None of the branch's commits is in main. The forge then
+# answers that the pull request has merged into BELOW, as the commit the
+# squash made there, and that BELOW's has merged into main.
+#   squash_through_below <repo>
+squash_through_below() {
+  local wt=$T/abc-1-x/$1 branch clone=$TMP/merging ref merged
+  branch=$(branch_of "$wt") ref=$(pull_ref "$1")
+  git -C "$wt" fetch -q origin main
+  git -C "$wt" push -q origin "+refs/remotes/origin/main:refs/heads/$BELOW" "+HEAD:refs/heads/$branch" "+HEAD:$ref"
+  rm -rf "$clone"
+  git clone -q "$(git -C "$wt" remote get-url origin)" "$clone"
+  git -C "$clone" checkout -q "$BELOW"
+  git -C "$clone" merge -q --squash "origin/$branch" >/dev/null
+  git -C "$clone" -c user.name=t -c user.email=t@t commit -q -m "X (#$(pull_num "$1"))"
+  merged=$(git -C "$clone" rev-parse HEAD)
+  git -C "$clone" push -q origin "$BELOW" "HEAD:${ref%/*/head}/5/head"
+  git -C "$clone" checkout -q main
+  git -C "$clone" merge -q --squash "origin/$BELOW" >/dev/null
+  git -C "$clone" -c user.name=t -c user.email=t@t commit -q -m "Below (#5)"
+  git -C "$clone" push -q origin main
+  rm -rf "$clone"
+  if [ "$FORGE_ON" = github ]; then
+    gh_answers "$1" "$(pr_all \
+      "$(pr_on "$branch" "$(pr_merge_commit "$(pr_base "$BELOW" "$(pr_answer MERGED "$(pull_url "$1")" 600)" "$(git -C "$wt" rev-parse HEAD)")" "$merged")")" \
+      "$(pr_on "$BELOW" "$(pr_answer MERGED "$(below_url "$1")" 900)")")"
+  else
+    glab_answers "acme_sub_$1" "$(printf '%s\n' \
+      "$(mr_on "$branch" "$(mr_squash_commit "$(mr_into "$BELOW" "$(mr_answer merged "$(pull_url "$1")" 600)" "$(git -C "$wt" rev-parse HEAD)")" "$merged")")" \
+      "$(mr_on "$BELOW" "$(mr_answer merged "$(below_url "$1")" 900)")" | jq -cs add)"
+  fi
+}
+
+# A slice's pull request merged into the slice below's branch, which then
+# merged into main by squash, leaves none of the slice's commits in main, on
+# GitHub or GitLab. The forge says it has merged into the branch below, so
+# its line is below, and the pull request below has taken its work into
+# main, so task finish finishes the task as one merged into main.
+case_task_finish_removes_a_task_merged_into_a_branch_squashed_below() {
+  task_demo api
+  local forge wt=$T/abc-1-x/api out
+  for forge in github gitlab; do
+    on_forge "$forge" api
+    git -C "$API" push -q origin ":refs/heads/$BELOW" 2>/dev/null || true
+    task_afresh api
+    commit_in "$wt" "$forge.txt"
+    squash_through_below api
+    herdr_shows_the_task
+    out=$("$E" task finish demo ABC-1 2>&1) || fail "task finish exited non-zero on $forge: $out"
+    [ ! -e "$T/abc-1-x" ] || fail "the task folder is still there on $forge: $(ls -A "$T/abc-1-x" 2>&1)"
+    case $out in *"Finished task 'abc-1-x'"*) ;; *) fail "did not say it finished on $forge: $out" ;; esac
+  done
+}
+
 # Work the squash does not hold is kept: api has a fix pushed to its branch
 # after its pull request merged by squash, and web a commit never pushed. Both
 # are named, and the commits the squash holds are not, on GitHub and on

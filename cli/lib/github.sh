@@ -24,9 +24,10 @@
 # review that the repo's rules ask for is not a check, so ready does not say
 # that GitHub would let it merge. A pull request merged into another branch
 # than its repo's default branch, as a stacked slice's may be merged into the
-# slice below's branch (stack.sh), is below, not merged, until the commit at
-# its head is in the default branch (github_landed): its work has not reached
-# the default branch before then. An open one that GitHub says is BEHIND
+# slice below's branch (stack.sh), is below, not merged, until its work has
+# reached the default branch: the commit at its head is there, or the pull
+# request below has taken it there, by a merge commit, a squash or a rebase
+# (github_landed). An open one that GitHub says is BEHIND
 # its default branch, as where the base branch requires branches to be up to
 # date before they merge, is open, never ready, and the call notes it in a
 # file of its own, behind, for ocnus's watch to bring up to date: it asks
@@ -123,8 +124,9 @@ github_repo() {
 # GitHub's answer to github_ask's call, read as one line for each branch it
 # asked about, p0 to p<$n - 1>, in order: merged, ready, open, closed or
 # conflict, then the pull request's URL; below, the commit at its head, the
-# repo's default branch and the URL, for one merged into another branch;
-# behind and the URL, for an open one into the default branch that GitHub's
+# repo's default branch and the URL, for one merged into another branch,
+# which github_landed reads as merged once its work has reached the default
+# branch; behind and the URL, for an open one into the default branch that GitHub's
 # mergeStateStatus says is BEHIND it, with no conflict; none when the branch
 # has none; or
 # failed and GitHub's words when it answered that repo with an error, such
@@ -248,7 +250,8 @@ GITHUB_CHECKS_READ='input
 #   <key> failed <the worktree's folder>: <why>
 # ready is an open pull request that can be merged and whose checks passed,
 # and below one merged into another branch than the default branch, whose
-# head is not in it yet (GITHUB_READ). An open one GitHub says is behind its
+# work has not reached it yet, as its head has not, nor has the pull request
+# below taken it there (GITHUB_READ, github_landed). An open one GitHub says is behind its
 # default branch is open, and the line <key> <the pull request's URL> goes
 # into the file behind, in the folder given, which the call empties first
 # (forge_pulls). The line of each open pull request's checks goes into the
@@ -363,13 +366,16 @@ github_ask() {
 }
 
 # A pull request merged into another branch than the default branch, as
-# GITHUB_READ says below of it: merged, with its URL, once the commit at its
-# head is in the default branch, as GitHub has it once fetched, else below.
-# Its work has reached the default branch then, as when the pull request it
-# was merged into has merged there too. So it has once it merged in a stack
-# on GitHub that goes into the default branch, as GitHub's REST API says of
-# it (github_rest): a stack merges into its base alone, from the bottom, and
-# one merged by squash or rebase leaves no commit of its head there.
+# GITHUB_READ says below of it: merged, with its URL, once its work has
+# reached the default branch, else below. It has once the commit at its head
+# is in the default branch, as GitHub has it once fetched, as when the pull
+# request it was merged into has merged there with a merge commit too. So it
+# has once it merged in a stack on GitHub that goes into the default branch,
+# as GitHub's REST API says of it (github_rest): a stack merges into its
+# base alone, from the bottom, and one merged by squash or rebase leaves no
+# commit of its head there. And so it has once the pull request below,
+# whose branch took it, has taken it into the default branch, however each
+# merged, by squash or rebase too (github_below_landed).
 #   github_landed <worktree> <a folder for gh's answers> <head commit> <default branch> <URL>
 github_landed() {
   local wt=$1 scratch=$2 head=$3 default=$4 url=$5
@@ -377,11 +383,53 @@ github_landed() {
   if [ "$head" != - ] && git -C "$wt" merge-base --is-ancestor "$head" "refs/remotes/origin/$default" 2>/dev/null; then
     printf 'merged %s\n' "$url"
   elif github_pull "$url" && github_rest "$scratch/landed" GET "$GITHUB_PULL" &&
-    [ "$(jq -r --arg d "$default" '.merged_at != null and .stack.base.ref == $d' "$scratch/landed" 2>/dev/null)" = true ]; then
+    { [ "$(jq -r --arg d "$default" '.merged_at != null and .stack.base.ref == $d' "$scratch/landed" 2>/dev/null)" = true ] ||
+      github_below_landed "$wt" "$scratch" "$default"; }; then
     printf 'merged %s\n' "$url"
   else
     printf 'below %s\n' "$url"
   fi
+}
+
+# Whether the work of a pull request merged into another branch than the
+# default branch has reached the default branch through the pull request
+# below it, as a stacked slice's does once the slice below's merges, by
+# squash or rebase too, which leave no commit of its head there. It reads
+# the pull request from GitHub's REST answer github_landed has in
+# <scratch>/landed: its merge_commit_sha, the commit it merged as on the
+# branch it went into, its base. Then it asks for the newest pull request of
+# that branch, as github_stacks below does, into <scratch>/landed-below, a
+# name of its own, since the stack pass reads <scratch>/below. When that one
+# has merged, and its head as it merged, fetched from the ref where GitHub
+# keeps it (github_head_ref), holds the commit (forge_holds), the work went
+# with it: into the default branch, when that one went there, else one
+# level down, the same way, with the commit that one merged as,
+# FORGE_BELOW_MOST levels at most. It fails when GitHub cannot be asked, and
+# when the pull request below is still open, was closed without merging, or
+# merged without the commit, as when the one above merged into its branch
+# only after it had merged.
+#   github_below_landed <worktree> <a folder for gh's answers> <default branch>
+github_below_landed() {
+  local wt=$1 scratch=$2 default=$3 commit base repo owner level=0 line merged url into next ref
+  commit=$(jq -r '.merge_commit_sha // empty | strings' "$scratch/landed" 2>/dev/null) || commit=''
+  base=$(jq -r '.base.ref // empty | strings' "$scratch/landed" 2>/dev/null) || base=''
+  repo=$GITHUB_PULL_REPO owner=$GITHUB_PULL_OWNER
+  while [ "$level" -lt "$FORGE_BELOW_MOST" ]; do
+    level=$((level + 1))
+    [ -n "$commit" ] && [ "$commit" != - ] && [ -n "$base" ] && [ "$base" != - ] && [ "$base" != "$default" ] ||
+      return 1
+    github_rest "$scratch/landed-below" GET "$repo/pulls?head=$owner:$base&state=all&per_page=1" || return 1
+    line=$(jq -r '.[0] // empty | [(.merged_at // "-"), (.html_url // "-"), (.base.ref // "-"),
+        (.merge_commit_sha // "-")] | map(tostring) | join(" ")' "$scratch/landed-below" 2>/dev/null) || line=''
+    merged='' url='' into='' next=''
+    read -r merged url into next <<< "$line" || true
+    [ -n "$merged" ] && [ "$merged" != - ] || return 1
+    ref=$(github_head_ref "$url") || return 1
+    forge_holds "$wt" "$ref" "$commit" || return 1
+    [ "$into" != "$default" ] || return 0
+    commit=$next base=$into
+  done
+  return 1
 }
 
 # The version of GitHub's REST API that ocnus asks for: the one that has

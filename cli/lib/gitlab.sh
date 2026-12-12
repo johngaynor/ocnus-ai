@@ -27,7 +27,8 @@
 # that nothing in a path, a branch, a title or a description is read as
 # GraphQL, but for the sign-in and the version (gitlab_auth), a merge
 # request's diff (gitlab_diff) and the commit it merged as, which GraphQL
-# does not give (gitlab_merge_commit). glab prints GitLab's answer even when
+# does not give (gitlab_merge_commit), as the walk down to the merge request
+# below a stacked one asks too (gitlab_below_landed). glab prints GitLab's answer even when
 # it names an error, and then exits 1, so each answer is read whatever glab
 # exits with. With no token, glab asks GitLab signed out, which answers null
 # for a project glab cannot see, with no error, so the reader names it
@@ -44,8 +45,10 @@
 # branch. Its answer is read by these rules (GITLAB_READ): only the newest
 # merge request counts; a closed one is closed, whatever else GitLab says of
 # it; a merged one is merged when it went into the project's default branch,
-# and below, as a stacked slice's into the slice below's branch, until the
-# commit at its head is in the default branch (gitlab_landed); an open one
+# and below, as a stacked slice's into the slice below's branch, until its
+# work has reached the default branch, as when the commit at its head is
+# there, or the merge request below has taken it there, by squash or after a
+# rebase too (gitlab_landed); an open one
 # that GitLab says conflicts is conflict; an open one is ready to merge,
 # ready, when GitLab says it can be merged, CAN_BE_MERGED, and its head
 # pipeline passed or it has none, which leaves approvals out, as GitHub's
@@ -496,7 +499,7 @@ gitlab_ask() {
       case $line in
         missing) lines[i]="failed ${wts[i]##*/}: $(gitlab_at "$host") cannot find ${paths[n]}, or glab's sign-in cannot see it. Check the repo's path in the worktree's origin, or sign glab in with: $(gitlab_login "$host")" ;;
         'failed '*) lines[i]="failed ${wts[i]##*/}: ${line#failed }" ;;
-        'below '*) lines[i]=$(gitlab_landed "${wts[i]}" ${line#below }) ;;
+        'below '*) lines[i]=$(gitlab_landed "${wts[i]}" "$scratch" ${line#below }) ;;
         'behind '*)
           lines[i]="open ${line#behind }"
           printf '%s %s\n' "${keys[i]}" "${line#behind }" >> "$scratch/behind"
@@ -584,21 +587,91 @@ gitlab_old() {
 }
 
 # A merge request merged into another branch than the default branch, as
-# GITLAB_READ says below of it: merged, with its URL, once the commit at its
-# head is in the default branch, as GitLab has it once fetched, else below.
-# Its work has reached the default branch then, as when the merge request it
-# was merged into has merged there too. It asks git alone, as the first half
-# of github_landed does: GitLab has no stacks of its own to ask about.
-#   gitlab_landed <worktree> <head commit> <default branch> <URL>
+# GITLAB_READ says below of it: merged, with its URL, once its work has
+# reached the default branch, else below. It has once the commit at its head
+# is in the default branch, as GitLab has it once fetched, as when the merge
+# request it was merged into has merged there with a merge commit, or by a
+# fast-forward. And so it has once the merge request below has taken it into
+# the default branch, however each merged, by squash or after a rebase too
+# (gitlab_below_landed). GitLab has no stacks of its own to ask about, as
+# github_landed does.
+#   gitlab_landed <worktree> <a folder for glab's answers> <head commit> <default branch> <URL>
 gitlab_landed() {
-  local wt=$1 head=$2 default=$3 url=$4 re='^[0123456789abcdef]{7,64}$'
+  local wt=$1 scratch=$2 head=$3 default=$4 url=$5 re='^[0123456789abcdef]{7,64}$'
   git -C "$wt" fetch -q origin "$default" 2>/dev/null || true
   if [[ $head =~ $re ]] &&
     git -C "$wt" merge-base --is-ancestor "$head" "refs/remotes/origin/$default" 2>/dev/null; then
     printf 'merged %s\n' "$url"
+  elif gitlab_below_landed "$wt" "$scratch" "$default" "$url"; then
+    printf 'merged %s\n' "$url"
   else
     printf 'below %s\n' "$url"
   fi
+}
+
+# What GitLab's REST answer, as a merge request or the first of a list of
+# them, gives as the commit it merged as, the branch it went into and
+# whether it has merged, on a line: its merge_commit_sha, else its
+# squash_commit_sha, as a squash in a project that merges by fast-forward
+# makes no merge commit, else its head, sha, as a fast-forward without a
+# squash merges the head as it is; then its target_branch; then merged, or
+# its state; and its web_url. A value GitLab does not give is -, and an
+# answer with no merge request in it is an empty line.
+GITLAB_LANDED_READ='(if type == "array" then .[0] else . end) // empty
+  | select(type == "object")
+  | [([.merge_commit_sha, .squash_commit_sha, .sha] | map(select(type == "string" and . != "")) | first) // "-",
+     (.target_branch // "-"), (.state // "-"), (.web_url // "-")]
+  | map(tostring) | join(" ")'
+
+# Whether the work of a merge request merged into another branch than the
+# default branch has reached the default branch through the merge request
+# below it, as a stacked slice's does once the slice below's merges, by
+# squash or after a rebase too, which leave no commit of its head there. It
+# asks GitLab by REST, with glab (gitlab_glab), for the merge request,
+# projects/<its path, URL-encoded>/merge_requests/<iid>, for the commit it
+# merged as on the branch it went into (GITLAB_LANDED_READ), then for the
+# newest merge request of that branch, by source_branch. When that one has
+# merged, and its head as it merged, fetched from the ref where GitLab keeps
+# it (gitlab_head_ref), holds the commit, or a commit that makes the same
+# change, as GitLab's merge after a rebase makes each commit again before it
+# keeps the head (forge_holds with patch), the work went with
+# it: into the default branch, when that one went there, else one level
+# down, the same way, with the commit that one merged as, FORGE_BELOW_MOST
+# levels at most. It fails when GitLab cannot be asked, and when the merge
+# request below is still open, was closed without merging, or merged
+# without the commit, as when the one above merged into its branch only
+# after it had merged.
+#   gitlab_below_landed <worktree> <a folder for glab's answers> <default branch> <URL>
+gitlab_below_landed() {
+  local wt=$1 scratch=$2 default=$3 host project level=0 line commit base state at next into url ref branch
+  gitlab_pull "$4" || return 1
+  host=$GITLAB_PULL_HOST
+  project=$(jq -rn --arg p "$GITLAB_PULL_PATH" '$p | @uri' 2>/dev/null) || project=''
+  [ -n "$project" ] || return 1
+  gitlab_glab "$host" api --hostname "$host" "projects/$project/merge_requests/$GITLAB_PULL_IID" 2>/dev/null ||
+    return 1
+  line=$(jq -r "$GITLAB_LANDED_READ" <<< "$GITLAB_OUT" 2>/dev/null) || line=''
+  commit='' base='' state='' at=''
+  read -r commit base state at <<< "$line" || true
+  while [ "$level" -lt "$FORGE_BELOW_MOST" ]; do
+    level=$((level + 1))
+    [ -n "$commit" ] && [ "$commit" != - ] && [ -n "$base" ] && [ "$base" != - ] && [ "$base" != "$default" ] ||
+      return 1
+    branch=$(jq -rn --arg b "$base" '$b | @uri' 2>/dev/null) || branch=''
+    [ -n "$branch" ] || return 1
+    gitlab_glab "$host" api --hostname "$host" \
+      "projects/$project/merge_requests?source_branch=$branch&state=all&order_by=created_at&sort=desc&per_page=1" \
+      2>/dev/null || return 1
+    line=$(jq -r "$GITLAB_LANDED_READ" <<< "$GITLAB_OUT" 2>/dev/null) || line=''
+    next='' into='' state='' url=''
+    read -r next into state url <<< "$line" || true
+    [ "$state" = merged ] || return 1
+    ref=$(gitlab_head_ref "$url") || return 1
+    forge_holds "$wt" "$ref" "$commit" patch || return 1
+    [ "$into" != "$default" ] || return 0
+    commit=$next base=$into
+  done
+  return 1
 }
 
 # A merge request's URL, https://<host>[:<port>]/<path>/-/merge_requests/<iid>,
@@ -1127,9 +1200,9 @@ gitlab_retarget() {
 
 # The ref where GitLab keeps the head of a merge request, for a fetch from
 # the repo's origin (forge_head_ref): refs/merge-requests/<iid>/head. It
-# fails for any text that is not a link to a merge request on GitLab. Only
-# stack_finish asks for it, for a merge request in a stack on the forge,
-# which none is on GitLab.
+# fails for any text that is not a link to a merge request on GitLab.
+# gitlab_below_landed asks for it, for the head of the merge request below a
+# stacked one, as it merged, and finish_landed for the head of a card's.
 #   gitlab_head_ref <URL>
 gitlab_head_ref() {
   gitlab_pull "$1" || return 1
