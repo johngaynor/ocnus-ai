@@ -167,22 +167,30 @@ card_answer() {
 # Linear's answer when it has no such card.
 NO_CARD='{"data":{"issues":{"nodes":[]}}}'
 # Linear's answer when asked for a card's history, as ocnus asks before it
-# makes a move it kept (linear-kept.sh): the card $1, and after it each change
-# of its history, newest first, as two arguments: when, in seconds since the
-# epoch, and the status it went to, or - for a change of something else.
-#   history_answer <card> [<time> <status|->]...
+# makes a move or a label it kept (linear-kept.sh): the card $1, and after it
+# each change of its history, newest first, as two arguments: when, in
+# seconds since the epoch, and the status it went to, +machine or -machine
+# for mac-b's label of the Machine group added or taken off, +type for a
+# label of the Type group added, or - for a change of something else. The
+# Machine group has mac-a's and mac-b's labels, as stub_linear_holder's has.
+#   history_answer <card> [<time> <status|+machine|-machine|+type|->]...
 history_answer() {
   local card=$1 nodes='[]'
   shift
   while [ "$#" -ge 2 ]; do
-    nodes=$(jq -cn --argjson nodes "$nodes" --argjson at "$1" --arg to "$2" \
-      '$nodes + [{createdAt: ($at | todate | sub("Z$"; ".250Z")), toStateId: (if $to == "-" then null else $to end)}]')
+    nodes=$(jq -cn --argjson nodes "$nodes" --argjson at "$1" --arg to "$2" '
+      {"+machine": "machine-mac-b", "-machine": "machine-mac-b", "+type": "type-fix"}[$to] as $label
+      | $nodes + [{createdAt: ($at | todate | sub("Z$"; ".250Z")),
+          toStateId: (if $to == "-" or $label != null then null else $to end),
+          addedLabelIds: (if $label != null and ($to | startswith("+")) then [$label] else [] end),
+          removedLabelIds: (if $label != null and ($to | startswith("-")) then [$label] else [] end)}]')
     shift 2
   done
   jq -cn --arg card "$card" --argjson nodes "$nodes" \
-    '{data: {issues: {nodes: [{identifier: $card, history: {nodes: $nodes}}]}}}'
+    '{data: {issues: {nodes: [{identifier: $card, history: {nodes: $nodes}}]},
+      machineLabels: {nodes: [{id: "machine-mac-a"}, {id: "machine-mac-b"}]}}}'
 }
-# The moves Linear refused that the case's store keeps, oldest first, a line
+# The writes Linear refused that the case's store keeps, oldest first, a line
 # each: space|card|row|kind|arg|why|tries|due|state, with the row empty when
 # none is named. Nothing when the store has none.
 kept_rows() {
@@ -415,19 +423,25 @@ comments_sent() {
 # the question for a card's labels alone (handover_label_off) is answered
 # with the labels kept for it the same way;
 # a change of its labels (issueUpdate) changes the labels kept for it, and
-# is answered with them, as Linear answers it. Both homes of a case
+# is answered with them, as Linear answers it. The question for a card's
+# history, which ocnus asks before it makes a move or a label it kept
+# (kept_overtaken), is answered with no change at all, and with the IDs of
+# the Machine group's labels. Both homes of a case
 # ask the same stand-in, so what one writes is what the other reads. A
 # canned answer for the Nth call,
 # $TMP/linear/N.json, is given in its place, as stub_linear gives one,
-# counting from the case's first call, or from the last linear_afresh.
+# counting from the case's first call, or from the last linear_afresh. A
+# kind of request that holder_refuses names is refused instead, as Linear
+# refuses it for its rate limit or a server's error.
 stub_linear_holder() {
   mkdir -p "$TMP/linear"
   { printf '#!/usr/bin/env bash\nT=%q\nPICKS=%q\n' "$TMP" "$LINEAR_FILTER_DEF"; cat <<'STUB'; } | stand_in "$TMP/bin/curl"
 printf '%s\n' "$*" >> "$T/curl-calls.log"
 cat >> "$T/curl-stdin.log"
-body=''
+body='' headers=''
 while [ "$#" -gt 0 ]; do
   [ "$1" != --data-binary ] || body=${2:-}
+  [ "$1" != --dump-header ] || headers=${2:-}
   shift
 done
 n=$(( $(cat "$T/linear/count" 2>/dev/null || echo 0) + 1 ))
@@ -437,6 +451,28 @@ if [ -f "$T/linear/$n.json" ]; then
   printf '\n200'
   exit 0
 fi
+# A kind of request refused, as holder_refuses leaves it: at its HTTP
+# status, and for 429, with the headers of Linear's rate limit.
+case $body in
+  *attachmentCreate*) kind=write ;;
+  *'mine: issueLabels('*) kind=label ;;
+  *issueUpdate*) kind=change ;;
+  *attachments*) kind=read ;;
+  *) kind=other ;;
+esac
+for f in "$T/linear/refuse-all" "$T/linear/refuse-$kind"; do
+  [ -f "$f" ] || continue
+  read -r status reset < "$f"
+  if [ "$status" = 429 ]; then
+    [ -z "$headers" ] ||
+      printf 'HTTP/2 429\r\nx-ratelimit-requests-remaining: 0\r\nx-ratelimit-requests-reset: %s000\r\n\r\n' "$reset" > "$headers"
+    printf '%s' '{"errors":[{"message":"Rate limit exceeded. Only 2500 requests are allowed per 1 hour."}]}'
+  else
+    printf '%s' '{"errors":[{"message":"Service unavailable"}]}'
+  fi
+  printf '\n%s' "$status"
+  exit 0
+done
 card=$(printf '%s' "$body" | jq -r '.variables.input.issueId // .variables.card // ""')
 # The Machine group's labels, as machine_group leaves them, or mac-a's and
 # mac-b's, the workspace's.
@@ -505,6 +541,14 @@ case $body in
       {data: {issue: {identifier: $card, attachments: {nodes:
         [$kept[] | {url: ("https://ocnus.invalid/card/" + $card), metadata: .}]}}}}'
     ;;
+  *'history(first:'*)
+    # A card's history, as ocnus asks before it makes a move or a label it
+    # kept (kept_overtaken): no change at all, with the Machine group's
+    # labels. A case that needs changes cans history_answer's.
+    one=$(printf '%s' "$body" | jq -r '"\(.variables.team // "")-\(.variables.number // "")"' 2>/dev/null) || one=''
+    jq -cn --arg card "$one" --argjson group "$group" \
+      '{data: {issues: {nodes: [{identifier: $card, history: {nodes: []}}]}, machineLabels: {nodes: [$group[] | {id}]}}}'
+    ;;
   *'issues('*)
     one=$(printf '%s' "$body" | jq -r '"\(.variables.team // "")-\(.variables.number // "")"' 2>/dev/null) || one=''
     if [ -f "$T/linear/card-$one.json" ]; then cat "$T/linear/card-$one.json"
@@ -516,6 +560,18 @@ case $body in
 esac
 printf '\n200'
 STUB
+}
+# stub_linear_holder refusing each request of the kind $1 from now on: write,
+# a card's attachment written; read, the attachments of a card, or of
+# several; label, the question for a card's Machine label; change, a change
+# of a card's labels; or all, every request. It answers at the HTTP status
+# $2: 503, with Linear's error for it, or 429, its rate limit, with headers
+# that say its requests reset at $3, in seconds since the epoch. With none
+# as $2, it answers that kind again.
+#   holder_refuses <write|read|label|change|all> <503|429|none> [<reset>]
+holder_refuses() {
+  mkdir -p "$TMP/linear"
+  if [ "$2" = none ]; then rm -f "$TMP/linear/refuse-$1"; else printf '%s %s\n' "$2" "${3:-0}" > "$TMP/linear/refuse-$1"; fi
 }
 # The labels of the Machine group that stub_linear_holder has: one for each
 # name given, the workspace's, or none at all, as when Linear has no such

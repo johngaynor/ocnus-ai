@@ -1578,8 +1578,10 @@ task_start() {
   # Linear carries the stack's record, as at a hand-off of its own, though
   # its last one came before: a take of either slice on another machine
   # then takes both (holder_sync, in linear-holder.sh, and task_pickup, in
-  # handover.sh). It never fails the start.
-  [ -z "$STACK_BELOW" ] || holder_sync "$name" "$STACK_BELOW" >&2
+  # handover.sh). It never fails the start. A write Linear refused for a
+  # reason that may pass is kept for ocnus's watch to make, for the slice
+  # below's latest row (kept_write, in linear-kept.sh).
+  [ -z "$STACK_BELOW" ] || kept_write "$name" "$STACK_BELOW" "$(kept_last_row "$name" "$STACK_BELOW")" hold sync
   # The build phase has started, so the write-up sessions found above are put
   # away. This comes last, so that a task start that stops leaves them open.
   for writeup in ${WRITEUPS[@]+"${WRITEUPS[@]}"}; do start_close "$name" "$writeup" "$dir"; done

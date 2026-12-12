@@ -533,15 +533,25 @@ def take_unstarted($machine): taken_but($machine; "");'
 # machine's, or none once the row written ends the card's run, done with
 # merged next. It never fails: each thing that goes wrong is a note on
 # stderr, and a machine with no name or no key (holder_on) asks Linear
-# nothing.
+# nothing. It says how it ended in HOLDER_SYNCED, for a write Linear refused
+# that is kept for ocnus's watch to make (kept_run, in linear-kept.sh):
+# wrote, when it wrote the attachment and the label followed it, or the
+# label could not, since Linear lacks the group or this machine's label in
+# it (HOLDER_LABELLED); left, when it wrote nothing on purpose, as when
+# another machine holds the card or took it, or nothing was to be asked; or
+# failed, when Linear could not be asked, refused a write or answered with
+# what ocnus cannot read, or the attachment could not be put together.
 #   holder_sync <space> <card ID, in upper case> [--new]
+HOLDER_SYNCED=''
 holder_sync() {
   local name=$1 card=$2 new=0 me old='' holder='' released='' n row step='' status='' next='' log at meta said
   local repos='[]' kind sep=$'\x1f' claim=false unstarted=false stack='' group='' lack=''
   [ "${3:-}" != --new ] || new=1
+  HOLDER_SYNCED=left
   me=$(holder_on) || return 0
   ! handed_over "$name" "$card" || return 0
   if ! old=$(holder_read "$card" 2>&1); then
+    HOLDER_SYNCED=failed
     holder_note "could not ask Linear who holds $card, so its attachment there was not brought up to date: $(first_sentence "$old")."
     return 0
   fi
@@ -582,6 +592,7 @@ holder_sync() {
   IFS=$sep read -r step status next <<< "$row"
   [ -n "$step" ] || return 0
   if ! log=$(log_export "$name" "$card" "$me" 2>/dev/null) || [ -z "$log" ]; then
+    HOLDER_SYNCED=failed
     holder_note "could not read $card's hand-offs in $STORE, so its attachment in Linear was not brought up to date."
     return 0
   fi
@@ -625,10 +636,12 @@ holder_sync() {
         | del(.stack)) + {machine: $machine, released: false, at: $at,
         step: $step, status: $status, next: (if $next == "" then null else $next end), repos: $repos}
         + (if $stack == null then {} else {stack: $stack} end) + {log: $log}' 2>/dev/null); then
+    HOLDER_SYNCED=failed
     holder_note "could not put $card's attachment together, so it was not brought up to date in Linear."
     return 0
   fi
   if ! said=$(holder_write "$card" "$meta" 2>&1); then
+    HOLDER_SYNCED=failed
     holder_note "could not write $card's attachment in Linear, so it holds the card as an earlier hand-off left it: $(first_sentence "$said")."
     return 0
   fi
@@ -639,6 +652,8 @@ holder_sync() {
   else
     holder_label "$card" on
   fi
+  HOLDER_SYNCED=wrote
+  [ "$HOLDER_LABELLED" != failed ] || HOLDER_SYNCED=failed
   return 0
 }
 
@@ -655,30 +670,44 @@ holder_sync() {
 # (linear_read), one their attachments (holder_read_many), and one more
 # writes each that is open, neither completed nor canceled, and has none
 # (holder_write), then puts this machine's Machine label on it
-# (holder_label, in linear-machine.sh). One with an attachment, this
-# machine's or another's, is left as it is. Each sub-issue left without this machine's hold, as when
+# (holder_label, in linear-machine.sh). One with another machine's
+# attachment, or one this machine released, is left as it is. One this
+# machine holds keeps its attachment, and gets this machine's Machine label
+# as after a write, so that the approval made again, as a kept write of it
+# is (kept_run, in linear-kept.sh), puts on a label Linear refused the first
+# time. Each sub-issue left without this machine's hold, as when
 # Linear cannot be asked or refuses the write, or when another machine
 # holds it or released it there, is a note on stderr and a part of
 # HOLDER_UNHELD, `; ` between them, for the row's flags. It never fails, and
-# a machine with no name or no key (holder_on) asks Linear nothing.
+# a machine with no name or no key (holder_on) asks Linear nothing. It says
+# how it ended in HOLDER_APPROVED, for a write Linear refused that is kept
+# for ocnus's watch to make (kept_run, in linear-kept.sh): failed, when a
+# sub-issue was left without this machine's hold because Linear could not be
+# asked, refused a write or a label or answered with what ocnus cannot
+# read; or else wrote, when it held a sub-issue or put the label on one this
+# machine holds, or left, when it did neither, as when another machine holds
+# or released each open sub-issue, or there is none.
 #   holder_approve <card ID, in upper case>
-HOLDER_UNHELD=''
+HOLDER_UNHELD='' HOLDER_APPROVED=''
 holder_approve() {
-  local card=$1 me read='' ids='' metas='' meta='' sub='' holder='' at='' said=''
-  HOLDER_UNHELD=''
+  local card=$1 me read='' ids='' metas='' meta='' sub='' holder='' released='' at='' said=''
+  HOLDER_UNHELD='' HOLDER_APPROVED=left
   me=$(holder_on) || return 0
   if ! read=$(linear_read "$card" --json 2>&1); then
+    HOLDER_APPROVED=failed
     holder_unheld "$card's sub-issues, if it has any, were not held for $me in Linear: Linear could not be asked for them: $(first_sentence "$read")"
     return 0
   fi
   ids=$(jq -c '[.subIssues[] | select(.status.type != "completed" and .status.type != "canceled") | .id]' \
     <<< "$read" 2>/dev/null) || ids=''
   if [ -z "$ids" ]; then
+    HOLDER_APPROVED=failed
     holder_unheld "$card's sub-issues, if it has any, were not held for $me in Linear: Linear's answer about them was not one ocnus can read"
     return 0
   fi
   [ "$ids" != '[]' ] || return 0
   if ! metas=$(holder_read_many "$ids" 2>&1); then
+    HOLDER_APPROVED=failed
     for sub in $(jq -r '.[]' <<< "$ids"); do
       holder_unheld "$sub was not held for $me in Linear: Linear could not be asked who holds it: $(first_sentence "$metas")"
     done
@@ -689,22 +718,32 @@ holder_approve() {
     meta=$(jq -c --arg c "$sub" '.[$c] // empty' <<< "$metas" 2>/dev/null) || meta=''
     if [ -n "$meta" ]; then
       holder=$(jq -r '.machine // ""' <<< "$meta" 2>/dev/null) || holder=''
-      [ "$holder" != "$me" ] || continue
-      machine_valid "$holder" || holder='another machine'
-      if [ "$(jq -r '.released' <<< "$meta" 2>/dev/null)" = true ]; then
-        holder_unheld "$sub was not held for $me in Linear: $holder released it there, so its attachment was left as it is"
-      else
-        holder_unheld "$sub was not held for $me in Linear: $holder holds it there, so its attachment was left as it is"
+      released=$(jq -r '.released' <<< "$meta" 2>/dev/null) || released=''
+      if [ "$holder" != "$me" ] || [ "$released" = true ]; then
+        [ "$holder" != "$me" ] || continue
+        machine_valid "$holder" || holder='another machine'
+        if [ "$released" = true ]; then
+          holder_unheld "$sub was not held for $me in Linear: $holder released it there, so its attachment was left as it is"
+        else
+          holder_unheld "$sub was not held for $me in Linear: $holder holds it there, so its attachment was left as it is"
+        fi
+        continue
       fi
-      continue
-    fi
-    at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-    meta=$(jq -cn --arg machine "$me" --arg at "$at" '{machine: $machine, released: false, at: $at,
-      step: "breakdown", status: "done", next: "start", repos: [], log: "[]"}')
-    if said=$(holder_write "$sub" "$meta" 2>&1); then
-      holder_label "$sub" on
+      # This machine holds it already, as after an approval whose label
+      # Linear refused: its attachment stays, and its label goes on below.
     else
-      holder_unheld "$sub was not held for $me in Linear: its attachment could not be written: $(first_sentence "$said")"
+      at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+      meta=$(jq -cn --arg machine "$me" --arg at "$at" '{machine: $machine, released: false, at: $at,
+        step: "breakdown", status: "done", next: "start", repos: [], log: "[]"}')
+      if ! said=$(holder_write "$sub" "$meta" 2>&1); then
+        HOLDER_APPROVED=failed
+        holder_unheld "$sub was not held for $me in Linear: its attachment could not be written: $(first_sentence "$said")"
+        continue
+      fi
+    fi
+    holder_label "$sub" on
+    if [ "$HOLDER_LABELLED" = failed ]; then HOLDER_APPROVED=failed
+    elif [ "$HOLDER_APPROVED" = left ]; then HOLDER_APPROVED=wrote
     fi
   done
   return 0
@@ -717,6 +756,21 @@ holder_unheld() {
   why=$(plain_note "$1")
   holder_note "$why"
   HOLDER_UNHELD=${HOLDER_UNHELD:+$HOLDER_UNHELD; }$why
+}
+
+# The notes of what holder_approve said, $1, that each say a sub-issue was
+# left without this machine's hold (holder_unheld), joined by "; " as
+# HOLDER_UNHELD joins them, for a caller that ran it in a subshell, which
+# keeps no variable it set, as kept_try does (linear-kept.sh).
+#   holder_unheld_notes <what holder_approve said>
+HOLDER_UNHELD_RE='^  note      (.* (was|were) not held for .* in Linear: .*)$'
+holder_unheld_notes() {
+  local line notes=''
+  while IFS= read -r line; do
+    [[ $line =~ $HOLDER_UNHELD_RE ]] || continue
+    notes=${notes:+$notes; }${BASH_REMATCH[1]}
+  done <<< "$1"
+  printf '%s' "$notes"
 }
 
 # Whether the card has a row in the space here other than a handover row,
@@ -1256,9 +1310,12 @@ holder_released_here() {
 # written afresh each minute. A card whose run there has ended, and that took
 # nothing from here, is watched. So is a card this machine started while
 # another machine held it approved and unstarted (holder_unstarted_elsewhere),
-# which a write of its attachment holds here first (holder_sync), and which is
-# watched whether or not Linear took that write, as any card this machine
-# holds is, so that its merge is recorded here. All of them, asking nothing,
+# which a write of its attachment holds here first (holder_sync), kept for
+# the watch to make when Linear refused it for a reason that may pass, and
+# not written again while one is kept (kept_write, kept_hold_waits, in
+# linear-kept.sh), and which is watched whether or not Linear took that
+# write, as any card this machine holds is, so that its merge is recorded
+# here. All of them, asking nothing,
 # on a machine with no name or no key (holder_on), and with a note when
 # Linear cannot be asked.
 #   holder_watch <the cards, as merges_waiting prints them>
@@ -1283,7 +1340,8 @@ holder_watch() {
     if [ -n "$meta" ] && [ "$holder" != "$me" ] && ! handed_over "$space" "$card" &&
         ! { holder_ended "$meta" && ! holder_took "$meta" "$me"; }; then
       if holder_unstarted_elsewhere "$space" "$card" "$meta" "$me"; then
-        holder_sync "$space" "$card" </dev/null >&2
+        kept_hold_waits "$space" "$card" ||
+          kept_write "$space" "$card" "$(kept_last_row "$space" "$card")" hold sync </dev/null >&2
         printf '%s\n' "$space$sep$card"
       elif holder_took "$meta" "$me"; then
         holder_moved "$space" "$card" "$meta"

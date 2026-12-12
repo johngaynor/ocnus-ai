@@ -10,7 +10,7 @@ ocnus task merges [--once | --wake]
 Recording the agent's question with the pull requests' links, the pr step's `needs-human`, or its wait for their checks, `checking`, wakes it, and so do `task new`, `task start`, `task build` and `ocnus update`, which wakes it for the cards that were waiting before it was there.
 So does the launchd agent, `~/Library/LaunchAgents/com.johngaynor.ocnus.merges.plist`, that `install` and `update` write and load (see [Setting up a machine](../setting-up/install.md)), which runs `ocnus task merges --wake` once it is loaded, as at login, and every minute after: after a restart, the watch is back within a minute of herdr-core starting, whether the Herdr app, the phone or an `ocnus` command started it, and a watch that died comes back the same way.
 `--wake` only wakes it, and says nothing.
-It starts only while a card waits on its merge, while a retry of an agent that hit an error is left, while a try for an agent that looks hung is left, while a move Linear refused is kept, or once its half-hourly look for ready cards is due, as in [Tasks: the chain](the-chain.md), and herdr-core is running; it never starts herdr-core, and never runs twice.
+It starts only while a card waits on its merge, while a retry of an agent that hit an error is left, while a try for an agent that looks hung is left, while a write Linear refused is kept, or once its half-hourly look for ready cards is due, as in [Tasks: the chain](the-chain.md), and herdr-core is running; it never starts herdr-core, and never runs twice.
 Every minute, it asks GitHub about the pull requests of every card whose latest hand-off is the pr step's question, or its wait for the checks, in any space and however long ago, in one call, with `gh api graphql`, however many cards wait and in however many spaces and repos; past 100 worktrees, it asks in calls of 100.
 It names each worktree's repo by its `origin`, `https://github.com/<owner>/<name>` or `git@github.com:<owner>/<name>`, and its branch.
 Only the branch's newest pull request counts, and an open one that GitHub says conflicts with its default branch is in conflict; while GitHub is still working that out, it is open.
@@ -18,9 +18,9 @@ A repo that GitHub answers with an error, or a worktree whose origin is not on G
 With `gh` signed out, or its token refused, no card's pull requests can be seen, and the watch says to run `gh auth login`.
 Once every pull request of a card has merged, it records the merge: your answer, `merged on GitHub, seen by ocnus's watch`, so `task log` shows how long the pull requests waited on you, then `done` with `merged` next, naming each pull request, which moves the card to Done in Linear.
 A card that could not be moved is added to the merge's flags, so `task log` shows why.
-A move that Linear refused for its rate limit, or for an error that may pass, is kept, for the watch to make once Linear can be asked, and the merge's flags say so in its place (see [Linear requests](../linear-requests.md#moves-linear-refuses)).
+A move or a hold that Linear refused for its rate limit, or for an error that may pass, is kept, for the watch to make once Linear can be asked, and the merge's flags say so in its place (see [Linear requests](../linear-requests.md#writes-linear-refuses)).
 While Linear's rate limit holds, the watch records no merge, and says in its terminal that the merge is recorded once the limit resets (see [Linear requests](../linear-requests.md)).
-Recorded then, the card's attachment in Linear would be held back, and nothing writes it once the task is finished, so a card started here over another machine's approval would stay that machine's there.
+Recorded then, the card's attachment in Linear would be held back until the reset, so a card started here over another machine's approval would stay that machine's there until then.
 In a space with auto merge on, it merges a card's pull requests itself once every one is open and its checks have passed, and records the merge at its next pass with the answer `merged by ocnus on GitHub once its checks passed` (see [Tasks: auto merge](auto-merge.md)).
 It does so when the task's tab is closed, when the agent has exited and left its shell, and when the agent is idle in the tab, its turn over, without a turn from it.
 An agent whose turn has ended since it asked, as its turn file says, counts as idle, though Herdr says it is working while a background shell its session started still runs (see [Tasks: the turn hooks](turn-ends.md)).
@@ -128,11 +128,11 @@ When the pull requests of a card at `checking` merge before the watch has asked,
   It runs on while a try is left, and sleeps only until the next one when that comes sooner than its minute.
   It passes over an agent it finds not working, as once you pressed Esc yourself, until that agent's turn file changes, so that it does not run on for it.
   A `continue` it held back after its own Esc, as while the agent still said working, it types at a later pass, once the agent has stopped.
-- **The moves Linear refused.**
-  Each pass also makes each move of a card's status that Linear refused for its rate limit, or for an error that may pass, and that a hand-off, `task start` or the watch kept, once it is due, in the order they were kept (see [Linear requests](../linear-requests.md#moves-linear-refuses)).
-  It asks Linear nothing while the rate limit holds, and stops at a move Linear refuses for it again.
-  Before each, it reads the card's history in Linear, and drops a move that a newer change of the card's status has overtaken.
-  It runs on while a move is kept, whether or not a card waits on its merge, and sleeps only until the next one is due when that comes sooner than its minute.
+- **The writes Linear refused.**
+  Each pass also makes each move of a card's status, and each write of its attachment or its `Machine` label, that Linear refused for its rate limit, or for an error that may pass, and that a hand-off, `task start`, `task pickup`, `task handover` or the watch kept, once it is due, in the order they were kept (see [Linear requests](../linear-requests.md#writes-linear-refuses)).
+  It asks Linear nothing while the rate limit holds, and stops at a write Linear refuses for it again.
+  Before each move or label, it reads the card's history in Linear, and drops one that a newer change of the card's status, or of its `Machine` label, has overtaken, and it drops a hold that finds another machine has taken the card since.
+  It runs on while a write is kept, whether or not a card waits on its merge, and sleeps only until the next one is due when that comes sooner than its minute.
 - **On GitLab.**
   With the forge on GitLab (see [Setting up a machine: the forge](../setting-up/forge.md)), it asks GitLab about the merge requests instead, GitLab's word for pull requests, with `glab api graphql` at the host in each repo's `origin`, gitlab.com or a GitLab of your own, in calls of up to 10 repos on one host, as GitLab caps how much one call may ask.
   It names each worktree's repo by the full path in its `origin`, with its subgroups, and reads GitLab's states as it reads GitHub's: one GitLab says conflicts is in conflict, one GitLab can merge whose pipeline passed, or that has none, is ready, and one merged into another branch than the default branch counts as merged once its work is in the default branch, as [Tasks: stacking slices](stacking-slices.md) says.
