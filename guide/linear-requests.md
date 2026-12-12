@@ -57,7 +57,7 @@ Once the move has ended, a second line, at that time, says it was `written:`, or
 2026-12-11T14:05:31Z  linear     written: ABC-122's move (merged)
 ```
 
-While a move of the card is still kept, the card's log ends with a line that names each one still to be written, and when ocnus's watch makes the next, which is the rate limit's reset when that comes later:
+While a move of the card is still kept, a line after what the card has used in all names each one still to be written, and when ocnus's watch makes the next, which is the rate limit's reset when that comes later, before the `now:` line on what the card's agent is doing, which still ends the log when there is one:
 
 ```
     waiting for Linear: ABC-122's move (merged); ocnus's watch makes it at 14:05

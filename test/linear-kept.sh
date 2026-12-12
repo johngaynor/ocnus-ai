@@ -288,6 +288,32 @@ case_what_becomes_of_a_kept_move_once_it_is_due() {
   done <<< "$KEPT_ENDS"
 }
 
+# While a write of the card is still kept, the card's log still ends with
+# what ocnus sees of its agent, the now: line, which the brief skill and the
+# docs read as its last line: the line that names what is still to be
+# written comes before it, after what the card has used in all. The move is
+# kept for ABC-122 while its agent waits on a permission prompt in its plan
+# step. Before round 2 of this change, the waiting line came after now:.
+case_a_kept_write_leaves_the_now_line_last() {
+  export TZ=$KEPT_ZONE
+  planning
+  stub_hc_status
+  herdr_tabs ABC-122:t1
+  hc_term t1 blocked permission
+  local out reset
+  linear_for_moves
+  reset=$(( $(date +%s) + 600 ))
+  linear_limited "$reset"
+  out=$(printf '%s\n' "$MERGE_BLOCK" | "$E" task handoff demo ABC-123 2>&1) || fail "could not record ABC-123's merge: $out"
+  store_q "insert into linear_writes (at, space, card, row, kind, arg, why, tries, due, state)
+    select at, space, 'ABC-122', null, kind, 'approved', why, tries, due, state from linear_writes;" >/dev/null
+  out=$("$E" task log demo ABC-122 2>&1) || fail "task log exited non-zero: $out"
+  grep -Eq '^    now: agent waiting on a permission prompt, for ' <<< "$(tail -n 1 <<< "$out")" ||
+    fail "the log does not end with what the card's agent is doing: $out"
+  [ "$(tail -n 2 <<< "$out" | sed -n 1p)" = "    waiting for Linear: ABC-122's move (approved); ocnus's watch makes it at $(kept_clock "$reset")" ] ||
+    fail "the line before now: does not name the move still to be written: $out"
+}
+
 # The line `ocnus status` printed, $1, for the writes kept on the machine,
 # among the Linear key's lines, or nothing when there is none there.
 kept_line() { sed -n '/^Linear key: /,/^[^ ]/{/^  kept /p;}' <<< "$1"; }

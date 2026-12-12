@@ -1627,7 +1627,10 @@ task_log() {
     # due, or was last due once it has ended. At when it ended, it says it
     # was written, or what was said as it was dropped or failed, which the
     # flags of the row it was kept for say too (kept_make, in
-    # linear-kept.sh). One still kept is named again on the last line.
+    # linear-kept.sh). One still kept is named again near the end, on the
+    # line of what is still to be written. Like a message, it is no
+    # hand-off, so the log's last hand-off row is still the card's latest
+    # hand-off, which the brief skill reads for a merge.
     if [ "$row" = kept ] || [ "$row" = ended ]; then
       wrote=$((wrote + 1))
       read -r w_card w_kind w_arg w_why w_due w_state w_said <<< "$text"
@@ -1677,6 +1680,21 @@ task_log() {
       printf '    in all: %s\n' "$in_all"
     fi
   fi
+  # Then, while a write of the card is still kept, what is still to be
+  # written, and when ocnus's watch makes the next: when it is due, or the
+  # rate limit's reset when that comes later (kept_due, in linear-kept.sh).
+  # It comes before what the card's agent is doing, so that the log still
+  # ends with that, which the brief skill and the docs read as its last
+  # line.
+  if [ "$nwaits" -gt 0 ]; then
+    line="waiting for Linear: $waits"
+    if w_due=$(kept_due "$name" "$card"); then
+      if [ "$nwaits" = 1 ]; then line="$line; ocnus's watch makes it at $(kept_clock "$w_due")"
+      else line="$line; ocnus's watch makes the next at $(kept_clock "$w_due")"
+      fi
+    fi
+    printf '    %s\n' "$(plain_note "$line")"
+  fi
   # Last, what the card's agent is doing, when Herdr says it is stuck or has
   # stopped, or what can see its pull requests, as the list says it
   # (agents_table). An agent is only ever worked out with jq to hand.
@@ -1688,17 +1706,5 @@ task_log() {
   if [ "$count" -gt 0 ] && [ -n "$AGENT_OUTDATED" ]; then
     printf '    out of date: its agent started before the %s profile last changed. For a fresh session on it, run: ocnus task restart %s %s\n' \
       "$AGENT_OUTDATED" "$name" "$card"
-  fi
-  # Last, while a write of the card is still kept, what is still to be
-  # written, and when ocnus's watch makes the next: when it is due, or the
-  # rate limit's reset when that comes later (kept_due, in linear-kept.sh).
-  if [ "$nwaits" -gt 0 ]; then
-    line="waiting for Linear: $waits"
-    if w_due=$(kept_due "$name" "$card"); then
-      if [ "$nwaits" = 1 ]; then line="$line; ocnus's watch makes it at $(kept_clock "$w_due")"
-      else line="$line; ocnus's watch makes the next at $(kept_clock "$w_due")"
-      fi
-    fi
-    printf '    %s\n' "$(plain_note "$line")"
   fi
 }
