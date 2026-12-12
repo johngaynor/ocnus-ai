@@ -1,0 +1,371 @@
+# Tests for sending a run of ocnus's own tests to another machine over SSH
+# (cli/lib/tests-away.sh) and the command that takes it there
+# (cli/take-run). Sourced by test/run.sh.
+#
+# Each case has two homes. mac-a is the case's own HOME, the machine the run
+# is sent from, with a demo repo whose package.json names @johngaynor/ocnus,
+# a bare origin it was pushed to, and settings naming mac-b and mac-c in
+# "tests_hosts". mac-b is $TMP/mac-b, the machine the run goes to, which has
+# a copy of cli/take-run and nothing else of ocnus. A stand-in ssh plays
+# sshd: for me@mac-b, it runs that copy as a forced command runs, with
+# SSH_ORIGINAL_COMMAND set to the command words, HOME set to $TMP/mac-b and
+# no other variable of the case's, from a process of its own that stands for
+# sshd, so that the run is stopped only by what reaches it over the wire.
+# Any other destination cannot be reached, as ssh says.
+
+# The demo's test runner, which the archive takes to mac-b. With no area,
+# or alpha and beta, it prints a line to stdout and one to stderr that read
+# the staged, unstaged and untracked files, then its HOME and its folder,
+# leaves a mark in its HOME, and exits 3. With envs, it prints its
+# environment. With sleepy, it writes its pid to its HOME and waits on a
+# sleep in its own process group.
+AWAY_DEMO_RUN='#!/bin/bash
+: > "$HOME/ran"
+case ${1:-} in
+  envs) env; exit 0 ;;
+  sleepy)
+    sleep 300 &
+    echo "$$ $!" > "$HOME/run.pid"
+    wait
+    exit 0 ;;
+esac
+printf "out: %s %s %s areas=%s\n" "$(cat staged.txt)" "$(cat unstaged.txt)" "$(cat untracked.txt 2>/dev/null)" "$*"
+printf "err: %s %s %s\n" "$(cat staged.txt)" "$(cat unstaged.txt)" "$(cat untracked.txt 2>/dev/null)" >&2
+printf "home=%s\n" "$HOME"
+printf "dir=%s\n" "$PWD"
+exit 3
+'
+
+# The two homes, the demo repo and the stand-in ssh, as the notes above say.
+# The demo's worktree has a staged change, an unstaged change and an
+# untracked file. mac-b's take-run.env names a folder holding a stand-in
+# node, since the tests' PATH may have none.
+away_demo() {
+  export TMPDIR=$TMP/a-tmp
+  mkdir -p "$TMPDIR" "$TMP/mac-b/.local/share/ocnus" "$TMP/mac-b/node-bin" "$TMP/mac-b-tmp" "$HOME/.config/ocnus"
+  machine_named mac-a
+  printf '%s\n' '{"tests_hosts": {"mac-b": "me@mac-b", "mac-c": "me@mac-c"}}' > "$HOME/.config/ocnus/settings.json"
+  stub_caffeinate
+  stand_in "$TMP/mac-b/.local/share/ocnus/take-run" < "$ROOT/cli/take-run"
+  printf '#!/bin/sh\nexit 0\n' | stand_in "$TMP/mac-b/node-bin/node"
+  printf 'NODE_DIR=%s\n' "$TMP/mac-b/node-bin" > "$TMP/mac-b/.local/share/ocnus/take-run.env"
+  stand_in "$TMP/bin/ssh" <<EOF
+#!/usr/bin/env bash
+printf -v args '[%s]' "\$@"
+printf '%s\n' "\$args" >> "$TMP/ssh-calls.log"
+while [ "\$#" -gt 0 ]; do
+  case \$1 in
+    -o | -i) shift 2 ;;
+    -*) shift ;;
+    *) break ;;
+  esac
+done
+dest=\$1
+shift
+if [ "\$dest" != me@mac-b ]; then
+  echo "ssh: connect to host \${dest#*@} port 22: Connection refused" >&2
+  exit 255
+fi
+(
+  /usr/bin/env -i HOME="$TMP/mac-b" PATH=/usr/bin:/bin TMPDIR="$TMP/mac-b-tmp" SSH_ORIGINAL_COMMAND="\$*" \
+    SECRET_OF_SSHD=leaked "$TMP/mac-b/.local/share/ocnus/take-run"
+  exit \$?
+) <&0 &
+wait \$!
+EOF
+  local d=$TMP/demo
+  git init -q --bare "$TMP/origin.git"
+  git init -q "$d"
+  git -C "$d" config user.email t@example.com
+  git -C "$d" config user.name t
+  printf '{"name": "@johngaynor/ocnus", "scripts": {"test": "test/run.sh"}}\n' > "$d/package.json"
+  mkdir -p "$d/test"
+  printf '%s' "$AWAY_DEMO_RUN" | stand_in "$d/test/run.sh"
+  echo committed > "$d/staged.txt"
+  echo committed > "$d/unstaged.txt"
+  git -C "$d" add -A
+  git -C "$d" commit -qm demo
+  git -C "$d" remote add origin "$TMP/origin.git"
+  git -C "$d" push -q origin HEAD:refs/heads/main 2>/dev/null
+  echo staged > "$d/staged.txt"
+  git -C "$d" add staged.txt
+  echo unstaged > "$d/unstaged.txt"
+  echo untracked > "$d/untracked.txt"
+}
+
+# What the demo repo is, for a check that a run left it as it was: its
+# index's checksum, its status, its objects and its origin's refs. The
+# checksum comes first, and status is told not to refresh the index, which
+# would write it.
+away_repo_state() {
+  local d=$TMP/demo
+  /usr/bin/shasum -a 256 < "$d/.git/index"
+  GIT_OPTIONAL_LOCKS=0 git -C "$d" status --porcelain
+  git -C "$d" count-objects -v
+  git -C "$d" ls-remote origin
+}
+
+# The folders the receiving command makes runs in on mac-b, a line each.
+away_from() {
+  find "$TMP/mac-b/.config/ocnus/test-runs/from" -mindepth 1 2>/dev/null || true
+}
+
+# What sending a run left on mac-a: anything in its TMPDIR, as the FIFOs,
+# the scratch objects or the archive.
+away_left() { ls -A "$TMPDIR" 2>/dev/null || true; }
+
+# Run cli/take-run as sshd would, with SSH_ORIGINAL_COMMAND $2 (unset for
+# -), the input file $3 on stdin, and any more variables after it. With $1
+# held, its stdin is held open until it ends, as a caller's is while the run
+# goes; with $1 shut, it ends with the input. Its stdout goes to
+# $TMP/take-out and its stderr to $TMP/take-err, and it returns as it
+# exited.
+take_direct() {
+  local hold=$1 cmd=$2 input=$3 code=0 pid
+  local -a vars=()
+  shift 3
+  [ "$cmd" = - ] || vars=("SSH_ORIGINAL_COMMAND=$cmd")
+  if [ "$hold" = shut ]; then
+    /usr/bin/env -i HOME="$TMP/mac-b" PATH=/usr/bin:/bin TMPDIR="$TMP/mac-b-tmp" ${vars[@]+"${vars[@]}"} "$@" \
+      "$TMP/mac-b/.local/share/ocnus/take-run" < "$input" > "$TMP/take-out" 2> "$TMP/take-err" || code=$?
+    return "$code"
+  fi
+  rm -f "$TMP/take-in"
+  mkfifo "$TMP/take-in"
+  /usr/bin/env -i HOME="$TMP/mac-b" PATH=/usr/bin:/bin TMPDIR="$TMP/mac-b-tmp" ${vars[@]+"${vars[@]}"} "$@" \
+    "$TMP/mac-b/.local/share/ocnus/take-run" < "$TMP/take-in" > "$TMP/take-out" 2> "$TMP/take-err" &
+  pid=$!
+  exec 4> "$TMP/take-in"
+  cat "$input" >&4 2>/dev/null || true
+  wait "$pid" || code=$?
+  exec 4>&-
+  return "$code"
+}
+
+# Write to $1 the input of a run: the header, with the archive's bytes in
+# place of BYTES, then the archive $2.
+take_input() {
+  local bytes
+  bytes=$(wc -c < "$2" | tr -d ' ')
+  { printf '%s\n' "${3//BYTES/$bytes}"; cat "$2"; } > "$1"
+}
+
+# A run started here with OCNUS_TEST_ON naming mac-b runs there, on the
+# worktree as it stands, with nothing pushed: the agent sees the lines the
+# run printed, each on the stream it was printed on, and none of the
+# receiving command's own, and the command exits as the run did. The run's
+# folder is in mac-b's own test-runs, outside any task, so it is a run of
+# mac-b's pool and never on its fast track, and mac-b has nothing of ocnus
+# but take-run. ssh is given the options that pin the key and the host.
+case_tests_away_runs_there_on_the_worktree_as_it_is() {
+  away_demo
+  local before out code=0 calls dir
+  before=$(away_repo_state)
+  out=$(cd "$TMP/demo" && OCNUS_TEST_ON=mac-b OCNUS_CARD=ABC-2 "$E" tests run npm test -- alpha beta 2>"$TMP/err") || code=$?
+  [ "$code" = 3 ] || fail "exited $code, not 3 as the run did: $out $(cat "$TMP/err")"
+  case $out in *'out: staged unstaged untracked areas=alpha beta'*) ;; *) fail "did not print the run's stdout from the worktree as it is: $out" ;; esac
+  case $(cat "$TMP/err") in *'err: staged unstaged untracked'*) ;; *) fail "did not print the run's stderr: $(cat "$TMP/err")" ;; esac
+  case $out in *'err: '*) fail "printed the run's stderr on stdout: $out" ;; esac
+  if grep -q 'ocnus-take-run:' "$TMP/err"; then fail "let the receiving command's lines through: $(cat "$TMP/err")"; fi
+  case $out in *"home=$TMP/mac-b"*) ;; *) fail "did not run with mac-b's HOME: $out" ;; esac
+  dir=$(sed -n 's/^dir=//p' <<< "$out")
+  case $dir in
+    "$TMP/mac-b/.config/ocnus/test-runs/from/mac-a/abc-2-"*/ocnus) ;;
+    *) fail "did not run in a folder of mac-b's test-runs, named for mac-a and the card: $dir" ;;
+  esac
+  case $dir in */spaces/*/tasks/*) fail "ran in a task's folder, on the fast track: $dir" ;; esac
+  [ -e "$TMP/mac-b/ran" ] || fail "the run did not run on mac-b"
+  [ -z "$(away_from)" ] || fail "left the run's folder on mac-b: $(away_from)"
+  [ "$(cd "$TMP/mac-b" && find . -type f ! -name ran | sort | tr '\n' ' ')" = './.local/share/ocnus/take-run ./.local/share/ocnus/take-run.env ./node-bin/node ' ] ||
+    fail "mac-b holds more than take-run: $(cd "$TMP/mac-b" && find . -type f | sort | tr '\n' ' ')"
+  calls=$(cat "$TMP/ssh-calls.log" 2>/dev/null)
+  for want in '[-T]' '[-o][BatchMode=yes]' '[-o][IdentitiesOnly=yes]' '[-o][StrictHostKeyChecking=yes]' \
+    "[-o][UserKnownHostsFile=$HOME/.config/ocnus/tests-send/known_hosts]" "[-i][$HOME/.config/ocnus/tests-send/id_ed25519]" \
+    '[me@mac-b][run]'; do
+    case $calls in *"$want"*) ;; *) fail "did not give ssh $want: $calls" ;; esac
+  done
+  [ "$(away_repo_state)" = "$before" ] || fail "changed the repo: $(diff <(printf '%s\n' "$before") <(away_repo_state))"
+  [ -z "$(away_left)" ] || fail "left something behind on mac-a: $(away_left)"
+}
+
+# Stopping the run here with TERM stops the run there, its whole process
+# group, within 5 seconds, and leaves nothing behind there, nor here, and the
+# repo as it was. ssh is stopped alone: the sshd it stands for runs on, so
+# what stops the run is its stdin ending.
+case_tests_away_stop_carries_across() {
+  away_demo
+  local before pid n=0 run='' kid='' code=0 start
+  before=$(away_repo_state)
+  (cd "$TMP/demo" && OCNUS_TEST_ON=mac-b exec "$E" tests run test/run.sh sleepy </dev/null >/dev/null 2>"$TMP/err") &
+  pid=$!
+  until [ -s "$TMP/mac-b/run.pid" ] || [ "$n" -ge 200 ]; do sleep 0.05; n=$((n + 1)); done
+  read -r run kid < "$TMP/mac-b/run.pid" 2>/dev/null || fail "the run did not start on mac-b: $(cat "$TMP/err")"
+  [ -n "$run" ] || return 0
+  kill -0 -- "-$run" 2>/dev/null || fail "the run is not in a process group of its own"
+  start=$(now)
+  kill -TERM "$pid"
+  n=0
+  while { kill -0 -- "-$run" 2>/dev/null || kill -0 "$kid" 2>/dev/null; } && [ "$n" -lt 100 ]; do sleep 0.05; n=$((n + 1)); done
+  if kill -0 -- "-$run" 2>/dev/null || kill -0 "$kid" 2>/dev/null; then
+    fail "the run's process group was still going 5 seconds after the TERM"
+    kill -KILL -- "-$run" 2>/dev/null
+  fi
+  wait "$pid" || code=$?
+  [ "$code" != 0 ] || fail "exited 0, though it was stopped"
+  n=0
+  while [ -n "$(away_from)" ] && [ "$n" -lt 100 ]; do sleep 0.05; n=$((n + 1)); done
+  [ -z "$(away_from)" ] || fail "left the run's folder on mac-b: $(away_from)"
+  under_twice "$(seconds_since "$start")" 5 || fail "took $(seconds_since "$start") seconds to stop"
+  [ "$(away_repo_state)" = "$before" ] || fail "changed the repo: $(diff <(printf '%s\n' "$before") <(away_repo_state))"
+  [ -z "$(away_left)" ] || fail "left something behind on mac-a: $(away_left)"
+}
+
+# The receiving command takes a checked test run and nothing else: each row
+# is refused with exit 64 and a refused line, with no folder made and the
+# demo's mark absent. An area holding a space is two areas in the header,
+# so the row for it holds a vertical tab, which does not split it. A run it
+# takes gets PATH, HOME and TMPDIR alone, with the shell's own variables:
+# no other variable sshd gave the command reaches it.
+case_tests_away_take_run_takes_nothing_but_a_checked_run() {
+  away_demo
+  local ok=$TMP/ok.tgz bare=$TMP/bare.tgz row cmd header input code names
+  git -C "$TMP/demo" archive --format=tar HEAD | gzip -1 > "$ok"
+  mkdir -p "$TMP/bare"
+  echo readme > "$TMP/bare/README"
+  tar -czf "$bare" -C "$TMP/bare" README
+  while IFS='|' read -r row cmd header; do
+    [ -n "$row" ] || continue
+    input=$TMP/input
+    case $row in
+      'no test/run.sh') take_input "$input" "$bare" "$header" ;;
+      'bytes not sent') take_input "$input" "$ok" "$header"; head -c 100 "$input" > "$input.cut"; mv "$input.cut" "$input" ;;
+      *) take_input "$input" "$ok" "$header" ;;
+    esac
+    rm -rf "$TMP/mac-b/.config/ocnus/test-runs/runs"
+    if [ "$row" = 'a live run in the pool' ]; then
+      mkdir -p "$TMP/mac-b/.config/ocnus/test-runs/runs"
+      : > "$TMP/mac-b/.config/ocnus/test-runs/runs/1.$$.share"
+    fi
+    code=0
+    take_direct shut "$cmd" "$input" || code=$?
+    [ "$code" = 64 ] || fail "$row: exited $code, not 64: $(cat "$TMP/take-err")"
+    grep -q '^ocnus-take-run: refused ' "$TMP/take-err" || fail "$row: said no refused line: $(cat "$TMP/take-err")"
+    [ -z "$(away_from)" ] || fail "$row: made a folder: $(away_from)"
+    [ ! -e "$TMP/mac-b/ran" ] || fail "$row: ran the demo"
+  done <<EOF
+no command|-|ocnus-run 1 BYTES mac-a ABC-2
+sh|sh|ocnus-run 1 BYTES mac-a ABC-2
+scp|scp -t .|ocnus-run 1 BYTES mac-a ABC-2
+sftp|sftp|ocnus-run 1 BYTES mac-a ABC-2
+status|status|ocnus-run 1 BYTES mac-a ABC-2
+run and more|run; touch x|ocnus-run 1 BYTES mac-a ABC-2
+a wrong magic word|run|ocnus-runs 1 BYTES mac-a ABC-2
+version 9|run|ocnus-run 9 BYTES mac-a ABC-2
+bytes not a number|run|ocnus-run 1 12x mac-a ABC-2
+bytes over 256 MB|run|ocnus-run 1 268435457 mac-a ABC-2
+bytes not sent|run|ocnus-run 1 BYTES mac-a ABC-2
+a bad machine|run|ocnus-run 1 BYTES mac/a ABC-2
+a bad card|run|ocnus-run 1 BYTES mac-a ABC_2
+an area with /|run|ocnus-run 1 BYTES mac-a ABC-2 ../x
+an area with a vertical tab|run|ocnus-run 1 BYTES mac-a ABC-2 a$(printf '\v')b
+an area of ..|run|ocnus-run 1 BYTES mac-a ABC-2 ..
+an area that is an option|run|ocnus-run 1 BYTES mac-a ABC-2 --case
+no test/run.sh|run|ocnus-run 1 BYTES mac-a ABC-2
+a live run in the pool|run|ocnus-run 1 BYTES mac-a ABC-2
+EOF
+  rm -rf "$TMP/mac-b/.config/ocnus/test-runs/runs"
+  take_input "$TMP/input" "$ok" 'ocnus-run 1 BYTES mac-a ABC-2 envs'
+  code=0
+  take_direct held run "$TMP/input" SECRET_OF_SSHD=leaked LC_ALL=C || code=$?
+  [ "$code" = 0 ] || fail "the run of envs exited $code: $(cat "$TMP/take-err")"
+  names=$(sed -n 's/=.*//p' "$TMP/take-out" | grep -v -x -e PATH -e HOME -e TMPDIR -e PWD -e SHLVL -e _ -e OLDPWD | tr '\n' ' ') || names=''
+  [ -z "$names" ] || fail "let more than PATH, HOME and TMPDIR reach the run: $names"
+  grep -qx "PATH=$TMP/mac-b/node-bin:/usr/bin:/bin:/usr/sbin:/sbin" "$TMP/take-out" || fail "did not give the run node's folder and the system's: $(cat "$TMP/take-out")"
+  grep -qx "HOME=$TMP/mac-b" "$TMP/take-out" || fail "did not give the run its HOME: $(cat "$TMP/take-out")"
+  [ "$(cat "$TMP/take-err")" = 'ocnus-take-run: started' ] || fail "said more than that it started: $(cat "$TMP/take-err")"
+  [ -z "$(away_from)" ] || fail "left the run's folder: $(away_from)"
+}
+
+# A tool ocnus's tests need that the machine is missing refuses the run,
+# naming it, having extracted nothing: node, with take-run.env naming a
+# folder with none. On a machine with node in /usr/bin or /bin, which
+# take-run looks in too, it cannot be missing, so that row is not run there.
+case_tests_away_take_run_refuses_a_machine_missing_a_tool() {
+  away_demo
+  [ ! -x /usr/bin/node ] && [ ! -x /bin/node ] || return 0
+  local code=0
+  git -C "$TMP/demo" archive --format=tar HEAD | gzip -1 > "$TMP/ok.tgz"
+  take_input "$TMP/input" "$TMP/ok.tgz" 'ocnus-run 1 BYTES mac-a ABC-2'
+  mkdir -p "$TMP/empty"
+  printf 'NODE_DIR=%s\n' "$TMP/empty" > "$TMP/mac-b/.local/share/ocnus/take-run.env"
+  take_direct shut run "$TMP/input" || code=$?
+  [ "$code" = 64 ] || fail "exited $code, not 64: $(cat "$TMP/take-err")"
+  grep -q '^ocnus-take-run: refused .*node' "$TMP/take-err" || fail "did not name node: $(cat "$TMP/take-err")"
+  [ ! -e "$TMP/mac-b/.config/ocnus/test-runs/from" ] || fail "extracted something: $(away_from)"
+  [ ! -e "$TMP/mac-b/ran" ] || fail "ran the demo"
+}
+
+# When the machine does not take the run, `tests run` says why in one line
+# and exits as ssh did: 255 for one ssh cannot reach, with what ssh said,
+# and 64 for a refusal, here of a machine busy with a run of its own.
+# Neither runs the tests here. A machine "tests_hosts" does not name runs
+# the tests here, saying so, and a run with OCNUS_TEST_JOBS set, or with an
+# option to test/run.sh, runs them here without a word.
+case_tests_away_says_why_a_machine_did_not_take_the_run() {
+  away_demo
+  local row host set cmd want said code out
+  while IFS='|' read -r row host set cmd want said; do
+    [ -n "$row" ] || continue
+    rm -f "$HOME/ran" "$TMP/mac-b/ran"
+    rm -rf "$TMP/mac-b/.config/ocnus/test-runs/runs"
+    if [ "$row" = busy ]; then
+      mkdir -p "$TMP/mac-b/.config/ocnus/test-runs/runs"
+      : > "$TMP/mac-b/.config/ocnus/test-runs/runs/1.$$.share"
+    fi
+    code=0
+    # shellcheck disable=SC2086
+    out=$(cd "$TMP/demo" && env OCNUS_TEST_ON="$host" ${set#-} "$E" tests run $cmd 2>"$TMP/err") || code=$?
+    [ "$code" = "$want" ] || fail "$row: exited $code, not $want: $out $(cat "$TMP/err")"
+    if [ "$want" = 3 ]; then
+      [ -e "$HOME/ran" ] || fail "$row: did not run the tests here: $out $(cat "$TMP/err")"
+      [ ! -e "$TMP/mac-b/ran" ] || fail "$row: ran the tests on mac-b"
+    else
+      [ ! -e "$HOME/ran" ] && [ ! -e "$TMP/mac-b/ran" ] || fail "$row: ran the tests"
+    fi
+    # A run here prints the demo's own line on stderr after what was said.
+    if [ "$want" = 3 ]; then
+      [ "$(tail -n 1 "$TMP/err")" = 'err: staged unstaged untracked' ] || fail "$row: did not print the run's stderr: $(cat "$TMP/err")"
+      [ "$(sed '$d' "$TMP/err")" = "$said" ] || fail "$row: did not say just '$said': $(cat "$TMP/err")"
+    else
+      [ "$(cat "$TMP/err")" = "$said" ] || fail "$row: did not say why in one line: $(cat "$TMP/err")"
+    fi
+  done <<EOF
+unreachable|mac-c|-|test/run.sh|255|ocnus: mac-c did not take the run: ssh could not run it on me@mac-c: ssh: connect to host mac-c port 22: Connection refused.
+busy|mac-b|-|test/run.sh|64|ocnus: mac-b did not take the run: it refused a run, since this machine is busy with a test run of its own.
+not named|mac-z|-|test/run.sh|3|ocnus: OCNUS_TEST_ON names mac-z, which "tests_hosts" in $HOME/.config/ocnus/settings.json does not name, so the run goes here.
+jobs|mac-b|OCNUS_TEST_JOBS=1|test/run.sh|3|
+an option|mac-b|-|./test/run.sh --case x|3|
+EOF
+}
+
+# A "tests_hosts" that is not an object of a machine's name to an SSH
+# destination makes the file not valid settings, with a sentence of its own.
+case_tests_away_refuses_bad_tests_hosts() {
+  local body out
+  mkdir -p "$HOME/.config/ocnus"
+  for body in '{"tests_hosts":["mac-b"]}' '{"tests_hosts":{"mac-b":3}}' '{"tests_hosts":"mac-b"}' \
+    '{"tests_hosts":{"mac b":"me@mac-b"}}' '{"tests_hosts":{"mac-b":"-oProxyCommand"}}' '{"tests_hosts":{"mac-b":"me@mac b"}}'; do
+    printf '%s\n' "$body" > "$HOME/.config/ocnus/settings.json"
+    if out=$("$E" tests 2>&1); then fail "tests exited zero with the file '$body': $out"; continue; fi
+    case $out in *'is not valid settings: its "tests_hosts" '*) ;; *) fail "the file '$body' was not refused for its tests_hosts: $out" ;; esac
+  done
+  printf '%s\n' '{"tests_hosts":{"mac-b":"me@mac-b.local","pi_4":"pi"}}' > "$HOME/.config/ocnus/settings.json"
+  out=$("$E" tests 2>&1) || fail "tests refused a good tests_hosts: $out"
+}
+
+# The npm package ships the receiving command, as the guide says to copy it
+# from there.
+case_tests_away_ships_in_the_npm_package() {
+  [ "$(jq '.files | index("cli/take-run") != null' "$ROOT/package.json" 2>/dev/null)" = true ] ||
+    fail "the files in package.json do not cover cli/take-run: $(jq -c .files "$ROOT/package.json")"
+}
