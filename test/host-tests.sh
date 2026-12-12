@@ -417,7 +417,10 @@ EOF
 # seconds before the first sample, and the first reading counted 1 more,
 # and it has gone by the third sample. db's, 4242, was never seen, so the
 # recorder counted none of it, and it has no CPU. web's, 620, whose process
-# is still there, is left going.
+# is still there, is left going. Two runs sent to mac-b, whose `tests run`
+# processes are 610 and 620 here, are never counted as runs of this machine:
+# they get no share of a reading, and the one whose process has gone is
+# ended as cut short with no CPU, while the other is left going.
 case_recorder_ends_a_run_whose_process_went() {
   host_demo; recording_on
   local ps=$'    1     0  20480\n   77     1   4096\n  500    77 409600\n  610   500 10240\n  620   500 10240'
@@ -429,12 +432,16 @@ case_recorder_ends_a_run_whose_process_went() {
   agent_times 3 77 1.000 500 10.000 620 1.000
   host_sql "insert into test_runs (card, repo, started, pid, mem_mb) values
     ('ABC-2', 'api', 1799999990, 610, 300), ('ABC-2', 'web', 1799999995, 620, 100),
-    ('ABC-2', 'db', 1799999990, 4242, 200);" >/dev/null
+    ('ABC-2', 'db', 1799999990, 4242, 200);
+    insert into test_runs (card, repo, started, pid, machine) values
+    ('ABC-3', 'ocnus', 1799999990, 610, 'mac-b'), ('ABC-3', 'ocnus', 1799999990, 620, 'mac-b');" >/dev/null
   record
   [ "$(host_sql "select repo || ':' || coalesce(ended, '-') || ':' || coalesce(secs, '-') || ':' || coalesce(cpu_secs, '-')
-      || ':' || mem_mb || ':' || cut from test_runs order by id;" | tr '\n' ' ')" = \
-    'api:1800000020:30.0:3.0:300:1 web:-:-:-:100:0 db:1800000010:20.0:-:200:1 ' ] ||
+      || ':' || coalesce(mem_mb, '-') || ':' || cut from test_runs order by id;" | tr '\n' ' ')" = \
+    'api:1800000020:30.0:3.0:300:1 web:-:-:-:100:0 db:1800000010:20.0:-:200:1 ocnus:1800000020:30.0:-:-:1 ocnus:-:-:-:-:0 ' ] ||
     fail "did not end the runs whose process went, and only them, with the CPU counted: $(test_runs)"
+  [ "$(host_sql "select count(*) from run_shares where run in (select id from test_runs where machine is not null);")" = 0 ] ||
+    fail "gave a run on mac-b a share of a reading here: $(host_sql 'select * from run_shares;')"
 }
 
 # What a test run never runs: no admin command, and nothing that reaches

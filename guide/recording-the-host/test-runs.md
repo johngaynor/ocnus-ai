@@ -23,6 +23,8 @@
   - **A run sent to another machine**, with `OCNUS_TEST_ON` (see [Setting up a machine: test runs on another machine](../setting-up/test-runs-on-another-machine.md)), gets its row too, with the machine it ran on.
     It goes in as the run starts there, and gets its end and its seconds when it ends there or is stopped.
     It has no CPU, memory or fingerprint, since the run used the other machine's.
+    The recorder gives it no share of a reading here, and when the `tests run` that sent it has gone with no end written, as after `kill -9`, ends it as cut short, with no CPU.
+    The report sums such runs up apart from the repo's own (see [Recording the host: `host report`](host-report.md)).
     A run the other machine did not take, which never started there, has no row.
 
   | Column | What it holds |
