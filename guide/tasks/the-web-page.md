@@ -11,9 +11,10 @@ Serving the questions that wait on you at https://mac.example.ts.net/, for the d
 ```
 
 Open that address on the phone.
-The page names the machine that serves it, by the name `ocnus install` gave it, such as `john-mm-m4`, at its top, above the questions, the cards and a card's view alike.
+The page names the machine that serves it, by the name `ocnus install` gave it, such as `john-mm-m4`, in the bar at its top, above every view alike.
 Its title starts with that name too, as in `john-mm-m4 · ocnus`, so pages from two machines open in one browser show different names in their tabs.
-The page lists the questions that wait on you in every space, the ones `ocnus task asks --all` lists (see [Tasks: `task asks`](task-asks.md)), in one list, most urgent first, as [the Needs you mod](../../herdr/guide/mods/needs-you.md) orders them: every question but the merges, oldest first, then the merges, oldest first.
+The page opens on a main pane that shows the questions that wait on you, and nothing else: the cards, the board, the machine's CPU and memory and its test runs are each a tap away in the sidebar (see [The sidebar](#the-sidebar)).
+It lists the questions that wait on you in every space, the ones `ocnus task asks --all` lists (see [Tasks: `task asks`](task-asks.md)), in one list, most urgent first, as [the Needs you mod](../../herdr/guide/mods/needs-you.md) orders them: every question but the merges, oldest first, then the merges, oldest first.
 With other machines on your tailnet serving their own page, the list holds their questions too, each named by its machine (see [More than one machine](#more-than-one-machine)).
 Each shows its space, its card's ID and title, its kind, the step its agent is at, how long it has waited, its text, the summary its agent recorded with it, when there is one, and what answers it.
 After how long it has waited, each says where its card's agent is, as `task asks` says it: `parked: an answer resumes it` when the card is parked, with no agent until you answer, `agent in its tab` when its agent waits there for the answer, and `agent not running` when neither holds.
@@ -22,9 +23,28 @@ A space whose questions could not be listed shows what ocnus said for it.
 The page reads the questions again every 5 seconds, and at once when it shows again, as when the phone is woken, so a question asked or answered anywhere, or its card's being parked or resumed, shows within 10 seconds, with no reload.
 It reads the cards' titles every minute.
 
+## The sidebar
+
+The sidebar has an entry for each view the main pane shows, the one it shows marked:
+
+- **Needs you:** the questions that wait on you, with how many there are, which the page opens on.
+- **Cards:** every space's open cards, as a list or a board (see [The cards](#the-cards) and [The board](#the-board)).
+- **The machine's name:** the machine's CPU and memory and its test runs (see [The machine's CPU and memory](#the-machines-cpu-and-memory) and [The test runs](#the-test-runs)).
+
+A tap on an entry shows its view in the main pane alone, at an address of its own, `#cards` or `#machine`, so the browser's back goes back to the view that showed before, and the address opens the view again.
+Needs you goes back to the questions, past each view opened since.
+A tap on a card, in the cards or on the board, opens its view in the main pane too (see [A card's view](#a-cards-view)).
+Each view keeps up while another shows, so it shows as it is as soon as you open it.
+
+In a window 1024 pixels wide or wider, as on a laptop, the sidebar always shows on the left, beside the main pane.
+Each scrolls on its own, so scrolling a long list of cards leaves the sidebar where it is.
+Below that, as on a phone, the sidebar is a drawer, hidden until you open it with the menu button, ☰, at the left of the bar at the top.
+It slides in from the left over the page, which dims behind it, and a tap outside it, or on one of its entries, closes it.
+Resizing the window across 1024 pixels switches between the two layouts with no reload, closes the drawer, and keeps the view that shows, at its address.
+
 ## The machine's CPU and memory
 
-Under the machine's name, above its test runs, the page shows how that machine's CPU and memory are doing, in the figures [the CPU section](../../herdr/guide/mods/cpu.md) and [the Memory section](../../herdr/guide/mods/memory.md) show in Herdr, such as `CPU 23%  MEM 9.4 / 16 GB  claude 3.3  swap 0`.
+In the machine's view, above its test runs, the page shows how that machine's CPU and memory are doing, in the figures [the CPU section](../../herdr/guide/mods/cpu.md) and [the Memory section](../../herdr/guide/mods/memory.md) show in Herdr, such as `CPU 23%  MEM 9.4 / 16 GB  claude 3.3  swap 0`.
 `CPU` is the share of the CPU in use, and `MEM` the memory in use out of the Mac's total, in GB, coloured by macOS's memory pressure as Herdr colours it: green for normal, yellow for warning and red for critical.
 `claude` is what the `claude` processes hold, and `swap` the swap in use, both in GB.
 They are worked out as Herdr's CPU and Memory sections work them out, with the same code: the page's server runs the macOS tools the two mods run, works the readings out with the mods' own `reading.js`, and the page writes them with the same two files.
@@ -37,14 +57,14 @@ They are the readings of the machine that serves the page alone, and they need m
 
 ## The test runs
 
-Under the machine's name, one line gives the test runs of ocnus's own tests going on that machine, as [`ocnus tests ls`](../setting-up/test-runs.md) lists them, and whether `ocnus tests` is set to share or queue, such as `Tests: 1 going, 2 waiting · queue`.
+In the machine's view, under its CPU and memory, one line gives the test runs of ocnus's own tests going on that machine, as [`ocnus tests ls`](../setting-up/test-runs.md) lists them, and whether `ocnus tests` is set to share or queue, such as `Tests: 1 going, 2 waiting · queue`.
 A run that waits for its turn counts as waiting, and any other run as going, whether it has its turn, shares the processors, runs on `OCNUS_TEST_JOBS` or is on the fast track.
 With no run going, the line says so, as in `No test runs going · share`.
 A tap on the line opens a row for each run, in the order the runs started, as [the Test runs section](../../herdr/guide/mods/test-runs.md) shows them in Herdr: its card or folder, what it is doing, such as `its turn`, `waiting` or `sharing`, with its mark, such as `old mode`, how long ago it started, its wait for a turn included, and the processors it holds.
 A second tap folds the rows away.
 The page reads the line again every 5 seconds, as it reads the questions, and at once when it shows again, so a run that starts or ends shows or goes at the next read, and rows that were opened stay open.
 When the test runs cannot be read, the line says so, and why, and the rest of the page works as before.
-It shows the test runs of the machine that serves the page alone, whose name is above it, and names no machine of its own.
+It shows the test runs of the machine that serves the page alone, whose name is in the bar at the top and on its entry in the sidebar, and names no machine of its own.
 
 ## Answering a question
 
@@ -179,7 +199,7 @@ With no other machine ever found, or when Tailscale cannot be read, the top of t
 
 ## The cards
 
-Below the questions, the page lists every space's open cards, under each space's name, as [the card list](../../herdr/guide/mods/card-list.md) shows them in Herdr.
+Cards, in the sidebar, lists every space's open cards in the main pane, under each space's name, as [the card list](../../herdr/guide/mods/card-list.md) shows them in Herdr.
 With other machines on your tailnet serving their own page, it lists their cards too, each named by the machine that holds it (see [More than one machine](#more-than-one-machine)).
 The cards that are running or parked come first, in the order of the card list's Agents: the ones that need you first, and a card built on another such card under it, a little further in.
 Then come the space's other open cards, the ones `ocnus task ls --all` lists (see [Tasks: `task ls`](task-ls.md)), the highest ID first.
@@ -218,7 +238,6 @@ Each card on the board shows its ID and title, its space, and its status in its 
 A card in Write-up or Build also shows its own step, such as plan, since each of those columns holds more than one step.
 Where its agent is, for a card that waits on you, and how many of its slices are done, for a parent, show as on its row.
 The board holds the same cards as the list: with other machines on your tailnet serving their own page, every machine's open cards, each named by the machine that holds it as its row is, and a card no machine holds once (see [More than one machine](#more-than-one-machine)).
-The questions stay above the board as they are.
 A space whose hand-offs or cards could not be read shows what ocnus said for it above the board, under the space's name, and each machine the page does not read has its line there, as above the list.
 
 Above the board there is a pill for each space.
@@ -231,26 +250,16 @@ The board moves no card: no card can be dragged to another column, since ocnus's
 Start, Resume and Close show under a card wherever the list offers them, and do what they do from the list, and a tap on a card opens its view, as from the list.
 The board keeps up as the list does, so a card whose step changes moves to its new column within 10 seconds, with no reload.
 
-In a window 1440 pixels wide with no card open, the board takes the full width under the questions, with its six columns side by side.
-A tap on a card opens its view on the right, as beside the list (see [A card's view](#a-cards-view)), and the board then sits on the left and scrolls sideways.
-On a phone, the board scrolls sideways within itself, and the page does not, so its cards read without zooming.
+In a window 1440 pixels wide, the board takes the main pane beside the sidebar, with its six columns side by side.
+Where its columns do not fit, as on a phone, the board scrolls sideways within itself, and the page does not, so its cards read without zooming.
 The board stays where you scrolled it as its cards keep up.
 
 ## A card's view
 
-A tap on a card opens its view in place of the questions and the cards, at an address of its own, so the phone's back goes back to the list, and the address opens the card again.
-Cards, at its top, goes back too.
-
-That is the page below 1024 pixels wide, as on a phone, where it is one column.
-In a window 1024 pixels wide or wider, as on a laptop, the page has two sides instead: the questions and the cards on the left, and the view of the card you tap on the right, with that card's row marked in the list.
-With no card open beside the list, the right side says to pick a card to see its view there.
-Beside the board with no card open, there is no right side, and the board takes the full width (see [The board](#the-board)).
-Each side scrolls on its own, so scrolling a long list of cards leaves the view where it is, and scrolling the view leaves the list where it is.
-The questions and the cards keep up beside the view as they do without it, and you answer a question, or start, resume or close a card, from there as you do with no card open.
-Each card you tap has an address of its own, so the browser's back goes to the card that was open before, then to no card open, and Cards is hidden, since the list is beside the view.
-A card's address opened in such a window shows the list with that card's view beside it.
-Resizing the window across 1024 pixels switches between the two layouts with no reload, and the card that was open stays open.
-Cards, once the window is narrower, goes back to the list, past each card you opened beside it.
+A tap on a card opens its view in the main pane, in place of the cards, on a laptop as on a phone, as a chat app opens a conversation.
+It has an address of its own, so the browser's back goes back to the cards, and the address opens the card again.
+← Needs you, at its top, goes to the questions, past each view opened since, so they are one tap away.
+The questions and the cards keep up while the view shows, and Needs you, in the sidebar, counts a question asked meanwhile.
 
 - **Where it stands:** its space, ID and title, with its step, its status and how long it has been so, which keep up with the list.
   Where its agent is, for a card that waits on you, and how many of its slices are done, for a parent, show as on its row.
@@ -286,13 +295,13 @@ A part that could not be read shows what ocnus said, and the rest of the view st
 
 A tap on another machine's row opens the card's view as that machine has it, with that machine's name before its space and ID: where it stands, its brief, what its agent did and its text from Linear, each read from that machine's own server, which the page's server passes the read on to.
 Refresh makes a new brief on that machine.
-Its address names the machine, as `#card/<machine>/<space>/<card>`, so the address opens the card again, read from that machine, and the browser's back goes to the list.
+Its address names the machine, as `#card/<machine>/<space>/<card>`, so the address opens the card again, read from that machine, and the browser's back goes back to the cards.
 Its terminal, the box that messages its agent and Retry show on that machine's own page alone, which its button at the top of the page goes to, and the view says so in the terminal's place.
 The page never reads its terminal, since only the Mac's own login sees it, and a read passed on through this machine would carry this machine's login in place of the device's.
-An address that names a machine the page does not read, such as one out of reach, shows Cards, the card's space and ID, and that its view shows on that machine's own page, and reads nothing of the card.
+An address that names a machine the page does not read, such as one out of reach, shows ← Needs you, the card's space and ID, and that its view shows on that machine's own page, and reads nothing of the card.
 While this machine's `ocnus web` still runs a server started before `ocnus update`, which passes on the questions, the cards and where they stand but not a card's view, each part of the view says to restart `ocnus web` on this machine.
 
-The view of a card another machine holds, opened at an address that names no machine, as from before, shows Cards, its space and ID, and which machine holds it, or has released it, and nothing more.
+The view of a card another machine holds, opened at an address that names no machine, as from before, shows ← Needs you, its space and ID, and which machine holds it, or has released it, and nothing more.
 It reads nothing of the card: not its text, its brief or its agent's terminal.
 The view is read as it opens and on Refresh, so Refresh shows what the agent has done since.
 A view opened before the page has first read which machine holds each card, as at its address as the page loads, waits to be read until it has: at once when this machine's own cards say this machine holds it, and otherwise once each other machine's cards and where they stand have been read once, or could not be.
@@ -492,7 +501,7 @@ Only an agent's terminal, and a message to its agent, have a gate of their own: 
   | `/cpu.js` | The CPU mod's `herdr/mods/cpu/reading.js`, which the page writes the CPU figure with, as the CPU section does |
   | `/memory.js` | The Memory mod's `herdr/mods/memory/reading.js`, which the page writes the memory figures with, as the Memory section does |
   | `/api/machine` | `{"machine": "<name>", "shares": 2}`, the name `ocnus install` gave the machine, which the page shows at its top and in its title, and how its server shares the machine's work with another machine's page, with no ocnus run for it |
-  | `/api/host` | `{"machine", "cpu", "memory", "tests"}`, the machine's name, its CPU and its memory, as Herdr's CPU and Memory sections read them, and what `ocnus tests ls --json` prints, for the strip under the machine's name |
+  | `/api/host` | `{"machine", "cpu", "memory", "tests"}`, the machine's name, its CPU and its memory, as Herdr's CPU and Memory sections read them, and what `ocnus tests ls --json` prints, for the machine's strip, in its view |
   | `/api/asks` | What `ocnus task asks --all --json` prints, as it is, or with `?machine=<name>`, what another machine's server answers for it |
   | `/api/cards` | What `ocnus task ls --all --json` prints, as it is, for the cards' titles and the open cards, or with `?machine=<name>`, what another machine's server answers for it |
   | `/api/log` | What `ocnus task log --all --json` prints, as it is, for where each card stands, or with `?machine=<name>`, what another machine's server answers for it |
@@ -555,10 +564,11 @@ Only an agent's terminal, and a message to its agent, have a gate of their own: 
     When the command refuses or fails, the answer is 502, with what it said.
     It waits for the command as the card list does, up to 1 minute for `task new` and `task resume`, which open a tab, and up to 2 minutes for `task close`, then answers 504, saying that it may still be going.
     The command runs on for up to 10 minutes, and the card stays taken until it has ended.
-- **The page, in `web/page/`, is one column below 1024 pixels wide, for a phone first, and two sides from 1024 pixels.**
+- **The page, in `web/page/`, is a top bar, a sidebar and a main pane that shows one view at a time: the sidebar is a drawer below 1024 pixels wide, for a phone first, and shows beside the main pane from 1024 pixels.**
   It reads at 390 pixels wide without zooming or scrolling sideways, and follows the device's light or dark mode.
-  `view.js`'s `WIDE` is the media query for the two sides, which `style.css`'s `@media` block lays out and `app.js` reads with `matchMedia`, to leave the questions and the cards showing beside a card's view, and a window with no `matchMedia` counts as narrow.
-  It needs nothing built and no framework: `view.js` makes the page's title and the HTML of the strip under the machine's name, the questions, the cards and a card's view from what ocnus prints, with what answers each question and each confirm, and what starts, resumes or closes each card, and `app.js` reads it, and the machine's name, from the server, draws it, opens and closes the confirms and a card's view and sends the answers, the starts, the resumes and the closes.
+  `view.js`'s `WIDE` is the media query for the sidebar beside the main pane, which `style.css`'s `@media` block lays out and `app.js` reads with `matchMedia`, to close the drawer as the window crosses it, and a window with no `matchMedia` counts as narrow.
+  `view.js`'s `sideHtml` makes the sidebar's entries, and `targetOf` and `hashOf` the views' addresses, `#cards`, `#machine` and a card's, which `app.js` pushes onto the browser's history as it opens each view.
+  It needs nothing built and no framework: `view.js` makes the page's title and the HTML of the machine's strip, the questions, the cards and a card's view from what ocnus prints, with what answers each question and each confirm, and what starts, resumes or closes each card, and `app.js` reads it, and the machine's name, from the server, draws it, opens and closes the confirms and a card's view and sends the answers, the starts, the resumes and the closes.
   `view.js`'s `machineLinks` makes the buttons to the other machines' pages, and makes a link only of an address of the form `https://<name on the tailnet>/`.
   `view.js`'s `awayOf` takes the cards another machine holds from `/api/cards`, each card whose `holder` names a machine other than the page's, as `/api/machine` gives it, and the questions, rows and view it makes leave them out.
   `view.js`'s `readable` takes the other machines whose questions and cards the page reads from `/api/machines`, those serving whose `shares` is the page's own, while the page's own server's `/api/machine` gives the same, and `merged` puts every machine's questions into the one list, and every machine's cards into the shapes `task log` and `task ls` give, without each machine's questions and cards of a card another machine holds by that machine's own cards, each named by its machine.

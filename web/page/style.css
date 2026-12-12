@@ -1,11 +1,12 @@
-/* The web page: one column below 1024 pixels wide, phone first, which reads
-   at 390 pixels wide without zooming or scrolling sideways, and two sides
-   from 1024 pixels, as on a laptop, which the @media block at the end lays
-   out: the questions and the cards on the left, and the open card's view on
-   the right, each scrolling on its own. Nothing has a fixed width, and long
-   words, such as a link in a question, wrap. The board of the cards scrolls
-   sideways within itself where its columns do not fit, while the page does
-   not. */
+/* The web page: a top bar, a sidebar and a main pane that shows one view
+   at a time. Below 1024 pixels wide, phone first, the main pane is one
+   column, which reads at 390 pixels wide without zooming or scrolling
+   sideways, and the sidebar is a drawer, off the screen until the menu
+   button opens it over a scrim. From 1024 pixels, as on a laptop, the
+   @media block at the end lays out the sidebar beside the main pane, each
+   scrolling on its own. Nothing has a fixed width, and long words, such as
+   a link in a question, wrap. The board of the cards scrolls sideways
+   within itself where its columns do not fit, while the page does not. */
 
 :root {
   color-scheme: light dark;
@@ -38,8 +39,8 @@
   box-sizing: border-box;
 }
 
-/* A part the page hides, such as the questions and the cards while a card's
-   view is open, shows nothing, whatever display its own rule gives it. */
+/* A part the page hides, such as each view the main pane does not show,
+   shows nothing, whatever display its own rule gives it. */
 [hidden] {
   display: none !important;
 }
@@ -56,12 +57,118 @@ body {
   font: 16px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
 }
 
+/* The top bar: the menu button, then the machine's name and the buttons to
+   the other machines' pages. It stays at the top as the page scrolls. */
 .top {
   position: sticky;
   top: 0;
-  padding: 12px 16px;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
   background: var(--bg);
   border-bottom: 1px solid var(--border);
+}
+
+/* The menu button, which opens the drawer: 44 pixels high, and as wide with
+   its padding, to tap. */
+.menu {
+  flex: none;
+  font: inherit;
+  font-size: 20px;
+  line-height: 1;
+  min-height: 44px;
+  padding: 0 12px;
+  color: var(--fg);
+  background: var(--box);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+/* The sidebar, below 1024 pixels a drawer: fixed at the left over the page,
+   as high as the window, and off the screen until it is open, when it
+   slides in over the scrim, which dims the page behind it and closes it at
+   a tap. The slide is turned off for those who ask for less motion. */
+#side {
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 3;
+  width: min(20rem, 85vw);
+  overflow-y: auto;
+  padding: 12px 8px;
+  background: var(--bg);
+  border-right: 1px solid var(--border);
+  transform: translateX(-100%);
+  transition: transform 0.2s ease;
+}
+
+#side.open {
+  transform: none;
+}
+
+#scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  background: rgb(0 0 0 / 0.4);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #side {
+    transition: none;
+  }
+}
+
+/* The sidebar's entries, one under another, each as wide as the sidebar, 16
+   pixels and at least 44 high to tap, the current one marked. Needs you's
+   count stands at its right. */
+.side-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.side-list li {
+  display: flex;
+  flex-direction: column;
+}
+
+.side-entry {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font: inherit;
+  font-size: 16px;
+  min-height: 44px;
+  padding: 8px 12px;
+  color: var(--fg);
+  text-align: left;
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  cursor: pointer;
+  touch-action: manipulation;
+  overflow-wrap: anywhere;
+}
+
+.side-entry[aria-current="page"] {
+  font-weight: 600;
+  background: var(--box);
+  border-color: var(--border);
+}
+
+.side-entry .count {
+  margin-left: auto;
+  color: var(--working);
+  font-variant-numeric: tabular-nums;
 }
 
 /* The machine that serves the page, as `ocnus install` named it, and beside
@@ -69,15 +176,17 @@ body {
    as they need, so that the row never scrolls sideways. */
 .machine-row {
   display: flex;
+  flex: 1;
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 8px;
-  margin: 0 0 2px;
+  min-width: 0;
+  margin: 0;
 }
 
-/* The machine that serves the page, above the heading, so that it shows
-   above the questions and a card's view alike. A name of 40 characters fits
-   on one line at 390 pixels. */
+/* The machine that serves the page, in the top bar, so that it shows above
+   every view alike. A name of 40 characters fits on one line at 390
+   pixels. */
 #machine {
   margin: 0;
   font-size: 13px;
@@ -122,16 +231,13 @@ body {
   font-size: 12px;
 }
 
-/* The machine's strip, under its name: the tests line, a button as wide as
-   the top, 16 pixels and at least 44 high to tap, and once it is opened, a
-   row for each test run under it, whose parts wrap onto as many lines as
-   they need. With no run going, the line takes no tap, and looks as it
-   does with one. */
+/* The machine's strip, its view in the main pane: the tests line, a button
+   as wide as the view, 16 pixels and at least 44 high to tap, and once it is
+   opened, a row for each test run under it, whose parts wrap onto as many
+   lines as they need. With no run going, the line takes no tap, and looks
+   as it does with one. */
 #host {
-  display: flex;
-  flex-direction: column;
   gap: 4px;
-  margin: 2px 0 8px;
 }
 
 #host p {
@@ -248,8 +354,18 @@ h1 {
   font-size: 18px;
 }
 
+/* The questions' heading and the line under it, at the top of their view,
+   as wide as the questions' column. */
+#heading {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 12px 16px 0;
+}
+
 #status {
-  margin: 2px 0 0;
+  max-width: 640px;
+  margin: 2px auto 0;
+  padding: 0 16px;
   font-size: 13px;
   color: var(--muted);
 }
@@ -258,7 +374,6 @@ h1 {
   color: var(--problem);
 }
 
-main,
 .column {
   display: flex;
   flex-direction: column;
@@ -268,8 +383,6 @@ main,
   padding: 12px 16px 32px;
 }
 
-main p,
-main li,
 .column p,
 .column li {
   overflow-wrap: anywhere;
@@ -1002,15 +1115,11 @@ main li,
   font-size: 13px;
 }
 
-/* From 1024 pixels wide, view.js's WIDE, which app.js reads too, two sides
-   under the top: the questions and the cards on the left, and on the right
-   the open card's view, or the line that says to pick a card, about 2 to 3.
-   The body is the window's height, so that each side scrolls on its own and
-   the top stays. The 640-pixel cap is lifted, and Cards, which goes back,
-   is hidden, since the list is beside the view. With no card open beside
-   the board, the card's view is hidden, and the side takes the full width,
-   so that the board's six columns show side by side. Below it, the side and
-   the panes lay nothing out, and the page is one column, as above. */
+/* From 1024 pixels wide, view.js's WIDE, which app.js reads too, the
+   sidebar always shows, in a grid column beside the main pane, under the
+   top. The body is the window's height, so that the sidebar and the main
+   pane each scroll on their own and the top stays. The drawer's slide, the
+   menu button and the scrim go, and the 640-pixel cap is lifted. */
 @media (min-width: 1024px) {
   body {
     display: flex;
@@ -1021,33 +1130,35 @@ main li,
 
   .panes {
     display: grid;
-    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    grid-template-columns: 16rem minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr);
     flex: 1;
     min-height: 0;
   }
 
-  .panes:has(> #card[hidden]) {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .side,
-  #card {
+  #side,
+  #pane {
     overflow-y: auto;
     min-height: 0;
   }
 
-  main,
-  .column {
-    max-width: none;
-    margin: 0;
+  #side {
+    position: static;
+    width: auto;
+    transform: none;
+    transition: none;
   }
 
-  #card {
-    border-left: 1px solid var(--border);
-  }
-
-  #card .back {
+  #menu,
+  #scrim {
     display: none;
+  }
+
+  .column,
+  #heading,
+  #status {
+    max-width: none;
+    margin-left: 0;
+    margin-right: 0;
   }
 }

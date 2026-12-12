@@ -3158,9 +3158,9 @@ case_web_needs_node() {
 # The page names the machine that serves it: its title starts with the name
 # `ocnus install` gave the machine, so that two machines' pages show
 # different names in a browser's tabs, and is the page's own until the name
-# is read. index.html has a #machine line at the top of header.top, with
-# #machines beside it, above the questions, the cards and a card's view
-# alike. app.js reads
+# is read. index.html has a #machine line in header.top, after the menu
+# button, with #machines beside it, above the main pane, which holds the
+# questions, the cards and a card's view alike. app.js reads
 # /api/machine before anything else, and again within 5 seconds while it
 # does not have the name; then it shows the name in #machine and the title,
 # and keeps them while a card's view is open.
@@ -3173,16 +3173,16 @@ case_web_page_names_its_machine() {
   html=$(cat "$WEB/page/index.html")
   case $html in
     *'<title>ocnus: Needs you</title>'*'<header class="top">
+<button type="button" id="menu" '*'</button>
 <div class="machine-row">
 <p id="machine" hidden></p>
 <nav id="machines" aria-label="Other machines" hidden></nav>
 </div>
-<section id="host" hidden></section>
-<h1 id="heading">'*'</header>
-<div class="panes">
-<div class="side">
-<main id="list">'*'<section id="card" class="column" hidden></section>'*) ;;
-    *) fail "index.html has no #machine line, with #machines beside it, at the top of header.top, above the list and a card's view: $html" ;;
+</header>
+<div class="panes">'*'<main id="pane">
+<h1 id="heading">'*'<div id="list" class="column"></div>'*'<section id="card" class="column" hidden></section>
+</main>'*) ;;
+    *) fail "index.html has no #machine line, with #machines beside it, in header.top, above the main pane's list and card's view: $html" ;;
   esac
   case $(awk '/^#machine \{/,/^\}/' "$WEB/page/style.css") in
     *'overflow-wrap: anywhere;'*) ;;
@@ -3208,9 +3208,9 @@ case_web_page_names_its_machine() {
     globalThis.clearTimeout = () => {};
     globalThis.HTMLTextAreaElement = class {};
     const on = {};
-    const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, contains: () => false, querySelectorAll: () => [],
+    const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, setAttribute(n, v) { this[n] = String(v); }, contains: () => false, querySelectorAll: () => [],
       addEventListener: (type, f) => { on[`${id} ${type}`] = f; } });
-    const els = Object.fromEntries(["machine", "machines", "host", "heading", "status", "list", "cards", "cards-status", "card-list", "card"].map((id) => [id, el(id)]));
+    const els = Object.fromEntries(["machine", "machines", "host", "heading", "status", "list", "cards", "cards-status", "card-list", "card", "side", "menu", "scrim", "pane"].map((id) => [id, el(id)]));
     els.machine.hidden = true;
     els.card.hidden = true;
     globalThis.document = { title: "ocnus: Needs you", getElementById: (id) => els[id], activeElement: null, visibilityState: "visible",
@@ -3404,9 +3404,9 @@ case_web_page_sends_merge_and_allow_from_now_on_only_once_confirmed() {
     globalThis.HTMLTextAreaElement = class {};
     const on = {};
     const docOn = {};
-    const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, contains: () => false, querySelectorAll: () => [],
+    const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, setAttribute(n, v) { this[n] = String(v); }, contains: () => false, querySelectorAll: () => [],
       addEventListener: (type, f) => { if (id === "list") on[type] = f; } });
-    const els = Object.fromEntries(["machine", "machines", "host", "heading", "status", "list", "cards", "cards-status", "card-list", "card"].map((id) => [id, el(id)]));
+    const els = Object.fromEntries(["machine", "machines", "host", "heading", "status", "list", "cards", "cards-status", "card-list", "card", "side", "menu", "scrim", "pane"].map((id) => [id, el(id)]));
     globalThis.document = { getElementById: (id) => els[id], activeElement: null, visibilityState: "visible",
       addEventListener: (type, f) => { docOn[type] = f; } };
     globalThis.window = { addEventListener: () => {}, scrollTo: () => {} };
@@ -3690,7 +3690,7 @@ case_web_page_fits_a_phone() {
     *'white-space: nowrap;'*) ;;
     *) fail "a CPU or memory figure may wrap inside itself: $rule" ;;
   esac
-  # A media query, such as the two sides' from 1024 pixels, gives no part a
+  # A media query, such as the sidebar's from 1024 pixels, gives no part a
   # width.
   css=$(grep -nE '(^|[^-])(min-)?width: *[1-9]' "$WEB/page/style.css" | grep -vE '^[0-9]+:@media ')
   [ -z "$css" ] || fail "style.css gives something a width: $css"
@@ -3715,47 +3715,6 @@ case_web_page_fits_a_phone() {
   display: none !important;'*) ;;
     *) fail "a part the page hides is not hidden whatever its rule says" ;;
   esac
-}
-
-# From view.js's WIDE, 1024 pixels, style.css lays out two sides: index.html
-# puts the questions and the cards in a side, beside the card's view; the
-# body is the window's height, under which the two sides are a grid of two
-# columns, 2 to 3, each scrolling on its own; the 640-pixel cap is lifted;
-# the view has a border on its left; and Cards, beside the list, is hidden.
-# While the card's view is hidden, as beside the board with no card open,
-# the panes are one column, so that the side takes the full width. The open
-# card's row is marked.
-case_web_page_lays_out_two_sides_when_wide() {
-  local wide html block want rule
-  wide=$(view_js 'console.log(WIDE);') || { fail "$wide"; return; }
-  [ "$wide" = '(min-width: 1024px)' ] || fail "the page does not show two sides from 1024 pixels wide: $wide"
-  html=$(cat "$WEB/page/index.html")
-  case $html in
-    *'<div class="panes">
-<div class="side">
-<main id="list"></main>'*'</section>
-</div>
-<section id="card" class="column" hidden></section>
-</div>
-</body>'*) ;;
-    *) fail "index.html does not put the questions and the cards in a side beside the card's view: $html" ;;
-  esac
-  block=$(awk -v q="@media $wide {" '$0 == q { on = 1 } on { print } on && /^\}/ { exit }' "$WEB/page/style.css")
-  [ -n "$block" ] || { fail "style.css has no block for @media $wide"; return; }
-  # Each is the first line of a rule in the block, then what the rule gives.
-  for want in '  body {|display: flex;' '  body {|flex-direction: column;' '  body {|height: 100dvh;' \
-    '  .panes {|display: grid;' '  .panes {|grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);' '  .panes {|min-height: 0;' \
-    '  .side,|overflow-y: auto;' '  .side,|min-height: 0;' '  main,|max-width: none;' '  main,|margin: 0;' \
-    '  #card {|border-left: 1px solid var(--border);' '  #card .back {|display: none;' \
-    '  .panes:has(> #card[hidden]) {|grid-template-columns: minmax(0, 1fr);'; do
-    rule=$(awk -v s="${want%%|*}" '$0 == s { on = 1 } on { print } on && /^  \}/ { on = 0 }' <<< "$block")
-    case $rule in
-      *"${want#*|}"*) ;;
-      *) fail "style.css's block for @media $wide does not give ${want%%|*} ${want#*|}: $rule" ;;
-    esac
-  done
-  rule=$(awk '/^\.card-row\.open \{/,/^\}/' "$WEB/page/style.css")
-  [ -n "$rule" ] || fail "style.css does not mark the open card's row"
 }
 
 # --- the cards, and a card's view ----------------------------------------------
@@ -3990,8 +3949,8 @@ case_web_page_shows_a_cards_text_brief_and_what_its_agent_did() {
     console.log(none.includes("<p class=\"nothing\">No step has started.</p>"), none.includes("javascript"));
     console.log(targetOf(hashOf(at)).card, targetOf("#card/a%2Fb/X-1").space, targetOf("#x"), targetOf("#card/%E0%A4%A/X-1"), hashOf({ space: "a/b", card: "X-1" }));') ||
     { fail "$out"; return; }
-  [ "$(sed -n 1p <<< "$out")" = '<div class="opened"><div class="view-part" id="view-back"><button type="button" class="answer back" data-back="">← Cards</button></div><div class="view-part" id="view-head"><header class="card-head"><p class="where"><span class="space">shop</span> <span class="id">ABC-5</span></p><h2 class="card-title">Five &#60;b&#62;</h2><p class="line"><span class="stand">build</span> <span class="word working">Working</span> <span class="for">12m</span></p></header></div><div class="view-part" id="view-screen">' ] ||
-    fail "a card's view does not open with Cards, the card and where it stands: $(sed -n 1p <<< "$out")"
+  [ "$(sed -n 1p <<< "$out")" = '<div class="opened"><div class="view-part" id="view-back"><button type="button" class="answer back" data-back="">← Needs you</button></div><div class="view-part" id="view-head"><header class="card-head"><p class="where"><span class="space">shop</span> <span class="id">ABC-5</span></p><h2 class="card-title">Five &#60;b&#62;</h2><p class="line"><span class="stand">build</span> <span class="word working">Working</span> <span class="for">12m</span></p></header></div><div class="view-part" id="view-screen">' ] ||
+    fail "a card's view does not open with ← Needs you, the card and where it stands: $(sed -n 1p <<< "$out")"
   [ "$(sed -n 2p <<< "$out")" = '<section class="box brief"><div class="box-head"><h3>Brief</h3><button type="button" class="answer" data-refresh="">Refresh</button></div><p class="note">made 9m ago</p><p><span class="label">Task:</span> Build ABC-5 &#60;now&#62;.</p><p><span class="label">So far:</span> Built the server.</p><p><span class="label">Now:</span> Running the tests.</p></section>' ] ||
     fail "a card's brief does not show as it should: $(sed -n 2p <<< "$out")"
   [ "$(sed -n 3p <<< "$out")" = '<section class="box did"><h3>What its agent did</h3><section class="step-group"><h4>plan</h4><p class="nothing">Not recorded.</p></section><section class="step-group"><h4>refresh</h4><ol class="events"><li><span class="clock">10:02</span> <span class="kind">command</span> <span class="what">Fetch origin</span></li><li class="handoff"><span class="clock">10:05</span> <span class="kind">refresh done</span> <span class="what">Nothing merged.</span></li></ol></section><section class="step-group"><h4>build <span class="under-way">under way</span></h4><ol class="events"><li><span class="clock">10:10</span> <span class="kind">edit</span> <span class="what">web/server.mjs</span></li><li class="handoff"><span class="clock">10:30</span> <span class="kind">build asked a question</span> <span class="what">Build on &#60;it&#62;?</span></li><li><span class="clock">10:35</span> <span class="kind">test run</span> <span class="what">npm test -- web: 40 passed</span></li><li class="handoff"><span class="clock">10:40</span> <span class="kind">answered</span> <span class="what">yes</span></li><li><span class="clock">10:45</span> <span class="kind">commit</span> <span class="what">abc1234 feat: &#60;x&#62;</span></li></ol></section></section></div><div class="view-part" id="view-linear">' ] ||
@@ -4039,13 +3998,15 @@ case_web_page_reads_the_cards_every_5_seconds() {
   esac
 }
 
-# The page's app.js, run in node on a stand-in page and server: it lists the
-# cards from /api/log and /api/cards, and reads the log again within 5
-# seconds, so that a card's move to another step shows; a tap on a card reads
-# /api/card, /api/brief and /api/screen for it, puts its address in the page's history
-# and shows its view in place of the questions and the cards; Refresh reads
-# the card again and asks for a new brief, with refresh=1; Cards goes back to
-# the list; and the browser's going forward to a card's address opens it.
+# The page's app.js, run in node on a stand-in page and server, opened at
+# #cards, the cards' view: it lists the cards from /api/log and /api/cards,
+# and reads the log again within 5 seconds, so that a card's move to another
+# step shows; a tap on a card reads /api/card, /api/brief and /api/screen for
+# it, puts its address in the page's history and shows its view alone in the
+# main pane; Refresh reads the card again and asks for a new brief, with
+# refresh=1; ← Needs you goes to the questions, in place of the address, as
+# the page was opened at #cards; and the browser's going forward to a card's
+# address opens it.
 case_web_page_opens_a_card_and_goes_back() {
   local out
   [ -n "$NODE" ] || { fail "there is no node on the PATH the tests started with, and it takes one to run app.js"; return; }
@@ -4065,14 +4026,14 @@ case_web_page_opens_a_card_and_goes_back() {
     globalThis.clearTimeout = () => {};
     globalThis.HTMLTextAreaElement = class {};
     const on = {};
-    const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, contains: () => false, querySelectorAll: () => [],
+    const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, setAttribute(n, v) { this[n] = String(v); }, contains: () => false, querySelectorAll: () => [],
       addEventListener: (type, f) => { on[`${id} ${type}`] = f; } });
-    const els = Object.fromEntries(["machine", "machines", "host", "heading", "status", "list", "cards", "cards-status", "card-list", "card"].map((id) => [id, el(id)]));
+    const els = Object.fromEntries(["machine", "machines", "host", "heading", "status", "list", "cards", "cards-status", "card-list", "card", "side", "menu", "scrim", "pane"].map((id) => [id, el(id)]));
     els.card.hidden = true;
     globalThis.document = { getElementById: (id) => els[id], activeElement: null, visibilityState: "visible", addEventListener: () => {} };
     const winOn = {};
     globalThis.window = { addEventListener: (type, f) => { winOn[type] = f; }, scrollTo: () => {} };
-    globalThis.location = { hash: "", pathname: "/", search: "" };
+    globalThis.location = { hash: "#cards", pathname: "/", search: "" };
     const pushed = [];
     globalThis.history = { state: null,
       pushState: (s, _t, url) => { pushed.push(url); history.state = s; location.hash = url; },
@@ -4112,7 +4073,7 @@ case_web_page_opens_a_card_and_goes_back() {
     await settle();
     console.log(reads.sort().join(" "), els.card.hidden);' "$TMP/page/app.js" 2>&1) || { fail "app.js did not run: $out"; return; }
   [ "$(sed -n 1p <<< "$out")" = '/api/cards /api/log' ] || fail "the page does not read the log and the cards: $out"
-  [ "$(sed -n 2p <<< "$out")" = 'true true true false false' ] || fail "the page does not list the cards, or read the log again within 5 seconds: $out"
+  [ "$(sed -n 2p <<< "$out")" = 'true true true true false' ] || fail "the page does not list the cards, or read the log again within 5 seconds: $out"
   [ "$(sed -n 3p <<< "$out")" = true ] || fail "a card's move to another step does not show at the next read of the log: $out"
   [ "$(sed -n 4p <<< "$out")" = '/api/brief?space=shop&card=ABC-5 /api/card?space=shop&card=ABC-5 /api/screen?space=shop&card=ABC-5' ] ||
     fail "a tap on a card does not read its view: $out"
@@ -4120,7 +4081,7 @@ case_web_page_opens_a_card_and_goes_back() {
   [ "$(sed -n 6p <<< "$out")" = true ] || fail "the card's view does not show its brief, events, text and where it stands: $out"
   [ "$(sed -n 7p <<< "$out")" = '/api/brief?space=shop&card=ABC-5&refresh=1 /api/card?space=shop&card=ABC-5' ] ||
     fail "Refresh does not read the card again and ask for a new brief: $out"
-  [ "$(sed -n 8p <<< "$out")" = 'true false false true 0' ] || fail "Cards does not go back to the list: $out"
+  [ "$(sed -n 8p <<< "$out")" = 'true false true true 0' ] || fail "← Needs you does not go to the questions: $out"
   [ "$(sed -n 9p <<< "$out")" = '/api/brief?space=shop&card=ABC-2 /api/card?space=shop&card=ABC-2 /api/screen?space=shop&card=ABC-2 false' ] ||
     fail "going forward to a card's address does not open it: $out"
 }
@@ -4207,9 +4168,9 @@ case_web_page_shows_the_agents_screen_and_reads_it_every_5_seconds() {
     globalThis.clearTimeout = () => {};
     globalThis.HTMLTextAreaElement = class {};
     const on = {};
-    const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, contains: () => false, querySelectorAll: () => [],
+    const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, setAttribute(n, v) { this[n] = String(v); }, contains: () => false, querySelectorAll: () => [],
       addEventListener: (type, f) => { on[`${id} ${type}`] = f; } });
-    const els = Object.fromEntries(["machine", "machines", "host", "heading", "status", "list", "cards", "cards-status", "card-list", "card"].map((id) => [id, el(id)]));
+    const els = Object.fromEntries(["machine", "machines", "host", "heading", "status", "list", "cards", "cards-status", "card-list", "card", "side", "menu", "scrim", "pane"].map((id) => [id, el(id)]));
     els.card.hidden = true;
     // The card element, and each element put in it, as a browser has them:
     // each time HTML is put in one, each element the HTML gives an id is made
@@ -4379,9 +4340,9 @@ case_web_page_sends_a_message_from_a_cards_view() {
     globalThis.clearTimeout = () => {};
     globalThis.HTMLTextAreaElement = class {};
     const on = {};
-    const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, contains: () => false, querySelectorAll: () => [],
+    const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, setAttribute(n, v) { this[n] = String(v); }, contains: () => false, querySelectorAll: () => [],
       addEventListener: (type, f) => { on[`${id} ${type}`] = f; } });
-    const els = Object.fromEntries(["machine", "machines", "host", "heading", "status", "list", "cards", "cards-status", "card-list", "card"].map((id) => [id, el(id)]));
+    const els = Object.fromEntries(["machine", "machines", "host", "heading", "status", "list", "cards", "cards-status", "card-list", "card", "side", "menu", "scrim", "pane"].map((id) => [id, el(id)]));
     els.card.hidden = true;
     const holds = (target) => {
       let inner = "";
@@ -4514,9 +4475,9 @@ case_web_page_retries_an_agent_that_hit_an_error_from_its_view() {
     globalThis.clearTimeout = () => {};
     globalThis.HTMLTextAreaElement = class {};
     const on = {};
-    const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, scrollTop: 0, contains: () => false,
+    const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, setAttribute(n, v) { this[n] = String(v); }, scrollTop: 0, contains: () => false,
       querySelectorAll: () => [], addEventListener: (type, f) => { on[`${id} ${type}`] = f; } });
-    const els = Object.fromEntries(["machine", "machines", "host", "heading", "status", "list", "cards", "cards-status", "card-list", "card"].map((id) => [id, el(id)]));
+    const els = Object.fromEntries(["machine", "machines", "host", "heading", "status", "list", "cards", "cards-status", "card-list", "card", "side", "menu", "scrim", "pane"].map((id) => [id, el(id)]));
     els.card.hidden = true;
     const holds = (target) => {
       let inner = "";
@@ -4624,16 +4585,18 @@ case_web_page_retries_an_agent_that_hit_an_error_from_its_view() {
 # media queries app.js asked for; resize(matches), which has a wide window
 # cross WIDE, as its change event says; history, which keeps a stack, with
 # pushed, the addresses pushed; click(id, data), a tap on a button of that
-# part with that data; row(id), the button of a card's row or of its card on
-# the board, and li(id), its whole item; settle(); and view.js's WIDE and
-# noCard. Fails, saying why, when there is no node.
+# part with that data, as click("side", { go: "cards" }) for the sidebar's
+# Cards; row(id), the button of a card's row or of its card on the board,
+# and li(id), its whole item; settle(); and view.js's WIDE. Each part takes
+# setAttribute, which sets the property of that name, as the menu button's
+# aria-expanded. Fails, saying why, when there is no node.
 page_js() {
   [ -n "$NODE" ] || { echo "there is no node on the PATH the tests started with, and it takes one to run app.js"; return 1; }
   page_code
   "$NODE" --input-type=module -e "$CARDS_SAMPLE$CARD_SAMPLE"'
     import { pathToFileURL } from "node:url";
     const [app, layout, start] = process.argv.slice(1);
-    const { WIDE, noCard } = await import(pathToFileURL(app.replace(/app\.js$/, "view.js")).href);
+    const { WIDE } = await import(pathToFileURL(app.replace(/app\.js$/, "view.js")).href);
     const reads = [];
     const posts = [];
     let questions = asks;
@@ -4650,9 +4613,9 @@ page_js() {
     globalThis.clearTimeout = () => {};
     globalThis.HTMLTextAreaElement = class {};
     const on = {};
-    const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, scrollTop: 0, contains: () => false,
+    const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, setAttribute(n, v) { this[n] = String(v); }, scrollTop: 0, contains: () => false,
       querySelectorAll: () => [], addEventListener: (type, f) => { on[`${id} ${type}`] = f; } });
-    const els = Object.fromEntries(["machine", "machines", "host", "heading", "status", "list", "cards", "cards-status", "card-list", "card"]
+    const els = Object.fromEntries(["machine", "machines", "host", "heading", "status", "list", "cards", "cards-status", "card-list", "card", "side", "menu", "scrim", "pane"]
       .map((id) => [id, el(id)]));
     els.card.hidden = true;
     globalThis.document = { getElementById: (id) => els[id], activeElement: null, visibilityState: "visible", addEventListener: () => {} };
@@ -4705,82 +4668,140 @@ wide_page_js() {
   page_js wide "$@"
 }
 
-# The page's app.js, run in node in a window as wide as view.js's WIDE
-# (wide_page_js), which it asks matchMedia for, its cards shown as a list,
-# tapped to from the board it opens on: with no card open, the questions and
-# the cards show, and beside them the line that says to pick a card. A tap
-# on ABC-5 reads its view, its agent's terminal with it, and shows it beside
-# them, from its top, at its address, with its row marked; a
-# second tap on it pushes no address and reads nothing. A tap on ABC-2 opens
-# its view there at its own address, marked in its place, the browser's back
-# opens ABC-5 again, reading its view and its terminal, and a second back
-# shows no card, marked nowhere, and the line. Opened at ABC-5's
-# address, the page shows the list with ABC-5's view beside it.
-case_web_page_shows_a_card_beside_the_list_when_wide() {
+# The page's app.js, run in node in a narrow window and in a wide one
+# (page_js), opened at the bare address: the main pane shows the questions,
+# their heading and the line under it, and nothing else, the cards, the
+# machine's strip and a card's view hidden, though the cards are drawn, so
+# that they show as soon as Cards is tapped. The sidebar holds Needs you,
+# marked, with how many questions wait, Cards, and This machine, until the
+# machine's name is read.
+case_web_page_shows_the_questions_alone() {
+  local out layout
+  for layout in narrow wide; do
+    out=$(page_js "$layout" "" '
+      console.log(els.heading.hidden, els.status.hidden, els.list.hidden, els.cards.hidden, els.host.hidden, els.card.hidden);
+      console.log(els.list.innerHTML.includes("data-question=\"21\""), els["card-list"].innerHTML.includes("data-card=\"ABC-5\""));
+      console.log(els.side.innerHTML);') || { fail "app.js did not run in a $layout window: $out"; return; }
+    [ "$(sed -n 1p <<< "$out")" = 'false false false true true true' ] ||
+      fail "a $layout window at the bare address does not show the questions alone: $out"
+    [ "$(sed -n 2p <<< "$out")" = 'true true' ] || fail "a $layout window does not draw the questions, or the cards behind them: $out"
+    [ "$(sed -n 3p <<< "$out")" = '<ul class="side-list"><li><button type="button" class="side-entry" data-go="asks" aria-current="page">Needs you <span class="count">3</span></button></li><li><button type="button" class="side-entry" data-go="cards">Cards</button></li><li><button type="button" class="side-entry" data-go="machine">This machine</button></li></ul>' ] ||
+      fail "a $layout window's sidebar does not hold Needs you, marked, with its count, Cards and This machine: $out"
+  done
+}
+
+# The sidebar's entries (view.js's sideHtml): Needs you with how many
+# questions wait, or no count before they are read, Cards, and the
+# machine's name, as text, the view shown marked, and none marked for a
+# card's view. #cards and #machine are the addresses of the cards' view and
+# the machine's (targetOf, hashOf), and any other address but a card's is
+# the questions. The page's app.js, run in node in a narrow window
+# (page_js): a tap on Cards shows the cards' view alone at #cards, marked in
+# the sidebar, as a list, List pressed, whose Start posts the card. A tap
+# on the machine's entry shows its strip alone at #machine, with its CPU
+# figure and its tests line, as /api/host gives them. A tap on the entry
+# of the view shown pushes nothing. The browser's back goes back to the
+# cards, and Needs you goes back to the questions, past the views opened
+# since.
+case_web_page_opens_the_cards_and_the_machine_from_the_sidebar() {
   local out
-  out=$(wide_page_js "" '
-    await click("card-list", { view: "list" });
-    console.log(queries.join(" ") === WIDE, els.list.hidden, els.cards.hidden, els.card.hidden, els.card.innerHTML === noCard());
-    reads.length = 0;
-    els.card.scrollTop = 300;
-    await click("card-list", { space: "shop", card: "ABC-5" });
-    console.log(reads.sort().join(" "));
-    console.log(pushed.join(" "), els.list.hidden, els.cards.hidden, els.card.hidden, els.card.scrollTop, els.card.innerHTML.includes("Running the tests."));
-    console.log(row("ABC-5"));
-    console.log(row("ABC-2"));
-    reads.length = 0;
-    await click("card-list", { space: "shop", card: "ABC-5" });
-    console.log(pushed.length, reads.length);
-    await click("card-list", { space: "shop", card: "ABC-2" });
-    console.log(pushed.join(" "), els.card.innerHTML.includes("<span class=\"id\">ABC-2</span>"), row("ABC-2").includes(" open"),
-      row("ABC-5").includes(" open"), els.list.hidden);
-    reads.length = 0;
+  out=$(view_js '
+    console.log(sideHtml("cards", null, "<m>"));
+    console.log(sideHtml("card", 0, "mac-a").includes("aria-current"), sideHtml("machine", 2, "mac-a").includes("data-go=\"machine\" aria-current=\"page\""));
+    console.log(JSON.stringify([targetOf("#cards"), targetOf("#machine"), targetOf("#host"), targetOf(""), targetOf("cards")]),
+      hashOf({ view: "cards" }), hashOf({ view: "machine" }));') || { fail "$out"; return; }
+  [ "$(sed -n 1p <<< "$out")" = '<ul class="side-list"><li><button type="button" class="side-entry" data-go="asks">Needs you</button></li><li><button type="button" class="side-entry" data-go="cards" aria-current="page">Cards</button></li><li><button type="button" class="side-entry" data-go="machine"><span class="machine">&#60;m&#62;</span></button></li></ul>' ] ||
+    fail "the sidebar does not mark Cards, or name the machine as text, or counts the questions before they are read: $out"
+  [ "$(sed -n 2p <<< "$out")" = 'false true' ] || fail "the sidebar marks an entry for a card's view, or does not mark the machine's: $out"
+  [ "$(sed -n 3p <<< "$out")" = '[{"view":"cards"},{"view":"machine"},null,null,null] #cards #machine' ] ||
+    fail "#cards and #machine are not the addresses of the cards' view and the machine's: $out"
+  out=$(page_js narrow "" '
+    const views = () => [location.hash || "-", els.list.hidden, els.cards.hidden, els.host.hidden, els.card.hidden].join(" ");
+    await click("side", { go: "cards" });
+    console.log(views(), els.side.innerHTML.includes("data-go=\"cards\" aria-current=\"page\""), els.side.innerHTML.includes("data-go=\"asks\" aria-current"));
+    console.log(els["card-list"].innerHTML.includes("data-view=\"list\" aria-pressed=\"true\""), li("WEB-7").includes("data-act=\"start\""));
+    await click("card-list", { act: "start", space: "site", card: "WEB-7" });
+    console.log(posts.join(" | "));
+    await click("side", { go: "cards" });
+    console.log(pushed.join(" "));
+    const base = globalThis.fetch;
+    const GB = 1024 ** 3;
+    globalThis.fetch = async (path, init) => (path === "/api/host" ? { ok: true, status: 200, json: async () => ({ machine: null,
+      cpu: { user: 15.2, sys: 7.6 }, memory: { total: 16 * GB, used: 9.4 * GB, pressure: "normal", swap: 0, claude: 3.3 * GB },
+      tests: { tests: "share", note: "No test runs going", runs: [] } }) } : base(path, init));
+    await click("side", { go: "machine" });
+    await timers.filter(([f]) => f.name === "readHost").at(-1)[0]();
+    for (let i = 0; i < 1000 && !els.host.innerHTML.includes("CPU"); i++) await new Promise((r) => setImmediate(r));
+    console.log(views(), els.side.innerHTML.includes("data-go=\"machine\" aria-current=\"page\""));
+    console.log(els.host.innerHTML.includes("<span class=\"what\">CPU</span> 23%"), els.host.innerHTML.includes("No test runs going · share</button>"));
     history.back();
     await settle();
-    console.log(reads.sort().join(" "), location.hash, els.card.innerHTML.includes("<span class=\"id\">ABC-5</span>"),
-      row("ABC-5").includes(" open"), row("ABC-2").includes(" open"));
-    history.back();
-    await settle();
-    console.log(location.hash, els.list.hidden, els.cards.hidden, els.card.hidden, els.card.innerHTML === noCard(),
-      els["card-list"].innerHTML.includes("aria-current"));') || { fail "app.js did not run: $out"; return; }
-  [ "$(sed -n 1p <<< "$out")" = 'true false false false true' ] ||
-    fail "a wide window with no card open does not show the list beside the line that says to pick a card: $out"
-  [ "$(sed -n 2p <<< "$out")" = '/api/brief?space=shop&card=ABC-5 /api/card?space=shop&card=ABC-5 /api/screen?space=shop&card=ABC-5' ] ||
-    fail "a tap on a card does not read its view and its agent's terminal: $out"
-  [ "$(sed -n 3p <<< "$out")" = '#card/shop/ABC-5 false false false 0 true' ] ||
-    fail "a tap on a card does not show its view from its top beside the list, at its address: $out"
-  [ "$(sed -n 4p <<< "$out")" = '<button type="button" class="card-row under open" aria-current="true" data-space="shop" data-card="ABC-5">' ] ||
-    fail "the open card's row is not marked: $out"
-  [ "$(sed -n 5p <<< "$out")" = '<button type="button" class="card-row" data-space="shop" data-card="ABC-2">' ] ||
-    fail "a card's row is marked that is not open: $out"
-  [ "$(sed -n 6p <<< "$out")" = '1 0' ] || fail "a tap on the open card pushes its address again or reads it again: $out"
-  [ "$(sed -n 7p <<< "$out")" = '#card/shop/ABC-5 #card/shop/ABC-2 true true false false' ] ||
-    fail "a tap on another card does not open it beside the list at its address, marked in the first one's place: $out"
-  [ "$(sed -n 8p <<< "$out")" = '/api/brief?space=shop&card=ABC-5 /api/card?space=shop&card=ABC-5 /api/screen?space=shop&card=ABC-5 #card/shop/ABC-5 true true false' ] ||
-    fail "back does not open the card that was open before: $out"
-  [ "$(sed -n 9p <<< "$out")" = ' false false false true false' ] || fail "back to no card does not show the line that says to pick a card: $out"
-  out=$(wide_page_js "#card/shop/ABC-5" '
-    await click("card-list", { view: "list" });
-    console.log(reads.filter((p) => /^\/api\/(card|brief)\?/.test(p)).sort().join(" "), els.list.hidden, els.cards.hidden, els.card.hidden,
-      els.card.innerHTML.includes("Running the tests."), row("ABC-5").includes(" open"));') || { fail "app.js did not run: $out"; return; }
-  [ "$out" = '/api/brief?space=shop&card=ABC-5 /api/card?space=shop&card=ABC-5 false false false true true' ] ||
-    fail "a card's address opened in a wide window does not show the list with that card's view beside it: $out"
+    console.log(views());
+    await click("side", { go: "machine" });
+    await click("side", { go: "asks" });
+    console.log(views(), els.side.innerHTML.includes("data-go=\"asks\" aria-current=\"page\""));') || { fail "app.js did not run: $out"; return; }
+  [ "$(sed -n 1p <<< "$out")" = '#cards true false true true true false' ] ||
+    fail "a tap on Cards does not show the cards alone at #cards, marked in the sidebar: $out"
+  [ "$(sed -n 2p <<< "$out")" = 'true true' ] || fail "the cards' view does not show the list, List pressed, with WEB-7 offered Start: $out"
+  [ "$(sed -n 3p <<< "$out")" = '/api/start {"space":"site","card":"WEB-7"}' ] || fail "Start in the cards' view does not post the card: $out"
+  [ "$(sed -n 4p <<< "$out")" = '#cards' ] || fail "a tap on the entry of the view shown pushes an address: $out"
+  [ "$(sed -n 5p <<< "$out")" = '#machine true true false true true' ] ||
+    fail "a tap on the machine's entry does not show its strip alone at #machine, marked in the sidebar: $out"
+  [ "$(sed -n 6p <<< "$out")" = 'true true' ] || fail "the machine's view does not show its CPU and its tests line: $out"
+  [ "$(sed -n 7p <<< "$out")" = '#cards true false true true' ] || fail "the browser's back from the machine's view does not show the cards: $out"
+  [ "$(sed -n 8p <<< "$out")" = '- false true true true true' ] ||
+    fail "Needs you does not go back to the questions past the views opened since, marked in the sidebar: $out"
+}
+
+# The page's app.js, run in node in a narrow window and in a wide one
+# (page_js): from the cards' view, a tap on ABC-5 reads its view, its agent's
+# terminal with it, pushes its address and shows its view alone in the main
+# pane, from its top, with ← Needs you and no entry of the sidebar marked.
+# ← Needs you goes back to the questions, past the cards' view. The
+# browser's back from a card's view opened from the cards shows the cards
+# again.
+case_web_page_opens_a_card_in_the_main_pane_alone() {
+  local out layout
+  for layout in narrow wide; do
+    out=$(page_js "$layout" "" '
+      await click("side", { go: "cards" });
+      reads.length = 0;
+      els.pane.scrollTop = 300;
+      await click("card-list", { space: "shop", card: "ABC-5" });
+      console.log(reads.sort().join(" "));
+      console.log(pushed.join(" "), els.list.hidden, els.cards.hidden, els.host.hidden, els.card.hidden, els.pane.scrollTop,
+        els.card.innerHTML.includes("Running the tests."), els.card.innerHTML.includes("data-back=\"\">← Needs you</button>"),
+        els.side.innerHTML.includes("aria-current"));
+      await click("card", { back: "" });
+      console.log(JSON.stringify(location.hash), els.list.hidden, els.cards.hidden, els.card.hidden);
+      await click("side", { go: "cards" });
+      await click("card-list", { space: "shop", card: "ABC-2" });
+      history.back();
+      await settle();
+      console.log(location.hash, els.cards.hidden, els.card.hidden);') || { fail "app.js did not run in a $layout window: $out"; return; }
+    [ "$(sed -n 1p <<< "$out")" = '/api/brief?space=shop&card=ABC-5 /api/card?space=shop&card=ABC-5 /api/screen?space=shop&card=ABC-5' ] ||
+      fail "a tap on a card in a $layout window does not read its view and its agent's terminal: $out"
+    [ "$(sed -n 2p <<< "$out")" = '#cards #card/shop/ABC-5 true true true false 0 true true false' ] ||
+      fail "a tap on a card in a $layout window does not show its view alone, from its top, at its address, with ← Needs you: $out"
+    [ "$(sed -n 3p <<< "$out")" = '"" false true true' ] || fail "← Needs you in a $layout window does not go back to the questions: $out"
+    [ "$(sed -n 4p <<< "$out")" = '#cards false true' ] || fail "the browser's back from a card's view in a $layout window does not show the cards: $out"
+  done
 }
 
 # The page's app.js, run in node in a window as wide as view.js's WIDE
-# (wide_page_js), opened at ABC-5's address, its cards shown as a list,
-# tapped to from the board: beside its view, the questions and the log, each
-# read again within 5 seconds, show a question asked since and ABC-2 moved
-# to another step, with the view left as it was. A tap on an
-# answer posts it to /api/answer, and one on Start under WEB-7's row posts
-# that card to /api/start, as with no card open, and ABC-5 stays open.
-case_web_page_keeps_the_list_working_beside_a_card() {
+# (wide_page_js), opened at ABC-5's address: while the view shows, the
+# questions and the log are read every 5 seconds or less, and a question
+# asked since adds to Needs you's count in the sidebar, with the view left
+# as it was. ← Needs you, from an address the page did not put there, shows
+# the questions in place of it, with that question; a tap on its answer
+# posts it, and Cards, as a list, shows ABC-2 moved to another step, and
+# WEB-7's Start posts that card.
+case_web_page_keeps_the_questions_and_the_cards_reading_while_a_card_is_open() {
   local out
   out=$(wide_page_js "#card/shop/ABC-5" '
-    await click("card-list", { view: "list" });
     const timer = (name) => timers.filter(([f]) => f.name === name).at(-1);
     console.log(timer("readAsks")[1] <= 5000, timer("readLog")[1] <= 5000, els.list.hidden, els.cards.hidden, els.card.hidden,
-      li("ABC-2").includes("<span class=\"stand\">review</span>"));
+      els.side.innerHTML.includes("<span class=\"count\">3</span>"));
     const view = els.card.innerHTML;
     questions = { spaces: [{ space: "shop", questions: [...asks.spaces[0].questions,
       { id: "24", space: "shop", card: "ABC-9", kind: "choice", step: "build", seconds: 5, text: "Go on?", options: ["yes", "no"],
@@ -4789,54 +4810,163 @@ case_web_page_keeps_the_list_working_beside_a_card() {
     await timer("readAsks")[0]();
     await timer("readLog")[0]();
     await settle();
-    console.log(els.list.innerHTML.includes("Go on?"), li("ABC-2").includes("<span class=\"stand\">pr</span>"), els.card.hidden,
-      els.card.innerHTML === view, row("ABC-5").includes(" open"));
+    console.log(els.card.hidden, els.card.innerHTML === view, els.side.innerHTML.includes("<span class=\"count\">4</span>"));
+    await click("card", { back: "" });
+    console.log(JSON.stringify(location.hash), els.list.hidden, els.card.hidden, els.list.innerHTML.includes("Go on?"));
     await click("list", { space: "shop", card: "ABC-9", question: "24", answer: "yes", label: "yes" });
-    console.log(li("WEB-7").includes("data-act=\"start\""));
+    await click("side", { go: "cards" });
+    await click("card-list", { view: "list" });
+    console.log(li("ABC-2").includes("<span class=\"stand\">pr</span>"), li("WEB-7").includes("data-act=\"start\""));
     await click("card-list", { act: "start", space: "site", card: "WEB-7" });
-    console.log(posts.join(" | "));
-    console.log(location.hash, els.list.hidden, els.card.hidden, els.card.innerHTML === view);') || { fail "app.js did not run: $out"; return; }
-  [ "$(sed -n 1p <<< "$out")" = 'true true false false false true' ] ||
-    fail "the questions and the log are not read every 5 seconds or less beside a card's view: $out"
-  [ "$(sed -n 2p <<< "$out")" = 'true true false true true' ] ||
-    fail "a question asked, or a card's move to another step, does not show beside the open card's view: $out"
-  [ "$(sed -n 3p <<< "$out")" = true ] || fail "WEB-7 is not offered Start: $out"
-  [ "$(sed -n 4p <<< "$out")" = '/api/answer {"space":"shop","card":"ABC-9","question":"24","answer":"yes"} | /api/start {"space":"site","card":"WEB-7"}' ] ||
-    fail "an answer or a start tapped beside a card's view is not posted: $out"
-  [ "$(sed -n 5p <<< "$out")" = '#card/shop/ABC-5 false false true' ] || fail "an answer or a start tapped beside a card's view closes the view: $out"
+    console.log(posts.join(" | "));') || { fail "app.js did not run: $out"; return; }
+  [ "$(sed -n 1p <<< "$out")" = 'true true true true false true' ] ||
+    fail "the questions and the log are not read every 5 seconds or less while a card's view shows alone: $out"
+  [ "$(sed -n 2p <<< "$out")" = 'false true true' ] ||
+    fail "a question asked while a card's view shows does not add to Needs you's count, or the view does not stay as it was: $out"
+  [ "$(sed -n 3p <<< "$out")" = '"" false true true' ] || fail "← Needs you does not show the questions, with the one asked since: $out"
+  [ "$(sed -n 4p <<< "$out")" = 'true true' ] || fail "Cards does not show ABC-2 moved to another step, or WEB-7 offered Start: $out"
+  [ "$(sed -n 5p <<< "$out")" = '/api/answer {"space":"shop","card":"ABC-9","question":"24","answer":"yes"} | /api/start {"space":"site","card":"WEB-7"}' ] ||
+    fail "an answer or a start tapped after a card's view is not posted: $out"
 }
 
 # The page's app.js, run in node in a window as wide as view.js's WIDE
-# (wide_page_js), opened at ABC-5's address: as the window narrows past
-# WIDE, ABC-5's view takes the place of the questions and the cards, as on a
-# phone, and as it widens again, all three show, with ABC-5's row marked,
-# and ABC-5 is not read again either way. Cards, which shows again in a
-# narrow window, goes to the list however many cards were opened in the
-# wide one: back past each of them, to the list they were opened from, or,
-# for cards opened from a card's address, in place of the address.
+# (wide_page_js), opened at a card's address, at #cards and at #machine: as
+# the window narrows past WIDE and widens again, the main pane keeps the
+# view open, alone, at its address, and reads nothing again.
 case_web_page_switches_layout_as_the_window_crosses_1024_pixels() {
   local out start
-  out=$(wide_page_js "#card/shop/ABC-5" '
-    reads.length = 0;
-    await resize(false);
-    console.log(els.list.hidden, els.cards.hidden, els.card.hidden, els.card.innerHTML.includes("Running the tests."));
-    await resize(true);
-    console.log(els.list.hidden, els.cards.hidden, els.card.hidden, els.card.innerHTML.includes("Running the tests."), row("ABC-5").includes(" open"));
-    console.log(reads.length, location.hash);') || { fail "app.js did not run: $out"; return; }
-  [ "$(sed -n 1p <<< "$out")" = 'true true false true' ] || fail "narrowing the window does not show the open card's view alone: $out"
-  [ "$(sed -n 2p <<< "$out")" = 'false false false true true' ] || fail "widening the window does not show the list beside the open card's view: $out"
-  [ "$(sed -n 3p <<< "$out")" = '0 #card/shop/ABC-5' ] || fail "crossing 1024 pixels reads the card again or leaves its address: $out"
-  # Opened at the list, and at ABC-5's address.
-  for start in "" "#card/shop/ABC-5"; do
+  for start in "#card/shop/ABC-5" "#cards" "#machine"; do
     out=$(wide_page_js "$start" '
-      await click("card-list", { space: "shop", card: "ABC-5" });
-      await click("card-list", { space: "shop", card: "ABC-2" });
-      await click("card-list", { space: "shop", card: "ABC-6" });
+      const shows = () => [location.hash, els.list.hidden, els.cards.hidden, els.host.hidden, els.card.hidden].join(" ");
+      reads.length = 0;
+      const before = shows();
       await resize(false);
-      await click("card", { back: "" });
-      console.log(JSON.stringify(location.hash), els.list.hidden, els.cards.hidden, els.card.hidden);') ||
-      { fail "app.js did not run: $out"; return; }
-    [ "$out" = '"" false false true' ] || fail "Cards in a narrow window does not go to the list past the cards opened in a wide one, opened at \"$start\": $out"
+      const narrow = shows();
+      await resize(true);
+      console.log(before === narrow && narrow === shows(), shows(), reads.length,
+        els.card.innerHTML.includes("Running the tests."), els["card-list"].innerHTML.includes("<div class=\"board\">"));') ||
+      { fail "app.js did not run at $start: $out"; return; }
+    case $start in
+      '#card/'*) [ "$out" = "true $start true true true false 0 true true" ] || fail "crossing 1024 pixels does not keep the card's view open alone, or reads it again: $out" ;;
+      '#cards') [ "$out" = "true $start true false true true 0 false true" ] || fail "crossing 1024 pixels does not keep the cards' view open alone: $out" ;;
+      '#machine') [ "$out" = "true $start true true false true 0 false true" ] || fail "crossing 1024 pixels does not keep the machine's view open alone: $out" ;;
+    esac
+  done
+}
+
+# The page's app.js, run in node (page_js). In a narrow window the sidebar
+# is a drawer, closed, inert, with the scrim hidden and the menu button's
+# aria-expanded false. A tap on the menu button opens it, marked .open, not
+# inert, over the scrim, with aria-expanded true; a tap on the scrim closes
+# it, a second tap on the menu button closes it, and so does a tap on an
+# entry, which opens that entry's view. In a wide window the sidebar always
+# shows and is never inert, and the menu button opens no drawer; once the
+# window narrows, the drawer is closed, and an open drawer closes as the
+# window widens past WIDE, and stays closed as it narrows again.
+case_web_page_opens_and_closes_the_drawer() {
+  local out
+  out=$(page_js narrow "" '
+    const drawer = () => [els.side.className || "-", els.side.inert, els.scrim.hidden, els.menu["aria-expanded"]].join(" ");
+    console.log(drawer());
+    await click("menu", {});
+    console.log(drawer());
+    await click("scrim", {});
+    console.log(drawer());
+    await click("menu", {});
+    await click("menu", {});
+    console.log(drawer());
+    await click("menu", {});
+    await click("side", { go: "cards" });
+    console.log(drawer(), location.hash, els.cards.hidden);') || { fail "app.js did not run: $out"; return; }
+  [ "$(sed -n 1p <<< "$out")" = '- true true false' ] || fail "a narrow window does not open with the drawer closed and inert: $out"
+  [ "$(sed -n 2p <<< "$out")" = 'open false false true' ] || fail "the menu button does not open the drawer over the scrim: $out"
+  [ "$(sed -n 3p <<< "$out")" = '- true true false' ] || fail "a tap on the scrim does not close the drawer: $out"
+  [ "$(sed -n 4p <<< "$out")" = '- true true false' ] || fail "a second tap on the menu button does not close the drawer: $out"
+  [ "$(sed -n 5p <<< "$out")" = '- true true false #cards false' ] || fail "a tap on an entry does not close the drawer and open its view: $out"
+  out=$(wide_page_js "" '
+    const drawer = () => [els.side.className || "-", els.side.inert, els.scrim.hidden, els.menu["aria-expanded"]].join(" ");
+    console.log(drawer());
+    await click("menu", {});
+    console.log(drawer());
+    await resize(false);
+    console.log(drawer());
+    await click("menu", {});
+    console.log(drawer());
+    await resize(true);
+    console.log(drawer());
+    await resize(false);
+    console.log(drawer());') || { fail "app.js did not run: $out"; return; }
+  [ "$out" = '- false true false
+- false true false
+- true true false
+open false false true
+- false true false
+- true true false' ] || fail "the sidebar is not always shown in a wide window, or the drawer does not close as the window crosses WIDE: $out"
+}
+
+# From view.js's WIDE, 1024 pixels, style.css lays out the sidebar beside
+# the main pane: index.html puts the sidebar, the scrim and the main pane in
+# .panes, under the top; in the @media block, the body is the window's
+# height, under which .panes is a grid of the sidebar's column and the main
+# pane's, each scrolling on its own, the drawer's slide goes, the menu
+# button and the scrim are hidden, and the 640-pixel cap is lifted. Below
+# it, #side is a drawer fixed at the left, off the screen until .open, over
+# a fixed scrim, its slide turned off under prefers-reduced-motion. The
+# menu button and the sidebar's entries are 44 pixels high at least to tap.
+# Nothing of the two sides of before is left.
+case_web_page_lays_out_the_sidebar_beside_the_main_pane_when_wide() {
+  local wide html block want rule css
+  wide=$(view_js 'console.log(WIDE);') || { fail "$wide"; return; }
+  [ "$wide" = '(min-width: 1024px)' ] || fail "the sidebar does not show beside the main pane from 1024 pixels wide: $wide"
+  html=$(cat "$WEB/page/index.html")
+  case $html in
+    *'</header>
+<div class="panes">
+<nav id="side" aria-label="Views"></nav>
+<div id="scrim" hidden></div>
+<main id="pane">'*'</main>
+</div>
+</body>'*) ;;
+    *) fail "index.html does not put the sidebar, the scrim and the main pane in .panes under the top: $html" ;;
+  esac
+  case $html in
+    *'<button type="button" id="menu" class="menu" aria-controls="side" aria-expanded="false" aria-label="Menu">'*) ;;
+    *) fail "index.html has no menu button for the drawer, saying it is closed: $html" ;;
+  esac
+  block=$(awk -v q="@media $wide {" '$0 == q { on = 1 } on { print } on && /^\}/ { exit }' "$WEB/page/style.css")
+  [ -n "$block" ] || { fail "style.css has no block for @media $wide"; return; }
+  # Each is the first line of a rule in the block, then what the rule gives.
+  for want in '  body {|display: flex;' '  body {|flex-direction: column;' '  body {|height: 100dvh;' \
+    '  .panes {|display: grid;' '  .panes {|grid-template-columns: 16rem minmax(0, 1fr);' '  .panes {|min-height: 0;' \
+    '  #side,|overflow-y: auto;' '  #side,|min-height: 0;' '  #side {|position: static;' '  #side {|transform: none;' \
+    '  #menu,|display: none;' '  .column,|max-width: none;'; do
+    rule=$(awk -v s="${want%%|*}" '$0 == s { on = 1 } on { print } on && /^  \}/ { on = 0 }' <<< "$block")
+    case $rule in
+      *"${want#*|}"*) ;;
+      *) fail "style.css's block for @media $wide does not give ${want%%|*} ${want#*|}: $rule" ;;
+    esac
+  done
+  case $block in *'  #side,
+  #pane {'*) ;; *) fail "style.css's block for @media $wide does not let the sidebar and the main pane each scroll on its own: $block" ;; esac
+  case $block in *'  #menu,
+  #scrim {'*) ;; *) fail "style.css's block for @media $wide does not hide the menu button and the scrim: $block" ;; esac
+  for want in '#side|position: fixed;' '#side|transform: translateX(-100%);' '#side\.open|transform: none;' '#scrim|position: fixed;' \
+    '\.menu|min-height: 44px;' '\.side-entry|font-size: 16px;' '\.side-entry|min-height: 44px;'; do
+    rule=$(awk "/^${want%%|*} \\{/,/^\\}/" "$WEB/page/style.css")
+    case $rule in
+      *"${want#*|}"*) ;;
+      *) fail "style.css does not give ${want%%|*} ${want#*|}: $rule" ;;
+    esac
+  done
+  css=$(cat "$WEB/page/style.css")
+  case $css in
+    *'@media (prefers-reduced-motion: reduce) {
+  #side {
+    transition: none;'*) ;;
+    *) fail "the drawer still slides for those who ask for less motion" ;;
+  esac
+  for want in '.panes:has(' '#card .back' 'border-left: 1px solid var(--border);' '.side,'; do
+    case $css in *"$want"*) fail "style.css still has the two sides of before: $want" ;; esac
   done
 }
 
@@ -5007,9 +5137,9 @@ case_web_page_leaves_out_the_cards_another_machine_holds() {
     fail "the rows are not this machine's cards and those no machine holds, with Start for the one in Backlog: $(sed -n 5p <<< "$out")"
   [ "$(sed -n 6p <<< "$out")" = false ] || fail "the card list has a row of a card another machine holds: $out"
   [ "$(sed -n 7p <<< "$out")" = 'H-1 H-2 H-3 H-6 H-5 H-4' ] || fail "with no card away, a card is left out: $(sed -n 7p <<< "$out")"
-  [ "$(sed -n 8p <<< "$out")" = '<div class="opened"><div class="view-part" id="view-back"><button type="button" class="answer back" data-back="">← Cards</button></div><div class="view-part" id="view-head"><header class="card-head"><p class="where"><span class="space">shop</span> <span class="id">H-1</span></p></header></div><div class="view-part" id="view-away"><p class="note away">mac-b holds H-1 in Linear, so this machine leaves it alone.</p></div></div>' ] ||
+  [ "$(sed -n 8p <<< "$out")" = '<div class="opened"><div class="view-part" id="view-back"><button type="button" class="answer back" data-back="">← Needs you</button></div><div class="view-part" id="view-head"><header class="card-head"><p class="where"><span class="space">shop</span> <span class="id">H-1</span></p></header></div><div class="view-part" id="view-away"><p class="note away">mac-b holds H-1 in Linear, so this machine leaves it alone.</p></div></div>' ] ||
     fail "the view of a card mac-b holds does not say so alone: $(sed -n 8p <<< "$out")"
-  [ "$(sed -n 9p <<< "$out")" = '<div class="opened"><div class="view-part" id="view-back"><button type="button" class="answer back" data-back="">← Cards</button></div><div class="view-part" id="view-head"><header class="card-head"><p class="where"><span class="space">shop</span> <span class="id">h-2</span></p></header></div><div class="view-part" id="view-away"><p class="note away">mac-b has released H-2 in Linear, and it has not been picked up here, so this machine leaves it alone.</p></div></div>' ] ||
+  [ "$(sed -n 9p <<< "$out")" = '<div class="opened"><div class="view-part" id="view-back"><button type="button" class="answer back" data-back="">← Needs you</button></div><div class="view-part" id="view-head"><header class="card-head"><p class="where"><span class="space">shop</span> <span class="id">h-2</span></p></header></div><div class="view-part" id="view-away"><p class="note away">mac-b has released H-2 in Linear, and it has not been picked up here, so this machine leaves it alone.</p></div></div>' ] ||
     fail "the view of a card mac-b released does not say so alone: $(sed -n 9p <<< "$out")"
   [ "$(sed -n 10p <<< "$out")" = 'true false' ] || fail "the view of this machine's card does not show it, or one held elsewhere does: $(sed -n 10p <<< "$out")"
 }
@@ -5086,9 +5216,9 @@ case_web_page_starts_a_card_one_at_a_time_and_reads_again() {
     globalThis.clearTimeout = () => {};
     globalThis.HTMLTextAreaElement = class {};
     const on = {};
-    const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, contains: () => false, querySelectorAll: () => [],
+    const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, setAttribute(n, v) { this[n] = String(v); }, contains: () => false, querySelectorAll: () => [],
       addEventListener: (type, f) => { on[`${id} ${type}`] = f; } });
-    const els = Object.fromEntries(["machine", "machines", "host", "heading", "status", "list", "cards", "cards-status", "card-list", "card"].map((id) => [id, el(id)]));
+    const els = Object.fromEntries(["machine", "machines", "host", "heading", "status", "list", "cards", "cards-status", "card-list", "card", "side", "menu", "scrim", "pane"].map((id) => [id, el(id)]));
     globalThis.document = { getElementById: (id) => els[id], activeElement: null, visibilityState: "visible", addEventListener: () => {} };
     globalThis.window = { addEventListener: () => {}, scrollTo: () => {} };
     globalThis.location = { hash: "", pathname: "/", search: "" };
@@ -5176,9 +5306,9 @@ case_web_page_keeps_what_ocnus_said_of_a_card_another_machine_took() {
     globalThis.clearTimeout = () => {};
     globalThis.HTMLTextAreaElement = class {};
     const on = {};
-    const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, contains: () => false, querySelectorAll: () => [],
+    const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, setAttribute(n, v) { this[n] = String(v); }, contains: () => false, querySelectorAll: () => [],
       addEventListener: (type, f) => { on[`${id} ${type}`] = f; } });
-    const els = Object.fromEntries(["machine", "machines", "host", "heading", "status", "list", "cards", "cards-status", "card-list", "card"].map((id) => [id, el(id)]));
+    const els = Object.fromEntries(["machine", "machines", "host", "heading", "status", "list", "cards", "cards-status", "card-list", "card", "side", "menu", "scrim", "pane"].map((id) => [id, el(id)]));
     globalThis.document = { getElementById: (id) => els[id], activeElement: null, visibilityState: "visible", addEventListener: () => {} };
     globalThis.window = { addEventListener: () => {}, scrollTo: () => {} };
     globalThis.location = { hash: "", pathname: "/", search: "" };
@@ -5242,8 +5372,8 @@ const host = { machine: "mac-a", tests: { file: "/u/settings.json", tests: "queu
 # the mark means as the row's title, each as text. The strip names a
 # reading's machine only when it is not the page's, which the top of the
 # page names already. When the test runs could not be read, the line says
-# so and why, in place of the button. It is read every 5 seconds, and sits
-# directly under #machine in index.html.
+# so and why, in place of the button. It is read every 5 seconds, and is a
+# view of the main pane in index.html, hidden until it is opened.
 case_web_page_shows_the_test_runs() {
   local out html
   out=$(view_js "$HOST_SAMPLE"'
@@ -5281,14 +5411,8 @@ case_web_page_shows_the_test_runs() {
     fail "a reading with no test runs in it does not say they could not be read: $(sed -n 10p <<< "$out")"
   html=$(cat "$WEB/page/index.html")
   case $html in
-    *'<header class="top">
-<div class="machine-row">
-<p id="machine" hidden></p>
-<nav id="machines" aria-label="Other machines" hidden></nav>
-</div>
-<section id="host" hidden></section>
-<h1 id="heading">'*) ;;
-    *) fail "index.html has no #host directly under #machine's row at the top of header.top: $html" ;;
+    *'<main id="pane">'*'<section id="host" class="column" aria-label="This machine" hidden></section>'*'</main>'*) ;;
+    *) fail "index.html has no #host, hidden, among the main pane's views: $html" ;;
   esac
 }
 
@@ -5361,9 +5485,9 @@ case_web_page_shows_the_hosts_cpu_and_memory() {
   done
 }
 
-# The page's app.js, run in node on a stand-in page and server: it reads
-# /api/host with the page, and shows the strip once it has, the CPU and
-# memory figures with it. A tap on the tests line opens a row for each run,
+# The page's app.js, run in node on a stand-in page and server, opened at
+# #machine, the machine's view: it reads /api/host with the page, and shows
+# the strip once it has, the CPU and memory figures with it. A tap on the tests line opens a row for each run,
 # and a second tap folds them. It reads /api/host again within 5 seconds of
 # the last read's start, and at once when the page shows again: the figures
 # it gives then show, a run that starts or ends shows or goes at that read,
@@ -5394,14 +5518,14 @@ case_web_page_opens_and_folds_the_test_runs() {
     globalThis.HTMLTextAreaElement = class {};
     const on = {};
     const docOn = {};
-    const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, contains: () => false, querySelectorAll: () => [],
+    const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, setAttribute(n, v) { this[n] = String(v); }, contains: () => false, querySelectorAll: () => [],
       addEventListener: (type, f) => { on[`${id} ${type}`] = f; } });
-    const els = Object.fromEntries(["machine", "machines", "host", "heading", "status", "list", "cards", "cards-status", "card-list", "card"].map((id) => [id, el(id)]));
+    const els = Object.fromEntries(["machine", "machines", "host", "heading", "status", "list", "cards", "cards-status", "card-list", "card", "side", "menu", "scrim", "pane"].map((id) => [id, el(id)]));
     els.host.hidden = true;
     globalThis.document = { title: "ocnus: Needs you", getElementById: (id) => els[id], activeElement: null, visibilityState: "visible",
       addEventListener: (type, f) => { docOn[type] = f; } };
     globalThis.window = { addEventListener: () => {}, scrollTo: () => {} };
-    globalThis.location = { hash: "", pathname: "/", search: "" };
+    globalThis.location = { hash: "#machine", pathname: "/", search: "" };
     globalThis.history = { state: null, pushState: () => {}, replaceState: () => {}, back: () => {} };
     const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); };
     const tap = async () => {
@@ -5532,9 +5656,9 @@ case_web_page_runs_on_a_server_from_before_the_update() {
     globalThis.setTimeout = (f, ms) => { timers.push([f, ms]); return timers.length; };
     globalThis.clearTimeout = () => {};
     globalThis.HTMLTextAreaElement = class {};
-    const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, contains: () => false, querySelectorAll: () => [],
+    const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, setAttribute(n, v) { this[n] = String(v); }, contains: () => false, querySelectorAll: () => [],
       addEventListener: () => {} });
-    const els = Object.fromEntries(["machine", "machines", "host", "heading", "status", "list", "cards", "cards-status", "card-list", "card"].map((id) => [id, el(id)]));
+    const els = Object.fromEntries(["machine", "machines", "host", "heading", "status", "list", "cards", "cards-status", "card-list", "card", "side", "menu", "scrim", "pane"].map((id) => [id, el(id)]));
     globalThis.document = { title: "ocnus: Needs you", getElementById: (id) => els[id], activeElement: null, visibilityState: "visible",
       addEventListener: () => {} };
     globalThis.window = { addEventListener: () => {}, scrollTo: () => {} };
@@ -5811,9 +5935,9 @@ case_web_page_reads_the_other_machines_every_30_seconds() {
     globalThis.clearTimeout = () => {};
     globalThis.HTMLTextAreaElement = class {};
     const docOn = {};
-    const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, contains: () => false, querySelectorAll: () => [],
+    const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, setAttribute(n, v) { this[n] = String(v); }, contains: () => false, querySelectorAll: () => [],
       addEventListener: () => {} });
-    const els = Object.fromEntries(["machine", "machines", "host", "heading", "status", "list", "cards", "cards-status", "card-list", "card"].map((id) => [id, el(id)]));
+    const els = Object.fromEntries(["machine", "machines", "host", "heading", "status", "list", "cards", "cards-status", "card-list", "card", "side", "menu", "scrim", "pane"].map((id) => [id, el(id)]));
     els.machine.hidden = true;
     els.machines.hidden = true;
     globalThis.document = { title: "ocnus: Needs you", getElementById: (id) => els[id], activeElement: null, visibilityState: "visible",
@@ -6017,9 +6141,9 @@ case_web_page_reads_every_machines_questions_every_5_seconds() {
       globalThis.clearTimeout = () => {};
       globalThis.HTMLTextAreaElement = class {};
       const on = {};
-      const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, scrollTop: 0, contains: () => false,
+      const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, setAttribute(n, v) { this[n] = String(v); }, scrollTop: 0, contains: () => false,
         querySelectorAll: () => [], addEventListener: (type, f) => { on[`${id} ${type}`] = f; } });
-      const els = Object.fromEntries(["machine", "machines", "host", "heading", "status", "list", "cards", "cards-status", "card-list", "card"]
+      const els = Object.fromEntries(["machine", "machines", "host", "heading", "status", "list", "cards", "cards-status", "card-list", "card", "side", "menu", "scrim", "pane"]
         .map((id) => [id, el(id)]));
       globalThis.document = { title: "ocnus: Needs you", getElementById: (id) => els[id], activeElement: null, visibilityState: "visible",
         addEventListener: () => {} };
@@ -6293,9 +6417,9 @@ case_web_page_reads_every_machines_cards_every_5_seconds() {
     globalThis.clearTimeout = () => {};
     globalThis.HTMLTextAreaElement = class {};
     const on = {};
-    const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, scrollTop: 0, contains: () => false,
+    const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, setAttribute(n, v) { this[n] = String(v); }, scrollTop: 0, contains: () => false,
       querySelectorAll: () => [], addEventListener: (type, f) => { on[`${id} ${type}`] = f; } });
-    const els = Object.fromEntries(["machine", "machines", "host", "heading", "status", "list", "cards", "cards-status", "card-list", "card"]
+    const els = Object.fromEntries(["machine", "machines", "host", "heading", "status", "list", "cards", "cards-status", "card-list", "card", "side", "menu", "scrim", "pane"]
       .map((id) => [id, el(id)]));
     els.card.hidden = true;
     globalThis.document = { title: "ocnus: Needs you", getElementById: (id) => els[id], activeElement: null, visibilityState: "visible",
@@ -6455,9 +6579,9 @@ case_web_page_acts_on_another_machines_card() {
     globalThis.clearTimeout = () => {};
     globalThis.HTMLTextAreaElement = class {};
     const on = {};
-    const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, scrollTop: 0, contains: () => false,
+    const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, setAttribute(n, v) { this[n] = String(v); }, scrollTop: 0, contains: () => false,
       querySelectorAll: () => [], addEventListener: (type, f) => { on[`${id} ${type}`] = f; } });
-    const els = Object.fromEntries(["machine", "machines", "host", "heading", "status", "list", "cards", "cards-status", "card-list", "card"]
+    const els = Object.fromEntries(["machine", "machines", "host", "heading", "status", "list", "cards", "cards-status", "card-list", "card", "side", "menu", "scrim", "pane"]
       .map((id) => [id, el(id)]));
     globalThis.document = { title: "ocnus: Needs you", getElementById: (id) => els[id], activeElement: null, visibilityState: "visible",
       addEventListener: () => {} };
@@ -6602,9 +6726,9 @@ case_web_page_opens_another_machines_card() {
     globalThis.clearTimeout = () => {};
     globalThis.HTMLTextAreaElement = class {};
     const on = {};
-    const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, scrollTop: 0, contains: () => false,
+    const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, setAttribute(n, v) { this[n] = String(v); }, scrollTop: 0, contains: () => false,
       querySelectorAll: () => [], addEventListener: (type, f) => { on[`${id} ${type}`] = f; } });
-    const els = Object.fromEntries(["machine", "machines", "host", "heading", "status", "list", "cards", "cards-status", "card-list", "card"]
+    const els = Object.fromEntries(["machine", "machines", "host", "heading", "status", "list", "cards", "cards-status", "card-list", "card", "side", "menu", "scrim", "pane"]
       .map((id) => [id, el(id)]));
     els.card.hidden = true;
     globalThis.document = { title: "ocnus: Needs you", getElementById: (id) => els[id], activeElement: null, visibilityState: "visible",
@@ -6723,9 +6847,9 @@ case_web_page_asks_which_machine_starts_a_card() {
     globalThis.clearTimeout = () => {};
     globalThis.HTMLTextAreaElement = class {};
     const on = {};
-    const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, scrollTop: 0, contains: () => false,
+    const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, setAttribute(n, v) { this[n] = String(v); }, scrollTop: 0, contains: () => false,
       querySelectorAll: () => [], addEventListener: (type, f) => { on[`${id} ${type}`] = f; } });
-    const els = Object.fromEntries(["machine", "machines", "host", "heading", "status", "list", "cards", "cards-status", "card-list", "card"]
+    const els = Object.fromEntries(["machine", "machines", "host", "heading", "status", "list", "cards", "cards-status", "card-list", "card", "side", "menu", "scrim", "pane"]
       .map((id) => [id, el(id)]));
     globalThis.document = { title: "ocnus: Needs you", getElementById: (id) => els[id], activeElement: null, visibilityState: "visible",
       addEventListener: () => {} };
@@ -6923,7 +7047,7 @@ case_web_page_filters_the_board_by_space() {
 # reads its view and pushes its address, as from the list.
 case_web_page_switches_the_cards_between_the_list_and_the_board() {
   local out
-  out=$(page_js narrow "" '
+  out=$(page_js narrow "#cards" '
     const html = () => els["card-list"].innerHTML;
     const board = () => html().includes("<div class=\"board\">");
     const column = (id) => html().split("<section class=\"board-column\">").slice(1).filter((c) => c.includes(`data-card="${id}"`))
@@ -6955,13 +7079,14 @@ case_web_page_switches_the_cards_between_the_list_and_the_board() {
     await click("card-list", { space: "shop", card: "ABC-5" });
     console.log(reads.filter((p) => /^\/api\/(card|brief)\?/.test(p)).sort().join(" "), pushed.join(" "), els.card.hidden, els.list.hidden);
     await click("card", { back: "" });
+    await click("side", { go: "cards" });
     reads.length = 0;
     await click("card-list", { view: "list" });
-    console.log(board(), html().includes("class=\"card-row"), cardReads(), els.list.hidden, els.card.hidden);') ||
+    console.log(board(), html().includes("class=\"card-row"), cardReads(), els.cards.hidden, els.card.hidden);') ||
     { fail "app.js did not run: $out"; return; }
   [ "$(sed -n 1p <<< "$out")" = '0 false true true' ] || fail "a narrow window does not open on the list, with List pressed: $out"
-  [ "$(sed -n 2p <<< "$out")" = 'true false true 0 false false true Build' ] ||
-    fail "a tap on Board does not show the board under the questions, with Board pressed, without a read: $out"
+  [ "$(sed -n 2p <<< "$out")" = 'true false true 0 true false true Build' ] ||
+    fail "a tap on Board does not show the board in the cards' view alone, with Board pressed, without a read: $out"
   [ "$(sed -n 3p <<< "$out")" = 'true Review true 300' ] ||
     fail "a card's move to another step does not move it to its column at the next read of the log, or the board put in does not stay where the last one was scrolled sideways: $out"
   [ "$(sed -n 4p <<< "$out")" = '/api/start {"space":"site","card":"WEB-7"}' ] || fail "Start on the board does not post the card to /api/start: $out"
@@ -6969,20 +7094,20 @@ case_web_page_switches_the_cards_between_the_list_and_the_board() {
   [ "$(sed -n 6p <<< "$out")" = 'Not started true' ] || fail "a second tap on shop's pill does not show every space's cards again: $out"
   [ "$(sed -n 7p <<< "$out")" = '/api/brief?space=shop&card=ABC-5 /api/card?space=shop&card=ABC-5 #card/shop/ABC-5 false true' ] ||
     fail "a tap on a card on the board does not read its view and show it at its address: $out"
-  [ "$(sed -n 8p <<< "$out")" = 'false true 0 false true' ] || fail "a tap on List does not put the list back without a read: $out"
+  [ "$(sed -n 8p <<< "$out")" = 'false true 0 false true' ] ||
+    fail "a tap on List, in the cards' view opened again from the sidebar, does not put the list back without a read: $out"
 }
 
 # The page's app.js, run in node in a window as wide as view.js's WIDE
-# (wide_page_js), opens on the board, Board pressed, with the card's view
-# hidden, so that the board takes the full width. A tap on a card shows its
-# view beside the questions and the board, its card marked, and back to no
-# card hides the view again. Until List or Board is tapped, the cards follow
-# the window's width, a list once it narrows past WIDE and the board once it
-# widens again; once List is tapped, the list stays as the window crosses
-# WIDE both ways, with the line that says to pick a card beside it.
+# (wide_page_js), opened at #cards, shows the cards' view alone, as a board,
+# Board pressed. A tap on a card shows its view in the main pane alone, its
+# card marked, and back shows the board again. Until List or Board is
+# tapped, the cards follow the window's width, a list once it narrows past
+# WIDE and the board once it widens again; once List is tapped, the list
+# stays as the window crosses WIDE both ways.
 case_web_page_opens_on_the_board_when_wide() {
   local out
-  out=$(wide_page_js "" '
+  out=$(wide_page_js "#cards" '
     const board = () => els["card-list"].innerHTML.includes("<div class=\"board\">");
     console.log(board(), els["card-list"].innerHTML.includes("data-view=\"board\" aria-pressed=\"true\""), els.card.hidden, els.list.hidden,
       els.cards.hidden);
@@ -6991,26 +7116,25 @@ case_web_page_opens_on_the_board_when_wide() {
     console.log(row("ABC-5"));
     history.back();
     await settle();
-    console.log(location.hash, els.card.hidden, board());
+    console.log(location.hash, els.card.hidden, els.cards.hidden, board());
     await resize(false);
-    console.log(board(), els.card.hidden);
+    console.log(board(), els.cards.hidden);
     await resize(true);
-    console.log(board(), els.card.hidden);
+    console.log(board(), els.cards.hidden);
     await click("card-list", { view: "list" });
     await resize(false);
     await resize(true);
-    console.log(board(), els.card.hidden, els.card.innerHTML === noCard());') || { fail "app.js did not run: $out"; return; }
-  [ "$(sed -n 1p <<< "$out")" = 'true true true false false' ] ||
-    fail "a wide window does not open on the board, Board pressed, with the card's view hidden: $out"
-  [ "$(sed -n 2p <<< "$out")" = 'true false false false true' ] ||
-    fail "a tap on a card on the board does not show its view beside the questions and the board: $out"
+    console.log(board(), els.cards.hidden);') || { fail "app.js did not run: $out"; return; }
+  [ "$(sed -n 1p <<< "$out")" = 'true true true true false' ] ||
+    fail "a wide window opened at #cards does not show the board alone, Board pressed: $out"
+  [ "$(sed -n 2p <<< "$out")" = 'true false true true true' ] ||
+    fail "a tap on a card on the board does not show its view alone in the main pane: $out"
   [ "$(sed -n 3p <<< "$out")" = '<button type="button" class="board-card open" aria-current="true" data-space="shop" data-card="ABC-5">' ] ||
     fail "the open card is not marked on the board: $out"
-  [ "$(sed -n 4p <<< "$out")" = ' true true' ] || fail "back to no card does not hide the view beside the board: $out"
-  [ "$(sed -n 5p <<< "$out")" = 'false true' ] || fail "the cards do not show as a list once the window narrows past WIDE, before a tap: $out"
-  [ "$(sed -n 6p <<< "$out")" = 'true true' ] || fail "the cards do not show as a board again once the window widens past WIDE, before a tap: $out"
-  [ "$(sed -n 7p <<< "$out")" = 'false false true' ] ||
-    fail "once List is tapped, the list does not stay as the window crosses WIDE, beside the line that says to pick a card: $out"
+  [ "$(sed -n 4p <<< "$out")" = '#cards true false true' ] || fail "back from a card's view does not show the board again: $out"
+  [ "$(sed -n 5p <<< "$out")" = 'false false' ] || fail "the cards do not show as a list once the window narrows past WIDE, before a tap: $out"
+  [ "$(sed -n 6p <<< "$out")" = 'true false' ] || fail "the cards do not show as a board again once the window widens past WIDE, before a tap: $out"
+  [ "$(sed -n 7p <<< "$out")" = 'false false' ] || fail "once List is tapped, the list does not stay as the window crosses WIDE: $out"
 }
 
 # The npm package has web/, which ocnus web serves from on an install from
