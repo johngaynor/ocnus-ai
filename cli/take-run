@@ -8,8 +8,18 @@
 # and the machine it runs on needs no clone of ocnus, no ocnus and no page
 # server.
 #
-# It takes a test run and nothing else. SSH_ORIGINAL_COMMAND, the command
-# the caller asked for, has to be `run`, and its stdin a header line, then
+# It takes a test run, and answers what this machine is doing, and nothing
+# else. SSH_ORIGINAL_COMMAND, the command the caller asked for, is `status`
+# or `run`. For `status` it reads nothing, and prints one line on stdout,
+# then exits 0:
+#   ocnus-take-run 1 cpus=<processors> load=<1-minute load> runs=<runs> missing=<tools>
+# the processors online, as getconf _NPROCESSORS_ONLN says, the load average
+# over the last minute, from /proc/loadavg on Linux and sysctl vm.loadavg on
+# Darwin, the live entries of this machine's pool of test runs, counted as
+# the busy check below counts them, and the tools a run needs that are
+# missing, as below, separated by commas, or nothing. A value it cannot
+# tell is -. tests_away_pick, in cli/lib/tests-away.sh, asks every machine
+# for it to pick a free one. For `run`, its stdin is a header line, then
 # the archive:
 #   ocnus-run 1 <bytes> <machine> <card> [<area>...]
 #   <bytes> bytes of a gzipped tar of the caller's worktree as it stands
@@ -109,8 +119,74 @@ trap 'exit 143' TERM
 
 # --- what is asked ------------------------------------------------------------
 
-[ -n "${SSH_ORIGINAL_COMMAND:-}" ] || refuse 'a session with no command: only run is taken'
-[ "$SSH_ORIGINAL_COMMAND" = run ] || refuse 'a command that is not run: only run is taken'
+[ -n "${SSH_ORIGINAL_COMMAND:-}" ] || refuse 'a session with no command: only run and status are taken'
+case $SSH_ORIGINAL_COMMAND in
+  run | status) ;;
+  *) refuse 'a command that is not run or status: only run and status are taken' ;;
+esac
+
+# --- what the machine has ----------------------------------------------------
+
+# The tools missing, as missing, and the live entries of the pool, as runs,
+# which `status` tells and `run` refuses for, once its header is checked.
+missing=''
+perl=''
+for tool in $TAKE_TOOLS; do
+  if [ -x "/usr/bin/$tool" ]; then
+    [ "$tool" != perl ] || perl=/usr/bin/perl
+  elif [ -x "/bin/$tool" ]; then
+    [ "$tool" != perl ] || perl=/bin/perl
+  else
+    missing="$missing${missing:+, }$tool"
+  fi
+done
+node_dir=''
+env_file=$HOME/.local/share/ocnus/take-run.env
+if [ -f "$env_file" ]; then
+  while IFS= read -r setting || [ -n "$setting" ]; do
+    case $setting in NODE_DIR=/*) node_dir=${setting#NODE_DIR=} ;; esac
+  done < "$env_file"
+fi
+case $node_dir in *:*) node_dir='' ;; esac
+node_dir=${node_dir%/}
+if [ -n "$node_dir" ] && [ -x "$node_dir/node" ] && [ ! -d "$node_dir/node" ]; then
+  :
+elif [ -x /usr/bin/node ] || [ -x /bin/node ]; then
+  node_dir=''
+else
+  missing="$missing${missing:+, }node"
+fi
+
+runs=0
+for entry in "$TAKE_HOME"/test-runs/runs/*; do
+  [ -e "$entry" ] || continue
+  pid=${entry##*/}
+  pid=${pid#*.}
+  pid=${pid%%.*}
+  case $pid in '' | *[!$TAKE_DIGITS]*) continue ;; esac
+  ! kill -0 "$pid" 2>/dev/null || runs=$((runs + 1))
+done
+
+# --- status -------------------------------------------------------------------
+
+if [ "$SSH_ORIGINAL_COMMAND" = status ]; then
+  cpus=$(getconf _NPROCESSORS_ONLN 2>/dev/null) || cpus=''
+  case $cpus in '' | *[!$TAKE_DIGITS]*) cpus=- ;; esac
+  load=''
+  case $(uname -s 2>/dev/null) in
+    Linux) { read -r load _ < /proc/loadavg; } 2>/dev/null || load='' ;;
+    Darwin)
+      load=$(/usr/sbin/sysctl -n vm.loadavg 2>/dev/null) || load=''
+      load=${load#\{ }
+      load=${load%% *}
+      ;;
+  esac
+  case $load in '' | .* | *[!$TAKE_DIGITS.]*) load=- ;; esac
+  printf 'ocnus-take-run 1 cpus=%s load=%s runs=%s missing=%s\n' "$cpus" "$load" "$runs" "$(printf '%s' "$missing" | tr -d ' ')"
+  exit 0
+fi
+
+# --- the run's header ---------------------------------------------------------
 
 line=''
 IFS= read -r -t 60 -n 2048 line || refuse 'a header that did not come whole'
@@ -152,45 +228,10 @@ while [ "$i" -lt "${#words[@]}" ]; do
   areas+=("$area")
 done
 
-# --- what the machine has ----------------------------------------------------
+# --- what the run needs -------------------------------------------------------
 
-missing=''
-perl=''
-for tool in $TAKE_TOOLS; do
-  if [ -x "/usr/bin/$tool" ]; then
-    [ "$tool" != perl ] || perl=/usr/bin/perl
-  elif [ -x "/bin/$tool" ]; then
-    [ "$tool" != perl ] || perl=/bin/perl
-  else
-    missing="$missing${missing:+, }$tool"
-  fi
-done
-node_dir=''
-env_file=$HOME/.local/share/ocnus/take-run.env
-if [ -f "$env_file" ]; then
-  while IFS= read -r setting || [ -n "$setting" ]; do
-    case $setting in NODE_DIR=/*) node_dir=${setting#NODE_DIR=} ;; esac
-  done < "$env_file"
-fi
-case $node_dir in *:*) node_dir='' ;; esac
-node_dir=${node_dir%/}
-if [ -n "$node_dir" ] && [ -x "$node_dir/node" ] && [ ! -d "$node_dir/node" ]; then
-  :
-elif [ -x /usr/bin/node ] || [ -x /bin/node ]; then
-  node_dir=''
-else
-  missing="$missing${missing:+, }node"
-fi
 [ -z "$missing" ] || refuse "a run, since this machine has no $missing"
-
-for entry in "$TAKE_HOME"/test-runs/runs/*; do
-  [ -e "$entry" ] || continue
-  pid=${entry##*/}
-  pid=${pid#*.}
-  pid=${pid%%.*}
-  case $pid in '' | *[!$TAKE_DIGITS]*) continue ;; esac
-  ! kill -0 "$pid" 2>/dev/null || refuse 'a run, since this machine is busy with a test run of its own'
-done
+[ "$runs" = 0 ] || refuse 'a run, since this machine is busy with a test run of its own'
 
 # --- the run ------------------------------------------------------------------
 

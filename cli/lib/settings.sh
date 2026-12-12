@@ -19,7 +19,8 @@
 #    "archive": true, "tests": "queue", "approval": {"breakdown": false, "rebuild": false},
 #    "billing": "api", "chain": false, "stack": true, "channel": "next",
 #    "forge": "gitlab", "teams": {"ACME": {"moves": {"prs-open": "Code Review"}}},
-#    "layouts": {"off": ["vibe"]}, "fast": ["LAB-548"], "tests_hosts": {"mac-b": "me@mac-b"}}
+#    "layouts": {"off": ["vibe"]}, "fast": ["LAB-548"], "tests_hosts": {"mac-b": "me@mac-b"},
+#    "tests_send": true}
 # `install` and `update` make it when it is missing, and never change one
 # that is there, but for the layouts install is given with --leave-out. A
 # profile or a value the file leaves out is the default.
@@ -70,6 +71,10 @@
 # named it there, with `ocnus tests host add` (tests_host_add), which only
 # the human runs, or by hand, as
 # guide/setting-up/test-runs-on-another-machine.md says (tests-away.sh).
+# "tests_send" is true or false, and off when the file leaves it out;
+# neither writes it, so a run that would wait its turn here goes by itself
+# to a machine "tests_hosts" names that is free only once the human turns it
+# on with `ocnus tests send on` (tests.sh, tests-away.sh).
 # Any other value makes the file not valid settings.
 #
 # Each profile's values reach claude in their own way:
@@ -147,20 +152,21 @@ profile_for() {
 # `update` installs, release or next, the forge, github or gitlab, and the
 # layouts left out, a line each, as the file lists them, or nothing, and the
 # cards on the fast track, a line each in capitals, as the file lists them,
-# or nothing, and the machines a test run may be sent to, a line each,
-# "<name> <destination>", or nothing. When the file cannot be read, SETTINGS_WHY says why, as a
+# or nothing, the machines a test run may be sent to, a line each,
+# "<name> <destination>", or nothing, and whether a run that would wait its
+# turn goes by itself to one that is free, true or false. When the file cannot be read, SETTINGS_WHY says why, as a
 # message that stops a command.
 SET_MODELS=() SET_EFFORTS=() SET_ARCHIVE=false SET_TESTS=share SET_APPROVAL_BREAKDOWN=true SET_APPROVAL_REBUILD=true SET_BILLING=subscription
-SET_CHAIN=true SET_STACK=false SET_CHANNEL=release SET_FORGE=github SET_LAYOUTS_OFF='' SET_FAST='' SET_HOSTS=''
+SET_CHAIN=true SET_STACK=false SET_CHANNEL=release SET_FORGE=github SET_LAYOUTS_OFF='' SET_FAST='' SET_HOSTS='' SET_SEND=false
 SETTINGS_WHY='' SETTINGS_LOADED=0
 
 # Every value the file holds, read with jq: one line for each profile it
 # names, holding the profile, what its value is, its model and its effort,
 # each as JSON and separated by tabs, so that no text in the file can add a
 # line or a field. When the file has an "archive", a "tests", a "billing", a
-# "chain", a "stack", a "channel" or a "forge", a line @archive, @tests,
-# @billing, @chain, @stack, @channel or @forge and its value, as JSON, comes
-# first: a profile's name is a JSON string, so
+# "chain", a "stack", a "channel", a "forge" or a "tests_send", a line
+# @archive, @tests, @billing, @chain, @stack, @channel, @forge or @send and
+# its value, as JSON, comes first: a profile's name is a JSON string, so
 # it never starts with @. When it has an "approval" that is
 # an object, a line @approval, the approval's name and its value, each as
 # JSON, comes next for each approval it names. When it has a "layouts"
@@ -194,6 +200,7 @@ SETTINGS_JQ='
       (if has("stack") then "@stack\t" + (.stack | tojson) else empty end),
       (if has("channel") then "@channel\t" + (.channel | tojson) else empty end),
       (if has("forge") then "@forge\t" + (.forge | tojson) else empty end),
+      (if has("tests_send") then "@send\t" + (.tests_send | tojson) else empty end),
       (if has("approval") | not then empty
        elif (.approval | type) != "object"
          then "!its \"approval\" is " + (.approval | tojson) + ", which is not an object like {\"breakdown\":false}"
@@ -238,14 +245,14 @@ json_plain() {
 
 # Read the settings file into SET_MODELS, SET_EFFORTS, SET_ARCHIVE,
 # SET_TESTS, SET_APPROVAL_BREAKDOWN, SET_APPROVAL_REBUILD, SET_BILLING,
-# SET_CHAIN, SET_STACK, SET_CHANNEL, SET_FORGE, SET_LAYOUTS_OFF, SET_FAST and
-# SET_HOSTS, or
+# SET_CHAIN, SET_STACK, SET_CHANNEL, SET_FORGE, SET_LAYOUTS_OFF, SET_FAST,
+# SET_HOSTS and SET_SEND, or
 # return 1 with SETTINGS_WHY saying what is wrong. With no file there is
 # nothing to read, and no jq is needed.
 settings_load() {
   local out name kind model effort p i why=''
   SET_MODELS=() SET_EFFORTS=() SET_ARCHIVE=false SET_TESTS=share SET_APPROVAL_BREAKDOWN=true SET_APPROVAL_REBUILD=true SET_BILLING=subscription
-  SET_CHAIN=true SET_STACK=false SET_CHANNEL=release SET_FORGE=github SET_LAYOUTS_OFF='' SET_FAST='' SET_HOSTS=''
+  SET_CHAIN=true SET_STACK=false SET_CHANNEL=release SET_FORGE=github SET_LAYOUTS_OFF='' SET_FAST='' SET_HOSTS='' SET_SEND=false
   SETTINGS_WHY='' SETTINGS_LOADED=0
   for p in $PROFILES; do SET_MODELS+=("$DEFAULT_MODEL"); SET_EFFORTS+=("$DEFAULT_EFFORT"); done
   if [ ! -e "$SETTINGS" ] && [ ! -L "$SETTINGS" ]; then SETTINGS_LOADED=1; return 0; fi
@@ -306,6 +313,13 @@ settings_load() {
         case $kind in
           '"release"' | '"next"') SET_CHANNEL=$(json_plain "$kind") ;;
           *) why="its \"channel\" is $kind, which is not release or next"; break ;;
+        esac
+        continue
+      fi
+      if [ "$name" = @send ]; then
+        case $kind in
+          true | false) SET_SEND=$kind ;;
+          *) why="its \"tests_send\" is $kind, which is not true or false"; break ;;
         esac
         continue
       fi

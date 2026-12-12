@@ -9,13 +9,14 @@ ocnus tests share    # have them share the processors again
 ocnus tests ls       # list the test runs going, and how each uses the processors (--json for programs)
 ocnus tests fast     # list the cards on the fast track (--json for programs)
 ocnus tests fast <card> on    # put a card on the fast track; off takes it off
+ocnus tests send on  # have a run that would wait its turn go by itself to a free machine; off stops it
 ```
 
 - **They share until you choose otherwise.**
   With no `"tests"` in the file, or no file, the runs share, and `install` and `update` never write one.
   Sharing, runs going at the same time run one case per processor between them, through `test-runs` in `~/.config/ocnus`.
 - **`tests` says which is set.**
-  `--json` prints the same as one line for programs, with the file it is kept in: `{"file":"…/settings.json","tests":"share"}`, so a mod can read it.
+  `--json` prints the same as one line for programs, with the file it is kept in and whether sending is on: `{"file":"…/settings.json","tests":"share","send":false}`, so a mod can read it.
 - **`tests share` and `tests queue` set it**, leaving the rest of the file as it is.
   Anything else is refused, naming both, and the file is left as it was.
   With no file yet, either makes one that names every profile on the defaults.
@@ -61,8 +62,9 @@ ocnus tests fast <card> on    # put a card on the fast track; off takes it off
   Each run is `{"number","pid","name","card","folder","state","doing","mark","tip","age","slots","holds"}`: `card` is null outside a task, `state` is `share`, `wait`, `jobs`, `turn` or `fast`, and `doing` gives its words, `mark` is `"old mode"` or null, and `tip` says what the mark means, `age` is how long ago the run started, as text, and `holds` is its `slots` out of `cpus`, such as `"5/10"`.
 - **In Herdr, the Test runs section shows the same**, right under CPU in the `default` layout's sidebar, reading `ocnus tests ls --json` every 2 seconds: one line with no run going, and a row taller for each run going, as far as the window has room (see [The Test runs section](../../herdr/guide/mods/test-runs.md#the-test-runs-section)).
 - **In Herdr, the settings button shows it and switches it** between share and queue with a click, through these commands (see [The settings button](../../herdr/guide/mods/agent-settings.md#the-settings-button)).
-- **In a worktree**, `./cli/ocnus tests`, `./cli/ocnus tests ls` and `./cli/ocnus tests fast`, each alone or with `--json`, read as the installed copy does; `share`, `queue`, `fast <card> on|off` and `run` are refused.
+- **In a worktree**, `./cli/ocnus tests`, `./cli/ocnus tests ls` and `./cli/ocnus tests fast`, each alone or with `--json`, read as the installed copy does; `share`, `queue`, `fast <card> on|off`, `send on|off` and `run` are refused.
 - **`tests run <command>` is something else**: it runs a test command, whole suite or part, in any repo, and records the test run in the host's readings while recording is on (see [Recording the host: each test run](../recording-the-host/test-runs.md)).
   The build phase's skills run every test command through it.
   A run of `npm test` through it shares the processors, or waits its turn, as it does run alone.
 - **A run can go to another machine of yours instead**, over SSH, with `OCNUS_TEST_ON` naming it, when that machine is idle and this one is busy (see [Setting up a machine: test runs on another machine](test-runs-on-another-machine.md)).
+  With `ocnus tests send on`, a run that would wait its turn goes by itself to one that is free.

@@ -58,10 +58,35 @@
 #   run started there, so it starts again here.
 # A run this command was told to stop, with INT, TERM or HUP, is not run
 # here: it exits as ssh did.
+#
+# With no OCNUS_TEST_ON, and "tests_send" true in the settings file, which
+# `ocnus tests send on` sets and an agent's session cannot, tests_away_pick
+# picks the machine instead, for ocnus's own test command as above, when
+# the run would wait its turn here: the runs are set to queue, and a run is
+# going in this machine's pool, test-runs/runs in ocnus's folder, as ahead()
+# in test/run.sh counts them. It stays here when the card, from OCNUS_CARD
+# or the task's folder as below, is on the fast track ("fast"), and when
+# OCNUS_TEST_SHARD, OCNUS_TEST_JOBS or OCNUS_TEST_TIMES is set, as above.
+# Otherwise it asks every machine "tests_hosts" names for its status at once,
+# `status` over the same key, which the receiving command answers with one
+# line:
+#   ocnus-take-run 1 cpus=<processors> load=<1-minute load> runs=<runs> missing=<tools>
+# It keeps the machines that answered version 1 within TESTS_AWAY_PICK_S
+# seconds with no run going or waiting, nothing missing and a load under
+# half their processors, and picks the one with the most processors, the
+# first by name on a tie. With none, the run stays here, saying nothing.
+# The run then goes to the machine picked as it goes to one OCNUS_TEST_ON
+# names, and when that machine does not take it, it runs here, with the one
+# line saying the machine was picked:
+#   ocnus: running here: <machine>, which was picked as free, did not take
+#   the run: <why>.
 
 TESTS_AWAY_KEYS=$ENT_HOME/tests-send
 TESTS_AWAY_SCRATCH='' TESTS_AWAY_SSH='' TESTS_AWAY_WRITER='' TESTS_AWAY_FILTER='' TESTS_AWAY_GOT=''
 TESTS_AWAY_AREAS=()
+# How long a machine has to answer its status, connecting included.
+TESTS_AWAY_PICK_S=10
+TESTS_AWAY_PICKED=''
 # What an area's name may hold, spelt out, as in valid_group.
 TESTS_AWAY_AREA_CHARS='abcdefghijklmnopqrstuvwxyz0123456789-'
 
@@ -69,22 +94,10 @@ TESTS_AWAY_AREA_CHARS='abcdefghijklmnopqrstuvwxyz0123456789-'
 # exit as it ended there, or return when it is not to be sent, or when the
 # machine did not take it, with TESTS_AWAY_WHY set.
 tests_away() {
-  local host=${OCNUS_TEST_ON:-} dest='' name='' line='' card='' machine='' top='' folder='' code=0 again=0
+  local host=${OCNUS_TEST_ON:-} who='' dest='' name='' line='' card='' machine='' top='' folder='' code=0 again=0
   TESTS_AWAY_WHY='' TESTS_AWAY_STOPPED=''
-  [ -n "$host" ] || return 0
   [ -z "${OCNUS_TEST_SHARD:-}" ] && [ -z "${OCNUS_TEST_JOBS:-}" ] && [ -z "${OCNUS_TEST_TIMES:-}" ] || return 0
   tests_away_command "$@" || return 0
-  if ! settings_load; then
-    printf 'ocnus: OCNUS_TEST_ON names %s, but the settings cannot be read, so the run goes here: %s\n' "$host" "$SETTINGS_WHY" >&2
-    return 0
-  fi
-  while read -r name line; do
-    [ "$name" != "$host" ] || dest=$line
-  done <<< "$SET_HOSTS"
-  if [ -z "$dest" ]; then
-    printf 'ocnus: OCNUS_TEST_ON names %s, which "tests_hosts" in %s does not name, so the run goes here.\n' "$host" "$SETTINGS" >&2
-    return 0
-  fi
   top=$PWD
   card=${OCNUS_CARD:-}
   if ! [[ $card =~ $CARD_RE ]]; then
@@ -94,6 +107,23 @@ tests_away() {
     done
   fi
   card=$(printf '%s' "$card" | tr '[:lower:]' '[:upper:]')
+  if [ -z "$host" ]; then
+    settings_load 2>/dev/null || return 0
+    tests_away_pick "$card" || return 0
+    host=$TESTS_AWAY_PICKED
+    who="$host, which was picked as free,"
+  elif ! settings_load; then
+    printf 'ocnus: OCNUS_TEST_ON names %s, but the settings cannot be read, so the run goes here: %s\n' "$host" "$SETTINGS_WHY" >&2
+    return 0
+  fi
+  [ -n "$who" ] || who=$host
+  while read -r name line; do
+    [ "$name" != "$host" ] || dest=$line
+  done <<< "$SET_HOSTS"
+  if [ -z "$dest" ]; then
+    printf 'ocnus: OCNUS_TEST_ON names %s, which "tests_hosts" in %s does not name, so the run goes here.\n' "$host" "$SETTINGS" >&2
+    return 0
+  fi
   machine=$(machine_name 2>/dev/null) || machine=$(machine_default 2>/dev/null) || machine=''
   [ -n "$machine" ] || machine=unnamed
 
@@ -102,13 +132,13 @@ tests_away() {
   trap 'tests_away_stop TERM' TERM
   trap 'tests_away_stop HUP' HUP
   if ! TESTS_AWAY_SCRATCH=$(mktemp -d "${TMPDIR:-/tmp}/ocnus-away.XXXXXX" 2>/dev/null); then
-    tests_away_here "$host was not sent the run: it could not make a scratch folder"
+    tests_away_here "$who was not sent the run: it could not make a scratch folder"
     return 0
   fi
   if ! tests_away_pack; then
     line=$(tail -n 1 "$TESTS_AWAY_SCRATCH/said" 2>/dev/null) || line=''
     line=${line%.}
-    tests_away_here "$host was not sent the run: it could not make the archive of the worktree${line:+: $line}"
+    tests_away_here "$who was not sent the run: it could not make the archive of the worktree${line:+: $line}"
     return 0
   fi
   {
@@ -119,7 +149,7 @@ tests_away() {
   : > "$TESTS_AWAY_SCRATCH/said"
   : > "$TESTS_AWAY_SCRATCH/before"
   if ! mkfifo "$TESTS_AWAY_SCRATCH/in" "$TESTS_AWAY_SCRATCH/err" 2>/dev/null; then
-    tests_away_here "$host was not sent the run: it could not make the FIFOs ssh reads and writes"
+    tests_away_here "$who was not sent the run: it could not make the FIFOs ssh reads and writes"
     return 0
   fi
 
@@ -178,23 +208,23 @@ tests_away() {
       255)
         line=$(grep -v '^[[:space:]]*$' "$TESTS_AWAY_SCRATCH/before" | tail -n 1) || line=''
         line=${line%.}
-        TESTS_AWAY_WHY="$host did not take the run: it could not be reached at $dest${line:+: $line}"
+        TESTS_AWAY_WHY="$who did not take the run: it could not be reached at $dest${line:+: $line}"
         ;;
       64)
         line=$(sed -n 's/^ocnus-take-run: refused //p' "$TESTS_AWAY_SCRATCH/said" | tail -n 1) || line=''
         line=${line%.}
-        TESTS_AWAY_WHY="$host did not take the run: it refused ${line:-the run}"
+        TESTS_AWAY_WHY="$who did not take the run: it refused ${line:-the run}"
         ;;
       *)
         # Any other end before it started, as 127 for a receiving command
         # gone from where the key's command names it: nothing ran there.
         line=$(grep -v '^[[:space:]]*$' "$TESTS_AWAY_SCRATCH/before" | tail -n 1) || line=''
         line=${line%.}
-        TESTS_AWAY_WHY="$host did not take the run: it ended with $code before the run started${line:+: $line}"
+        TESTS_AWAY_WHY="$who did not take the run: it ended with $code before the run started${line:+: $line}"
         ;;
     esac
   elif [ "$code" = 255 ]; then
-    TESTS_AWAY_WHY="$host lost the connection to $dest after the run started there, so it starts again here"
+    TESTS_AWAY_WHY="$who lost the connection to $dest after the run started there, so it starts again here"
   fi
   if [ -n "$TESTS_AWAY_WHY" ] && [ -z "$TESTS_AWAY_STOPPED" ]; then
     tests_away_here "$TESTS_AWAY_WHY"
@@ -230,6 +260,80 @@ tests_away_command() {
   [ "$here" = "$top" ] || return 1
   [ -f package.json ] && [ -f test/run.sh ] || return 1
   [ "$(jq -r 'if type == "object" then .name else empty end' package.json 2>/dev/null)" = @johngaynor/ocnus ]
+}
+
+# tests_away_pick <card>: pick a free machine for the run of the card, as
+# the notes above say, into TESTS_AWAY_PICKED, or return 1 when the run
+# stays here. The settings are loaded already. Each machine's ssh runs at
+# once, in the background, under perl's alarm, which ends it after
+# TESTS_AWAY_PICK_S seconds, and writes its answer to a file of its own in a
+# scratch folder, numbered as the machines are, which goes on every way out.
+tests_away_pick() {
+  local card=$1 line name dest scratch i=0 n pids='' pid magic version cpus load runs missing more free
+  TESTS_AWAY_PICKED=''
+  [ "$SET_SEND" = true ] && [ "$SET_TESTS" = queue ] && [ -n "$SET_HOSTS" ] || return 1
+  while IFS= read -r line; do
+    [ "$line" != "$card" ] || return 1
+  done <<< "$SET_FAST"
+  tests_away_waits || return 1
+  scratch=$(mktemp -d "${TMPDIR:-/tmp}/ocnus-pick.XXXXXX" 2>/dev/null) || return 1
+  # shellcheck disable=SC2064
+  trap "rm -rf '$scratch'" EXIT
+  while read -r name dest; do
+    [ -n "$name" ] || continue
+    i=$((i + 1))
+    printf '%s\n' "$name" > "$scratch/$i.name"
+    perl -e 'alarm shift; exec { $ARGV[0] } @ARGV or exit 127' "$TESTS_AWAY_PICK_S" \
+      ssh -T -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+      -o "UserKnownHostsFile=$TESTS_AWAY_KEYS/known_hosts" -i "$TESTS_AWAY_KEYS/id_ed25519" \
+      -o ConnectTimeout=3 "$dest" status < /dev/null > "$scratch/$i.said" 2>/dev/null &
+    pids="$pids $!"
+  done <<< "$SET_HOSTS"
+  for pid in $pids; do wait "$pid" 2>/dev/null || true; done
+
+  # Each machine that is free, as "<processors> <name>", then the one with
+  # the most, the first by name on a tie.
+  : > "$scratch/free"
+  n=0
+  while [ "$n" -lt "$i" ]; do
+    n=$((n + 1))
+    name=$(cat "$scratch/$n.name")
+    line=''
+    { IFS= read -r line < "$scratch/$n.said"; } 2>/dev/null || true
+    magic='' version='' cpus='' load='' runs='' missing='' more=''
+    read -r magic version cpus load runs missing more <<< "$line" || true
+    [ "$magic" = ocnus-take-run ] && [ "$version" = 1 ] || continue
+    cpus=${cpus#cpus=} load=${load#load=} runs=${runs#runs=}
+    case $cpus in '' | 0* | *[!0123456789]*) continue ;; esac
+    case $load in '' | .* | *[!0123456789.]* | *.*.*) continue ;; esac
+    [ "$runs" = 0 ] && [ "$missing" = missing= ] || continue
+    free=$(awk -v l="$load" -v c="$cpus" 'BEGIN { print (l + 0 < c / 2) ? "yes" : "no" }')
+    [ "$free" = yes ] || continue
+    printf '%s %s\n' "$cpus" "$name" >> "$scratch/free"
+  done
+  TESTS_AWAY_PICKED=$(LC_ALL=C sort -k1,1nr -k2,2 "$scratch/free" | sed -n '1s/^[^ ]* //p')
+  rm -rf "$scratch"
+  trap - EXIT
+  [ -n "$TESTS_AWAY_PICKED" ]
+}
+
+# Whether a run started now would wait its turn behind a run going in this
+# machine's pool: an entry of test-runs/runs in ocnus's folder,
+# <number>.<pid>.<more>, whose process is going, as ahead() in test/run.sh
+# counts them. Unlike it, it removes nothing.
+tests_away_waits() {
+  local f k pid
+  for f in "$ENT_HOME"/test-runs/runs/*; do
+    [ -e "$f" ] || continue
+    k=${f##*/}
+    pid=${k#*.}
+    pid=${pid%%.*}
+    k=${k%%.*}
+    case $k in '' | *[!0123456789]* | 0*) continue ;; esac
+    case $pid in '' | *[!0123456789]*) continue ;; esac
+    ! kill -0 "$pid" 2>/dev/null || return 0
+  done
+  return 1
 }
 
 # Make the archive of the worktree as it stands, run.tgz in the scratch

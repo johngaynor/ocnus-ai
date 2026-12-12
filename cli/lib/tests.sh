@@ -37,11 +37,19 @@
 # when the connection is lost after the run started there, the run goes
 # here instead, after one line on stderr that says why, as:
 #   ocnus: running here: <machine> did not take the run: <why>.
+#
+# `ocnus tests send on` has a run of ocnus's own tests that would wait its
+# turn here, with no OCNUS_TEST_ON, go by itself to a machine "tests_hosts"
+# names that is free, which it picks from each one's status
+# (tests_away_pick, tests-away.sh). The setting is "tests_send" in the
+# settings file, off when the file leaves it out. Only the human changes it:
+# an agent ocnus started is refused (tests_send_set).
 
 # What `ocnus tests` takes after it.
-TAKES_TESTS='share or queue, or nothing to say which is set (--json for programs), or ls to list the test runs going (ls --json for programs), or fast to list the cards on the fast track (fast --json for programs) or fast <card> on|off to put one on it or take it off, or host add <name> <destination> to set a machine up to take test runs, or run and a test command'
+TAKES_TESTS='share or queue, or nothing to say which is set (--json for programs), or ls to list the test runs going (ls --json for programs), or fast to list the cards on the fast track (fast --json for programs) or fast <card> on|off to put one on it or take it off, or host add <name> <destination> to set a machine up to take test runs, or send on|off to have a run that would wait its turn go by itself to a free machine or not, or run and a test command'
 TESTS_FAST_USAGE='usage: ocnus tests fast [--json] or ocnus tests fast <card> on|off: it lists the cards on the fast track (--json for programs), or puts a card on it or takes it off'
 TESTS_RUN_USAGE='usage: ocnus tests run <command> [<arg>...], like: ocnus tests run npm test'
+TESTS_SEND_USAGE="usage: ocnus tests send on|off: it has a run of ocnus's own tests that would wait its turn here go by itself to a free machine that \"tests_hosts\" names, or not"
 TESTS_LS_USAGE='usage: ocnus tests ls [--json]: it lists the test runs going on this machine (--json for programs)'
 
 # ocnus tests [share|queue|--json]: say how test runs use the
@@ -53,8 +61,10 @@ TESTS_LS_USAGE='usage: ocnus tests ls [--json]: it lists the test runs going on 
 # ocnus tests ls [--json] lists the test runs going (tests_ls), ocnus tests
 # fast [--json | <card> on|off] lists or changes the cards on the fast track
 # (tests_fast), ocnus tests host add <name> <destination> sets a machine up
-# to take test runs (tests_host_add, tests-away.sh), and ocnus tests run
-# <command> runs a test command (tests_run).
+# to take test runs (tests_host_add, tests-away.sh), ocnus tests send on|off
+# has a run that would wait its turn go by itself to a free machine or not
+# (tests_send_set), and ocnus tests run <command> runs a test command
+# (tests_run).
 cmd_tests() {
   if [ "${1:-}" = run ]; then
     shift
@@ -77,6 +87,12 @@ cmd_tests() {
       2) tests_fast_set "$1" "$2" ;;
       *) die "$TESTS_FAST_USAGE" ;;
     esac
+    return 0
+  fi
+  if [ "${1:-}" = send ]; then
+    shift
+    [ "$#" = 1 ] || die "$TESTS_SEND_USAGE"
+    tests_send_set "$1"
     return 0
   fi
   if [ "${1:-}" = ls ]; then
@@ -115,9 +131,10 @@ tests_sentence() {
   fi
 }
 
-# Say which is set, and the machines a test run may be sent to, from
-# "tests_hosts": plain, for a person, or json, for programs, as
-# {"file":…,"tests":"share","hosts":{"mac-b":"me@mac-b"}}.
+# Say which is set, the machines a test run may be sent to, from
+# "tests_hosts", and whether a run that would wait its turn goes by itself
+# to a free one: plain, for a person, or json, for programs, as
+# {"file":…,"tests":"share","hosts":{"mac-b":"me@mac-b"},"send":false}.
 tests_show() {
   local n='' d='' hosts='' sep=''
   need_jq
@@ -130,7 +147,7 @@ tests_show() {
       printf '%s"%s":"%s"' "$sep" "$(json_str "$n")" "$(json_str "$d")"
       sep=,
     done <<< "$SET_HOSTS"
-    printf '}}\n'
+    printf '},"send":%s}\n' "$SET_SEND"
     return 0
   fi
   say "$TESTS_SENTENCE"
@@ -144,6 +161,11 @@ tests_show() {
     hosts=$hosts${hosts:+, }"$n ($d)"
   done <<< "$SET_HOSTS"
   [ -z "$hosts" ] || say "A run of ocnus's own tests can be sent, with OCNUS_TEST_ON=<machine>, to: $hosts."
+  if [ "$SET_SEND" = true ]; then
+    say "Sending is on: a run of ocnus's own tests that would wait its turn here goes by itself to a free machine that \"tests_hosts\" names. Turn it off with: ocnus tests send off"
+  else
+    say "Sending is off: a run goes to another machine only when OCNUS_TEST_ON names one. Have a run that would wait its turn go by itself to a free one with: ocnus tests send on"
+  fi
 }
 
 # Write "tests": "share" or "queue" into the settings file. With no file yet,
@@ -155,6 +177,23 @@ tests_set() {
     say "Test runs go one at a time now. The next one to start while another is going waits its turn."
   else
     say "Test runs share the processors now. The next one to start runs beside any that are going."
+  fi
+}
+
+# ocnus tests send on|off: write "tests_send" into the settings file with
+# settings_write, leaving the rest of the file as it is. Only the human does
+# this: inside the session of an agent ocnus started (answer_from_agent,
+# asks.sh) it is refused, and changes nothing.
+tests_send_set() {
+  local want=$1 on=false
+  case $want in on) on=true ;; off) ;; *) die "'$want' is not on or off. $TESTS_SEND_USAGE" ;; esac
+  ! answer_from_agent ||
+    die "only you turn sending on or off, and this runs in the session of an agent ocnus started, so nothing was changed."
+  settings_write "$on" '.tests_send = $on' --argjson on "$on" -- settings_value SET_SEND
+  if [ "$on" = true ]; then
+    say "Sending is on now. A run of ocnus's own tests that would wait its turn here goes by itself to a free machine that \"tests_hosts\" names."
+  else
+    say "Sending is off now. A run goes to another machine only when OCNUS_TEST_ON names one."
   fi
 }
 

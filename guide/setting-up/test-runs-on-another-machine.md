@@ -20,7 +20,7 @@ OCNUS_TEST_ON=mac-b ocnus tests run npm test -- task-start handoff
   `tests ls` on that machine lists it, named by its folder's name, `ocnus`.
 - **Only ocnus's own tests go.**
   It sends `npm test`, `npm test -- <area>...`, `test/run.sh [<area>...]` or `./test/run.sh [<area>...]`, run at the top of a clone or worktree of ocnus.
-  Any other command, a run with `OCNUS_TEST_SHARD`, `OCNUS_TEST_JOBS` or `OCNUS_TEST_TIMES` set, or a run with no `OCNUS_TEST_ON`, runs here, as it does without it.
+  Any other command, a run with `OCNUS_TEST_SHARD`, `OCNUS_TEST_JOBS` or `OCNUS_TEST_TIMES` set, or a run with no `OCNUS_TEST_ON`, runs here, as it does without it, unless sending is on (see [Sending a run by itself](#sending-a-run-by-itself)).
   When `OCNUS_TEST_ON` names a machine your settings do not, it says so in one line, and the run goes here.
 - **A run the machine does not take runs here.**
   When the machine cannot take the run, or the connection is lost partway, the run goes here instead, with one line saying why (see [When the run goes here instead](#when-the-run-goes-here-instead)).
@@ -109,16 +109,48 @@ On the other machine, as its owner, the user you run ocnus's own tests as there,
 
 Then a run sent with `OCNUS_TEST_ON=mac-b` goes there.
 
+## Sending a run by itself
+
+With sending on, a run that would wait its turn here goes by itself to one of the machines `"tests_hosts"` names that is free, with no `OCNUS_TEST_ON`, so that an idle machine is put to work without anyone choosing it.
+Turn it on, or off again, with:
+
+```sh
+ocnus tests send on
+ocnus tests send off
+```
+
+It is `"tests_send"` in `~/.config/ocnus/settings.json`, off when the file leaves it out.
+Only you turn it on or off: run in the session of an agent ocnus started, the command is refused, and the file is left as it was.
+`ocnus tests` says whether it is on, and `ocnus tests --json` gives it as `"send"`.
+
+- **It looks only when the run would wait.**
+  The runs have to be set to queue, with `ocnus tests queue`, and a run of ocnus's own tests has to be going here, so that this one would wait its turn behind it.
+  A run that would start at once here runs here.
+- **It asks every machine at once.**
+  It asks each machine for its status over the same key, as `status`, which the receiving command answers with one line, and waits up to 10 seconds for the answers.
+- **It picks a free machine.**
+  A machine is free when it has no test run going or waiting, has every tool a run needs, and is less than half loaded: its load over the last minute is under half its processors.
+  Of the machines that are free, it picks the one with the most processors, and the first by name when several have as many.
+- **It stays here** when no machine is free or answers, when the card is on this machine's fast track, and when the run is a shard or sets `OCNUS_TEST_JOBS` or `OCNUS_TEST_TIMES`.
+  It says nothing then.
+- **A machine it picked that does not take the run** runs it here, as for a machine `OCNUS_TEST_ON` names, with one line that says the machine was picked, as:
+
+  ```
+  ocnus: running here: mac-b, which was picked as free, did not take the run: it refused a run, since this machine is busy with a test run of its own.
+  ```
+
 ## What the `authorized_keys` line does
 
 - **`command=`** has sshd run the receiving command whatever the caller asks for, a shell, `scp` and `sftp` included, with what was asked in `SSH_ORIGINAL_COMMAND` (man sshd, AUTHORIZED_KEYS FILE FORMAT).
-  The receiving command takes only `run`, with a header line it checks, then the archive, and refuses anything else, having run nothing.
+  The receiving command takes only `run`, with a header line it checks, then the archive, and `status`, and refuses anything else, having run nothing.
 - **`restrict`** turns off port, agent and X11 forwarding, a terminal and `~/.ssh/rc` for the key.
 - **`from=`** takes the key only from the addresses it lists, so the key alone, copied elsewhere, opens nothing.
 - **The comment at the end**, `ocnus test runs from mac-a`, says which machine's key it is, so that you can find it and take it out.
 
 ## What the receiving command does
 
+- **It says what the machine is doing, when asked.**
+  For `status` it reads nothing and runs nothing, and prints one line, `ocnus-take-run 1 cpus=<processors> load=<load> runs=<runs> missing=<tools>`: its processors, its load average over the last minute, the test runs going or waiting there, and the tools missing, as below, separated by commas.
 - **It checks before it runs anything.**
   The header has to be `ocnus-run 1 <bytes> <machine> <card> [<area>...]`, with the bytes a whole number up to 256 MB, the machine and the card named as ocnus names them, and each area a test area's name.
   It refuses, naming what is missing, when the machine lacks a tool ocnus's tests need: `git`, `jq`, `perl`, `ps`, `script`, `shasum`, `sqlite3` or `stty` in `/usr/bin` or `/bin`, `gzip`, `head` or `tar` there, which it runs itself, or `node`.

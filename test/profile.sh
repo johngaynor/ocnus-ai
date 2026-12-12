@@ -587,7 +587,7 @@ tests_says() {
   case $out in "$want:"*) ;; *) fail "tests did not say '$want': $out" ;; esac
   out=$("$E" tests --json 2>&1) || { fail "tests --json exited non-zero: $out"; return; }
   [ "$(printf '%s\n' "$out" | grep -c '')" = 1 ] || fail "tests --json is not one line: $out"
-  printf '%s' "$out" | jq -e --arg f "$(settings)" --arg v "$1" '.file == $f and .tests == $v and (.hosts | type) == "object" and length == 3' >/dev/null ||
+  printf '%s' "$out" | jq -e --arg f "$(settings)" --arg v "$1" '.file == $f and .tests == $v and (.hosts | type) == "object" and (.send | type) == "boolean" and length == 4' >/dev/null ||
     fail "tests --json does not say $1 for $(settings): $out"
 }
 
@@ -763,6 +763,8 @@ case_tests_says_a_broken_value() {
 {"tests":"Queue","profiles":{}}|its "tests" is "Queue", which is not share or queue
 {"tests":true}|its "tests" is true, which is not share or queue
 {"tests":null}|its "tests" is null, which is not share or queue
+{"tests_send":"yes"}|its "tests_send" is "yes", which is not true or false
+{"tests_send":null}|its "tests_send" is null, which is not true or false
 {"tests_hosts":["mac-b"]}|its "tests_hosts" is ["mac-b"], which is not an object of each machine's name to its SSH destination
 {"tests_hosts":"mac-b"}|its "tests_hosts" is "mac-b", which is not an object of each machine's name to its SSH destination
 {"tests_hosts":{"mac-b":3}}|its "tests_hosts" is {"mac-b":3}, which is not an object of each machine's name to its SSH destination
