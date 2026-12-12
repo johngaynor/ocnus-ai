@@ -235,6 +235,14 @@ tests_fast_set() {
 #                                              order the runs started; fast
 #                                              is a run on the fast track
 #   slots/<number>.<worker's pid>.<run's pid>  a case being run
+# and two places run.sh never reads, for a run that goes between machines
+# (tests-away.sh, cli/take-run):
+#   away/<pid>.<machine>                       a run sent from here to that
+#                                              machine, while it goes there;
+#                                              pid is `tests run`'s own
+#   from/<machine>/<card>-<pid>/ocnus          the folder a run sent from
+#                                              that machine runs in here,
+#                                              the card in lower case
 # It only reads. An entry whose name does not parse is left out, and so is
 # one whose process has gone, as after kill -9, found as `entry` in run.sh
 # finds it. Either is left where it is, for a run to remove.
@@ -255,6 +263,9 @@ TESTS_POOL=$ENT_HOME/test-runs
 # A task's folder, tasks/<card>-<short name> or tasks/<card>, as task_folder
 # (finish.sh) finds one. The card is the first group.
 TESTS_TASK_RE='^([A-Za-z][A-Za-z0-9]*-[0-9]+)(-.*)?$'
+# A folder of from/<machine>/, as cli/take-run names one: the card in lower
+# case, then take-run's pid. The card is the first group.
+TESTS_FROM_RE='^([a-z][a-z0-9]*-[0-9]+)-[0-9]+$'
 
 # ocnus tests ls [--json]: list the test runs going, in the order they
 # started, which is the order the waiting ones get their turns. Plain, for a
@@ -263,13 +274,20 @@ TESTS_TASK_RE='^([A-Za-z][A-Za-z0-9]*-[0-9]+)(-.*)?$'
 # and its processors. json, for programs, prints one line:
 #   {"file": <the settings file>, "tests": "share" | "queue",
 #    "cpus": <the processors>, "note": "No test runs going" | null,
-#    "runs": [{"number", "pid", "name", "card", "folder", "state", "doing",
-#              "mark", "tip", "age", "slots", "holds"}...]}
+#    "runs": [{"number", "pid", "name", "card", "folder", "from", "on",
+#              "state", "doing", "mark", "tip", "age", "slots", "holds"}...]}
 # A run's name is its card when it was started in a task's folder, its
 # folder's name otherwise, and pid <pid> when its folder cannot be found.
 # card is null outside a task, and folder is null when it cannot be found.
-# state is share, wait, jobs, turn or fast, and doing
-# gives its words: sharing, waiting, OCNUS_TEST_JOBS, its turn and fast track. mark is
+# A run sent here from another machine runs in a folder of from/, and is
+# named "<card> from <machine>", with from the machine; from is null for any
+# other run. A run sent from here to another machine has its away/ marker,
+# and comes after the runs here, by its pid, named "<its name> on <machine>",
+# with on the machine, state away and no number, since run.sh never counts
+# it; on is null for any other run.
+# state is share, wait, jobs, turn, fast or away, and doing
+# gives its words: sharing, waiting, OCNUS_TEST_JOBS, its turn, fast track
+# and on <machine>. mark is
 # "old mode" or null, and tip says what the mark means, or is null. age is how
 # long ago the run started, its wait for a turn included, as took_text words
 # it. slots is how many cases it has going, and holds is those out of the
@@ -281,9 +299,9 @@ TESTS_TASK_RE='^([A-Za-z][A-Za-z0-9]*-[0-9]+)(-.*)?$'
 # otherwise it runs one ps for how long ago each started, and on a machine
 # with no /proc, such as macOS, one lsof for the folder each runs in.
 tests_ls() {
-  local mode=$1 re f name n p k w i lines='' plist='' etimes=' ' out line cur
-  local cpus root roots=() task card note=null sep='' wn=0 wd=0 wa=0
-  local nums=() pids=() kinds=() ages=() folders=() names=() cards=() slots=()
+  local mode=$1 re f name n p k w i lines='' alines='' plist='' etimes=' ' out line cur
+  local cpus root roots=() task card note=null sep='' wn=0 wd=0 wa=0 fromroot=''
+  local nums=() pids=() kinds=() ages=() folders=() names=() cards=() slots=() froms=() ons=()
   need_jq
   settings_check
   tests_sentence
@@ -302,7 +320,18 @@ tests_ls() {
     lines="$lines$n $p $k"$'\n'
     plist=$plist${plist:+,}$p
   done
-  if [ -n "$lines" ]; then
+  # Each run sent from here to another machine, as "<pid> <machine>".
+  re='^([1-9][0-9]*)\.(.+)$'
+  for f in "$TESTS_POOL"/away/*; do
+    name=${f##*/}
+    [[ $name =~ $re ]] || continue
+    p=${BASH_REMATCH[1]} w=${BASH_REMATCH[2]}
+    machine_valid "$w" || continue
+    kill -0 "$p" 2>/dev/null || continue
+    alines="$alines$p $w"$'\n'
+    plist=$plist${plist:+,}$p
+  done
+  if [ -n "$lines$alines" ]; then
     # How long ago each started, as " <pid>=<seconds>". A run ps gives no
     # line for has gone since.
     out=$(ps -o pid=,etime= -p "$plist" 2>/dev/null) || true
@@ -315,8 +344,16 @@ tests_ls() {
       case $etimes in *" $p="*) ;; *) continue ;; esac
       w=${etimes#*" $p="}
       took_text "${w%% *}"
-      nums+=("$n") pids+=("$p") kinds+=("$k") ages+=("$TOOK") folders+=('') slots+=(0)
+      nums+=("$n") pids+=("$p") kinds+=("$k") ages+=("$TOOK") folders+=('') slots+=(0) ons+=('')
     done < <(printf '%s' "$lines" | LC_ALL=C sort -k1,1n -k2,2n)
+    # The runs sent away come after the runs here, which run.sh numbers,
+    # by their pids.
+    while read -r p w; do
+      case $etimes in *" $p="*) ;; *) continue ;; esac
+      k=${etimes#*" $p="}
+      took_text "${k%% *}"
+      nums+=('') pids+=("$p") kinds+=(away) ages+=("$TOOK") folders+=('') slots+=(0) ons+=("$w")
+    done < <(printf '%s' "$alines" | LC_ALL=C sort -k1,1n)
   fi
   if [ "${#pids[@]}" -gt 0 ]; then
     # The folder each runs in: /proc's link on Linux, or else lsof's word,
@@ -346,6 +383,7 @@ tests_ls() {
       root=$(cd -P "${f}tasks" 2>/dev/null && pwd) || continue
       roots+=("$root")
     done
+    fromroot=$(cd -P "$TESTS_POOL/from" 2>/dev/null && pwd) || fromroot=''
     i=0
     while [ "$i" -lt "${#pids[@]}" ]; do
       f=${folders[$i]} card=''
@@ -358,12 +396,31 @@ tests_ls() {
         fi
         break
       done
+      froms[$i]=''
+      # A run sent here from another machine: its card and that machine,
+      # from the folder cli/take-run made for it.
+      if [ -z "$card" ] && [ -n "$fromroot" ]; then
+        case $f in
+          "$fromroot"/*/*)
+            w=${f#"$fromroot"/}
+            task=${w#*/}
+            task=${task%%/*}
+            w=${w%%/*}
+            if machine_valid "$w" && [[ $task =~ $TESTS_FROM_RE ]]; then
+              card=$(printf '%s' "${BASH_REMATCH[1]}" | tr '[:lower:]' '[:upper:]')
+              froms[$i]=$w
+            fi
+            ;;
+        esac
+      fi
       cards[$i]=$card
-      if [ -n "$card" ]; then names[$i]=$card
+      if [ -n "${froms[$i]}" ]; then names[$i]="$card from ${froms[$i]}"
+      elif [ -n "$card" ]; then names[$i]=$card
       elif [ -z "$f" ]; then names[$i]="pid ${pids[$i]}"
       elif [ -n "${f##*/}" ]; then names[$i]=${f##*/}
       else names[$i]=$f
       fi
+      [ -z "${ons[$i]}" ] || names[$i]="${names[$i]} on ${ons[$i]}"
       i=$((i + 1))
     done
     # The cases each has going: its slots whose worker answers.
@@ -388,13 +445,16 @@ tests_ls() {
     i=0
     while [ "$i" -lt "${#pids[@]}" ]; do
       tests_ls_doing "$i"
-      printf '%s{"number":%s,"pid":%s' "$sep" "${nums[$i]}" "${pids[$i]}"
+      printf '%s{"number":%s,"pid":%s' "$sep" "${nums[$i]:-null}" "${pids[$i]}"
       tests_ls_str "${names[$i]}"
       printf ',"name":"%s"' "$TESTS_STR"
       tests_ls_str "${cards[$i]}"
       if [ -n "${cards[$i]}" ]; then printf ',"card":"%s"' "$TESTS_STR"; else printf ',"card":null'; fi
       tests_ls_str "${folders[$i]}"
       if [ -n "${folders[$i]}" ]; then printf ',"folder":"%s"' "$TESTS_STR"; else printf ',"folder":null'; fi
+      # A machine's name has nothing JSON escapes (machine_valid).
+      if [ -n "${froms[$i]}" ]; then printf ',"from":"%s"' "${froms[$i]}"; else printf ',"from":null'; fi
+      if [ -n "${ons[$i]}" ]; then printf ',"on":"%s"' "${ons[$i]}"; else printf ',"on":null'; fi
       printf ',"state":"%s","doing":"%s"' "$TESTS_STATE" "$TESTS_DOING"
       if [ -n "$TESTS_MARK" ]; then printf ',"mark":"%s","tip":"%s"' "$TESTS_MARK" "$TESTS_TIP"; else printf ',"mark":null,"tip":null'; fi
       printf ',"age":"%s","slots":%s,"holds":"%s/%s"}' "${ages[$i]}" "${slots[$i]}" "${slots[$i]}" "$cpus"
@@ -442,7 +502,8 @@ tests_ls_index() {
 # Set TESTS_STATE, TESTS_DOING, TESTS_MARK and TESTS_TIP to what tests_ls's
 # run $1 is doing, and TESTS_WORDS to its words with its mark, for a person.
 # Only the runs going count, so a run with any before it in the list has one
-# ahead.
+# ahead. A run sent away is on another machine, and after every run here, so
+# it is ahead of none of them.
 TESTS_STATE='' TESTS_DOING='' TESTS_MARK='' TESTS_TIP='' TESTS_WORDS=''
 tests_ls_doing() {
   local i=$1
@@ -467,6 +528,7 @@ tests_ls_doing() {
     jobs) TESTS_DOING=OCNUS_TEST_JOBS ;;
     turn) TESTS_DOING='its turn' ;;
     fast) TESTS_DOING='fast track' ;;
+    away) TESTS_DOING="on ${ons[$i]}" ;;
   esac
   TESTS_WORDS=$TESTS_DOING${TESTS_MARK:+ ($TESTS_MARK)}
 }

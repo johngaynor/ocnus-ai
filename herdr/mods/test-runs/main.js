@@ -27,7 +27,9 @@ const LINKED_AT = "/herdr/mods/test-runs";
 
 // `herdr-app check` draws the mod once, with nothing read. It is given
 // this to draw, so a mistake in a row fails the check: a run in each state,
-// two of them marked old mode, and more runs than there is room for.
+// two of them marked old mode, a run sent here from another machine and one
+// sent from here to another, with the longer names `tests ls` gives them,
+// and more runs than there is room for.
 const SAMPLE = {
   tests: "queue", cpus: 10, note: null,
   runs: [
@@ -39,11 +41,15 @@ const SAMPLE = {
     { number: 4, pid: 104, name: "ABC-9", state: "fast", doing: "fast track", mark: null, tip: null, age: "50s", holds: "1/10" },
     { number: 5, pid: 105, name: "LAB-12", state: "wait", doing: "waiting", mark: null, tip: null, age: "12s", holds: "0/10" },
     { number: 6, pid: 106, name: "LAB-13", state: "wait", doing: "waiting", mark: null, tip: null, age: "3s", holds: "0/10" },
+    { number: 7, pid: 107, name: "LAB-695 from mac-a", from: "mac-a", on: null, state: "wait", doing: "waiting", mark: null, tip: null,
+      age: "1s", holds: "0/10" },
+    { number: null, pid: 108, name: "LAB-695 on mac-b", from: null, on: "mac-b", state: "away", doing: "on mac-b", mark: null, tip: null,
+      age: "2m 40s", holds: "0/10" },
   ],
 };
-// Room for four of the sample's six rows, and the line that says there are
-// two more.
-const SAMPLE_FIT = fit(6, height(6));
+// Room for four of the sample's eight rows, and the line that says there
+// are four more.
+const SAMPLE_FIT = fit(SAMPLE.runs.length, height(6));
 
 function parse(text) {
   try {
@@ -160,11 +166,13 @@ export default class TestRuns extends View {
 
   // A run on one line: its name, what it is doing with its mark after it,
   // how long ago it started, and the processors it holds. What the mark
-  // means is the row's tooltip.
+  // means is the row's tooltip. A card's name fits the name's least width,
+  // so the rows line up; a longer one, such as a run's between machines,
+  // "LAB-695 from mac-a", takes up to twice that, from what it is doing.
   row(r, t) {
     return h_flex().id(`test-run-${r.number}-${r.pid}`).flex_none().gap(6).items_center()
       .when(Boolean(r.tip), (el) => el.tooltip(r.tip))
-      .child(div().w(56).flex_none().text_color(t.foreground).truncate().child(r.name ?? ""))
+      .child(div().min_w(56).max_w(120).flex_none().text_color(t.foreground).truncate().child(r.name ?? ""))
       .child(h_flex().flex_1().min_w(0).gap(4).items_center()
         .child(div().min_w(0).text_color(t.muted).truncate().child(r.doing ?? ""))
         .when(Boolean(r.mark), (el) => el.child(div().flex_none().text_color(t.ansi3).child(r.mark))))
@@ -215,8 +223,9 @@ export default class TestRuns extends View {
 
   // What `herdr-app check` draws: each face of the section once, so that a
   // mistake in any of them fails the check. The sample, with a line for how
-  // many more runs there are; no run going; a failure; the sample in one
-  // line, which then says how many more there are; reading; and the rail.
+  // many more runs there are; the sample whole, a row for each run; no run
+  // going; a failure; the sample in one line, which then says how many more
+  // there are; reading; and the rail.
   checked(t) {
     const one = height(1);
     const none = { tests: "share", cpus: 10, note: "No test runs going", runs: [] };
@@ -225,6 +234,7 @@ export default class TestRuns extends View {
       div().h(shown.px).flex_none().child(this.face(t, view, error, shown, loaded));
     return v_flex().size_full()
       .child(face(SAMPLE_FIT, SAMPLE, null))
+      .child(face(fit(SAMPLE.runs.length, height(1 + SAMPLE.runs.length)), SAMPLE, null))
       .child(face(fit(0, one), none, null))
       .child(face(fit(0, one), null, OLD_CLI))
       .child(face(tight, SAMPLE, null))

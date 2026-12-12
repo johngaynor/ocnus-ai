@@ -40,6 +40,7 @@ None of it is ranked, and no card is named:
   So a step's time in all is how long its agents were open, as where the steps' time went counts it.
 - **Each repo's test runs**, under `Test runs:`, of those that started in the period, the repos in the order of their names: how many there were, how long those that ended took in all, on average and at the longest, the CPU time they used, and the most memory one held.
   When any were cut short by the recorder, as their process had gone, or are still going, the line ends with how many of each.
+  Runs sent to another machine, with `OCNUS_TEST_ON`, are not this machine's, so they are summed up on a line of their own for each machine, after the repo's own, as `ocnus on mac-b`, with no CPU time or memory, since those were the other machine's.
 - **Not read** stands in place of a figure nothing in the period holds, such as the CPU time in readings from before the cores were counted, or the time of a repo whose runs are all still going.
 - **With no step, phase or test run in the period**, as when no agent was tied to a card, the report says so in place of the lists.
   With some, a list that has none says `none recorded`.
