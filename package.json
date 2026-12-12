@@ -15,6 +15,7 @@
     "cli/lib-index",
     "cli/turn-mark",
     "cli/lib/",
+    "cli/take-run",
     "guide/",
     "herdr/",
     "prompts/",

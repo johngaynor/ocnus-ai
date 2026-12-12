@@ -17,7 +17,7 @@ ocnus task merged <space> <card>
 - **It refuses, saying why, and records and removes nothing**, when:
   - the card's latest hand-off is not the pr step's wait on its merge, `pr` `needs-human` or `pr` `checking`, as once its merge is recorded;
   - the card has no task on this machine, or a worktree of its task is not on a branch;
-  - a pull request is open, closed without merging, in conflict with its default branch, or merged only into the branch below it, naming each one;
+  - a pull request is open, closed without merging, in conflict with its default branch, or merged into the branch below it with its work not in the default branch yet, as [Tasks: stacking slices](stacking-slices.md) says, naming each one;
   - GitHub could not be asked, saying why;
   - GitHub has no pull request on any of the task's branches;
   - the card's agent is at work in its tab, as when it is working or blocked: run it again once its turn is over or it has exited;

@@ -25,7 +25,10 @@
 # `ocnus tests run <command>` is the other half: it runs a repo's test
 # command, any repo's, whole suite or part, and records the test run in the
 # host's readings (host.sh) while recording is on. The build phase's skills
-# run every test command through it.
+# run every test command through it. With OCNUS_TEST_ON naming a machine
+# that "tests_hosts" in the settings file names, a run of ocnus's own tests
+# goes to that machine over SSH instead, and its lines and exit code come
+# back as if it had run here (tests_away, tests-away.sh).
 
 # What `ocnus tests` takes after it.
 TAKES_TESTS='share or queue, or nothing to say which is set (--json for programs), or ls to list the test runs going (ls --json for programs), or fast to list the cards on the fast track (fast --json for programs) or fast <card> on|off to put one on it or take it off, or run and a test command'
@@ -508,6 +511,7 @@ tests_run() {
   local out started ended sampler='' code again figures secs cpu peak watch cmd
   [ "$#" -gt 0 ] || die "$TESTS_RUN_USAGE"
   tests_awake
+  tests_away "$@"
   tests_run_repo || exec "$@"
   host_table >/dev/null 2>&1 || true
   # time writes into this file. Made here, just before the job starts, so

@@ -237,14 +237,16 @@ plain_note() { printf '%s' "${1//[[:cntrl:]]/ }"; }
 # phase, next: it starts no run, so the write-up phase and the build phase
 # are one run of the card. Its flags are the notes it printed that still need
 # the human. Either way `task log` shows them under the row; a row with none
-# has no summary or no flags. Then the card's attachment in Linear is
+# has no summary or no flags. A start's row is given to the card's moves kept
+# with no row, as its move, which comes before it, is (kept_claim, in
+# linear-kept.sh). Then the card's attachment in Linear is
 # brought up to date with it, as at any hand-off (holder_sync, in
 # linear-holder.sh), on stderr, as a row that begins a run of the card, which
 # holds it from a run that has ended on another machine (--new).
 # Neither command is ever failed by it: it only says when it could not record.
 #   record_start <space> <card> [start [<flags>] | define|research|quick [<summary> [<flags>]]]
 record_start() {
-  local step=new next=define summary=${4:-} flags=${5:-}
+  local step=new next=define summary=${4:-} flags=${5:-} id=''
   case ${3:-} in
     start) step=start next=refresh summary='' flags=${4:-} ;;
     research | quick) next=$3 ;;
@@ -253,7 +255,8 @@ record_start() {
     say "  note      $SQLITE is not installed, so hand-offs are not recorded"
     return 0
   fi
-  if { store_ready && store_handoff "$1" "$2" "$step" done "$next" "$(plain_note "$summary")" "$(plain_note "$flags")" '' '' '' '' '' '' '' '' >/dev/null; }; then
+  if { store_ready && id=$(store_handoff "$1" "$2" "$step" done "$next" "$(plain_note "$summary")" "$(plain_note "$flags")" '' '' '' '' '' '' '' ''); }; then
+    [ "$step" != start ] || kept_claim "$1" "$2" "$id"
     holder_sync "$1" "$2" --new >&2
   else
     say "  note      could not record the start in $STORE"
@@ -558,7 +561,10 @@ task_handoff() {
   done
   # The card moves in Linear at six hand-offs. The hand-off is recorded by
   # now, so a card that cannot be moved is a note, never a failure. It goes to
-  # stderr, so that stdout is the block as it was recorded.
+  # stderr, so that stdout is the block as it was recorded. A move Linear
+  # refused for its rate limit, or for an error that may pass, is kept, for
+  # ocnus's watch to make once Linear can be asked, which the note says in
+  # place of the card that was not moved (kept_try, in linear-kept.sh).
   #   - The write-up phase asks the human to approve the card: a needs-human
   #     hand-off whose kind is an approval, breakdown's or the quick step's
   #     (ask_kind, in asks.sh). That is written-up, which only a team's map
@@ -588,7 +594,8 @@ task_handoff() {
   #     Whatever records the merge, ocnus's watch on the merges or a
   #     hand-off, moves the card to Done, or where its team's map puts it at
   #     merged, and a slice's parent once its slices are closed, and
-  #     archives what is closed (merge_linear).
+  #     archives what is closed (merge_linear). A move kept for ocnus's
+  #     watch to make is added to the row's flags (kept_try).
   #   - The human has closed the card before it was built: define, plan,
   #     breakdown or research done with merged next, once the human said
   #     the card is done, approved none of what its research found, or said
@@ -621,7 +628,7 @@ task_handoff() {
       holder_approve "$card" >&2
       handoff_keep "$id" "$HOLDER_UNHELD" 'which sub-issues were not held for this machine'
     fi
-    handoff_move "$card" approved "$id"
+    handoff_move "$name" "$card" approved "$id"
     if [ "$step" = breakdown ] && card_researched "$name" "$card"; then
       throw_task_away "$(cd -P "$SPACES/$name" && pwd)" "$card" >&2 ||
         printf "  note      %s's research task was left, as said above. Look at what is there, then remove it yourself (see guide/tasks/research-cards.md): ocnus task start makes the card's task under the same name.\n" "$card" >&2
@@ -632,18 +639,21 @@ task_handoff() {
     # it, or the write-up's.
     session=$(close_kind "$name" "$card")
     [ "$closed" != canceled ] || to=canceled
-    handoff_move "$card" "$to" "$id"
+    handoff_move "$name" "$card" "$to" "$id"
     linear_archive_note "$name" "$card" >&2 || true
     start_close "$name" "$card" "$(cd -P "$SPACES/$name" && pwd)" "$session" >&2
   elif [ "$status" = done ] && [ "$next" = merged ]; then
-    merge_linear "$name" "$card" >&2
+    local merged
+    merged=$(merge_linear "$name" "$card" "$id" 2>&1)
+    [ -z "$merged" ] || printf '%s\n' "$merged" >&2
+    handoff_keep "$id" "$(kept_notes "$merged" kept)" 'which moves were kept'
   elif [ "$step $status $next" = 'build done review' ]; then
-    ! moves_mapped "$card" built || handoff_move "$card" built "$id"
+    ! moves_mapped "$card" built || handoff_move "$name" "$card" built "$id"
   elif [ "$step $status $next" = 'review done pr' ]; then
-    ! moves_mapped "$card" reviewed || handoff_move "$card" reviewed "$id"
+    ! moves_mapped "$card" reviewed || handoff_move "$name" "$card" reviewed "$id"
   elif [ "$status" = needs-human ]; then
     ask_kind "$step" "$options"
-    [ "$ASK_KIND" != approval ] || ! moves_mapped "$card" written-up || handoff_move "$card" written-up "$id"
+    [ "$ASK_KIND" != approval ] || ! moves_mapped "$card" written-up || handoff_move "$name" "$card" written-up "$id"
     handoff_park "$name" "$card" "$id"
   elif [ "$status" = waiting ] || [ "$status" = checking ]; then
     handoff_park "$name" "$card" "$id"
@@ -709,19 +719,17 @@ handoff_park() {
 }
 
 # Move the card in Linear as a hand-off is recorded, as linear_move_note
-# does, saying on stderr what happened to each card, and add each card that
-# was not moved to the row's flags, after any the agent gave, so that
-# `task log` shows it under the row once the tab that said so has gone.
-#   handoff_move <card ID, in upper case> <written-up|approved|built|reviewed|completed|canceled> <the row's id>
+# does, and keep the move for ocnus's watch when Linear refused it for a
+# reason that may pass (kept_try, in linear-kept.sh), saying on stderr what
+# happened to each card, and add each card that was not moved, and each move
+# kept, to the row's flags, after any the agent gave, so that `task log`
+# shows it under the row once the tab that said so has gone.
+#   handoff_move <space> <card ID, in upper case> <written-up|approved|built|reviewed|completed|canceled> <the row's id>
 handoff_move() {
-  local card=$1 to=$2 id=$3 moves line kept=''
-  moves=$(linear_move_note "$card" "$to") || true
+  local space=$1 card=$2 to=$3 id=$4 moves
+  moves=$(kept_try "$space" "$card" "$id" move "$to") || true
   [ -z "$moves" ] || printf '%s\n' "$moves" >&2
-  while IFS= read -r line; do
-    [[ $line =~ $NOT_MOVED_RE ]] || continue
-    kept=${kept:+$kept; }$(plain_note "$line")
-  done <<< "$moves"
-  handoff_keep "$id" "$kept" 'which cards were not moved'
+  handoff_keep "$id" "$(kept_notes "$moves")" 'which cards were not moved'
 }
 
 # Add the text $2 to the flags of the row whose id is $1, after any there,
@@ -746,9 +754,11 @@ handoff_keep() {
 # closed; while any is open, the note names them. For a sliced card of a
 # team with a map, a slice whose merge is recorded counts as closed, and once
 # none is open the sliced card's own merge is recorded in the space too
-# (linear_move). A card the human closed merged nothing, so it is moved by
-# completed instead (handoff_move, in task_handoff), to the first completed
-# status, whatever the map says. Then, with archiving on, archive the card, and every other closed card of
+# (linear_move). A move Linear refused for a reason that may pass is kept
+# for ocnus's watch to make, for the row given, whose flags the caller adds
+# that to (kept_try, in linear-kept.sh). A card the human closed merged
+# nothing, so it is moved by completed instead (handoff_move, in
+# task_handoff), to the first completed status, whatever the map says. Then, with archiving on, archive the card, and every other closed card of
 # the space's teams (archive.sh); with it off, Linear is asked nothing more.
 # A card with a parent or sub-issues is archived with its family, the parent
 # and its slices, once all of them are closed. The moves come first, so the
@@ -756,9 +766,9 @@ handoff_keep() {
 # all of it. It says one line for each thing done or not done. A card that
 # cannot be moved or archived is a note, never a failure, since the merge is
 # recorded by now.
-#   merge_linear <space> <card ID, in upper case>
+#   merge_linear <space> <card ID, in upper case> [<the merge's row id>]
 merge_linear() {
-  linear_move_note "$2" merged "$1" || true
+  kept_try "$1" "$2" "${3:-}" move merged || true
   linear_archive_note "$1" "$2" || true
 }
 
@@ -1061,13 +1071,14 @@ stand_sql() {
 #   - needs-human  its agent is blocked on a prompt in its tab
 #   - stuck        its agent has any state but blocked, delegating, an agent
 #                  that waits on subagents it runs in the background, and
-#                  retrying, one that hit an error that ocnus's watch has a
-#                  retry of to come (agents.sh), as the log says it: it hit
-#                  an error, stopped without handing off, had its question
-#                  dismissed, is not running, can't be read, is still
-#                  working 10 minutes after it asked, waits on a subagent
-#                  that has run for 30 minutes (overdue, in agents.sh) or
-#                  looks hung (hung, in agents.sh), or a
+#                  retrying, one that hit an error, or looks hung, that
+#                  ocnus's watch has a retry of to come (agents.sh), as the
+#                  log says it: it hit an error, stopped without handing
+#                  off, had its question dismissed, is not running, can't be
+#                  read, is still working 10 minutes after it asked, waits
+#                  on a subagent that has run for 30 minutes (overdue, in
+#                  agents.sh) or looks hung with its tries spent or the
+#                  space's retries off (hung, in agents.sh), or a
 #                  pull request of the card's is closed, in conflict, has
 #                  a check that failed, is unwatched, or is behind its
 #                  default branch and not brought up to date; or its step
@@ -1167,7 +1178,8 @@ counts_none() {
 #                               running, as the log says it, one that
 #                               can't be read, overdue, a subagent that
 #                               has run for 30 minutes, and hung, an agent
-#                               that looks hung (agents.sh), among
+#                               that looks hung with no try of ocnus's
+#                               watch's to come (agents.sh), among
 #                               them, or its step failed
 #   Permission  needs-human  1  its agent is blocked on a permission prompt
 #   Approve?    needs-human  1  breakdown, or quick for a quick card, asks
@@ -1188,9 +1200,10 @@ counts_none() {
 #   Delegating  working      3  it is running, and its agent has ended its
 #                               turn to wait on subagents it runs in the
 #                               background (delegating, in agents.sh)
-#   Retrying    working      3  it is running, and its agent hit an error
-#                               that ocnus's watch has a retry of to come
-#                               (retrying, in agents.sh, and retry.sh)
+#   Retrying    working      3  it is running, and its agent hit an error,
+#                               or looks hung, that ocnus's watch has a
+#                               retry of to come (retrying, in agents.sh,
+#                               and retry.sh)
 #   Working     working      3  it is running
 # A card none of these holds for is not running, and its word, mark and need
 # are null. waits is the pull requests a Waiting card waits on, as the log
@@ -1203,8 +1216,9 @@ counts_none() {
 # label is what the card list shows first under the card's title: its
 # agent's label while it is Delegating, naming the subagents it waits on, as
 # "running ocnus-defects", whose time is the agent's for, or while it is
-# Retrying, naming the error and the retry to come, as "agent hit an error:
-# a server error, retry 2 of 3 in 4m 00s", and null for any other word.
+# Retrying, naming the error, or the hang, and the retry to come, as "agent
+# hit an error: a server error, retry 2 of 3 in 4m 00s" or "agent looks
+# hung, retry 1 of 3 due now", and null for any other word.
 #
 # close is 1 when the card list offers Close on the card's row, which puts
 # its agent's session away (`task close --detach`, in close.sh): the card is
@@ -1215,7 +1229,9 @@ counts_none() {
 # pull requests wait on the human to merge them, or no agent runs there, or a
 # close already waits for it. A Delegating card has no Close, as a Working
 # one has none, since hc says its agent is working. A Retrying card has
-# Close, as a Stuck one has, since its agent's turn has ended on the error.
+# Close, as a Stuck one has, since its agent's turn has ended on the error,
+# or, for a hang, would never end, so that the close presses Esc to end it
+# (end_agent, in close.sh).
 # closing is 1 while such
 # a close waits in herdr-core for the agent's turn to end (the agents
 # table's closing), when the card list's Close reads Closing….
@@ -1523,6 +1539,11 @@ task_log() {
   # the card is in, with the step, and inall the card's. sofar is empty once
   # the card has merged, and inall when nothing is recorded for the card.
   local tokens sofar inall so_far='' in_all='' row text said='' sent=0
+  # The card's writes Linear refused that ocnus keeps (linear-kept.sh): the
+  # SQL for their lines, how many lines were printed, and what is still to be
+  # written, in words, with how many writes that is.
+  local kept='' wrote=0 waits='' nwaits=0 fields='' line=''
+  local w_card='' w_kind='' w_arg='' w_why='' w_due='' w_state='' w_said='' w_what=''
   if [ -e "$STORE" ]; then
     # The messages `task tell` recorded for the card (tell.sh) go among its
     # rows, each after the last hand-off recorded at or before its second,
@@ -1541,6 +1562,36 @@ task_log() {
           m.at, 'message', 'sent to the agent' || $by, '', '', '', '', '', '', '', '', '', '', '', '', '', '', '',
           replace(replace(replace(m.text, char(13), ' '), char(10), ' '), char(9), ' ')
         from main.messages m where m.space = $(sql_str "$name") and m.card = $(sql_str "$card")"
+    # Each write Linear refused that ocnus keeps for the card, for its watch
+    # to make (linear-kept.sh), goes among its rows too, as rows of its own:
+    # one at when it was kept, after the row it was kept for, or, when it
+    # names none, after the last hand-off recorded at or before its second,
+    # as a message goes, and once it has ended, made, dropped or failed, one
+    # more at when it ended, placed the same way. A start's move is kept
+    # before the start's row is recorded, which is then given to it
+    # (kept_claim), so its row places it, not its time. Rows placed after
+    # the same hand-off go in the order of their times. Each one's text is
+    # its own columns, each after a space, since none but the last can hold
+    # one, nor a control character, which sqlite3 prints as ^ and a letter:
+    # its card, its kind and what it takes, why Linear last refused it, or -
+    # for none, when it is next due, its state, and last what was last said
+    # of it, made one line. A store with no table for them, which only a
+    # write kept makes, has none, and the log never makes one
+    # (kept_has_table).
+    fields="w.card || ' ' || w.kind || ' ' || w.arg || ' ' || coalesce(nullif(w.why, ''), '-')
+          || ' ' || w.due || ' ' || w.state || ' '
+          || replace(replace(replace(coalesce(w.said, ''), char(13), ' '), char(10), ' '), char(9), ' ')"
+    ! kept_has_table || kept="
+        union all
+        select 'kept', coalesce((select id from shown where shown.id = w.row),
+            (select max(id) from shown where shown.at <= w.at), 0), 1, w.id,
+          w.at, 'linear', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', $fields
+        from main.linear_writes w where w.space = $(sql_str "$name") and w.card = $(sql_str "$card")
+        union all
+        select 'ended', coalesce((select max(id) from shown where shown.at <= w.ended), 0), 1, w.id,
+          w.ended, 'linear', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', $fields
+        from main.linear_writes w where w.space = $(sql_str "$name") and w.card = $(sql_str "$card")
+          and w.state <> 'kept' and w.ended is not null"
     found=$(log_read "$name" "$view" ",
       lined(row, place, sub, id, at, step, what, took, summary, flags, approved, closed, risk, findings,
         question, options, answer, reason, waiting, tokens, sofar, inall, text) as (
@@ -1554,21 +1605,48 @@ task_log() {
               else ', not the whole card: ' || missing || case when missing = 1 then ' step' else ' steps' end
                 || ' not recorded' end end
             from told where part = 2), ''), ''
-        from shown join told t on t.part = 0 and t.id = shown.id$said)
+        from shown join told t on t.part = 0 and t.id = shown.id$said$kept)
       select row, at, step, what, took, summary, flags, approved, closed, risk, findings,
         question, options, answer, reason, waiting, tokens, sofar, inall, text
-      from lined order by place, sub, id;" -separator "$sep") ||
+      from lined order by place, sub, at, id;" -separator "$sep") ||
       die "could not read the hand-offs in $STORE. It may not be ocnus's store."
   fi
   while IFS=$sep read -r row at step what took summary flags approved closed risk findings question options answer reason waiting tokens sofar inall text; do
     [ -n "$at" ] || continue
-    [ "$count" -gt 0 ] || [ "$sent" -gt 0 ] || say "$card in '$name'"
+    [ "$count" -gt 0 ] || [ "$sent" -gt 0 ] || [ "$wrote" -gt 0 ] || say "$card in '$name'"
     # A message is no hand-off: it has no time, nothing used, and no part in
     # where the card stands.
     if [ "$row" = message ]; then
       sent=$((sent + 1))
       printf '%s  %-10s %s\n' "$at" message "$what"
       printf '    text: %s\n' "$(plain_note "$text")"
+      continue
+    fi
+    # Nor is a kept write. At when it was kept, its line says what it is, why
+    # Linear last refused it and when ocnus's watch makes it: when it is next
+    # due, or was last due once it has ended. At when it ended, it says it
+    # was written, or what was said as it was dropped or failed, which the
+    # flags of the row it was kept for say too (kept_make, in
+    # linear-kept.sh). One still kept is named again near the end, on the
+    # line of what is still to be written. Like a message, it is no
+    # hand-off, so the log's last hand-off row is still the card's latest
+    # hand-off, which the brief skill reads for a merge.
+    if [ "$row" = kept ] || [ "$row" = ended ]; then
+      wrote=$((wrote + 1))
+      read -r w_card w_kind w_arg w_why w_due w_state w_said <<< "$text"
+      w_what=$(kept_what "$w_card" "$w_kind" "$w_arg")
+      if [ "$row" = kept ]; then
+        line="kept: $w_what, $(kept_reason "$w_why"); ocnus's watch makes it at $(kept_clock "${w_due:-0}")"
+        if [ "$w_state" = kept ]; then
+          waits=${waits:+$waits, }$w_what
+          nwaits=$((nwaits + 1))
+        fi
+      elif [ "$w_state" = made ]; then
+        line="written: $w_what"
+      else
+        case $w_said in "$w_state: "*) line=$w_said ;; *) line="$w_state: $w_what" ;; esac
+      fi
+      printf '%s  %-10s %s\n' "$at" linear "$(plain_note "$line")"
       continue
     fi
     so_far=$sofar in_all=$inall
@@ -1601,6 +1679,21 @@ task_log() {
       [ -z "$so_far" ] || printf '    %s\n' "$so_far"
       printf '    in all: %s\n' "$in_all"
     fi
+  fi
+  # Then, while a write of the card is still kept, what is still to be
+  # written, and when ocnus's watch makes the next: when it is due, or the
+  # rate limit's reset when that comes later (kept_due, in linear-kept.sh).
+  # It comes before what the card's agent is doing, so that the log still
+  # ends with that, which the brief skill and the docs read as its last
+  # line.
+  if [ "$nwaits" -gt 0 ]; then
+    line="waiting for Linear: $waits"
+    if w_due=$(kept_due "$name" "$card"); then
+      if [ "$nwaits" = 1 ]; then line="$line; ocnus's watch makes it at $(kept_clock "$w_due")"
+      else line="$line; ocnus's watch makes the next at $(kept_clock "$w_due")"
+      fi
+    fi
+    printf '    %s\n' "$(plain_note "$line")"
   fi
   # Last, what the card's agent is doing, when Herdr says it is stuck or has
   # stopped, or what can see its pull requests, as the list says it

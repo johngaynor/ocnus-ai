@@ -1558,12 +1558,15 @@ task_start() {
   # The work has started, so the card shows it in Linear, and so does the card
   # it was sliced from, if it is a slice: linear_move says one line for each.
   # The task is made and open by now, so a card that cannot be moved is a
-  # note, never a failure.
+  # note, never a failure. A move Linear refused for its rate limit, or for an
+  # error that may pass, is kept for ocnus's watch to make once Linear can be
+  # asked, which the note says in its place (kept_try, in linear-kept.sh).
+  # The start's row, recorded below, is given to it then (record_start).
   local moved said notes=''
-  moved=$(linear_move_note "$card" started) || true
+  moved=$(kept_try "$name" "$card" '' move started) || true
   while IFS= read -r said; do
     [ -n "$said" ] || continue
-    if [[ $said =~ $NOT_MOVED_RE ]]; then start_note "$said"
+    if [[ $said =~ $NOT_MOVED_RE ]] || [[ $said =~ $KEPT_RE ]]; then start_note "$said"
     else say "  card      $said"
     fi
   done <<< "$moved"

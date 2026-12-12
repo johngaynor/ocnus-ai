@@ -177,11 +177,12 @@ case_task_merges_leaves_out_a_card_held_elsewhere_and_records_nothing() {
 # records the merge and finishes the task. And when the limit begins after
 # the pass's write, at the move to Done, the merge's write has held the
 # card already, as the first thing the merge asks Linear: the merge is
-# recorded and the task finished, with the card not moved. Before LAB-666,
-# the pass left the card out as mac-b's, and its merge was never recorded;
-# before round 5 of LAB-666, a refused first write left mac-b holding the
-# card after its merge; before round 7, a rate-limited one did, for good;
-# and before round 8, so did a limit that the move reached.
+# recorded and the task finished, with the move to Done kept, for the watch
+# to make once the limit resets, and its flags saying so (LAB-677). Before
+# LAB-666, the pass left the card out as mac-b's, and its merge was never
+# recorded; before round 5 of LAB-666, a refused first write left mac-b
+# holding the card after its merge; before round 7, a rate-limited one did,
+# for good; and before round 8, so did a limit that the move reached.
 case_task_merges_watches_a_card_it_started_over_another_machines_approval() {
   merges_demo api web
   local first move
@@ -239,8 +240,14 @@ case_task_merges_watches_a_card_it_started_over_another_machines_approval() {
     if [ "$first" = move-limited ]; then
       [ "$(abc1_rows | grep -c '^pr done merged$')" = 1 ] || fail "first write move-limited: the merge is not recorded once: $(abc1_rows) $MERGES_OUT"
       case $MERGES_OUT in
-        *"ABC-1 was not moved in Linear: Linear's rate limit was reached"*) ;;
-        *) fail "first write move-limited: did not say the limit kept the card from moving: $MERGES_OUT" ;;
+        *"ABC-1's move (merged) is kept: Linear's rate limit was reached; ocnus's watch makes it at "*) ;;
+        *) fail "first write move-limited: did not say the move is kept until the limit resets: $MERGES_OUT" ;;
+      esac
+      [ "$(kept_rows | cut -d '|' -f 2,4,5,6,9)" = 'ABC-1|move|merged|limit|kept' ] ||
+        fail "first write move-limited: did not keep the move to Done: $(kept_rows)"
+      case $(store_q "select coalesce(flags, '') from handoffs where card = 'ABC-1' and next = 'merged'") in
+        *"ABC-1's move (merged) is kept: Linear's rate limit was reached"*) ;;
+        *) fail "first write move-limited: the merge's flags do not say the move is kept: $(store_q "select flags from handoffs where card = 'ABC-1' and next = 'merged'")" ;;
       esac
     else
       merge_recorded_once "first write $first"
@@ -2373,4 +2380,69 @@ case_task_merged_refuses_a_card_not_all_merged() {
     nothing_recorded "$row" "$before"
     task_whole "$row"
   done
+}
+
+# --- tasks: ocnus's watch makes the moves Linear refused ---------------------
+
+# The moves Linear refused for its rate limit are made by ocnus's watch,
+# with no human running anything and no card waiting on its merge: `task
+# merges --once`, a process of its own, as after a restart, makes each move
+# once the limit has reset, in the order they were kept, ABC-1's start's,
+# then its merge's, and marks each made, though the start's move is a change
+# of the card's status after the merge's was kept. The start's move is kept
+# for the start's row, which `task start` records after its move. A wake
+# starts the watch while a move is kept, and the watch runs on while one is,
+# sleeping only until the next is due when that comes sooner than its
+# minute, as case_task_merges_spaces_the_retries has it do for a retry.
+# Before this change, nothing made a move Linear had refused.
+case_task_merges_makes_the_kept_moves_in_order() {
+  task_demo api
+  stub_gh
+  stub_sleep
+  local out start merge
+  linear_limited $(( $(date +%s) + 600 ))
+  out=$("$E" task start demo ABC-1 --type feat --title X 2>&1) || fail "task start exited non-zero: $out"
+  out=$(printf 'step: pr\nstatus: done\nnext: merged\nsummary: Merged.\n' | "$E" task handoff demo ABC-1 2>&1) ||
+    fail "task handoff exited non-zero: $out"
+  start=$(store_q "select id from handoffs where card = 'ABC-1' and step = 'start'")
+  merge=$(store_q "select id from handoffs where card = 'ABC-1' and next = 'merged'")
+  [ "$(kept_rows | cut -d '|' -f 2-5,9)" = "ABC-1|$start|move|started|kept
+ABC-1|$merge|move|merged|kept" ] || fail "did not keep the start's move, then the merge's, each for its row: $(kept_rows)"
+  hc_forget
+  out=$("$E" task merges --wake 2>&1) || fail "the wake exited non-zero: $out"
+  [ "$(merges_runs | grep -c '')" = 1 ] || fail "a move kept did not start the watch: $(merges_runs)"
+
+  # The reset has come, 700 seconds after the moves were kept, and with it
+  # the time each is due. The merge's move is asked for the card's history
+  # once the start's move is made, so the history holds that change, stamped
+  # in the second the pass begins, as Linear's would: it is ocnus's own, and
+  # drops nothing.
+  rm -f "$TMP/curl-calls.log"
+  linear_limited $(( $(date +%s) - 1 ))
+  store_q "update linear_writes set due = due - 700, at = strftime('%Y-%m-%dT%H:%M:%SZ', at, '-700 seconds');" >/dev/null
+  linear_answers "$(history_answer ABC-1)" "$(move_answer ABC-1 Todo)" "$(moved_answer 'In Progress')" \
+    "$(history_answer ABC-1 "$(date +%s)" s-progress)" "$(move_answer ABC-1 'In Progress')" "$(moved_answer Done)"
+  merges --once
+  [ "$MERGES_CODE" = 0 ] || fail "the pass exited $MERGES_CODE: $MERGES_OUT"
+  [ "$(changes_sent | grep -c '')" = 2 ] || fail "did not make both moves: $(changes_sent) $MERGES_OUT"
+  case $(changes_sent | tr '\n' ' ') in
+    *'"stateId":"s-progress"'*'"stateId":"s-done"'*) ;;
+    *) fail "did not make the start's move, then the merge's: $(changes_sent)" ;;
+  esac
+  [ "$(kept_rows | cut -d '|' -f 9 | tr '\n' ' ')" = 'made made ' ] || fail "did not mark the moves made: $(kept_rows)"
+
+  # A move due in 30 seconds: the watch sleeps no longer than that, and runs
+  # on. One 5 minutes on: it sleeps its minute. None kept: it ends.
+  store_q "update linear_writes set state = 'kept', due = strftime('%s', 'now') + 30 where id = 1;" >/dev/null
+  stub_sleep_ends_at 1
+  out=$(HC_TERMINAL_ID=t9 "$E" task merges 2>&1) || fail "the watch exited non-zero with a move to come: $out"
+  case $(sleeps) in [1-9] | [12][0-9] | 30) ;; *) fail "slept '$(sleeps)', not until the move 30 seconds on" ;; esac
+  store_q "update linear_writes set due = strftime('%s', 'now') + 300 where id = 1;" >/dev/null
+  rm -f "$TMP/sleep-calls.log"
+  out=$(HC_TERMINAL_ID=t9 "$E" task merges 2>&1) || fail "the watch exited non-zero with a move 5 minutes on: $out"
+  [ "$(sleeps)" = 60 ] || fail "slept '$(sleeps)', not its minute, with the move minutes away"
+  store_q "update linear_writes set state = 'made' where id = 1;" >/dev/null
+  rm -f "$TMP/sleep-calls.log"
+  out=$(HC_TERMINAL_ID=t9 "$E" task merges 2>&1) || fail "the watch exited non-zero with no move kept: $out"
+  [ -z "$(sleeps)" ] || fail "slept '$(sleeps)' with no move kept"
 }

@@ -30,6 +30,7 @@ The cases are split among the shards by how long each takes, from the times in `
 `ocnus tests queue` has the runs go one at a time instead, which `ocnus tests share` undoes: a run that starts while another is going waits its turn, saying so, then has every processor, and a run with `OCNUS_TEST_JOBS` set waits too.
 The setting is `"tests"` in `settings.json`, which `test/run.sh` reads with `jq` as it starts.
 `ocnus tests fast <card> on` puts a card on the fast track, `"fast"` in the same file, which only the human does: with the runs set to queue, a run started in that card's task that names areas starts at once, saying so, while a run of the whole suite still waits its turn.
+`OCNUS_TEST_ON=<machine> ocnus tests run npm test` sends the run to another machine the human has set up, over SSH, and gives back its lines and its exit code, as [Setting up a machine: test runs on another machine](guide/setting-up/test-runs-on-another-machine.md) says.
 
 To see where a run's time goes, ask it for each case's times with `OCNUS_TEST_TIMES=<file> npm test`.
 The run empties the file as it starts, or refuses a file it cannot write, with exit 2, before any case runs.
