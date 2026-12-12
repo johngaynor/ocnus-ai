@@ -26,10 +26,11 @@
 # than its minute (kept_next). The table outlives the command that kept a
 # move and a restart of the watch, which the launchd agent's wake brings
 # back. `task log` shows each kept write of a card among its rows, and what
-# is still to be written last (task_log, in handoff.sh), and `ocnus status`
-# how many wait on the machine (kept_count, kept_due, in cmd_status): both
-# only read the table, and only when it is there, since a worktree's copy
-# runs them with the store open read-only.
+# is still to be written on a line after what the card has used in all,
+# before any line on what its agent is doing (task_log, in handoff.sh), and
+# `ocnus status` how many wait on the machine (kept_count, kept_due, in
+# cmd_status): both only read the table, and only when it is there, since a
+# worktree's copy runs them with the store open read-only.
 
 # How long after a refusal that may pass, other than the rate limit, a move
 # is first due again, in seconds: a minute.
