@@ -18,24 +18,27 @@
 </head>
 <body>
 <header class="top">
+<button type="button" id="menu" class="menu" aria-controls="side" aria-expanded="false" aria-label="Menu">☰</button>
 <div class="machine-row">
 <p id="machine" hidden></p>
 <nav id="machines" aria-label="Other machines" hidden></nav>
 </div>
-<section id="host" hidden></section>
-<h1 id="heading">Needs you</h1>
-<p id="status">Reading…</p>
 </header>
 <div class="panes">
-<div class="side">
-<main id="list"></main>
-<section id="cards" class="column" aria-labelledby="cards-heading">
+<nav id="side" aria-label="Views"></nav>
+<div id="scrim" hidden></div>
+<main id="pane">
+<h1 id="heading">Needs you</h1>
+<p id="status">Reading…</p>
+<div id="list" class="column"></div>
+<section id="cards" class="column" aria-labelledby="cards-heading" hidden>
 <h2 id="cards-heading">Cards</h2>
 <p id="cards-status" class="part-status">Reading…</p>
 <div id="card-list" class="space-list"></div>
 </section>
-</div>
+<section id="host" class="column" aria-label="This machine" hidden></section>
 <section id="card" class="column" hidden></section>
+</main>
 </div>
 </body>
 </html>
