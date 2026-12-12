@@ -123,14 +123,15 @@ Each line of the log starts with the time it was written, then says what happene
 - `run pid=<pid> ppid=<ppid>`: a test run started, the one whose folder is named for that pid.
 - `case pid=<pid> ppid=<ppid> area=<area> case=<case>`: a case started, as `run.sh --case`.
 - `exit pid=<pid>`: a test run's process ended.
-- `try id=<id> op=<op> run=<run's folder> copy=<shared|shared.tmp> path=<path> pid=<pid> comm=<command> parents=<pid>:<command>,...`: something tried to remove a file or folder from a shared copy.
+- `try id=<id> op=<op> run=<run's folder> copy=<shared|shared.tmp> path=<path> pid=<pid> comm=<command>`: something tried to remove a file or folder from a shared copy.
   `op` is `unlink` for a file, `rmdir` for a folder, `rename-from` for one moved away from its place, and `rename-over` for one a rename wrote over.
-  `path` is the last six names of its path, and `parents` its parent processes, the nearest first, four levels up.
+  `path` is the last six names of its path.
+- `who id=<id> parents=<pid>:<command>,...`: the parent processes of what made the `try` with that id, the nearest first, four levels up.
 - `done id=<id> ret=<ret>`: what the `try` with that id came to, 0 when it was removed, or the error it failed with, as -2 for no such file.
 
 The step Check the trace prints each removal with how it was judged, the case it came from, read from the pids of its process and its parents, and its result, then how many were judged each way.
 A removal from the shared copy of a run that is going, from its `run` line to its `exit` line, made by anything but that run's own `run.sh`, is unexpected, and fails the shard, an attempt that failed too.
-So is a removal from a copy whose run the log never saw start.
+So is a removal from a copy whose run the log never saw start, and one from a going run's copy with no `who` line.
 The rest are marked expected: the run's own removal of its folder as it ends, a removal once its run has ended, as the run after a run killed with `kill -9` makes, and the removals inside `shared.tmp` while the copy is built.
 The shard fails too when the log does not show the canary removed.
 

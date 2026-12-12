@@ -52,16 +52,21 @@ jobs:
           sudo apt-get install -y -q bpftrace
       # The tracer goes on running after this step, in the background, until
       # the step that stops it. Its first line, tracing, comes once every
-      # probe is in place.
+      # probe is in place. The step watches the process it started, sudo,
+      # by its pid, since bpftrace is not there by name until sudo has read
+      # its rules and started it, and a process that has ended but is not
+      # yet reaped, Z, is gone. kill -0 cannot tell: sudo is root's.
       - name: Start the tracer
         env:
           TRACE_LOG: ${{ runner.temp }}/trace.log
           TRACE_OUT: ${{ runner.temp }}/bpftrace.out
         run: |
           sudo bpftrace -B line -o "$TRACE_LOG" .github/scripts/trace-shared.bt > "$TRACE_OUT" 2>&1 &
+          tracer=$!
           for _ in $(seq 120); do
             if grep -q ' tracing$' "$TRACE_LOG" 2>/dev/null; then exit 0; fi
-            if ! pgrep -x bpftrace > /dev/null; then
+            state=$(ps -p "$tracer" -o stat= 2>/dev/null | tr -d ' ') || state=''
+            if [ -z "$state" ] || [ "${state#Z}" != "$state" ]; then
               echo "The tracer stopped before it started tracing:" >&2
               cat "$TRACE_OUT" >&2
               exit 1
@@ -118,8 +123,10 @@ jobs:
           done
           cat "$TRACE_OUT" 2>/dev/null || true
       # Judges each removal the log holds, in the order they came, and prints
-      # each with its verdict, which it also writes beside the log. A run is
-      # going from its run line to its exit line. A removal fails the shard
+      # each with its verdict, which it also writes beside the log. Each
+      # removal is its try line, its who line, which names its parents, and
+      # its done line, joined by their id. A run is going from its run line
+      # to its exit line. A removal fails the shard
       # when it is from the shared copy of a run that is going, made by
       # anything but that run's own run.sh, its parent or itself, or from a
       # copy whose run the log never saw start. And the shard fails when the
@@ -141,7 +148,10 @@ jobs:
               for (i = 3; i <= NF; i++) if (substr($i, 1, n) == key "=") return substr($i, n + 1)
               return ""
             }
-            function judge(   run, p, ppid, parents) {
+            # What can be judged from the try line alone, with the runs
+            # going as it comes: a verdict, or going, when its run is going
+            # and the who line decides whether its run.sh made it.
+            function judge(   run, p) {
               run = val("run")
               if (run == "ocnus-test-run.trace-check") return "canary"
               if (val("copy") == "shared.tmp") return "expected, the copy being built"
@@ -150,14 +160,11 @@ jobs:
               if (p !~ /^[0-9]+$/) return "UNEXPECTED, not in a test run'"'"'s folder"
               if (!(p in seen)) return "UNEXPECTED, its run never started under the tracer"
               if (!(p in going)) return "expected, its run had ended"
-              parents = val("parents")
-              ppid = parents
-              sub(/:.*/, "", ppid)
-              if (ppid == p || val("pid") == p) return "expected, its run'"'"'s own run.sh"
-              return "UNEXPECTED, its run was going and this was not its run.sh"
+              owner[tries] = p
+              return "going"
             }
-            function case_of(   list, k, n, pid, i) {
-              list = val("pid") "," val("parents")
+            function case_of(t,   list, k, n, pid, i) {
+              list = pids[t] "," parents[t]
               n = split(list, k, ",")
               for (i = 1; i <= n; i++) {
                 pid = k[i]
@@ -172,11 +179,14 @@ jobs:
             $2 == "try" {
               tries++
               line[tries] = $0
+              pids[tries] = val("pid")
+              parents[tries] = ""
               verdict[tries] = judge()
-              where[tries] = case_of()
               result[tries] = "no result"
+              last[val("id")] = tries
               open[val("id")] = open[val("id")] " " tries
             }
+            $2 == "who" { if (val("id") in last) parents[last[val("id")]] = val("parents") }
             $2 == "done" {
               id = val("id")
               n = split(open[id], waiting, " ")
@@ -185,7 +195,14 @@ jobs:
             }
             END {
               for (t = 1; t <= tries; t++) {
-                print verdict[t] ": " line[t] " case=" where[t] " ret=" result[t]
+                if (verdict[t] == "going") {
+                  ppid = parents[t]
+                  sub(/:.*/, "", ppid)
+                  if (parents[t] == "") verdict[t] = "UNEXPECTED, its run was going and the log does not say who made it"
+                  else if (ppid == owner[t] || pids[t] == owner[t]) verdict[t] = "expected, its run'"'"'s own run.sh"
+                  else verdict[t] = "UNEXPECTED, its run was going and this was not its run.sh"
+                }
+                print verdict[t] ": " line[t] " parents=" parents[t] " case=" case_of(t) " ret=" result[t]
                 if (verdict[t] == "canary") {
                   canaries++
                   if (result[t] == "0") canary_done = 1

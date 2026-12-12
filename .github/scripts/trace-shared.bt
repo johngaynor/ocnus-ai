@@ -6,10 +6,11 @@
  * or shared.tmp while it is being built, in the run's own folder,
  * ocnus-test-run.<the run's pid>.XXXXXX (test/run.sh, test/helpers/case.sh).
  *
- * Each removal is two lines, joined by their id, the thread that made it:
+ * Each removal is three lines, joined by their id, the thread that made it:
  *   <time> try id=<tid> op=<op> run=<run's folder> copy=<shared|shared.tmp>
  *     path=<the last six names of the path> pid=<pid> comm=<command>
- *     parents=<pid>:<command>,... (its parent first, four levels up)
+ *   <time> who id=<tid> parents=<pid>:<command>,... (its parent first, four
+ *     levels up)
  *   <time> done id=<tid> ret=<0, or the error it failed with, as -2>
  * op is unlink for a file, rmdir for a folder, rename-from for a file or
  * folder moved away from its place, and rename-over for one a rename
@@ -73,8 +74,49 @@ tracepoint:sched:sched_process_exit
 
 /* A file or a folder removed: the dentry is vfs_unlink's and vfs_rmdir's
  * third argument. It is matched when one of its parents, up to six levels
- * up, is shared or shared.tmp in a folder named ocnus-test-run.<...>. */
-kprobe:vfs_unlink,
+ * up, is shared or shared.tmp in a folder named ocnus-test-run.<...>. Each
+ * removal is printed as two lines, try and who, so that no printf holds
+ * more than the BPF stack can, and each probe names its own op, since the
+ * func builtin is a kernel symbol, not a string. */
+kprobe:vfs_unlink
+{
+  $d = (struct dentry *)arg2;
+  $p = $d->d_parent;
+  $c = $p;
+  $found = 0;
+  unroll(6) {
+    if (!$found) {
+      if ((str($p->d_name.name, 11) == "shared" || str($p->d_name.name, 11) == "shared.tmp") &&
+          strncmp(str($p->d_parent->d_name.name, 16), "ocnus-test-run.", 15) == 0) {
+        $found = 1;
+        $c = $p;
+      } else {
+        $p = $p->d_parent;
+      }
+    }
+  }
+  if ($found) {
+    @pending[tid] = 1;
+    printf("%s try id=%d op=unlink run=%s copy=%s path=%s/%s/%s/%s/%s/%s pid=%d comm=%s\n",
+      strftime("%H:%M:%S", nsecs), tid,
+      str($c->d_parent->d_name.name, 32), str($c->d_name.name, 11),
+      str($d->d_parent->d_parent->d_parent->d_parent->d_parent->d_name.name, 32),
+      str($d->d_parent->d_parent->d_parent->d_parent->d_name.name, 32),
+      str($d->d_parent->d_parent->d_parent->d_name.name, 32),
+      str($d->d_parent->d_parent->d_name.name, 32),
+      str($d->d_parent->d_name.name, 32),
+      str($d->d_name.name, 32),
+      pid, comm);
+    printf("%s who id=%d parents=%d:%s,%d:%s,%d:%s,%d:%s\n",
+      strftime("%H:%M:%S", nsecs), tid,
+      curtask->real_parent->tgid, curtask->real_parent->comm,
+      curtask->real_parent->real_parent->tgid, curtask->real_parent->real_parent->comm,
+      curtask->real_parent->real_parent->real_parent->tgid, curtask->real_parent->real_parent->real_parent->comm,
+      curtask->real_parent->real_parent->real_parent->real_parent->tgid,
+      curtask->real_parent->real_parent->real_parent->real_parent->comm);
+  }
+}
+
 kprobe:vfs_rmdir
 {
   $d = (struct dentry *)arg2;
@@ -94,8 +136,8 @@ kprobe:vfs_rmdir
   }
   if ($found) {
     @pending[tid] = 1;
-    printf("%s try id=%d op=%s run=%s copy=%s path=%s/%s/%s/%s/%s/%s pid=%d comm=%s parents=%d:%s,%d:%s,%d:%s,%d:%s\n",
-      strftime("%H:%M:%S", nsecs), tid, func == "vfs_unlink" ? "unlink" : "rmdir",
+    printf("%s try id=%d op=rmdir run=%s copy=%s path=%s/%s/%s/%s/%s/%s pid=%d comm=%s\n",
+      strftime("%H:%M:%S", nsecs), tid,
       str($c->d_parent->d_name.name, 32), str($c->d_name.name, 11),
       str($d->d_parent->d_parent->d_parent->d_parent->d_parent->d_name.name, 32),
       str($d->d_parent->d_parent->d_parent->d_parent->d_name.name, 32),
@@ -103,7 +145,9 @@ kprobe:vfs_rmdir
       str($d->d_parent->d_parent->d_name.name, 32),
       str($d->d_parent->d_name.name, 32),
       str($d->d_name.name, 32),
-      pid, comm,
+      pid, comm);
+    printf("%s who id=%d parents=%d:%s,%d:%s,%d:%s,%d:%s\n",
+      strftime("%H:%M:%S", nsecs), tid,
       curtask->real_parent->tgid, curtask->real_parent->comm,
       curtask->real_parent->real_parent->tgid, curtask->real_parent->real_parent->comm,
       curtask->real_parent->real_parent->real_parent->tgid, curtask->real_parent->real_parent->real_parent->comm,
@@ -138,7 +182,7 @@ kprobe:vfs_rename
       }
       if ($found) {
         @pending[tid] = 1;
-        printf("%s try id=%d op=%s run=%s copy=%s path=%s/%s/%s/%s/%s/%s pid=%d comm=%s parents=%d:%s,%d:%s,%d:%s,%d:%s\n",
+        printf("%s try id=%d op=%s run=%s copy=%s path=%s/%s/%s/%s/%s/%s pid=%d comm=%s\n",
           strftime("%H:%M:%S", nsecs), tid, $over ? "rename-over" : "rename-from",
           str($c->d_parent->d_name.name, 32), str($c->d_name.name, 11),
           str($d->d_parent->d_parent->d_parent->d_parent->d_parent->d_name.name, 32),
@@ -147,7 +191,9 @@ kprobe:vfs_rename
           str($d->d_parent->d_parent->d_name.name, 32),
           str($d->d_parent->d_name.name, 32),
           str($d->d_name.name, 32),
-          pid, comm,
+          pid, comm);
+        printf("%s who id=%d parents=%d:%s,%d:%s,%d:%s,%d:%s\n",
+          strftime("%H:%M:%S", nsecs), tid,
           curtask->real_parent->tgid, curtask->real_parent->comm,
           curtask->real_parent->real_parent->tgid, curtask->real_parent->real_parent->comm,
           curtask->real_parent->real_parent->real_parent->tgid, curtask->real_parent->real_parent->real_parent->comm,
