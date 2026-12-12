@@ -162,6 +162,12 @@ Each says what goes wrong, what to do instead, and the commit that paid for it, 
   Have the `sleep` stand-in write what is to come later at the call it stands for, stamped with the second that wait would end in, as `agent_turns go-stop` in `test/task-handover.sh` does, and hold the clock with `clock_held` there, so that the case runs with the fast machine's timing every time.
   (e6e0274)
 
+- **A stand-in that logs a call before it counts it lets a case act between the two, and the next call is counted as the one before it.**
+  `stub_linear` in `test/helpers/linear.sh` logs each call to `curl-calls.log` first, then writes its number to `$TMP/linear/count`, and only then holds back the answer `linear_waits_at` names for that number.
+  `case_a_question_killed_as_it_waits_leaves_no_lock` in `test/linear-limit.sh` killed `task ls` once `curl_count` saw its call, so on CI's runner the kill could land before the count, and the next `task ls` was counted as the first call and held back 30 seconds, as the first was: the case passed on a Mac and failed on CI.
+  Wait for what the stand-in writes last before the case acts, as that case and `case_an_answer_asked_before_a_change_is_not_kept` wait for `$TMP/linear/count` to read 1.
+  (00bd00a2)
+
 - **`mktemp` with no template ignores `$TMPDIR` on a Mac, so a case that looks in `$TMPDIR` for a file a command left sees nothing there.**
   macOS's `mktemp` makes its file in the user's own temp folder under `/var/folders`, whatever `$TMPDIR` holds, while Linux's makes it in `$TMPDIR`.
   `linear_post` saved Linear's headers in a `mktemp` file, which a Ctrl-C while curl waited left behind: `case_ctrl_c_stops_status_and_leaves_the_terminal_usable` in `test/progress.sh` passed on a Mac and failed on CI's runner, finding it in the case's `$TMPDIR`.
