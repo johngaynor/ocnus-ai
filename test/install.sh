@@ -1836,6 +1836,49 @@ answer: stop here'
   case $out in *"gh needs signing in"*) fail "status said gh needs signing in with no card waiting: $out" ;; esac
 }
 
+# ocnus's watch left the card $1 of demo, waiting on its merge, $2 seconds
+# ago, since mac-b holds it in Linear, as a pass leaves it in the card's
+# .holder file: the time, then what it says of the card (held_watch_says).
+#   merges_holder <card> <age>
+merges_holder() {
+  mkdir -p "$HOME/.config/ocnus/merges/demo"
+  printf '%s %s\n' "$(($(date +%s) - $2))" "$(held_watch_says "$1")" > "$HOME/.config/ocnus/merges/demo/$1.holder"
+}
+
+# A card that waits on its merge, which ocnus's watch left in its last 3
+# minutes since mac-b holds it in Linear, as its .holder file says, is a
+# problem of its own: status names the card, mac-b and the commands to go
+# on, task merged among them. The watch line counts only the other cards
+# that wait: with none, the watch not running is in order, and with ABC-2
+# waiting too, it is the problem it is for ABC-2 alone. A .holder file
+# from a pass more than 3 minutes ago is not counted. Before this change
+# status counted ABC-1 as a card the watch should be watching, and said to
+# run ocnus update, which could not help, as with LAB-645.
+case_status_names_the_machine_that_holds_a_card_the_watch_leaves() {
+  watch_machine ABC-1
+  local held
+  held="  problem    ABC-1 in 'demo': $(held_watch_says ABC-1)"
+  merges_holder ABC-1 30
+  out=$("$E" status 2>&1) && fail "status exited zero with ABC-1 held by mac-b: $out"
+  grep -qxF "$held" <<<"$out" || fail "did not name mac-b and the commands to go on for ABC-1: $out"
+  [ "$(watch_line "$out")" = '  watch      not running; no card waits on its merge, besides 1 that another machine holds, so nothing here needs it' ] ||
+    fail "did not count ABC-1 apart from the cards the watch is for: $out"
+  case $out in *"Run: ocnus update"*) fail "status said to run ocnus update for a card mac-b holds: $out" ;; esac
+  status_started_nothing 'ABC-1 held by mac-b'
+
+  record_unwoken ABC-2 "$PR_WAITS"
+  out=$("$E" status 2>&1) && fail "status exited zero with ABC-2 waiting and no watch: $out"
+  [ "$(watch_line "$out")" = '  problem    the watch is not running, and 1 card waits on its merge, besides 1 that another machine holds. Run: ocnus update' ] ||
+    fail "did not count ABC-2 alone for the watch: $out"
+  grep -qxF "$held" <<<"$out" || fail "did not name mac-b for ABC-1 with ABC-2 waiting: $out"
+
+  merges_holder ABC-1 240
+  out=$("$E" status 2>&1) && fail "status exited zero with 2 cards waiting and no watch: $out"
+  [ "$(watch_line "$out")" = '  problem    the watch is not running, and 2 cards wait on their merge. Run: ocnus update' ] ||
+    fail "counted ABC-1 as held from a pass 4 minutes ago: $out"
+  case $out in *"ABC-1 in 'demo'"*) fail "named mac-b for ABC-1 from a pass 4 minutes ago: $out" ;; esac
+}
+
 # With the forge on GitLab, a last pass that found glab's token refused is a
 # problem naming glab auth login, in GitLab's words, and one that could not
 # reach GitLab is a note.
