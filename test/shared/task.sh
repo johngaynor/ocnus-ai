@@ -39,14 +39,15 @@ usage_line() {
 # ocnus folder is.
 #   usage_settings <space> <card> <phase> <account>
 usage_settings() {
-  local start go stop fail pre post clear sgo sstop sstart end one='{"type":"command","command":"%s"}'
+  local start go stop fail pre post batch clear sgo sstop sstart end one='{"type":"command","command":"%s"}'
   start=$(turn_line start "$1" "$2" "$3") go=$(turn_line go "$1" "$2" "$3") stop=$(turn_line stop "$1" "$2" "$3")
   fail=$(turn_line fail "$1" "$2" "$3") pre=$(turn_line pre "$1" "$2" "$3") post=$(turn_line post "$1" "$2" "$3")
+  batch=$(turn_line batch "$1" "$2" "$3")
   clear=$(sub_line clear "$1" "$2" "$3") sgo=$(sub_line go "$1" "$2" "$3") sstop=$(sub_line stop "$1" "$2" "$3")
   sstart=$(sub_line start "$1" "$2" "$3") end=$(sub_line end "$1" "$2" "$3")
-  printf -- '--settings={"hooks":{"PermissionRequest":[{"matcher":"*","hooks":[{"type":"command","command":"OCNUS_HOME=%s %s task hold %s %s","timeout":604800}]}],"PreToolUse":[{"matcher":"*","hooks":['"$one"']},{"matcher":"*","hooks":['"$one"']}],"SessionStart":[{"matcher":"startup|resume|clear","hooks":['"$one"']},{"matcher":"compact","hooks":['"$one"']},{"matcher":"startup|resume","hooks":['"$one,$one"']}],"UserPromptSubmit":[{"hooks":['"$one"']},{"hooks":['"$one"']}],"PostToolUse":[{"matcher":"*","hooks":['"$one"']}],"PostToolUseFailure":[{"matcher":"*","hooks":['"$one"']}],"Stop":[{"hooks":['"$one"']},{"hooks":['"$one"']}],"StopFailure":[{"hooks":['"$one"']},{"hooks":['"$one"']}],"SubagentStart":[{"hooks":['"$one"']}],"SubagentStop":[{"hooks":['"$one"']}]},"statusLine":{"type":"command","command":"%s"}}' \
+  printf -- '--settings={"hooks":{"PermissionRequest":[{"matcher":"*","hooks":[{"type":"command","command":"OCNUS_HOME=%s %s task hold %s %s","timeout":604800}]}],"PreToolUse":[{"matcher":"*","hooks":['"$one"']},{"matcher":"*","hooks":['"$one"']}],"SessionStart":[{"matcher":"startup|resume|clear","hooks":['"$one"']},{"matcher":"compact","hooks":['"$one"']},{"matcher":"startup|resume","hooks":['"$one,$one"']}],"UserPromptSubmit":[{"hooks":['"$one"']},{"hooks":['"$one"']}],"PostToolUse":[{"matcher":"*","hooks":['"$one"']}],"PostToolUseFailure":[{"matcher":"*","hooks":['"$one"']}],"PostToolBatch":[{"hooks":['"$one"']}],"Stop":[{"hooks":['"$one"']},{"hooks":['"$one"']}],"StopFailure":[{"hooks":['"$one"']},{"hooks":['"$one"']}],"SubagentStart":[{"hooks":['"$one"']}],"SubagentStop":[{"hooks":['"$one"']}]},"statusLine":{"type":"command","command":"%s"}}' \
     "'$HOME/.config/ocnus'" "'$REPO/cli/ocnus'" "$1" "$2" "$(rules_line)" "$pre" "$start" "$go" "$clear" "$sgo" "$go" "$sgo" \
-    "$post" "$post" "$stop" "$sstop" "$fail" "$sstop" "$sstart" "$end" "$(usage_line "$@")"
+    "$post" "$post" "$batch" "$stop" "$sstop" "$fail" "$sstop" "$sstart" "$end" "$(usage_line "$@")"
 }
 # The command of the rules hook every agent is given (rules.sh): the case's
 # copy of cli/agent-rules, told where the case's ocnus env file is.
@@ -54,9 +55,9 @@ rules_line() { printf "'%s' '%s'" "$REPO/cli/agent-rules" "$HOME/.config/ocnus/.
 # The same, as a string in JSON.
 usage_settings_json() { printf '"%s"' "$(usage_settings "$@" | sed 's/"/\\"/g')"; }
 # The command of a turn hook every agent is given (turns.sh): the case's copy
-# of cli/turn-mark with the mark $1, start, go, pre, post, stop or fail, and
-# the turn file of the card $3 of the space $2 in the phase $4.
-#   turn_line <start | go | stop | fail> <space> <card> <phase>
+# of cli/turn-mark with the mark $1, start, go, pre, post, batch, stop or
+# fail, and the turn file of the card $3 of the space $2 in the phase $4.
+#   turn_line <start | go | pre | post | batch | stop | fail> <space> <card> <phase>
 turn_line() { printf "'%s' %s '%s'" "$REPO/cli/turn-mark" "$1" "$(turn_file "$2" "$3" "$4")"; }
 # The command of a subagent hook every agent is given (subagents.sh): the
 # case's copy of cli/agent-mark with the mark $1, go, stop, start, end or
@@ -235,8 +236,9 @@ hooks_in() {
 # mark a start, a prompt, a tool call's start and end and a stop, the turn
 # hook of the same event, for the card and the phase the marks file is named
 # after (turns.sh), and after those of a start, a prompt and a stop, the subagent
-# hooks of the same event, for the same card and phase, with the subagent
-# hooks of a subagent's start and stop last (subagents.sh).
+# hooks of the same event, for the same card and phase, then the turn hook of
+# a batch of tool calls that has resolved, which no hook marks the time of,
+# with the subagent hooks of a subagent's start and stop last (subagents.sh).
 want_hooks() {
   local m="'$REPO/cli/host-mark'" f="'$1'" card=${1##*/} phase=${1##*.} start go stop post sgo sstop
   card=${card%.*}
@@ -254,7 +256,7 @@ want_hooks() {
     "PermissionRequest * command OCNUS_HOME='$HOME/.config/ocnus' '$REPO/cli/ocnus' task hold demo $card" \
     "Stop - command $m stop $f" "Stop - command $stop" "Stop - command $sstop" \
     "StopFailure - command $m stop $f" "StopFailure - command $(turn_line fail demo "$card" "$phase")" "StopFailure - command $sstop" \
-    "SessionEnd - command $m stop $f" \
+    "SessionEnd - command $m stop $f" "PostToolBatch - command $(turn_line batch demo "$card" "$phase")" \
     "SubagentStart - command $(sub_line start demo "$card" "$phase")" "SubagentStop - command $(sub_line end demo "$card" "$phase")"
 }
 # The marks file of the card $1 of the space demo, in the phase $2.

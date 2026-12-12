@@ -532,13 +532,17 @@ close_wanted() {
 # Without them, working is working, and no status is not known, as for
 # ocnus's watch on the merges (merges.sh).
 #
-# Given the card, an agent that looks hung, working with nothing of the
-# card's to wait on and no sign of work for 10 minutes (hang_state, in
-# retry.sh), would never end its turn. So Esc is pressed in its terminal,
-# once, to end that turn, and the agent is read again: once it is idle or
-# done, or still looks hung CLOSE_ESC_WAIT seconds after Esc, it gets /exit,
-# as an agent whose turn has ended does, nowait or not. It returns 1 at
-# once, saying why, when hc refuses the key.
+# Given the card, an agent that looks hung, working with nothing of the card's
+# to wait on and no sign of work for 10 minutes (hang_state, in retry.sh),
+# would never end its turn. So Esc is pressed in its terminal, once, to end
+# that turn, and the agent is read again: once it is idle or done, or is still
+# working CLOSE_ESC_WAIT seconds after Esc, it gets /exit, as an agent whose
+# turn has ended does, nowait or not. Working after Esc is the hung agent still
+# ending its turn, though it no longer looks hung, since Claude Code writes Esc
+# into its transcript, a sign of work: it is not waited for, nor left running,
+# and the send of /exit with a question's id goes on while it is working, so
+# long as it has taken no prompt and called no tool since /exit was sent. It
+# returns 1 at once, saying why, when hc refuses the key.
 #   end_agent <terminal> [nowait] [<space> <card ID, in upper case> <write-up | build> [<the question's id> <the other close's name>]]
 end_agent() {
   local t=$1 nowait=${2:-} space=${3:-} card=${4:-} phase=${5:-} asked=${6:-} other=${7:-} doing='' said=0 n=0 sender='' sent=0 gone=0 out='' kept=''
@@ -548,6 +552,9 @@ end_agent() {
     # and, once its turn has ended, for the processes under it.
     seen=$(hc_cmd get "$t" --json 2>/dev/null) || seen=''
     doing=$(close_doing_in "$seen" "$t" "$space" "$card" "$phase" hung)
+    # Once Esc has been pressed, working is the hung agent still ending its
+    # turn: Esc is written into its transcript, so it no longer looks hung.
+    [ "$escaped" = 0 ] || [ "$doing" != working ] || doing=hung
     case $doing in
       hung)
         if [ "$escaped" = 0 ]; then
@@ -623,6 +630,13 @@ end_agent() {
           close_send_stop "$sender" "$kept"
           say "  agent     $CLOSE_WHY while hc held /exit back, so the session in $t is left as it is"
           return 3
+          ;;
+        working)
+          # The hung agent Esc was pressed for, still ending its turn, so long
+          # as its turn hooks have written no go from it since /exit was sent,
+          # as an answer it took or a tool it called meanwhile would
+          # (close_went).
+          if [ "$escaped" = 1 ] && ! close_went "$t" "$prompts" "$before" "$sent_at" ''; then continue; fi
           ;;
       esac
       close_send_stop "$sender" "$kept"

@@ -15,13 +15,15 @@ turn_hooks_in() { hooks_in | grep -F "'$REPO/cli/turn-mark'" | sort; }
 # The turn hooks of the card $1 of demo in the phase $2, as turn_hooks_in
 # prints them: start as a session starts, is resumed or is cleared, go as it
 # is compacted and a prompt is taken, pre as a tool is called, post as one
-# ends or fails, stop as a turn ends, and fail as one ends on an error.
+# ends or fails, batch as a batch of them resolves, stop as a turn ends, and
+# fail as one ends on an error.
 want_turn_hooks() {
   local start go stop post
   start=$(turn_line start demo "$1" "$2") go=$(turn_line go demo "$1" "$2") stop=$(turn_line stop demo "$1" "$2")
   post=$(turn_line post demo "$1" "$2")
   printf '%s\n' "PreToolUse * command $(turn_line pre demo "$1" "$2")" \
     "PostToolUse * command $post" "PostToolUseFailure * command $post" \
+    "PostToolBatch - command $(turn_line batch demo "$1" "$2")" \
     "SessionStart startup|resume|clear command $start" \
     "SessionStart compact command $go" "Stop - command $stop" \
     "StopFailure - command $(turn_line fail demo "$1" "$2")" "UserPromptSubmit - command $go" | sort
@@ -42,10 +44,10 @@ turn_is() {
 }
 
 # Fail unless the .tools file beside the turn file $1 holds a line for each
-# mark after $5, in order, pre or post, each with a time in whole seconds
-# from $2 to $3 and the terminal $4, and nothing that was in the hook's
-# stdin. $5 says which write it was.
-#   tools_are <turn file> <from> <to> <terminal> <which> <pre | post>...
+# mark after $5, in order, pre, post or batch, each with a time in whole
+# seconds from $2 to $3 and the terminal $4, and nothing that was in the
+# hook's stdin. $5 says which write it was.
+#   tools_are <turn file> <from> <to> <terminal> <which> [<pre | post | batch>]...
 tools_are() {
   local f=$1.tools from=$2 to=$3 t=$4 which=$5 mark at term rest n=0 want
   shift 5
@@ -76,7 +78,9 @@ status_since() {
 # session starts, go before a tool runs, and stop once the turn has ended.
 # The hooks of a tool's start and end add to the .tools file beside it, pre
 # and post, each with that terminal, the end's hooks, PostToolUse and
-# PostToolUseFailure, leaving the turn file as it was, and stop empties it.
+# PostToolUseFailure, leaving the turn file as it was. The hook of a batch
+# that has resolved, PostToolBatch, writes go and adds batch, and stop
+# empties it.
 case_task_new_and_task_build_give_the_turn_hooks() {
   card_demo
   local cmd f before after ev
@@ -105,6 +109,13 @@ case_task_new_and_task_build_give_the_turn_hooks() {
     turn_is "$f" go "$before" "$after" t1 "$ev left the turn file"
   done
   tools_are "$f" "$before" "$(/bin/date +%s)" t1 'a tool ended, then failed' pre post post
+  cmd=$(tab_argv | jq -r '.[]' | sed -n 's/^--settings=//p' | jq -r '.hooks.PostToolBatch[-1].hooks[0].command')
+  after=$(/bin/date +%s)
+  printf '%s' '{"hook_event_name":"PostToolBatch","tool_calls":[{"tool_name":"Bash","tool_input":{"command":"echo hunter2"},"tool_response":"hunter2"}]}' |
+    HC_TERMINAL_ID=t1 sh -c "$cmd" || fail "the PostToolBatch turn hook exited non-zero"
+  turn_is "$f" go "$after" "$(/bin/date +%s)" t1 "a batch resolved"
+  ! grep -q hunter2 "$f" || fail "wrote what the batch's tools were called with: $(cat "$f")"
+  tools_are "$f" "$before" "$(/bin/date +%s)" t1 'a batch resolved' pre post post batch
   cmd=$(tab_argv | jq -r '.[]' | sed -n 's/^--settings=//p' | jq -r '.hooks.Stop[0].hooks[0].command')
   HC_TERMINAL_ID=t1 sh -c "$cmd" < /dev/null || fail "the Stop turn hook exited non-zero"
   turn_is "$f" stop "$before" "$(/bin/date +%s)" t1 "the turn ended"
@@ -130,11 +141,15 @@ case_task_new_and_task_build_give_the_turn_hooks() {
 # in the .error file beside it, which stop removes with the .retries. pre,
 # as a tool is called, writes go, and adds a line to the .tools file beside
 # it, "pre <time> <terminal>"; post, as a tool ends or fails, adds
-# "post <time> <terminal>" there and leaves the turn file as it was; start,
-# go, stop and fail empty it. With
+# "post <time> <terminal>" there and leaves the turn file as it was; batch,
+# as a batch of tool calls resolves, writes go and adds "batch <time>
+# <terminal>", but for a subagent's batch, whose JSON has an agent_id at its
+# top, and one whose JSON with an agent_id in it cannot be read; start, go,
+# stop and fail empty it. With
 # no HC_TERMINAL_ID, or one that is not a terminal's address, it names no
-# terminal. It never reads its stdin but for fail's type, where Claude Code
-# gives a hook what the tool was called with, prints nothing, since what some hooks print goes into the agent's context,
+# terminal. It never reads its stdin but for fail's type and batch's
+# agent_id, where Claude Code gives a hook what the tool was called with,
+# prints nothing, since what some hooks print goes into the agent's context,
 # and exits 0 whatever happens, since a hook that exits 2 stops the tool. A
 # mark it does not know is not written, and once the folder has gone it
 # writes nothing, and makes no folder.
@@ -166,6 +181,23 @@ case_turn_mark_writes_the_whole_turn_file() {
     fi
   done
   tools_are "$f" "$before" "$(/bin/date +%s)" t7 'two tools called, then ended' pre pre post post
+  # batch, as a batch of tool calls resolves: the main thread's, whose JSON
+  # has no agent_id at its top, as for a session started with --agent, adds
+  # a line, and a subagent's, or JSON with an agent_id that cannot be read,
+  # none.
+  local input adds
+  for input in '{"hook_event_name":"PostToolBatch","tool_calls":[{"tool_name":"Bash","tool_input":{"command":"echo hunter2"},"tool_response":"hunter2"}]}|batch' \
+      '{"agent_type":"ocnus-build","tool_calls":[]}|batch' '{"tool_calls":[{"tool_name":"Agent","tool_input":{"agent_id":"a1"}}]}|batch' '|batch' \
+      '{"agent_id":"a1","agent_type":"ocnus-defects","tool_calls":[{"tool_response":"hunter2"}]}|' 'not json, "agent_id": "a1"|'; do
+    adds=${input##*|} input=${input%|*}
+    printf 'go 5 t7\n' > "$f"
+    : > "$f.tools"
+    out=$(printf '%s' "$input" | HC_TERMINAL_ID=t7 "$REPO/cli/turn-mark" batch "$f" 2>&1) || fail "exited non-zero for batch ($input): $out"
+    [ -z "$out" ] || fail "printed something for batch ($input): $out"
+    turn_is "$f" go "$before" "$(/bin/date +%s)" t7 "batch ($input)"
+    # shellcheck disable=SC2086
+    tools_are "$f" "$before" "$(/bin/date +%s)" t7 "batch ($input)" $adds
+  done
   # start, go, stop and fail each empty it.
   for mark in start go stop fail; do
     printf 'pre 5 t7\n' > "$f.tools"
@@ -209,7 +241,7 @@ case_turn_mark_writes_the_whole_turn_file() {
     out=$(HC_TERMINAL_ID=$id "$REPO/cli/turn-mark" go "$f" </dev/null 2>&1) || fail "exited non-zero with HC_TERMINAL_ID '$id': $out"
     turn_is "$f" go "$before" "$(/bin/date +%s)" '' "HC_TERMINAL_ID '$id'"
   done
-  for out in "begin $f" "prep $f" "lunch $f" "go" "pre" ""; do
+  for out in "begin $f" "prep $f" "lunch $f" "go" "pre" "batch" ""; do
     # shellcheck disable=SC2086
     out=$(HC_TERMINAL_ID=t7 "$REPO/cli/turn-mark" $out </dev/null 2>&1) || fail "exited non-zero with: $out"
     [ -z "$out" ] || fail "printed something: $out"
@@ -217,7 +249,7 @@ case_turn_mark_writes_the_whole_turn_file() {
   [ "$(cut -d' ' -f1 "$f")" = go ] && [ "$(cut -d' ' -f3 "$f")" = '' ] || fail "wrote a mark it does not know: $(cat "$f")"
   [ "$(ls -A "$dir")" = ABC-1.build ] || fail "left something else in the folder: $(ls -A "$dir")"
   rm -rf "$HOME/.config/ocnus/turns"
-  for mark in go pre post; do
+  for mark in go pre post batch; do
     out=$(HC_TERMINAL_ID=t7 "$REPO/cli/turn-mark" "$mark" "$f" </dev/null 2>&1) || fail "exited non-zero for $mark once the folder had gone: $out"
     [ -z "$out" ] || fail "printed something for $mark once the folder had gone: $out"
   done

@@ -114,7 +114,7 @@ And for 10 minutes there has been no sign of work: no turn mark, no tool call st
 The card is stuck then: its `--json` agent has the state `hung`, and the card list shows it as Stuck.
 An agent that ended its turn to wait for a command or test run it started in the background is never hung, however long that runs, since its turn has ended.
 A command it left running in the background while its turn goes on does not hold the hang off: only what it waits on does.
-Nor is an agent hung whose session was started before the turn hooks marked the end of a tool call, as such a session marks none, until it is started again.
+Nor is an agent hung whose session was started before the turn hooks marked a batch of tool calls that has resolved, as such a session marks none, until it is started again.
 
 It names the error an agent hit, as `agent hit an error: billing`, once the [turn hooks](turn-ends.md) have kept which error it was.
 While ocnus's watch still has a retry of the error to come, the card is not stuck: its `--json` agent has the state `retrying`, and the label says which retry is next out of 3 and when it is due, as `agent hit an error: a server error, retry 2 of 3 in 4m 00s`, or `due now`.

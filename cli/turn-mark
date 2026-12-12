@@ -2,27 +2,37 @@
 # Where an ocnus agent's turn is, for `task close` (cli/lib/turns.sh).
 # Claude Code runs it from the turn hooks that every agent `task new`,
 # `task build`, `task resume` and `task restart` start is given (turn_hooks):
-#   turn-mark <start|go|pre|post|stop|fail> <file>
+#   turn-mark <start|go|pre|post|batch|stop|fail> <file>
 # It writes the whole file as one line, "<mark> <time> <terminal>", with the
 # time in whole seconds since 1970 and the herdr-core terminal the agent runs
-# in, from HC_TERMINAL_ID: start as a session starts, is resumed or is
-# cleared, before it takes a prompt, go as a prompt is taken, a tool is
-# called or the session is compacted, and stop as a turn ends. The terminal
-# is left out when HC_TERMINAL_ID is not set, or holds anything but the
-# letters, digits and . _ / - of a terminal's address. Any other word is not
-# written. It writes a file beside it first, then renames that over it, so
-# that a reader never finds it half written, and only while the file's
-# folder is there, so that once the folder is gone nothing makes it again.
+# in, from HC_TERMINAL_ID: start as a session starts, is resumed or is cleared,
+# before it takes a prompt, go as a prompt is taken, a tool is called, a batch
+# of tool calls has resolved or the session is compacted, and stop as a turn
+# ends. The terminal is left out when HC_TERMINAL_ID is not set, or holds
+# anything but the letters, digits and . _ / - of a terminal's address. Any
+# other word is not written. It writes a file beside it first, then renames
+# that over it, so that a reader never finds it half written, and only while
+# the file's folder is there, so that once the folder is gone nothing makes it
+# again.
 #
 # pre is for a tool that is called, Claude Code's PreToolUse: it writes the
 # file go, as go does, and adds a line to <file>.tools beside it, "pre
 # <time> <terminal>". post is for a tool that has ended, PostToolUse, or
 # failed, PostToolUseFailure: it adds "post <time> <terminal>" there, and
 # leaves the file as it was. Each line is added with one write, so that two
-# tools that end at once never mix their lines. start, go, stop and fail
-# remove <file>.tools, since no tool of the session's runs as it starts, as
-# a prompt is taken, or once its turn has ended. A tool of the terminal runs
-# while its pre lines outnumber its post lines (hang_state, in retry.sh).
+# tools that end at once never mix their lines. batch is for a batch of tool
+# calls that has resolved, Claude Code's PostToolBatch, which it fires once
+# every call of the batch has ended, failed or been denied, before it calls
+# the model again: it writes the file go, as pre does, and adds "batch
+# <time> <terminal>" to <file>.tools, since no tool of the terminal's runs
+# then, though a denied call has no post. A batch of a subagent's, whose
+# JSON on stdin has an agent_id, as Claude Code gives it only for a hook
+# fired in a subagent, adds no line, since the main thread's tools may still
+# run, and nor does one whose JSON cannot be read, as when it is over 16 MB.
+# start, go, stop and fail remove <file>.tools, since no tool of the
+# session's runs as it starts, as a prompt is taken, or once its turn has
+# ended. A tool of the terminal runs while its pre lines outnumber its post
+# lines since its latest batch line (hang_state, in retry.sh).
 #
 # fail is for a turn that ended on an API error, Claude Code's StopFailure:
 # it writes the file stop, as stop does, so that every reader of it reads
@@ -34,9 +44,10 @@
 # removes <file>.error and the count of retries beside it, <file>.retries,
 # since a turn that ends without an error starts the retries afresh.
 #
-# It reads its stdin for fail alone, and keeps only the error's type from
-# it, never the prompt, the reply, or what a tool was called with or gave
-# back, so none of it can reach a file. It prints nothing, since what a
+# It reads its stdin for fail and batch alone, and keeps only the error's
+# type, or whether an agent_id is there, from it, never the prompt, the
+# reply, or what a tool was called with or gave back, so none of it can
+# reach a file. It prints nothing, since what a
 # SessionStart or UserPromptSubmit hook prints goes into the agent's context,
 # and it always exits 0, since a PreToolUse hook that exits 2 stops the tool.
 use strict;
@@ -60,6 +71,31 @@ sub error_type {
     1;
   };
   return $type;
+}
+
+# Whether the batch the hook's JSON on stdin tells of is the main thread's:
+# the JSON has no agent_id at its top. JSON with no "agent_id" anywhere in
+# it is not decoded, so that the hook Claude Code waits on before each call
+# to the model stays quick; JSON over 16 MB, or that cannot be decoded, is
+# not counted as the main thread's.
+sub main_batch {
+  my $main = 0;
+  eval {
+    my ($in, $got) = ('', 0);
+    binmode STDIN;
+    while (length($in) <= 16777216 && ($got = read(STDIN, $in, 65536, length($in)))) {}
+    if (length($in) <= 16777216) {
+      if (index($in, '"agent_id"') < 0) {
+        $main = 1;
+      } else {
+        require JSON::PP;
+        my $hook = JSON::PP->new->decode($in);
+        $main = 1 if ref $hook eq 'HASH' && !(defined $hook->{agent_id} && $hook->{agent_id} ne '');
+      }
+    }
+    1;
+  };
+  return $main;
 }
 
 # Write the line $2 as the whole of the file $1, by a file beside it renamed
@@ -86,16 +122,17 @@ sub add_line {
 eval {
   my ($mark, $file) = @ARGV;
   my $type = defined $mark && $mark eq 'fail' ? error_type() : '';
+  my $main = defined $mark && $mark eq 'batch' ? main_batch() : 0;
   open STDIN, '<', '/dev/null';
-  if (defined $mark && defined $file && $mark =~ /\A(?:start|go|pre|post|stop|fail)\z/ &&
+  if (defined $mark && defined $file && $mark =~ /\A(?:start|go|pre|post|batch|stop|fail)\z/ &&
       $file =~ m{\A(.*)/[^/]+\z} && -d $1) {
     my $terminal = $ENV{HC_TERMINAL_ID};
     $terminal = '' unless defined $terminal && $terminal =~ m{\A[A-Za-z0-9._/-]{1,64}\z};
     my $at = time();
     my $tail = sprintf "%d%s\n", $at, ($terminal eq '' ? '' : " $terminal");
-    if ($mark eq 'pre' || $mark eq 'post') {
-      add_line("$file.tools", "$mark $tail");
-      write_line($file, "go $tail") if $mark eq 'pre';
+    if ($mark eq 'pre' || $mark eq 'post' || $mark eq 'batch') {
+      add_line("$file.tools", "$mark $tail") if $mark ne 'batch' || $main;
+      write_line($file, "go $tail") if $mark ne 'post';
     } else {
       if ($mark eq 'fail') {
         write_line("$file.error", "$type $tail");

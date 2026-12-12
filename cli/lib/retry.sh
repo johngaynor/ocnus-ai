@@ -62,14 +62,17 @@
 #     (turns.sh), so its turn goes on: an agent that ended its turn to wait
 #     for a command or test run in the background has it at stop;
 #   - no tool of that terminal's runs, as the turn hooks' .tools file
-#     counts them: a pre with no post after it is a command, a test run or
-#     a subagent the agent waits on in the foreground;
+#     counts them: a pre with no post after it, and no batch line of the
+#     terminal's since, is a command, a test run or a subagent the agent
+#     waits on in the foreground, while a call that is denied, which gets
+#     no post, is over once its batch has resolved;
 #   - no subagent from that terminal runs, in the foreground or the
 #     background (subagents_running, in subagents.sh);
 #   - its command line, as hc gives it, carries the card's turn hook that
-#     marks the end of a tool, since a session started before the turn hooks
-#     marked one, or with another harness, writes go at each tool call and
-#     no end, so a long command would look like a hang;
+#     marks a batch of tool calls that has resolved, since a session started
+#     before the turn hooks marked one, or with another harness, writes go
+#     at each tool call and no end, so a long command would look like a
+#     hang;
 #   - for HANG_SECS, 10 minutes, there has been no sign of work: no turn
 #     mark, no line in the .tools file, no change of the status hc gives,
 #     and no write to the session's transcript, its output.
@@ -108,12 +111,13 @@ hang_state() {
   [ "$at" -le "$last" ] || last=$at
   [ $((now - last)) -ge "$HANG_SECS" ] || return 0
   # No tool of that terminal's runs, and no tool of the session's has been
-  # called or ended since: the count of its tools and the newest line's time.
+  # called or ended, nor a batch of them resolved, since: the count of its
+  # tools and the newest line's time.
   if [ -f "$file.tools" ]; then
     out=$(LC_ALL=C awk -v t="$4" '
-      ($1 == "pre" || $1 == "post") && $2 ~ /^[0-9]+$/ {
+      ($1 == "pre" || $1 == "post" || $1 == "batch") && $2 ~ /^[0-9]+$/ {
         if ($2 + 0 > newest) newest = $2 + 0
-        if ($3 == t && NF == 3) { if ($1 == "pre") n++; else if (n > 0) n-- }
+        if ($3 == t && NF == 3) { if ($1 == "pre") n++; else if ($1 == "batch") n = 0; else if (n > 0) n-- }
       }
       END { printf "%d %d\n", n, newest }' "$file.tools" 2>/dev/null) || return 0
     read -r n tools <<< "$out"
@@ -133,12 +137,13 @@ hang_state() {
       [ $((now - last)) -ge "$HANG_SECS" ] || return 0
     fi
   fi
-  # Its command line carries the hook that marks the end of a tool, written
-  # into the JSON of --settings= as turn_hooks writes it, looked for by the
-  # end of turn-mark's path, as turn_rest looks for its Stop hook (turns.sh).
+  # Its command line carries the hook that marks a batch that has resolved,
+  # written into the JSON of --settings= as turn_hooks writes it, looked for
+  # by the end of turn-mark's path, as turn_rest looks for its Stop hook
+  # (turns.sh).
   [ -n "$got" ] || got=$(hc_cmd get "$4" --json 2>/dev/null) || got=''
   [ -n "$got" ] || return 0
-  hook=$(json_str "/cli/turn-mark' post $(sh_quote "$file")")
+  hook=$(json_str "/cli/turn-mark' batch $(sh_quote "$file")")
   [ "$(printf '%s' "$got" | jq -r --arg hook "$hook" '
     any(.foreground.argv[]? | strings; startswith("--settings=") and contains($hook))' 2>/dev/null)" = true ] || return 0
   HANG_STATE=hung HANG_QUIET=$((now - last))

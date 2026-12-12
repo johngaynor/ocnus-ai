@@ -29,6 +29,11 @@
 #   post  PostToolUse and PostToolUseFailure: a tool has ended, or failed.
 #         turn-mark adds "post <time> <terminal>" to <file>.tools, and
 #         leaves the turn file as it was
+#   batch PostToolBatch: every tool call of a batch has ended, failed or
+#         been denied, and the model is called again. turn-mark writes the
+#         file go, as for pre, and adds "batch <time> <terminal>" to
+#         <file>.tools, but for a subagent's batch, since the main thread's
+#         tools may still run then
 #   stop  Stop: the turn has ended
 #   fail  StopFailure: the turn has ended on an API error. turn-mark writes
 #         the file stop, as for Stop, so every reader here reads it so, and
@@ -37,15 +42,16 @@
 #         A stop removes it, and the count of retries, <file>.retries.
 # Claude Code fires Stop as the turn ends, whatever shell is left running:
 # LAB-448's host marks have it 9 seconds after the agent's question.
-# start, go, stop and fail remove <file>.tools: no tool of the session's
-# runs as it starts, as it takes a prompt, or once its turn has ended. A
-# tool of a terminal runs while that terminal's pre lines there outnumber
-# its post lines, counted in order and never below none, as the host marks
-# count them (HOST_MARKS_AWK, in host.sh), so that tools called side by side
-# count each, whichever ends first. That tells an agent waiting on a long
-# command, a test run or a subagent in the foreground from one whose call to
-# the model has stopped, which `task log` shows as hung (hang_state, in
-# retry.sh).
+# start, go, stop and fail remove <file>.tools: no tool of the session's runs
+# as it starts, as it takes a prompt, or once its turn has ended. A tool of a
+# terminal runs while that terminal's pre lines there outnumber its post lines,
+# counted in order and never below none, as the host marks count them
+# (HOST_MARKS_AWK, in host.sh), so that tools called side by side count each,
+# whichever ends first. A batch line of the terminal's sets its count back to
+# none, since a call that a hook, a rule or the human denies gets no post. That
+# tells an agent waiting on a long command, a test run or a subagent in the
+# foreground from one whose call to the model has stopped, which `task log`
+# shows as hung (hang_state, in retry.sh).
 #
 # The turn of the agent in a terminal of the card's tab has ended when the
 # file says stop, written from that terminal, at or after the time of the
@@ -102,21 +108,21 @@ TURNS_DIR=$ENT_HOME/turns
 # The settings, as one line of JSON for claude's --settings=, that give the
 # agent of the card $2 of the space $1 in the phase $3 the turn hooks: each
 # runs cli/turn-mark with its mark and the card's turn file for that phase,
-# each path quoted for the shell that runs it. SessionStart has two, by
-# Claude Code's matcher for why the session starts: start as it starts, is
-# resumed or is cleared, and go as it is compacted. PreToolUse runs pre,
-# and PostToolUse and PostToolUseFailure post, each on every tool, matcher
-# *, as the host marks have them (host_hooks, in host.sh). Stop runs stop,
-# and StopFailure, a turn that ended on an API error, fail, with no matcher,
-# so that every type of error Claude Code has, or adds later, runs it. The
-# space's folder of turn files is made here, as turn-mark makes none. It is
-# put together without jq, as ask_hooks is (asks.sh). It fails for a space
-# or a card that could not be part of a command, for a phase that is
-# neither write-up nor build, when perl, which runs the hook, is not there,
-# and when the folder cannot be made.
+# each path quoted for the shell that runs it. SessionStart has two, by Claude
+# Code's matcher for why the session starts: start as it starts, is resumed or
+# is cleared, and go as it is compacted. PreToolUse runs pre, and PostToolUse
+# and PostToolUseFailure post, each on every tool, matcher *, as the host marks
+# have them (host_hooks, in host.sh), and PostToolBatch, on every batch, batch.
+# Stop runs stop, and StopFailure, a turn that ended on an API error, fail,
+# with no matcher, so that every type of error Claude Code has, or adds later,
+# runs it. The space's folder of turn files is made here, as turn-mark makes
+# none. It is put together without jq, as ask_hooks is (asks.sh). It fails for
+# a space or a card that could not be part of a command, for a phase that is
+# neither write-up nor build, when perl, which runs the hook, is not there, and
+# when the folder cannot be made.
 #   turn_hooks <space> <card ID, in upper case> <write-up | build>
 turn_hooks() {
-  local space=$1 card=$2 phase=$3 dir start go pre post stop fail
+  local space=$1 card=$2 phase=$3 dir start go pre post batch stop fail
   valid_name "$space" && [[ $card =~ $CARD_RE ]] || return 1
   case $phase in write-up | build) ;; *) return 1 ;; esac
   command -v perl >/dev/null 2>&1 || return 1
@@ -126,10 +132,11 @@ turn_hooks() {
   go=$(json_str "$(sh_quote "$REPO/cli/turn-mark") go $(sh_quote "$dir/$card.$phase")")
   pre=$(json_str "$(sh_quote "$REPO/cli/turn-mark") pre $(sh_quote "$dir/$card.$phase")")
   post=$(json_str "$(sh_quote "$REPO/cli/turn-mark") post $(sh_quote "$dir/$card.$phase")")
+  batch=$(json_str "$(sh_quote "$REPO/cli/turn-mark") batch $(sh_quote "$dir/$card.$phase")")
   stop=$(json_str "$(sh_quote "$REPO/cli/turn-mark") stop $(sh_quote "$dir/$card.$phase")")
   fail=$(json_str "$(sh_quote "$REPO/cli/turn-mark") fail $(sh_quote "$dir/$card.$phase")")
-  printf '{"hooks":{"SessionStart":[{"matcher":"startup|resume|clear","hooks":[{"type":"command","command":"%s"}]},{"matcher":"compact","hooks":[{"type":"command","command":"%s"}]}],"UserPromptSubmit":[{"hooks":[{"type":"command","command":"%s"}]}],"PreToolUse":[{"matcher":"*","hooks":[{"type":"command","command":"%s"}]}],"PostToolUse":[{"matcher":"*","hooks":[{"type":"command","command":"%s"}]}],"PostToolUseFailure":[{"matcher":"*","hooks":[{"type":"command","command":"%s"}]}],"Stop":[{"hooks":[{"type":"command","command":"%s"}]}],"StopFailure":[{"hooks":[{"type":"command","command":"%s"}]}]}}' \
-    "$start" "$go" "$go" "$pre" "$post" "$post" "$stop" "$fail"
+  printf '{"hooks":{"SessionStart":[{"matcher":"startup|resume|clear","hooks":[{"type":"command","command":"%s"}]},{"matcher":"compact","hooks":[{"type":"command","command":"%s"}]}],"UserPromptSubmit":[{"hooks":[{"type":"command","command":"%s"}]}],"PreToolUse":[{"matcher":"*","hooks":[{"type":"command","command":"%s"}]}],"PostToolUse":[{"matcher":"*","hooks":[{"type":"command","command":"%s"}]}],"PostToolUseFailure":[{"matcher":"*","hooks":[{"type":"command","command":"%s"}]}],"PostToolBatch":[{"hooks":[{"type":"command","command":"%s"}]}],"Stop":[{"hooks":[{"type":"command","command":"%s"}]}],"StopFailure":[{"hooks":[{"type":"command","command":"%s"}]}]}}' \
+    "$start" "$go" "$go" "$pre" "$post" "$post" "$batch" "$stop" "$fail"
 }
 
 # Whether the agent in the terminal $4 of the card $2 of the space $1, in the

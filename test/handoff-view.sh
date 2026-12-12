@@ -615,29 +615,33 @@ written_ago() { perl -e 'utime $ARGV[0], $ARGV[0], $ARGV[1] or exit 1' "$(($(dat
 # An agent hc says is working, on a step under way, is hung once its turn
 # file says go from its terminal, no tool of its runs, as the .tools file
 # beside it counts them, no subagent from its terminal runs, its command
-# line carries the turn hooks that mark a tool's end, and for 10 minutes
-# there has been no turn mark, no .tools line, no change of hc's status and
-# no write to its session's transcript. The log says `agent looks hung` in
-# place of where the card stands, timed from its last sign of work, in the
-# plain list, in --json and on the card's own now: line. A tool another
-# terminal left open does not hold it off. Each other row changes one thing
+# line carries the turn hooks that mark a batch of tool calls that has
+# resolved, and for 10 minutes there has been no turn mark, no .tools line,
+# no change of hc's status and no write to its session's transcript. The
+# log says `agent looks hung` in place of where the card stands, timed from
+# its last sign of work, in the plain list, in --json and on the card's own
+# now: line. A tool another terminal left open does not hold it off, nor
+# does a call 30 minutes ago with no end, as a denied call has, once a batch
+# of its terminal's has resolved since. Each other row changes one thing
 # from the hung one, and gives no state: the same at 9 minutes, a tool
 # called 30 minutes ago that has not ended, as a foreground command or test
-# run, a subagent from its terminal, its turn file at stop while hc says
-# working, as when the agent ended its turn to wait for a background
-# command, its transcript written 2 minutes ago, hc's status changed 2
-# minutes ago, and a command line without the hook that marks a tool's
-# end, as an agent started before it was given one has. Before this change
-# no working agent got a state from its own silence.
+# run, the same with a batch of another terminal's since, a subagent from
+# its terminal, its turn file at stop while hc says working, as when the
+# agent ended its turn to wait for a background command, its transcript
+# written 2 minutes ago, hc's status changed 2 minutes ago, and a command
+# line without the hook that marks a batch, as an agent started before it
+# was given one has. Before this change no working agent got a state from
+# its own silence.
 case_log_tells_a_hung_agent_from_a_busy_one() {
   reviewing
   local session=0b1c2d3e-0000-4000-8000-000000000001 log row hung label='agent looks hung'
   session_at ABC-122 build "$session" 2026-01-01T10:00:00Z
   log=$HOME/.claude/projects/-demo-tasks-abc-122-fix-it/$session.jsonl
   mkdir -p "${log%/*}"
-  for row in 'quiet for 11 minutes|hung' "another terminal's tool open|hung" 'quiet for 9 minutes|' \
-      'a tool called 30 minutes ago, not ended|' 'a subagent from its terminal|' 'its turn ended, hc says working|' \
-      'its transcript written 2 minutes ago|' "hc's status changed 2 minutes ago|" 'no hook for the end of a tool|'; do
+  for row in 'quiet for 11 minutes|hung' "another terminal's tool open|hung" 'a denied call, then its batch|hung' \
+      'quiet for 9 minutes|' 'a tool called 30 minutes ago, not ended|' "the same, then another terminal's batch|" \
+      'a subagent from its terminal|' 'its turn ended, hc says working|' 'its transcript written 2 minutes ago|' \
+      "hc's status changed 2 minutes ago|" 'no hook for a batch that has resolved|'; do
     hung=${row#*|} row=${row%|*}
     rm -rf "$HOME/.config/ocnus/turns" "$(subs_dir build)"
     hc_term t1 working '' claude:ABC-122:build 660
@@ -647,6 +651,8 @@ case_log_tells_a_hung_agent_from_a_busy_one() {
     written_ago "$log" 680
     case $row in
       "another terminal's tool open") turn_tools ABC-122 build pre 1800 t2 pre 700 t1 post 660 t1 ;;
+      'a denied call, then its batch') turn_tools ABC-122 build pre 1800 t1 batch 1790 t1 pre 700 t1 post 660 t1 ;;
+      "the same, then another terminal's batch") turn_tools ABC-122 build pre 1800 t1 batch 1790 t2 pre 700 t1 post 660 t1 ;;
       'quiet for 9 minutes')
         hc_term t1 working '' claude:ABC-122:build 540
         turn_at ABC-122 build go t1 570
@@ -658,7 +664,7 @@ case_log_tells_a_hung_agent_from_a_busy_one() {
       'its turn ended, hc says working') turn_at ABC-122 build stop t1 690 ;;
       'its transcript written 2 minutes ago') written_ago "$log" 120 ;;
       "hc's status changed 2 minutes ago") hc_term t1 working '' claude:ABC-122:build 120 ;;
-      'no hook for the end of a tool') hc_term t1 working '' agent 660 ;;
+      'no hook for a batch that has resolved') hc_term t1 working '' agent 660 ;;
     esac
     out=$("$E" task log demo --json) || fail "$row: task log --json exited non-zero"
     if [ -z "$hung" ]; then

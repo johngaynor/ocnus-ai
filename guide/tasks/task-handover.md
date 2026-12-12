@@ -62,7 +62,7 @@ On a machine with no name, both refuse the card and say to run `ocnus install`.
   It refuses a rebase that `task restack` began and that is still under way, one onto the default branch, as once the slice below has merged, one onto the card's own branch as GitHub rewrote it in a stack, and one of a branch origin did not have when it began: settle it, and push it with `task restack`, first.
   It refuses a card with no task on this machine, or with more than one.
   It names each problem it finds, in each worktree, and changes nothing.
-- **It puts the card's agent away first**, as [`task close`](task-close.md) does: it waits for the agent's turn to end, however long that takes, ends its Claude Code session with `/exit`, and closes its tab, the one named after the card, or the task's for a card in its build phase.
+- **It puts the card's agent away first**, as [`task close`](task-close.md) does: it waits for the agent's turn to end, however long that takes, but for an agent that looks hung, whose turn it ends with Esc, ends its Claude Code session with `/exit`, and closes its tab, the one named after the card, or the task's for a card in its build phase.
   It never kills an agent: one that does not exit, such as one that takes `/exit` as a message, is left running in its tab, and the card is not handed over.
   The turn it waits on may move the card on, so once it has ended the card's latest hand-off is read again, and the card is handed over as it is then, or refused as above, with nothing written in Linear.
   A card that has moved into another phase during the turn, such as one whose build phase started, is refused too, since the agent of its new phase was not put away.
@@ -129,7 +129,7 @@ ocnus task handover <space> <card> --check --json  # the same, as one line of JS
   It reads what each terminal of the card's tab is doing too, as the handover judges each before it ends any agent, as [`task close`](task-close.md) does, and takes an agent whose turn has ended for idle, though hc says it is working.
 - **Its result is `ready`, `agent` or `refused`.**
   `ready` says nothing stands in the way, and each agent in the card's tab is idle, done or not running.
-  `agent` says only the agent stands in the way: it is mid-turn, which a handover waits on however long that takes, or it runs while changes not committed are all that is wrong with its task, which it can commit or remove.
+  `agent` says only the agent stands in the way: it is mid-turn, which a handover waits on however long that takes, unless the agent looks hung, when it ends the turn with Esc, or it runs while changes not committed are all that is wrong with its task, which it can commit or remove.
   `refused` says anything else: what a handover refuses, an agent that waits on a person or hit an error, which a handover would wait on, a terminal in the card's tab whose program reports no status or that hc cannot answer for, and changes not committed with no agent running.
 - **Its words say the result and why**, then the card's latest hand-off, its phase and what its agent is doing, and for a card that can go, the command that hands it over.
 - **For a card in a stack of slices, it checks every slice of the stack, and its result is the stack's**, since a stack is handed over whole: `refused` when any slice is refused, `agent` when any slice waits on its agent, and `ready` otherwise.

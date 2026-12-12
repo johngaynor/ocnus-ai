@@ -27,7 +27,7 @@ turn_argv() {
     {hooks: {SessionStart: [{matcher: "startup|resume|clear", hooks: hook("start")}, {matcher: "compact", hooks: hook("go")}],
       UserPromptSubmit: [{hooks: hook("go")}], PreToolUse: [{matcher: "*", hooks: hook("pre")}],
       PostToolUse: [{matcher: "*", hooks: hook("post")}], PostToolUseFailure: [{matcher: "*", hooks: hook("post")}],
-      Stop: [{hooks: hook("stop")}], StopFailure: [{hooks: hook("fail")}]}} as $settings
+      PostToolBatch: [{hooks: hook("batch")}], Stop: [{hooks: hook("stop")}], StopFailure: [{hooks: hook("fail")}]}} as $settings
     | ["claude", "--agent=ocnus-build", ("--settings=" + ($settings | tojson)),
        "--session-id=0b1c2d3e-0000-4000-8000-000000000001", "Carry on."]'
 }
@@ -56,10 +56,11 @@ turn_retries() {
 }
 
 # The .tools file beside the turn file of the card $1 of demo in the phase
-# $2, as cli/turn-mark's pre and post add to it, with a line for each three
-# words after: the mark, pre or post, how many seconds before now it was
-# made, and the terminal it was written from. With none, the file is empty.
-#   turn_tools <card> <phase> [<pre | post> <seconds ago> <terminal>]...
+# $2, as cli/turn-mark's pre, post and batch add to it, with a line for each
+# three words after: the mark, pre, post or batch, how many seconds before
+# now it was made, and the terminal it was written from. With none, the file
+# is empty.
+#   turn_tools <card> <phase> [<pre | post | batch> <seconds ago> <terminal>]...
 turn_tools() {
   local f now
   mkdir -p "$HOME/.config/ocnus/turns/demo"

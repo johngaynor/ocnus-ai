@@ -18,6 +18,9 @@ The line is a mark, the time in whole seconds since 1970, and the herdr-core ter
   It also adds a line to `<card>.<phase>.tools` beside the turn file: `pre`, then the same time and terminal, as `pre 1796745600 t7`.
 - **`post`**, when a tool call ends, Claude Code's `PostToolUse` hook, or fails, `PostToolUseFailure`.
   It adds `post`, the time and the terminal to the `.tools` file, as `post 1796745612 t7`, and leaves the turn file as it was.
+- **`batch`**, once every tool call of a batch has ended, failed or been denied, before Claude Code calls the model again, its `PostToolBatch` hook, which writes `go`, as above.
+  It also adds `batch`, the time and the terminal to the `.tools` file, as `batch 1796745613 t7`.
+  A subagent's batch adds no line, since the main thread's tools may still run then: Claude Code gives the hook an `agent_id` on its standard input only in a subagent.
 - **`stop`**, when a turn ends.
 - **`fail`**, when a turn ends on an API error, Claude Code's `StopFailure` hook, which writes `stop`, as above, so that everything here reads the turn as ended.
   Beside the turn file it writes `<card>.<phase>.error`, the error's type, then the same time and terminal, as `server_error 1796745600 t7`, which ocnus's watch reads to retry the agent (see [Tasks: retrying an agent that hit an error](retries.md)).
@@ -25,13 +28,14 @@ The line is a mark, the time in whole seconds since 1970, and the herdr-core ter
   A `stop` removes the `.error` file, and the count of retries beside it, `<card>.<phase>.retries`.
 
 `start`, `go`, `stop` and `fail` remove the `.tools` file, since no tool of the session's runs as it starts, as it takes a prompt, or once its turn has ended.
-Each `pre` and `post` is added with one write, so two tool calls that end at once never mix their lines.
+Each `pre`, `post` and `batch` line is added with one write, so two tool calls that end at once never mix their lines.
 A tool of a terminal runs while that terminal's `pre` lines outnumber its `post` lines, counted in order and never below none, so that tool calls made side by side count each, whichever ends first.
+A `batch` line of the terminal's sets its count back to none, since a tool call that a hook, a rule or you deny gets no `post`.
 That tells an agent waiting on a long command, a test run or a subagent in the foreground from one whose call to the model has stopped, which [`task log`](task-log.md) shows as hung.
 
 Claude Code ends the turn when the agent has written its reply, whatever shell it left running, so the file says `stop` while hc still says working.
 The terminal is left out when `$HC_TERMINAL_ID` is not set, or holds anything but the letters, digits and `.`, `_`, `/` and `-` of a terminal's address.
-The hook never reads what Claude Code gives it on its standard input, such as the prompt, what a tool was called with or what it gave back, but for the error's type at `fail`, and keeps nothing else of it.
+The hook never reads what Claude Code gives it on its standard input, such as the prompt, what a tool was called with or what it gave back, but for the error's type at `fail` and whether an `agent_id` is there at `batch`, and keeps nothing else of it.
 It prints nothing, and always exits 0, so that it never stops a tool call.
 It writes nothing once the space's folder of turn files has gone, and makes no folder: `task new` and `task build` make it as they start the agent.
 
