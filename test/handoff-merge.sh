@@ -369,29 +369,6 @@ case_handoff_records_the_merge_with_no_key_saved() {
     fail "did not say why the card was not moved: $(cat "$TMP/err")"
 }
 
-# LAB-604: a merge was recorded while Linear limited the saved key, and the
-# card stayed In Review until the human moved it by hand. The move is kept
-# now, and once the limit has reset, and the move is due, `task merges
-# --once` makes it: the card goes to Done, as after a merge Linear did not
-# refuse. Before this change, nothing moved it.
-case_handoff_merge_moves_the_card_once_linears_rate_limit_resets() {
-  demo
-  stub_gh
-  linear_for_moves
-  linear_limited $(( $(date +%s) + 600 ))
-  out=$(hand "$MERGE_BLOCK" 2>"$TMP/err") || fail "task handoff exited non-zero: $(cat "$TMP/err")"
-  [ "$out" = "$MERGE_BLOCK" ] || fail "did not print the block back as it is: $out"
-  [ "$(curl_count)" = 0 ] || fail "asked Linear while it limits the key: $(curl_calls)"
-  linear_limited $(( $(date +%s) - 1 ))
-  q 'update linear_writes set due = due - 700;'
-  linear_answers "$(history_answer ABC-122)" "$(move_answer ABC-122 'In Review')" "$(moved_answer Done)"
-  out=$("$E" task merges --once 2>&1) || fail "task merges exited non-zero: $out"
-  case $(changes_sent) in
-    *'"id":"id-ABC-122"'*'"stateId":"s-done"'*) ;;
-    *) fail "did not move the card to Done once the limit reset: $(changes_sent) $out" ;;
-  esac
-}
-
 # --- nothing is recorded after the merge ------------------------------------
 
 PR_ANSWER='step: pr

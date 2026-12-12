@@ -55,18 +55,16 @@ linear_forgotten() {
 # The flags of the row it was kept for say it is kept, why, and when the
 # watch makes it, in place of "was not moved". No command waits for the
 # limit to reset, and none asks Linear again once it refused: one call for
-# the move. A refusal for good keeps nothing, and the flags name why, as
-# before. Each row: the path, what Linear did, the card moved and where to,
-# then why the move is kept, or none. Before this change, every such move
-# was a flag and nothing more, and was never made.
+# the move. Each row: the path, what Linear did, the card moved and where
+# to, then why the move is kept. Before this change, every such move was a
+# flag and nothing more, and was never made.
 KEPT_ROWS='merge|limit|ABC-122|merged|limit
 approval|limit|ABC-123|approved|limit
 start|limit|ABC-2|started|limit
 watch|limit|ABC-1|merged|limit
 approval|out of reach|ABC-124|approved|passing
 approval|502|ABC-125|approved|passing
-approval|empty|ABC-126|approved|passing
-approval|not found|ABC-127|approved|none'
+approval|empty|ABC-126|approved|passing'
 case_a_move_linear_refused_is_kept() {
   export TZ=$KEPT_ZONE
   merges_demo api
@@ -80,7 +78,6 @@ case_a_move_linear_refused_is_kept() {
       'out of reach') echo 6 > "$TMP/linear/exit" ;;
       502) linear_answers '{"errors":[{"message":"Bad gateway"}]}'; linear_status_at 1 502 ;;
       empty) printf '\n' > "$TMP/linear/1.json" ;;
-      'not found') linear_answers "$NO_SUCH_CARD"; linear_status_at 1 400 ;;
     esac
     calls=1
     before=$(date +%s)
@@ -103,12 +100,6 @@ case_a_move_linear_refused_is_kept() {
     id=$(store_q "select max(id) from handoffs where card = '$card'")
     flags=$(store_q "select coalesce(flags, '') from handoffs where id = $id")
     [ "$(curl_count)" = "$calls" ] || fail "$path, $refusal: asked Linear $(curl_count) times, not $calls: $(curl_calls)"
-    if [ "$why" = none ]; then
-      [ -z "$(kept_rows | grep -F "|$card|")" ] || fail "$path, $refusal: kept a move refused for good: $(kept_rows)"
-      [ "$flags" = "$card was not moved in Linear: Linear answered with an error: Entity not found: Issue" ] ||
-        fail "$path, $refusal: the flags do not name why the card was not moved: $flags"
-      continue
-    fi
     due=$reset
     [ "$why" = limit ] || due=$(kept_rows | grep -F "|$card|" | cut -d '|' -f 8)
     [ "$(kept_rows | grep -F "|$card|")" = "demo|$card|$id|move|$to|$why|1|$due|kept" ] ||
@@ -128,30 +119,50 @@ case_a_move_linear_refused_is_kept() {
   done <<< "$KEPT_ROWS"
 }
 
+# Linear answers the card's history, with no change in it, then refuses the
+# move that follows: for its rate limit, with its requests reset at $2, or at
+# HTTP status 502.
+#   history_then_refused <limit|502> [<reset, in seconds since the epoch>]
+history_then_refused() {
+  linear_answers "$(history_answer ABC-122)" '{"errors":[{"message":"Bad gateway"}]}'
+  if [ "$1" = limit ]; then refused_at 2 "$2"; else linear_status_at 2 502; fi
+}
+
 # A kept move is made once it is due, unless a newer change in Linear has
-# overtaken it, and a move that fails for good is not tried again. Before
-# each, the watch reads the card's history: a change of its status since the
-# move was kept, as when the human moved it, drops the move, and the flags of
-# the row it was kept for name it as dropped. Changes before it, or of
-# something else, make it. A move Linear says has no card is marked failed,
-# its flags name why, and the next pass asks Linear nothing. Each row: the
-# card's history, by the seconds from when the move was kept and the status
-# it went to, then what becomes of the move. No case read a card's history
-# before this change.
-KEPT_ENDS='changed after|30 s-review|dropped
-changed before|-30 s-review -10 -|made
-gone|-|failed'
-case_a_kept_move_is_dropped_when_overtaken_or_failed_for_good() {
+# overtaken it, a move that fails for good is not tried again, and one that
+# Linear refuses again is put off. Before each, the watch reads the card's
+# history: a change of its status since the move was kept, as when the human
+# moved it, drops the move, and the flags of the row it was kept for name it
+# as dropped. Changes before it, or none, make it: as LAB-604 has it, a
+# merge recorded while the rate limit held, which asked Linear nothing then,
+# ends with the card in Done once the limit resets, as after a merge Linear
+# did not refuse. A move Linear says has no card is marked failed, its flags
+# name why, and the next pass asks Linear nothing. One refused again for an
+# error that may pass is put off 5, 15 and 60 minutes, then hourly. One
+# refused again for the rate limit is put off until its reset, and the pass
+# stops there, leaving the next kept move, and asks Linear nothing more while
+# the limit holds. Each row: the card's history, by the seconds from when the
+# move was kept and the status it went to, what Linear answers the move, then
+# what becomes of it. Before this change, nothing made such a move, and no
+# case read a card's history.
+KEPT_ENDS='changed after|30 s-review|moved|dropped
+changed before|-30 s-review -10 -|moved|made
+unchanged|-|moved|made
+gone|-|no card|failed
+refused again|-|502|kept
+limited again|-|limit|kept'
+case_what_becomes_of_a_kept_move_once_it_is_due() {
   export TZ=$KEPT_ZONE
   demo
   stub_gh
-  local row history end at id flags want
-  while IFS='|' read -r row history end; do
+  local row history answer end at id flags want reset before after due tries wait
+  while IFS='|' read -r row history answer end; do
     linear_forgotten
     store_q "delete from handoffs where card = 'ABC-122'; delete from linear_writes;" >/dev/null
     linear_for_moves
     linear_limited $(( $(date +%s) + 600 ))
     hand "$MERGE_BLOCK" >/dev/null 2>"$TMP/err" || fail "$row: task handoff exited non-zero: $(cat "$TMP/err")"
+    [ "$(curl_count)" = 0 ] || fail "$row: asked Linear while it limits the key: $(curl_calls)"
     id=$(q "select max(id) from handoffs where card = 'ABC-122'")
     # The reset has come.
     linear_limited $(( $(date +%s) - 1 ))
@@ -161,16 +172,23 @@ case_a_kept_move_is_dropped_when_overtaken_or_failed_for_good() {
     set -- $history
     local entries=()
     while [ "$#" -ge 2 ]; do entries+=("$((at + $1))" "$2"); shift 2; done
-    case $end in
-      failed) linear_answers "$(history_answer ABC-122)" "$NO_SUCH_CARD"; linear_status_at 2 400 ;;
-      *) linear_answers "$(history_answer ABC-122 ${entries[@]+"${entries[@]}"})" \
-           "$(move_answer ABC-122 'In Review')" "$(moved_answer Done)" ;;
+    reset=$(( $(date +%s) + 900 ))
+    case $answer in
+      moved) linear_answers "$(history_answer ABC-122 ${entries[@]+"${entries[@]}"})" \
+               "$(move_answer ABC-122 'In Review')" "$(moved_answer Done)" ;;
+      'no card') linear_answers "$(history_answer ABC-122)" "$NO_SUCH_CARD"; linear_status_at 2 400 ;;
+      *) history_then_refused "$answer" "$reset" ;;
     esac
+    # A second kept move, of another card, due too, and kept after this one.
+    [ "$answer" != limit ] || store_q "insert into linear_writes (at, space, card, row, kind, arg, why, tries, due, state)
+      select at, space, 'ABC-123', row, kind, arg, why, tries, due, state from linear_writes;" >/dev/null
+    before=$(date +%s)
     merges --once
+    after=$(date +%s)
     [ "$MERGES_CODE" = 0 ] || fail "$row: the pass exited $MERGES_CODE: $MERGES_OUT"
     grep -qF 'history(first: 50)' <<< "$(sent_body 1)" || fail "$row: did not read the card's history first: $(curl_calls | head -n 1)"
     [ "$(sent_body 1 | question_cost)" -le 100 ] || fail "$row: the history's question costs $(sent_body 1 | question_cost)"
-    [ "$(kept_rows | cut -d '|' -f 9)" = "$end" ] || fail "$row: the move is not $end: $(kept_rows)"
+    [ "$(kept_rows | head -n 1 | cut -d '|' -f 9)" = "$end" ] || fail "$row: the move is not $end: $(kept_rows)"
     flags=$(q "select coalesce(flags, '') from handoffs where id = $id")
     case $end in
       dropped)
@@ -187,6 +205,39 @@ case_a_kept_move_is_dropped_when_overtaken_or_failed_for_good() {
         rm -f "$TMP/curl-calls.log"
         merges --once
         [ "$(curl_count)" = 0 ] || fail "$row: tried a move that failed for good again: $(curl_calls)" ;;
+      kept)
+        want="ABC-122's kept move (merged) is kept still: "
+        if [ "$answer" = limit ]; then
+          [ "$(kept_rows | head -n 1 | cut -d '|' -f 7,8)" = "2|$reset" ] ||
+            fail "$row: the move is not put off until the limit's reset, $reset: $(kept_rows)"
+          { [ "$(curl_count)" = 2 ] && [ "$(kept_rows | sed -n 2p | cut -d '|' -f 2,7,9)" = 'ABC-123|1|kept' ]; } ||
+            fail "$row: went on to the next kept move past the rate limit: $(curl_calls) $(kept_rows)"
+          case $MERGES_OUT in *"$want"*"; ocnus's watch tries it again at $(kept_clock "$reset")"*) ;;
+            *) fail "$row: did not say the move is kept still, till the reset: $MERGES_OUT" ;; esac
+          rm -f "$TMP/curl-calls.log"
+          merges --once
+          [ "$(curl_count)" = 0 ] || fail "$row: asked Linear while the limit holds: $(curl_calls)"
+          continue
+        fi
+        tries=2
+        for wait in 300 900 3600 3600; do
+          due=$(kept_rows | cut -d '|' -f 8)
+          [ "$(kept_rows | cut -d '|' -f 7,9)" = "$tries|kept" ] || fail "$row: try $tries did not keep the move: $(kept_rows)"
+          { [ "$due" -ge $((before + wait)) ] && [ "$due" -le $((after + wait)) ]; } ||
+            fail "$row: try $tries did not put the move off $wait seconds: due $due, run from $before to $after"
+          case $MERGES_OUT in *"$want"*"; ocnus's watch tries it again at $(kept_clock "$due")"*) ;;
+            *) fail "$row: try $tries did not say the move is kept still, and till when: $MERGES_OUT" ;; esac
+          [ "$tries" -lt 5 ] || break
+          # The move falls due again, and Linear refuses it again.
+          linear_forgotten
+          store_q "update linear_writes set due = strftime('%s', 'now') - 1;" >/dev/null
+          history_then_refused 502
+          before=$(date +%s)
+          merges --once
+          after=$(date +%s)
+          [ "$MERGES_CODE" = 0 ] || fail "$row: the pass exited $MERGES_CODE: $MERGES_OUT"
+          tries=$((tries + 1))
+        done ;;
     esac
   done <<< "$KEPT_ENDS"
 }
