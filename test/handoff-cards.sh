@@ -636,7 +636,9 @@ case_log_words_an_agent_that_waits_on_its_subagent() {
 # in the order of need, 3, with its agent's label, which names the error and
 # the retry to come, as the label its row shows under its title. The counts
 # mark it working, and its row has Close, as a Stuck card's has, since its
-# agent's turn has ended. It holds in the build phase too, from that phase's
+# agent's turn has ended. A question or a failed step comes first, as for
+# any agent state: Asking, marked needs-human, or Stuck, marked stuck, in the
+# counts as in its word. It holds in the build phase too, from that phase's
 # turn file. Once the 3 retries are made, or for an error that is never
 # retried, it is Stuck, marked stuck, with no label, and with Close. Before
 # this change every such card was Stuck.
@@ -652,6 +654,17 @@ case_log_words_an_agent_whose_retry_is_to_come() {
     fail "a retry to come: the label under its title is '$(j "$CARD | .label")'"
   counts_are 'a retry to come' 'plan 1 [working]'
   can_close 'a retry to come' true
+  # A question or a failed step comes first, in the counts as in the word.
+  asks_at 2026-01-01T10:02:00Z plan 'show them | hide them'
+  word_is 'a question, a retry to come' 'Asking needs-human 1'
+  j_is "$CARD | .agent.state" retrying
+  counts_are 'a question, a retry to come' 'plan 1 [needs-human]'
+  put 2026-01-01T10:03:00Z plan failed
+  word_is 'failed, a retry to come' 'Stuck stuck 0'
+  counts_are 'failed, a retry to come' 'plan 1 [stuck]'
+  put 2026-01-01T10:04:00Z plan answered '' 'carry on'
+  word_is 'answered, a retry to come' 'Retrying working 3'
+  counts_are 'answered, a retry to come' 'plan 1 [working]'
   turn_retries ABC-122 write-up 3 5
   word_is 'its 3 retries made' 'Stuck stuck 0'
   j_is "$CARD | .agent.label" 'agent hit an error: a server error, retried 3 times'

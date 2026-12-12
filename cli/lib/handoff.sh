@@ -1059,10 +1059,10 @@ stand_sql() {
 #   - none, at start: the card is held, approved with its work not started,
 #     whatever the agent of its write-up phase is doing
 #   - needs-human  its agent is blocked on a prompt in its tab
-#   - working      its agent waits on subagents it runs in the background
-#                  (delegating, in agents.sh), or hit an error that ocnus's
-#                  watch has a retry of to come (retrying, in agents.sh)
-#   - stuck        its agent has any other state, as the log says it: it hit
+#   - stuck        its agent has any state but blocked, delegating, an agent
+#                  that waits on subagents it runs in the background, and
+#                  retrying, one that hit an error that ocnus's watch has a
+#                  retry of to come (agents.sh), as the log says it: it hit
 #                  an error, stopped without handing off, had its question
 #                  dismissed, is not running, can't be read, is still
 #                  working 10 minutes after it asked or waits on a subagent
@@ -1070,12 +1070,17 @@ stand_sql() {
 #                  pull request of the card's is closed, in conflict, has
 #                  a check that failed, is unwatched, or is behind its
 #                  default branch and not brought up to date; or its step
-#                  failed. Checks still running (checking) are no state
-#                  here, so such a card is marked as the marks below say
+#                  failed. Checks still running (checking), delegating
+#                  and retrying are no state here, so such a card is
+#                  marked as the marks below say, in the order the card
+#                  list's word takes (cards_sql): stuck when its step
+#                  failed, needs-human or ready when it waits on the
+#                  human, and working otherwise
 #   - ready        it waits on the human at pr, and ocnus's watch says its
 #                  pull requests are ready to merge (the agents table's ready)
 #   - needs-human  it waits on the human
-#   - working      anything else: its step is under way, or its pr step
+#   - working      anything else: its step is under way, its agent
+#                  delegating or retrying among them, or its pr step
 #                  waits for the pull request of the slice below (pr
 #                  waiting), or for the checks of its pull requests (pr
 #                  checking), neither of which is a wait on the human
@@ -1094,8 +1099,7 @@ counts_sql() {
       select stand,
         case when stand = 'start' then null
           when doing = 'blocked' then 'needs-human'
-          when doing in ('delegating', 'retrying') then 'working'
-          when (doing is not null and doing <> 'checking') or status = 'failed' then 'stuck'
+          when (doing is not null and doing not in ('delegating', 'retrying', 'checking')) or status = 'failed' then 'stuck'
           when status = 'needs-human' and stand = 'pr' and ready = 1 then 'ready'
           when status = 'needs-human' then 'needs-human'
           else 'working' end as mark
