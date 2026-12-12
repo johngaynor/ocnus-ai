@@ -48,6 +48,29 @@ A change that a kept move of the same card made before it is ocnus's own, and dr
 A move that Linear refuses for good, such as for a card it does not have, is never kept, and one kept is not tried again once Linear refuses it so: the row's flags name it, and why, after `failed:`.
 `ocnus linear move`, which you or an agent run, keeps nothing: it fails in front of whoever ran it.
 
+`ocnus task log <space> <card>` shows each of the card's kept moves among its rows, on lines of its own, as `linear` (see [Tasks: `task log`](tasks/task-log.md)).
+The first, at when the move was kept, follows the row it was kept for, and says why Linear last refused it and when ocnus's watch makes it: when it is next due, or was last due once it has ended.
+Once the move has ended, a second line, at that time, says it was `written:`, or why it was `dropped:` or `failed:`, as the row's flags do:
+
+```
+2026-12-11T13:58:02Z  linear     kept: ABC-122's move (merged), Linear's rate limit was reached; ocnus's watch makes it at 14:05
+2026-12-11T14:05:31Z  linear     written: ABC-122's move (merged)
+```
+
+While a move of the card is still kept, the card's log ends with a line that names each one still to be written, and when ocnus's watch makes the next, which is the rate limit's reset when that comes later:
+
+```
+    waiting for Linear: ABC-122's move (merged); ocnus's watch makes it at 14:05
+```
+
+`ocnus status` says under the Linear key how many moves wait on this machine, in every space, and when ocnus's watch makes the next, the same way, which is in order (see [Setting up a machine](setting-up/install.md#checking-a-machine)):
+
+```
+  kept       2 writes wait for Linear on this machine; ocnus's watch makes the next at 14:05
+```
+
+With none waiting, it says nothing of them.
+
 ## Sharing the answers
 
 The card list, the Dashboard, Needs you, the Shipped section and the web page each ask Linear the same questions on their own timers.

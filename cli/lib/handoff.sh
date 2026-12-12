@@ -1539,6 +1539,11 @@ task_log() {
   # the card is in, with the step, and inall the card's. sofar is empty once
   # the card has merged, and inall when nothing is recorded for the card.
   local tokens sofar inall so_far='' in_all='' row text said='' sent=0
+  # The card's writes Linear refused that ocnus keeps (linear-kept.sh): the
+  # SQL for their lines, how many lines were printed, and what is still to be
+  # written, in words, with how many writes that is.
+  local kept='' wrote=0 waits='' nwaits=0 fields='' line=''
+  local w_card='' w_kind='' w_arg='' w_why='' w_due='' w_state='' w_said='' w_what=''
   if [ -e "$STORE" ]; then
     # The messages `task tell` recorded for the card (tell.sh) go among its
     # rows, each after the last hand-off recorded at or before its second,
@@ -1557,6 +1562,36 @@ task_log() {
           m.at, 'message', 'sent to the agent' || $by, '', '', '', '', '', '', '', '', '', '', '', '', '', '', '',
           replace(replace(replace(m.text, char(13), ' '), char(10), ' '), char(9), ' ')
         from main.messages m where m.space = $(sql_str "$name") and m.card = $(sql_str "$card")"
+    # Each write Linear refused that ocnus keeps for the card, for its watch
+    # to make (linear-kept.sh), goes among its rows too, as rows of its own:
+    # one at when it was kept, after the row it was kept for, or, when it
+    # names none, after the last hand-off recorded at or before its second,
+    # as a message goes, and once it has ended, made, dropped or failed, one
+    # more at when it ended, placed the same way. A start's move is kept
+    # before the start's row is recorded, which is then given to it
+    # (kept_claim), so its row places it, not its time. Rows placed after
+    # the same hand-off go in the order of their times. Each one's text is
+    # its own columns, each after a space, since none but the last can hold
+    # one, nor a control character, which sqlite3 prints as ^ and a letter:
+    # its card, its kind and what it takes, why Linear last refused it, or -
+    # for none, when it is next due, its state, and last what was last said
+    # of it, made one line. A store with no table for them, which only a
+    # write kept makes, has none, and the log never makes one
+    # (kept_has_table).
+    fields="w.card || ' ' || w.kind || ' ' || w.arg || ' ' || coalesce(nullif(w.why, ''), '-')
+          || ' ' || w.due || ' ' || w.state || ' '
+          || replace(replace(replace(coalesce(w.said, ''), char(13), ' '), char(10), ' '), char(9), ' ')"
+    ! kept_has_table || kept="
+        union all
+        select 'kept', coalesce((select id from shown where shown.id = w.row),
+            (select max(id) from shown where shown.at <= w.at), 0), 1, w.id,
+          w.at, 'linear', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', $fields
+        from main.linear_writes w where w.space = $(sql_str "$name") and w.card = $(sql_str "$card")
+        union all
+        select 'ended', coalesce((select max(id) from shown where shown.at <= w.ended), 0), 1, w.id,
+          w.ended, 'linear', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', $fields
+        from main.linear_writes w where w.space = $(sql_str "$name") and w.card = $(sql_str "$card")
+          and w.state <> 'kept' and w.ended is not null"
     found=$(log_read "$name" "$view" ",
       lined(row, place, sub, id, at, step, what, took, summary, flags, approved, closed, risk, findings,
         question, options, answer, reason, waiting, tokens, sofar, inall, text) as (
@@ -1570,21 +1605,45 @@ task_log() {
               else ', not the whole card: ' || missing || case when missing = 1 then ' step' else ' steps' end
                 || ' not recorded' end end
             from told where part = 2), ''), ''
-        from shown join told t on t.part = 0 and t.id = shown.id$said)
+        from shown join told t on t.part = 0 and t.id = shown.id$said$kept)
       select row, at, step, what, took, summary, flags, approved, closed, risk, findings,
         question, options, answer, reason, waiting, tokens, sofar, inall, text
-      from lined order by place, sub, id;" -separator "$sep") ||
+      from lined order by place, sub, at, id;" -separator "$sep") ||
       die "could not read the hand-offs in $STORE. It may not be ocnus's store."
   fi
   while IFS=$sep read -r row at step what took summary flags approved closed risk findings question options answer reason waiting tokens sofar inall text; do
     [ -n "$at" ] || continue
-    [ "$count" -gt 0 ] || [ "$sent" -gt 0 ] || say "$card in '$name'"
+    [ "$count" -gt 0 ] || [ "$sent" -gt 0 ] || [ "$wrote" -gt 0 ] || say "$card in '$name'"
     # A message is no hand-off: it has no time, nothing used, and no part in
     # where the card stands.
     if [ "$row" = message ]; then
       sent=$((sent + 1))
       printf '%s  %-10s %s\n' "$at" message "$what"
       printf '    text: %s\n' "$(plain_note "$text")"
+      continue
+    fi
+    # Nor is a kept write. At when it was kept, its line says what it is, why
+    # Linear last refused it and when ocnus's watch makes it: when it is next
+    # due, or was last due once it has ended. At when it ended, it says it
+    # was written, or what was said as it was dropped or failed, which the
+    # flags of the row it was kept for say too (kept_make, in
+    # linear-kept.sh). One still kept is named again on the last line.
+    if [ "$row" = kept ] || [ "$row" = ended ]; then
+      wrote=$((wrote + 1))
+      read -r w_card w_kind w_arg w_why w_due w_state w_said <<< "$text"
+      w_what=$(kept_what "$w_card" "$w_kind" "$w_arg")
+      if [ "$row" = kept ]; then
+        line="kept: $w_what, $(kept_reason "$w_why"); ocnus's watch makes it at $(kept_clock "${w_due:-0}")"
+        if [ "$w_state" = kept ]; then
+          waits=${waits:+$waits, }$w_what
+          nwaits=$((nwaits + 1))
+        fi
+      elif [ "$w_state" = made ]; then
+        line="written: $w_what"
+      else
+        case $w_said in "$w_state: "*) line=$w_said ;; *) line="$w_state: $w_what" ;; esac
+      fi
+      printf '%s  %-10s %s\n' "$at" linear "$(plain_note "$line")"
       continue
     fi
     so_far=$sofar in_all=$inall
@@ -1629,5 +1688,17 @@ task_log() {
   if [ "$count" -gt 0 ] && [ -n "$AGENT_OUTDATED" ]; then
     printf '    out of date: its agent started before the %s profile last changed. For a fresh session on it, run: ocnus task restart %s %s\n' \
       "$AGENT_OUTDATED" "$name" "$card"
+  fi
+  # Last, while a write of the card is still kept, what is still to be
+  # written, and when ocnus's watch makes the next: when it is due, or the
+  # rate limit's reset when that comes later (kept_due, in linear-kept.sh).
+  if [ "$nwaits" -gt 0 ]; then
+    line="waiting for Linear: $waits"
+    if w_due=$(kept_due "$name" "$card"); then
+      if [ "$nwaits" = 1 ]; then line="$line; ocnus's watch makes it at $(kept_clock "$w_due")"
+      else line="$line; ocnus's watch makes the next at $(kept_clock "$w_due")"
+      fi
+    fi
+    printf '    %s\n' "$(plain_note "$line")"
   fi
 }
