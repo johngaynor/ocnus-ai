@@ -1204,12 +1204,16 @@ const STATES = new Map([
 ]);
 
 // The state of a session, a card's row with its agent running or parked, as
-// cardsBySpace gives it, `r`, for its icon: "stuck", for a row the log marks
-// stuck, as one whose step failed; "parked", with no agent until the human
-// answers; "waiting", on the human, with its agent in its tab, for a row the
-// log marks needs-human or ready; and "working" for any other.
+// cardsBySpace gives it, `r`, for its icon, by the log's mark first, as the
+// card list colours the row: "stuck", for a row the log marks stuck, as one
+// whose step failed; "working" for one it marks working, parked or not, as
+// a card whose pr step waits on its checks or on the slice below is parked,
+// which waits on nothing of the human's; "parked", with no agent until the
+// human answers; "waiting", on the human, with its agent in its tab, for a
+// row the log marks needs-human or ready; and "working" for any other.
 export function stateOf(r) {
   if (r?.mark === "stuck") return "stuck";
+  if (r?.mark === "working") return "working";
   if (r?.parked === true) return "parked";
   if (r?.mark === "needs-human" || r?.mark === "ready") return "waiting";
   return "working";

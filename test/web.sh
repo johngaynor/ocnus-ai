@@ -4934,7 +4934,9 @@ case_web_page_opens_the_cards_and_the_machine_from_the_sidebar() {
 # title and its space, and an icon for its state, with the state's name, and
 # the row's word, in words on hover and for a screen reader: a row for each
 # state, ABC-9 stuck, ABC-2 parked, ABC-4 waiting on you, marked as the open
-# card's, and ABC-5 working. ABC-6, asking with no agent running, and ABC-1,
+# card's, and ABC-5 working, and mac-b's ABC-21, parked while its pr step
+# waits on its checks, as working, as the card list colours it, since it
+# waits on nothing of yours. ABC-6, asking with no agent running, and ABC-1,
 # with none, have no session. With mac-a alone, before its name is read, its
 # sessions are under This machine. With no session, the sidebar says so, and
 # before the log is read it shows no sessions at all.
@@ -4945,18 +4947,20 @@ case_web_page_lists_the_sessions_by_machine() {
       asks: { spaces: [{ space: "site", questions: [] }] },
       log: { spaces: [
         { space: "shop", cards: [{ card: "ABC-20", status: "done", stand: "build", running: true, parked: false, word: "Working",
-          mark: "working", need: 3, for: "1m", agent: null, below: null }] },
+          mark: "working", need: 3, for: "1m", agent: null, below: null }, { card: "ABC-21", status: "waiting", stand: "pr",
+          running: false, parked: true, word: "Waiting", mark: "working", need: 3, for: "2m", agent: null, below: null }] },
         { space: "site", cards: [{ card: "WEB-2", status: "needs-human", stand: "breakdown", running: true, parked: false,
           word: "Approve?", mark: "needs-human", need: 1, for: "5m", agent: null, below: null }] }] },
       cards: { spaces: [
-        { space: "shop", statuses: [{ name: "In Progress", type: "started", cards: [{ space: "shop", id: "ABC-20", title: "Twenty" }] }] },
+        { space: "shop", statuses: [{ name: "In Progress", type: "started", cards: [{ space: "shop", id: "ABC-20", title: "Twenty" },
+          { space: "shop", id: "ABC-21", title: "Twenty-one" }] }] },
         { space: "site", statuses: [{ name: "Todo", type: "unstarted", cards: [{ space: "site", id: "WEB-2", title: "Two <b>" }] }] }] } };
     const m = merged([{ machine: "mac-a", log, cards, asks }, { machine: "mac-b", ...B }], "mac-a");
     const groups = sessions(cardsBySpace(m.log, m.cards, order, m.away, m.asks), order, "mac-a");
     console.log(groups.map((g) => `${g.machine}: ${g.rows.map((r) => `${r.space}/${r.id}:${stateOf(r)}`).join(" ")}`).join(" | "));
     const html = sideHtml("card", 3, "mac-a", groups, { space: "shop", card: "ABC-4" });
     const li = (id) => (html.split("<li>").find((p) => p.includes(`data-card="${id}"`)) ?? "").split("</li>")[0];
-    for (const id of ["ABC-9", "ABC-2", "ABC-4", "ABC-5", "WEB-2"]) console.log(li(id));
+    for (const id of ["ABC-9", "ABC-2", "ABC-4", "ABC-5", "WEB-2", "ABC-21"]) console.log(li(id));
     const headings = (h) => [...h.matchAll(/<h2 class="side-heading">(.*?)<\/h2>/g)].map((x) => x[1]).join(" | ");
     console.log(headings(html), html.indexOf("data-go=\"asks\"") < html.indexOf("class=\"sessions\"") &&
       html.indexOf("class=\"sessions\"") < html.indexOf("data-go=\"cards\""), html.includes("data-card=\"ABC-6\""), html.includes("data-card=\"ABC-1\""));
@@ -4966,7 +4970,7 @@ case_web_page_lists_the_sessions_by_machine() {
     const none = sideHtml("asks", 0, "mac-a", sessions(cardsBySpace({ spaces: [] }, cards, order), order, "mac-a"));
     console.log(none.includes("<p class=\"note\">No sessions running or parked.</p>"), sideHtml("asks", 0, "mac-a", null) === sideHtml("asks", 0, "mac-a"),
       sideHtml("asks", 0, "mac-a").includes("sessions"));') || { fail "$out"; return; }
-  [ "$(sed -n 1p <<< "$out")" = 'mac-a: shop/ABC-9:stuck shop/ABC-2:parked shop/ABC-4:waiting shop/ABC-5:working | mac-b: site/WEB-2:waiting shop/ABC-20:working' ] ||
+  [ "$(sed -n 1p <<< "$out")" = 'mac-a: shop/ABC-9:stuck shop/ABC-2:parked shop/ABC-4:waiting shop/ABC-5:working | mac-b: site/WEB-2:waiting shop/ABC-20:working shop/ABC-21:working' ] ||
     fail "the sessions are not each machine's running and parked cards, the page's own first, in order of need, then by ID, across spaces: $out"
   row=2
   # Each is a session's ID, then its button: the icon for its state, with
@@ -4976,16 +4980,17 @@ case_web_page_lists_the_sessions_by_machine() {
     'ABC-2|<button type="button" class="session" data-space="shop" data-card="ABC-2" data-machine="mac-a"><span class="state parked" role="img" title="Parked: Asking" aria-label="Parked: Asking">‖</span> <span class="id">ABC-2</span> <span class="title">Two</span> <span class="space">shop</span></button>' \
     'ABC-4|<button type="button" class="session" aria-current="true" data-space="shop" data-card="ABC-4" data-machine="mac-a"><span class="state waiting" role="img" title="Waiting on you: Merge?" aria-label="Waiting on you: Merge?">?</span> <span class="id">ABC-4</span> <span class="title">Four</span> <span class="space">shop</span></button>' \
     'ABC-5|<button type="button" class="session" data-space="shop" data-card="ABC-5" data-machine="mac-a"><span class="state working" role="img" title="Working" aria-label="Working">●</span> <span class="id">ABC-5</span> <span class="title">Five</span> <span class="space">shop</span></button>' \
-    'WEB-2|<button type="button" class="session" data-space="site" data-card="WEB-2" data-machine="mac-b"><span class="state waiting" role="img" title="Waiting on you: Approve?" aria-label="Waiting on you: Approve?">?</span> <span class="id">WEB-2</span> <span class="title">Two &#60;b&#62;</span> <span class="space">site</span></button>'; do
+    'WEB-2|<button type="button" class="session" data-space="site" data-card="WEB-2" data-machine="mac-b"><span class="state waiting" role="img" title="Waiting on you: Approve?" aria-label="Waiting on you: Approve?">?</span> <span class="id">WEB-2</span> <span class="title">Two &#60;b&#62;</span> <span class="space">site</span></button>' \
+    'ABC-21|<button type="button" class="session" data-space="shop" data-card="ABC-21" data-machine="mac-b"><span class="state working" role="img" title="Working: Waiting" aria-label="Working: Waiting">●</span> <span class="id">ABC-21</span> <span class="title">Twenty-one</span> <span class="space">shop</span></button>'; do
     id=${want%%|*}
     [ "$(sed -n "${row}p" <<< "$out")" = "${want#*|}" ] || fail "$id's session does not show its state's icon and name, its ID, title and space: $(sed -n "${row}p" <<< "$out")"
     row=$((row + 1))
   done
-  [ "$(sed -n 7p <<< "$out")" = '<span class="machine">mac-a</span> | <span class="machine">mac-b</span> true false false' ] ||
-    fail "the sessions are not under a heading for each machine between Needs you and Cards, or a card with no agent has one: $(sed -n 7p <<< "$out")"
-  [ "$(sed -n 8p <<< "$out")" = 'This machine 4' ] || fail "the page's own sessions are not under This machine before its name is read: $(sed -n 8p <<< "$out")"
-  [ "$(sed -n 9p <<< "$out")" = 'true true false' ] ||
-    fail "the sidebar does not say there is no session, or shows sessions before the log is read: $(sed -n 9p <<< "$out")"
+  [ "$(sed -n 8p <<< "$out")" = '<span class="machine">mac-a</span> | <span class="machine">mac-b</span> true false false' ] ||
+    fail "the sessions are not under a heading for each machine between Needs you and Cards, or a card with no agent has one: $(sed -n 8p <<< "$out")"
+  [ "$(sed -n 9p <<< "$out")" = 'This machine 4' ] || fail "the page's own sessions are not under This machine before its name is read: $(sed -n 9p <<< "$out")"
+  [ "$(sed -n 10p <<< "$out")" = 'true true false' ] ||
+    fail "the sidebar does not say there is no session, or shows sessions before the log is read: $(sed -n 10p <<< "$out")"
 }
 
 # The page's app.js, run in node in a window as wide as view.js's WIDE
