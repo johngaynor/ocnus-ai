@@ -808,6 +808,33 @@ case_log_words_an_agent_whose_subagent_has_run_30_minutes() {
   can_close 'its first subagent at 31 minutes' true
 }
 
+# A card whose agent looks hung, working on a step under way with no sign
+# of work for 10 minutes and nothing of the card's to wait on, is Stuck, as
+# its agent's state, hung, says: marked stuck in the counts too, and its row
+# has Close. At 9 minutes it is Working, as an agent hc says is working
+# always was, and so is one waiting on a tool it called 30 minutes ago that
+# has not ended. Before this change no agent hc says is working was Stuck
+# from its own silence.
+case_log_words_a_hung_agent() {
+  reviewing
+  hc_term t1 working '' claude:ABC-122:build 540
+  turn_at ABC-122 build go t1 540
+  turn_tools ABC-122 build pre 600 t1 post 540 t1
+  word_is 'quiet for 9 minutes' 'Working working 3'
+  counts_are 'quiet for 9 minutes' 'review 1 [working]'
+  can_close 'quiet for 9 minutes' false
+  hc_term t1 working '' claude:ABC-122:build 660
+  turn_at ABC-122 build go t1 660
+  turn_tools ABC-122 build pre 1800 t1
+  word_is 'a tool called 30 minutes ago, not ended' 'Working working 3'
+  turn_tools ABC-122 build pre 700 t1 post 660 t1
+  word_is 'quiet for 11 minutes' 'Stuck stuck 0'
+  j_is "$CARD | .agent.state" hung
+  j_is "$CARD | .label" null
+  counts_are 'quiet for 11 minutes' 'review 1 [stuck]'
+  can_close 'quiet for 11 minutes' true
+}
+
 # A card still waiting on its agent's question, whose tab has read as
 # working for 10 minutes since the agent asked, is Stuck, marked stuck in the
 # counts too, and its row has Close. Under 10 minutes it is Asking, as an
