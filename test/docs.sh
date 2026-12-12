@@ -862,46 +862,58 @@ case_claude_md_says_which_areas_a_change_needs() {
   done < <(printf '%s\n' "$section" | grep -o '`[^`]*`' | tr -d '`' | sort -u)
 }
 
-# The guide says how to add the web page to a phone's home screen as an app,
-# in its file guide/tasks/the-web-page-on-the-home-screen.md: with Add to
-# Home Screen on an iPhone, what the app shows when the Mac is out of reach,
-# and that it keeps nothing under /api/ (LAB-685).
-case_the_web_page_on_the_home_screen_is_in_the_docs() {
-  local doc=guide/tasks/the-web-page-on-the-home-screen.md text want
-  text=$(cat "$ROOT/$doc" 2>/dev/null) || { fail "there is no $doc"; return; }
-  for want in 'Add to Home Screen' 'out of reach' '`/api/`'; do
+# Each feature's doc names what it has to, a row for each doc and a thing
+# it names, so that a new feature's doc is a row here, not a case of its own.
+# guide/tasks/every-space-at-once.md names each of the three `--all` forms,
+# of task ls, task log and task asks. herdr/guide/the-dashboard.md says how
+# to show the Dashboard, with the Dashboard button on every layout or `ocnus
+# dashboard`, and what each panel shows on it, the Cards panel, the Steps
+# panel and the Step counts section, and on vibe and showcase the card list
+# and Needs you, with a card started there by `task new --no-focus`.
+# guide/tasks/the-web-page-on-the-home-screen.md says how to add the web
+# page to a phone's home screen as an app, with Add to Home Screen on an
+# iPhone, what the app shows when the Mac is out of reach, and that it keeps
+# nothing under /api/ (LAB-685).
+case_each_features_doc_names_what_it_has_to() {
+  local doc want text
+  while IFS='|' read -r doc want; do
+    text=$(cat "$ROOT/$doc" 2>/dev/null) || { fail "there is no $doc"; continue; }
     case $text in *"$want"*) ;; *) fail "$doc does not name: $want" ;; esac
-  done
+  done <<'ROWS'
+guide/tasks/every-space-at-once.md|ocnus task ls --all
+guide/tasks/every-space-at-once.md|ocnus task log --all
+guide/tasks/every-space-at-once.md|ocnus task asks --all
+guide/tasks/the-web-page-on-the-home-screen.md|Add to Home Screen
+guide/tasks/the-web-page-on-the-home-screen.md|out of reach
+guide/tasks/the-web-page-on-the-home-screen.md|`/api/`
+herdr/guide/the-dashboard.md|a button that says Dashboard
+herdr/guide/the-dashboard.md|On every layout
+herdr/guide/the-dashboard.md|ocnus dashboard
+herdr/guide/the-dashboard.md|**The Cards panel**
+herdr/guide/the-dashboard.md|**The Steps panel**
+herdr/guide/the-dashboard.md|**The Step counts section**
+herdr/guide/the-dashboard.md|**The card list**
+herdr/guide/the-dashboard.md|**Needs you**
+herdr/guide/the-dashboard.md|ocnus task new <space> <card> --no-focus
+ROWS
 }
 
-# The guide says how to list every space at once, in its file
-# guide/tasks/every-space-at-once.md: it names each of the three `--all`
-# forms, of task ls, task log and task asks, and `ocnus help` lists them.
+# `ocnus help` lists each of the three `--all` forms, of task ls, task log
+# and task asks, which guide/tasks/every-space-at-once.md names
+# (case_each_features_doc_names_what_it_has_to).
 case_every_space_at_once_is_in_the_docs() {
-  local doc=guide/tasks/every-space-at-once.md text help form
-  text=$(cat "$ROOT/$doc" 2>/dev/null) || { fail "there is no $doc"; return; }
+  local help form
   help=$("$E" help) || fail "help exited non-zero"
   for form in 'task ls' 'task log' 'task asks'; do
-    case $text in *"ocnus $form --all"*) ;; *) fail "$doc does not name ocnus $form --all" ;; esac
     case $help in *"ocnus $form --all [--json"*) ;; *) fail "ocnus help does not list ocnus $form --all with --json" ;; esac
   done
 }
 
-# The guide says what the Dashboard is, in its file
-# herdr/guide/the-dashboard.md: how to show it, with the Dashboard button on
-# every layout or `ocnus dashboard`, and what each panel shows on it, the
-# Cards panel, the Steps panel and the Step counts section, and on vibe and
-# showcase the card list and Needs you, with a card started there by `task
-# new --no-focus`. `ocnus help` lists `ocnus dashboard`, and the glossary
-# says what the Dashboard is.
+# `ocnus help` lists `ocnus dashboard`, and the glossary says what the
+# Dashboard is, which herdr/guide/the-dashboard.md says how to show and what
+# each panel on it shows (case_each_features_doc_names_what_it_has_to).
 case_the_dashboard_is_in_the_docs() {
-  local doc=herdr/guide/the-dashboard.md text help want glossary
-  text=$(cat "$ROOT/$doc" 2>/dev/null) || { fail "there is no $doc"; return; }
-  for want in 'a button that says Dashboard' 'On every layout' 'ocnus dashboard' \
-    '**The Cards panel**' '**The Steps panel**' '**The Step counts section**' '**The card list**' '**Needs you**' \
-    'ocnus task new <space> <card> --no-focus'; do
-    case $text in *"$want"*) ;; *) fail "$doc does not name: $want" ;; esac
-  done
+  local help glossary
   help=$("$E" help) || fail "help exited non-zero"
   case $help in *'  ocnus dashboard  '*) ;; *) fail "ocnus help does not list ocnus dashboard" ;; esac
   glossary=$(awk '/^## / { on = ($0 == "## Dashboard") } on' "$ROOT/GLOSSARY.md")
