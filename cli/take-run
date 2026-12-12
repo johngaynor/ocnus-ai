@@ -1,0 +1,247 @@
+#!/bin/bash
+# The receiving end of a run of ocnus's own tests sent from another machine
+# (cli/lib/tests-away.sh). sshd runs it as the forced command of the key
+# that `authorized_keys` pins for test runs, as
+# guide/setting-up/test-runs-on-another-machine.md says:
+#   restrict,from="…",command="<home>/.local/share/ocnus/take-run" <key> …
+# It is a copy of this file, standing alone: it sources nothing of ocnus,
+# and the machine it runs on needs no clone of ocnus, no ocnus and no page
+# server.
+#
+# It takes a test run and nothing else. SSH_ORIGINAL_COMMAND, the command
+# the caller asked for, has to be `run`, and its stdin a header line, then
+# the archive:
+#   ocnus-run 1 <bytes> <machine> <card> [<area>...]
+#   <bytes> bytes of a gzipped tar of the caller's worktree as it stands
+# The version is 1, the bytes a whole number from 1 to 256 MB, the machine
+# and the card named as ocnus names them, and each area a test area's name.
+# It refuses anything else, an empty command, a shell, scp and sftp
+# included, saying `ocnus-take-run: refused <why>` on stderr and exiting 64,
+# having run nothing.
+#
+# It refuses too, naming them, when a tool ocnus's tests need is missing:
+# git, jq, perl, ps, script, shasum, sqlite3 and stty from /usr/bin and
+# /bin, which the tests run by those paths, gzip, head and tar, which it
+# runs itself, and node from /usr/bin, /bin and the folder that
+# ~/.local/share/ocnus/take-run.env names on a line NODE_DIR=<folder>. And
+# it refuses as busy while a run of this machine's own tests is going: an
+# entry of the pool test/run.sh keeps, test-runs/runs in ocnus's folder,
+# whose pid is live. The pool is the one of the user sshd runs this as, so
+# the guide sets the key up under the machine's owner, whose runs it is to
+# see and share with; under a user of its own, it sees only that user's.
+#
+# Then it extracts the archive into a throwaway folder,
+#   <ocnus's folder>/test-runs/from/<machine>/<card in lower case>-<pid>/ocnus
+# refusing one with no test/run.sh, says `ocnus-take-run: started` on
+# stderr, and runs the archive's test/run.sh with the areas, in that folder,
+# in a process group of its own, with stdin from /dev/null and an
+# environment holding only PATH (node's folder, then
+# /usr/bin:/bin:/usr/sbin:/sbin), HOME, OCNUS_HOME when it is set, TMPDIR
+# and LANG when it is set. So the run is a run of this machine's own pool,
+# and never on its fast track, since its folder is not a task's. Its stdout
+# and stderr are this command's, which ssh gives the caller as they are.
+#
+# sshd sends a command run without a terminal no signal when the caller
+# goes away: it only closes the command's stdin. So once the run has
+# started, a cat reads stdin to its end, and the run's group is stopped
+# when that cat ends, when this command's parent has gone, or after
+# TAKE_LIMIT seconds. A run stopped is sent TERM, then KILL after a few
+# seconds, and so is whatever is left of its group once it ends. The folder
+# is removed on every way out, by the EXIT trap, and the command exits as
+# the run did. On macOS it keeps the machine awake while it goes, with
+# caffeinate, as `tests_awake` in cli/lib/tests.sh does.
+#
+# Bash 3.2, as every script of ocnus is.
+set -u
+umask 077
+
+# The tools ocnus's tests run by their paths, then the ones this runs.
+TAKE_TOOLS='git jq perl ps script shasum sqlite3 stty gzip head tar'
+TAKE_MAX_BYTES=268435456
+TAKE_LIMIT=1800
+# The characters a name may hold, spelt out, since a range lets other
+# characters through in some locales.
+TAKE_LOWER=abcdefghijklmnopqrstuvwxyz
+TAKE_UPPER=ABCDEFGHIJKLMNOPQRSTUVWXYZ
+TAKE_DIGITS=0123456789
+
+TAKE_HOME=${OCNUS_HOME:-$HOME/.config/ocnus}
+TAKE_DIR='' TAKE_MACHINE_DIR='' TAKE_RUN='' TAKE_ENDED=0 TAKE_EOF='' TAKE_WATCH=''
+
+refuse() {
+  printf 'ocnus-take-run: refused %s\n' "$1" >&2
+  exit 64
+}
+
+# Whether the group $1 has a process left.
+group_alive() { kill -0 -- "-$1" 2>/dev/null; }
+
+# Stop the run's group: TERM, then KILL once 3 seconds have gone by, then
+# wait as long again for it to go. While the run has not been waited for, it
+# may not have its group yet, so it is sent TERM itself when there is none.
+stop_group() {
+  local n=0
+  if ! kill -TERM -- "-$TAKE_RUN" 2>/dev/null; then
+    [ "$TAKE_ENDED" = 0 ] && kill -TERM "$TAKE_RUN" 2>/dev/null || return 0
+  fi
+  while group_alive "$TAKE_RUN" && [ "$n" -lt 30 ]; do sleep 0.1; n=$((n + 1)); done
+  group_alive "$TAKE_RUN" || return 0
+  kill -KILL -- "-$TAKE_RUN" 2>/dev/null || true
+  n=0
+  while group_alive "$TAKE_RUN" && [ "$n" -lt 30 ]; do sleep 0.1; n=$((n + 1)); done
+}
+
+# The EXIT trap: stop what is going, then remove the folder. Signals are
+# ignored first, so that one cannot end it part-way.
+take_clean() {
+  trap '' HUP INT TERM
+  [ -z "$TAKE_WATCH" ] || kill "$TAKE_WATCH" 2>/dev/null
+  [ -z "$TAKE_EOF" ] || kill "$TAKE_EOF" 2>/dev/null
+  [ -z "$TAKE_RUN" ] || stop_group
+  [ -z "$TAKE_DIR" ] || rm -rf "$TAKE_DIR"
+  [ -z "$TAKE_MACHINE_DIR" ] || rmdir "$TAKE_MACHINE_DIR" 2>/dev/null
+  return 0
+}
+trap take_clean EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+# --- what is asked ------------------------------------------------------------
+
+[ -n "${SSH_ORIGINAL_COMMAND:-}" ] || refuse 'a session with no command: only run is taken'
+[ "$SSH_ORIGINAL_COMMAND" = run ] || refuse 'a command that is not run: only run is taken'
+
+line=''
+IFS= read -r -t 60 -n 2048 line || refuse 'a header that did not come whole'
+[ "${#line}" -lt 2048 ] || refuse 'a header over 2048 characters'
+set -f
+# shellcheck disable=SC2206
+words=($line)
+set +f
+[ "${#words[@]}" -ge 5 ] || refuse 'a header with too few words'
+[ "${words[0]}" = ocnus-run ] || refuse 'a header that does not start with ocnus-run'
+[ "${words[1]}" = 1 ] || refuse "a header of a version that is not 1"
+bytes=${words[2]}
+case $bytes in '' | *[!$TAKE_DIGITS]*) refuse 'bytes that are not a whole number' ;; esac
+[ "${#bytes}" -le 9 ] && [ "$((10#$bytes))" -ge 1 ] && [ "$((10#$bytes))" -le "$TAKE_MAX_BYTES" ] ||
+  refuse 'bytes that are not from 1 to 256 MB'
+bytes=$((10#$bytes))
+machine=${words[3]}
+case $machine in '' | *[!$TAKE_LOWER$TAKE_UPPER$TAKE_DIGITS._-]*) refuse 'a machine that is not named as ocnus names one' ;; esac
+[ "${#machine}" -le 40 ] || refuse 'a machine that is not named as ocnus names one'
+card=${words[4]}
+case $card in
+  [$TAKE_LOWER$TAKE_UPPER]*-[$TAKE_DIGITS]*) ;;
+  *) refuse 'a card that is not a card, such as LAB-548' ;;
+esac
+prefix=${card%%-*}
+number=${card#*-}
+case $prefix in *[!$TAKE_LOWER$TAKE_UPPER$TAKE_DIGITS]*) refuse 'a card that is not a card, such as LAB-548' ;; esac
+case $number in '' | *[!$TAKE_DIGITS]*) refuse 'a card that is not a card, such as LAB-548' ;; esac
+[ "${#card}" -le 40 ] || refuse 'a card that is not a card, such as LAB-548'
+areas=()
+i=5
+while [ "$i" -lt "${#words[@]}" ]; do
+  area=${words[$i]}
+  i=$((i + 1))
+  case $area in
+    '' | -* | *[!$TAKE_LOWER$TAKE_DIGITS-]*) refuse 'an area that is not a test area' ;;
+  esac
+  [ "${#area}" -le 60 ] || refuse 'an area that is not a test area'
+  areas+=("$area")
+done
+
+# --- what the machine has ----------------------------------------------------
+
+missing=''
+perl=''
+for tool in $TAKE_TOOLS; do
+  if [ -x "/usr/bin/$tool" ]; then
+    [ "$tool" != perl ] || perl=/usr/bin/perl
+  elif [ -x "/bin/$tool" ]; then
+    [ "$tool" != perl ] || perl=/bin/perl
+  else
+    missing="$missing${missing:+, }$tool"
+  fi
+done
+node_dir=''
+env_file=$HOME/.local/share/ocnus/take-run.env
+if [ -f "$env_file" ]; then
+  while IFS= read -r setting || [ -n "$setting" ]; do
+    case $setting in NODE_DIR=/*) node_dir=${setting#NODE_DIR=} ;; esac
+  done < "$env_file"
+fi
+case $node_dir in *:*) node_dir='' ;; esac
+node_dir=${node_dir%/}
+if [ -n "$node_dir" ] && [ -x "$node_dir/node" ] && [ ! -d "$node_dir/node" ]; then
+  :
+elif [ -x /usr/bin/node ] || [ -x /bin/node ]; then
+  node_dir=''
+else
+  missing="$missing${missing:+, }node"
+fi
+[ -z "$missing" ] || refuse "a run, since this machine has no $missing"
+
+for entry in "$TAKE_HOME"/test-runs/runs/*; do
+  [ -e "$entry" ] || continue
+  pid=${entry##*/}
+  pid=${pid#*.}
+  pid=${pid%%.*}
+  case $pid in '' | *[!$TAKE_DIGITS]*) continue ;; esac
+  ! kill -0 "$pid" 2>/dev/null || refuse 'a run, since this machine is busy with a test run of its own'
+done
+
+# --- the run ------------------------------------------------------------------
+
+lower=$(printf '%s' "$card" | tr "$TAKE_UPPER" "$TAKE_LOWER")
+TAKE_MACHINE_DIR=$TAKE_HOME/test-runs/from/$machine
+mkdir -p "$TAKE_MACHINE_DIR" 2>/dev/null || refuse "a run, since it could not make $TAKE_MACHINE_DIR"
+TAKE_DIR=$TAKE_MACHINE_DIR/$lower-$$
+rm -rf "$TAKE_DIR"
+mkdir -p "$TAKE_DIR/ocnus" 2>/dev/null || refuse "a run, since it could not make $TAKE_DIR"
+set -o pipefail
+head -c "$bytes" | gzip -dc 2>/dev/null | tar -xf - -C "$TAKE_DIR/ocnus" 2>/dev/null ||
+  refuse 'an archive that could not be extracted'
+set +o pipefail
+[ -f "$TAKE_DIR/ocnus/test/run.sh" ] && [ ! -L "$TAKE_DIR/ocnus/test/run.sh" ] ||
+  refuse 'an archive with no test/run.sh'
+
+if [ "$(uname -s 2>/dev/null)" = Darwin ] && [ -x /usr/bin/caffeinate ]; then
+  (/usr/bin/caffeinate -i -w "$$" </dev/null >/dev/null 2>&1 &)
+fi
+
+printf 'ocnus-take-run: started\n' >&2
+run_path=/usr/bin:/bin:/usr/sbin:/sbin
+[ -z "$node_dir" ] || run_path=$node_dir:$run_path
+run_env=("PATH=$run_path" "HOME=$HOME" "TMPDIR=${TMPDIR:-/tmp}")
+[ -z "${OCNUS_HOME:-}" ] || run_env+=("OCNUS_HOME=$OCNUS_HOME")
+[ -z "${LANG:-}" ] || run_env+=("LANG=$LANG")
+(
+  cd "$TAKE_DIR/ocnus" || exit 127
+  exec /usr/bin/env -i "${run_env[@]}" "$perl" -e 'setpgrp(0, 0); exec { $ARGV[0] } @ARGV or exit 127' \
+    ./test/run.sh ${areas[@]+"${areas[@]}"}
+) </dev/null &
+TAKE_RUN=$!
+
+# The watch: the run's group is stopped when stdin ends, as the caller goes
+# away, when this command's parent has gone, or after TAKE_LIMIT seconds.
+parent=$PPID
+cat >/dev/null 2>&1 <&0 &
+TAKE_EOF=$!
+(
+  deadline=$((SECONDS + TAKE_LIMIT))
+  while kill -0 "$TAKE_RUN" 2>/dev/null; do
+    if ! kill -0 "$TAKE_EOF" 2>/dev/null || ! kill -0 "$parent" 2>/dev/null || [ "$SECONDS" -ge "$deadline" ]; then
+      kill -TERM -- "-$TAKE_RUN" 2>/dev/null || kill -TERM "$TAKE_RUN" 2>/dev/null
+      break
+    fi
+    sleep 0.2
+  done
+) </dev/null >/dev/null 2>&1 &
+TAKE_WATCH=$!
+
+code=0
+wait "$TAKE_RUN" || code=$?
+TAKE_ENDED=1
+exit "$code"

@@ -409,6 +409,8 @@ Usage:
                                        (--json for programs)
   ocnus tests run <command> [<arg>...] run a test command as it is, and record the test run while
                                        the host is recorded, as the build phase's skills do
+                                       (OCNUS_TEST_ON=<host> sends a run of ocnus's own tests to
+                                       that machine over SSH, and gives back its lines and exit code)
   ocnus approval [--json | --breakdown on|off | --rebuild on|off]
                                        say whether breakdown asks you to approve each card, and
                                        whether the review step asks you before it sends work back
