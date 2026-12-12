@@ -132,6 +132,7 @@ Each line of the log starts with the time it was written, then says what happene
 The step Check the trace prints each removal with how it was judged, the case it came from, read from the pids of its process and its parents, and its result, then how many were judged each way.
 A removal from the shared copy of a run that is going, from its `run` line to its `exit` line, made by anything but that run's own `run.sh`, is unexpected, and fails the shard, an attempt that failed too.
 So is a removal from a copy whose run the log never saw start, and one from a going run's copy with no `who` line.
+But the copy is read-only, so such an attempt that came to -13, Permission denied, removed nothing: it is marked refused, counted apart, and fails nothing.
 The rest are marked expected: the run's own removal of its folder as it ends, a removal once its run has ended, as the run after a run killed with `kill -9` makes, and the removals inside `shared.tmp` while the copy is built.
 The shard fails too when the log does not show the canary removed.
 

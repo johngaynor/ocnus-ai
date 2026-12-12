@@ -548,6 +548,9 @@ case_runner_shares_the_processors_between_runs() {
   start_suite "$TMP/b" b
   b=$started
   # Hold the first cases until both runs are going and the slots are full.
+  # A run makes its shared copy before it enters the pool, so once both are
+  # in it, neither makes its copy while the other's cases end, and go lets
+  # the two runs' cases take turns.
   within 600 at_least 2 "$(pool)/runs/*" || fail "both runs did not start"
   within 600 at_least 2 "$FAKE/live/*" || fail "the first cases did not start"
   : > "$FAKE/go"
@@ -1497,26 +1500,6 @@ case_runner_says_which_step_of_the_shared_copy_failed() {
   done
 }
 
-# When the case making the run's shared copy goes away without making it,
-# the run says once, above its last line, that it has no shared copy since
-# that case went away, naming the case it reports as did not finish. The
-# suite's cli/lib-index kills the case running it, the one making the copy.
-case_runner_says_the_case_making_the_shared_copy_went_away() {
-  local gone
-  copied_suite
-  printf '#!/usr/bin/env bash\nkill -KILL "$(cat "$OCNUS_TEST_RUN_DIR/shared.lock/pid")"\n' | stand_in "$R/cli/lib-index"
-  printf 'case_%s() { :; }\n' 1 2 3 > "$R/test/install.sh"
-  export OCNUS_TEST_JOBS=1
-  run_suite install
-  [ "$code" = 1 ] || fail "exited $code, not 1: $out"
-  [ "$(tail -n 1 <<< "$out")" = "2 passed, 1 failed" ] || fail "the last line is not 2 passed, 1 failed: $out"
-  gone=$(sed -n 's/^FAIL: \(.*\): did not finish$/\1/p' <<< "$out")
-  [ -n "$gone" ] || fail "no case did not finish: $out"
-  [ "$(grep -c '^No shared copy' <<< "$out")" = 1 ] || fail "did not say once that it had no shared copy: $out"
-  grep -qxF "The case making it, $gone, went away without making it." <<< "$out" ||
-    fail "did not say the case making it went away: $out"
-}
-
 # Each stand-in program that setup or a helper writes is written once a run,
 # with no case's folder in it, and each case that writes the same one runs
 # the same file: hc from stub_core, a tool from stub, the herdr-app and
@@ -1695,13 +1678,46 @@ CASES
   ! grep -qx '# mine' "$R/cli/ocnus" || fail "the line the case added reached the repo's cli/ocnus"
 }
 
-# A case that changes a tree or a file setup links, with no own_copy first,
-# changes what the other cases of the run read, so the run fails, though
-# every case passed, naming each path that changed and own_copy.
+# The run makes its one copy of what setup links before any case starts,
+# read-only, so a case that removes a file through its link to a tree of it,
+# or adds a line to a file linked from it, with no own_copy first, gets
+# Permission denied in its own case, and changes nothing: the cases after it
+# find the copy whole, and the run passes, naming nothing that changed.
+case_runner_keeps_its_shared_copy_read_only() {
+  copied_suite
+  {
+    declare -f fresh_case_checks
+    cat <<'CASES'
+case_1_tries() {
+  local said
+  said=$(rm -f "$REPO/skills/sdlc-plan/SKILL.md" 2>&1) && fail "removed skills/sdlc-plan/SKILL.md from the run's copy"
+  case $said in *'Permission denied'*) ;; *) fail "removing a skill did not say Permission denied: $said" ;; esac
+  said=$({ echo '# mine' >> "$REPO/cli/ocnus"; } 2>&1) && fail "added a line to the run's cli/ocnus"
+  case $said in *'Permission denied'*) ;; *) fail "adding to cli/ocnus did not say Permission denied: $said" ;; esac
+  cmp -s "$REPO/skills/sdlc-plan/SKILL.md" "$ROOT/skills/sdlc-plan/SKILL.md" || fail "the skill is not as it was"
+  cmp -s "$REPO/cli/ocnus" "$ROOT/cli/ocnus" || fail "cli/ocnus is not as it was"
+}
+case_2_reads() { fresh_case_checks; }
+case_3_reads() { fresh_case_checks; }
+case_4_reads() { fresh_case_checks; }
+CASES
+  } > "$R/test/install.sh"
+  export OCNUS_TEST_JOBS=1
+  run_suite install
+  [ "$code" = 0 ] || fail "exited $code: $out"
+  [ "$out" = "4 passed" ] || fail "a case changed the run's copy, or the others did not find it whole: $out"
+  [ -f "$R/skills/sdlc-plan/SKILL.md" ] || fail "the skill the case removed is gone from the repo"
+}
+
+# A case that gets past the read-only copy, by giving itself write
+# permission, and changes a tree or a file setup links, with no own_copy
+# first, changes what the other cases of the run read, so the run fails,
+# though every case passed, naming each path that changed and own_copy.
 case_runner_fails_when_a_case_changes_what_setup_links() {
   copied_suite
   cat > "$R/test/install.sh" <<'CASES'
 case_writes() {
+  /bin/chmod u+w "$REPO/prompts/" "$REPO/herdr/spaces/template/SPACE.md"
   echo mine > "$REPO/prompts/mine.md"
   echo more >> "$REPO/herdr/spaces/template/SPACE.md"
 }

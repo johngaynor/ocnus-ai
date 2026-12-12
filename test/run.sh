@@ -132,15 +132,20 @@
 # And it holds shared, the run's one copy of the CLI, the
 # skills, prompts, agents and the other read-only trees, which setup links
 # into each case's folder rather than copying them there, and shared.sum, the
-# checksum of all in it. The first case to reach setup makes them. A case
-# that changes one of those trees calls own_copy first, for a copy of its
-# own, so after the last case is counted the run checks the copy against
-# shared.sum, and when a case has changed it, names each path that changed
-# and own_copy, and fails, though every case passed. When the copy could not
-# be made, each case copies the trees into its own folder, and the run says
-# so once, above its last line, with why: which step of making it failed and
-# what it printed, or that the case making it went away (shared_missing in
-# helpers/case.sh).
+# checksum of all in it. The run makes them itself, once its list of cases
+# is made and before it enters the pool or starts any case, and the copy is
+# read-only (shared_make in helpers/case.sh), so a case that removes or
+# changes a file in it gets Permission denied, in its own case, and the other
+# cases see it whole. A case that changes one of those trees calls own_copy
+# first, for a copy of its own. After the last case is counted the run still
+# checks the copy against shared.sum, and when a case has changed it, as one
+# that gave itself write permission could, names each path that changed and
+# own_copy, and fails, though every case passed. When the copy could not be
+# made, each case copies the trees into its own folder, and the run says so
+# once, above its last line, with why: which step of making it failed and
+# what it printed (shared_missing in helpers/case.sh). Since the copy is
+# read-only, a run's folder is removed with write permission given back to
+# it (remove_run_folder).
 set -uo pipefail
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -286,11 +291,21 @@ cases_going() {
 }
 
 # remove_run_folder <folder>: remove a run's folder, and all that is in it,
-# but nothing whose name is not ocnus-test-run.<…>. A process a case left
-# going can write into it while rm goes through it, which leaves it there, so
-# a removal that fails is tried once more after a moment.
+# but nothing whose name is not ocnus-test-run.<…>. Its shared copy is
+# read-only (shared_make in helpers/case.sh), so it is given write
+# permission back first, which spares rm a pass of removals it would be
+# refused. A removal that fails still, as one through the read-only copy of
+# a run a case started, which that run left when it was killed, gives the
+# whole folder write permission back and is tried again at once. And a
+# process a case left going can write into it while rm goes through it,
+# which leaves it there, so a removal that fails then is tried once more
+# after a moment. chmod runs by its path, since in the run's shell chmod is
+# a function (helpers/programs.sh).
 remove_run_folder() {
   case ${1##*/} in ocnus-test-run.?*) ;; *) return 0 ;; esac
+  [ ! -d "$1/shared" ] || /bin/chmod -R u+w "$1/shared" 2>/dev/null
+  rm -rf "$1" 2>/dev/null && return 0
+  /bin/chmod -R u+w "$1" 2>/dev/null
   rm -rf "$1" 2>/dev/null && return 0
   sleep 0.2
   rm -rf "$1" 2>/dev/null
@@ -616,6 +631,14 @@ else
       }' |
     LC_ALL=C sort -k1,1n > "$OUT/list"
 fi
+
+# The run's one copy of what setup links into every case's folder, made
+# before the run enters the pool or starts any case, and read-only, so that
+# no case waits for it or makes it, and none can change it (shared_make in
+# helpers/case.sh). A run that cannot make it says why as it ends, and its
+# cases copy the trees themselves. A run with no case to run, as a shard can
+# be, makes none.
+[ ! -s "$OUT/list" ] || shared_make "$RUN_DIR" || true
 
 # This run's entry in the pool, numbered after every run in it. A run that
 # waits its turn is a wait entry until its turn comes, and a run on the fast
