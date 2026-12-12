@@ -24,7 +24,12 @@
 #         compacted, which may be in the middle of a turn: a prompt starts a
 #         turn, or a tool is called in one, as a turn that starts without a
 #         prompt does
-#   stop  Stop and StopFailure: the turn has ended, or ended on an error
+#   stop  Stop: the turn has ended
+#   fail  StopFailure: the turn has ended on an API error. turn-mark writes
+#         the file stop, as for Stop, so every reader here reads it so, and
+#         beside it <file>.error, the error's type, its time and the
+#         terminal, which ocnus's watch reads to retry the agent (retry.sh).
+#         A stop removes it, and the count of retries, <file>.retries.
 # Claude Code fires Stop as the turn ends, whatever shell is left running:
 # LAB-448's host marks have it 9 seconds after the agent's question.
 #
@@ -85,15 +90,17 @@ TURNS_DIR=$ENT_HOME/turns
 # runs cli/turn-mark with its mark and the card's turn file for that phase,
 # each path quoted for the shell that runs it. SessionStart has two, by
 # Claude Code's matcher for why the session starts: start as it starts, is
-# resumed or is cleared, and go as it is compacted. The space's folder of turn
-# files is made here, as turn-mark makes none. It is put together without
+# resumed or is cleared, and go as it is compacted. Stop runs stop, and
+# StopFailure, a turn that ended on an API error, fail, with no matcher, so
+# that every type of error Claude Code has, or adds later, runs it. The
+# space's folder of turn files is made here, as turn-mark makes none. It is put together without
 # jq, as ask_hooks is (asks.sh). It fails for a space or a card that could
 # not be part of a command, for a phase that is neither write-up nor build,
 # when perl, which runs the hook, is not there, and when the folder cannot
 # be made.
 #   turn_hooks <space> <card ID, in upper case> <write-up | build>
 turn_hooks() {
-  local space=$1 card=$2 phase=$3 dir start go stop
+  local space=$1 card=$2 phase=$3 dir start go stop fail
   valid_name "$space" && [[ $card =~ $CARD_RE ]] || return 1
   case $phase in write-up | build) ;; *) return 1 ;; esac
   command -v perl >/dev/null 2>&1 || return 1
@@ -102,8 +109,9 @@ turn_hooks() {
   start=$(json_str "$(sh_quote "$REPO/cli/turn-mark") start $(sh_quote "$dir/$card.$phase")")
   go=$(json_str "$(sh_quote "$REPO/cli/turn-mark") go $(sh_quote "$dir/$card.$phase")")
   stop=$(json_str "$(sh_quote "$REPO/cli/turn-mark") stop $(sh_quote "$dir/$card.$phase")")
+  fail=$(json_str "$(sh_quote "$REPO/cli/turn-mark") fail $(sh_quote "$dir/$card.$phase")")
   printf '{"hooks":{"SessionStart":[{"matcher":"startup|resume|clear","hooks":[{"type":"command","command":"%s"}]},{"matcher":"compact","hooks":[{"type":"command","command":"%s"}]}],"UserPromptSubmit":[{"hooks":[{"type":"command","command":"%s"}]}],"PreToolUse":[{"matcher":"*","hooks":[{"type":"command","command":"%s"}]}],"Stop":[{"hooks":[{"type":"command","command":"%s"}]}],"StopFailure":[{"hooks":[{"type":"command","command":"%s"}]}]}}' \
-    "$start" "$go" "$go" "$go" "$stop" "$stop"
+    "$start" "$go" "$go" "$go" "$stop" "$fail"
 }
 
 # Whether the agent in the terminal $4 of the card $2 of the space $1, in the
