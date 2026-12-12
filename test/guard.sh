@@ -85,6 +85,10 @@ case_guard_refuses_space_changes() {
   refused space automerge demo off
   refused space automerge demo on --json
   refused space automerge --json
+  refused space retry demo off
+  refused space retry demo on
+  refused space retry demo off --json
+  refused space retry --json
   refused dashboard
 }
 
@@ -545,6 +549,8 @@ space automerge demo
 space automerge demo --json
 space ls
 space ls --json
+space retry demo
+space retry demo --json
 space team demo
 profile ls
 profile ls --json
@@ -638,7 +644,10 @@ all_reads() {
 }
 
 # They print what the usual copy prints, and leave the machine exactly as it
-# was, the hand-off store and the settings file included.
+# was, the hand-off store and the settings file included, but for the lines
+# the request log gains for the requests they send Linear, which spend the
+# key's requests as any other copy's do (linear-usage.sh): the log keeps
+# every line it had, as it was.
 case_guard_runs_the_reads_and_changes_nothing() {
   guard_machine
   # A build effort that is not the default, for `profile ls` to read.
@@ -656,13 +665,16 @@ status: needs-human
 question: The export has two formats. Which one?
 options: CSV | JSON' || fail "could not record a question to start from"
   rm -f "$TMP"/*-calls.log
-  local usual worktree before
+  local usual worktree before log=$HOME/.config/ocnus/linear/requests logged
   usual=$(all_reads)
   as_worktree
   before=$(machine_snapshot)
+  logged=$(cat "$log")
   worktree=$(all_reads)
   [ "$(machine_snapshot)" = "$before" ] ||
     fail "the reads changed the machine: $(diff <(printf '%s\n' "$before") <(machine_snapshot))"
+  [ "$(head -n "$(grep -c '' <<< "$logged")" "$log")" = "$logged" ] && [ "$(wc -l < "$log")" -gt "$(grep -c '' <<< "$logged")" ] ||
+    fail "the request log did not keep its lines and gain the reads' requests: $(cat "$log")"
   [ "$worktree" = "$usual" ] ||
     fail "a worktree's copy read otherwise: $(diff <(printf '%s\n' "$usual") <(printf '%s\n' "$worktree"))"
   case $usual in *'ABC-2  Second card'*'build done, then review'*'Built the export.'*) ;; *) fail "the reads did not show the cards and the hand-off: $usual" ;; esac
@@ -794,10 +806,15 @@ case_guard_runs_the_space_reads() {
   case $out in *"Auto merge is off in 'demo'"*) ;; *) fail "space automerge printed: $out" ;; esac
   out=$("$E" space automerge demo --json 2>"$TMP/err") || fail "space automerge --json exited non-zero: $(cat "$TMP/err")"
   [ "$(jq -c .automerge <<< "$out" 2>&1)" = false ] || fail "space automerge --json printed: $out"
+  out=$("$E" space retry demo 2>"$TMP/err") || fail "space retry exited non-zero: $(cat "$TMP/err")"
+  case $out in *"Retries are on in 'demo'"*) ;; *) fail "space retry printed: $out" ;; esac
+  out=$("$E" space retry demo --json 2>"$TMP/err") || fail "space retry --json exited non-zero: $(cat "$TMP/err")"
+  [ "$(jq -c .retry <<< "$out" 2>&1)" = true ] || fail "space retry --json printed: $out"
   [ "$(machine_snapshot)" = "$before" ] || fail "the reads changed the machine"
   [ ! -s "$TMP/herdr-calls.log" ] || fail "a read called Herdr: $(cat "$TMP/herdr-calls.log")"
   refused space new other
   refused space automerge demo on
+  refused space retry demo off
 }
 
 # `pr check`, `pr view` and `pr diff` only read, from GitHub and from the

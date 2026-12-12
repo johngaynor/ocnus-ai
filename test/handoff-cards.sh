@@ -631,6 +631,87 @@ case_log_words_an_agent_that_waits_on_its_subagent() {
   j_is "$CARD | .agent.label" 'running Explore'
 }
 
+# A running card whose agent hit an error that ocnus's watch has a retry of
+# to come is Retrying: in Working's colour, its mark, and at Working's place
+# in the order of need, 3, with its agent's label, which names the error and
+# the retry to come, as the label its row shows under its title. The counts
+# mark it working, and its row has Close, as a Stuck card's has, since its
+# agent's turn has ended. A question or a failed step comes first, as for
+# any agent state: Asking, marked needs-human, or Stuck, marked stuck, in the
+# counts as in its word. It holds in the build phase too, from that phase's
+# turn file. Once the 3 retries are made, or for an error that is never
+# retried, it is Stuck, marked stuck, with no label, and with Close, and so
+# is one with an error waiting can fix in a space whose retries are off,
+# with the plain label. Before this change every such card was Stuck.
+case_log_words_an_agent_whose_retry_is_to_come() {
+  planning
+  stub_hc_status
+  herdr_tabs ABC-122:t1
+  hc_term t1 error
+  turn_error ABC-122 write-up server_error t1 10
+  word_is 'a retry to come' 'Retrying working 3'
+  j_is "$CARD | .agent.state" retrying
+  grep -Eq '^agent hit an error: a server error, retry 1 of 3 in [0-5][0-9]s$' <<<"$(j "$CARD | .label")" ||
+    fail "a retry to come: the label under its title is '$(j "$CARD | .label")'"
+  counts_are 'a retry to come' 'plan 1 [working]'
+  can_close 'a retry to come' true
+  # A question or a failed step comes first, in the counts as in the word.
+  asks_at 2026-01-01T10:02:00Z plan 'show them | hide them'
+  word_is 'a question, a retry to come' 'Asking needs-human 1'
+  j_is "$CARD | .agent.state" retrying
+  counts_are 'a question, a retry to come' 'plan 1 [needs-human]'
+  put 2026-01-01T10:03:00Z plan failed
+  word_is 'failed, a retry to come' 'Stuck stuck 0'
+  counts_are 'failed, a retry to come' 'plan 1 [stuck]'
+  put 2026-01-01T10:04:00Z plan answered '' 'carry on'
+  word_is 'answered, a retry to come' 'Retrying working 3'
+  counts_are 'answered, a retry to come' 'plan 1 [working]'
+  turn_retries ABC-122 write-up 3 5
+  word_is 'its 3 retries made' 'Stuck stuck 0'
+  j_is "$CARD | .agent.label" 'agent hit an error: a server error, retried 3 times'
+  j_is "$CARD | .label" null
+  counts_are 'its 3 retries made' 'plan 1 [stuck]'
+  can_close 'its 3 retries made' true
+  rm -f "$(turn_file demo ABC-122 write-up).retries"
+  turn_error ABC-122 write-up billing_error t1 10
+  word_is 'an error never retried' 'Stuck stuck 0'
+  j_is "$CARD | .agent.label" 'agent hit an error: billing'
+  counts_are 'an error never retried' 'plan 1 [stuck]'
+  printf 'off\n' > "$P/demo/retry"
+  turn_error ABC-122 write-up server_error t1 10
+  word_is 'retries off in the space' 'Stuck stuck 0'
+  j_is "$CARD | .agent.state" error
+  j_is "$CARD | .agent.label" 'agent hit an error'
+  counts_are 'retries off in the space' 'plan 1 [stuck]'
+  rm -f "$P/demo/retry"
+  # In the build phase, from the build phase's turn file alone.
+  q 'delete from handoffs'
+  put 2026-01-01T10:00:00Z start done refresh
+  put 2026-01-01T10:20:00Z build done review
+  latest_ago 60
+  herdr_tabs abc-122-fix-it:t1
+  turn_error ABC-122 write-up rate_limit t1 10
+  word_is "a retry to come in the write-up phase's file alone" 'Stuck stuck 0'
+  turn_error ABC-122 build rate_limit t1 10
+  word_is 'a retry to come in the build phase' 'Retrying working 3'
+  counts_are 'a retry to come in the build phase' 'review 1 [working]'
+}
+
+# The Cards and Steps panels mark a card's agent as stuck by its state, in
+# their own stuck(), which leaves out retrying, an agent that hit an error
+# that ocnus's watch has a retry of to come, as it leaves out delegating and
+# checking, so that no panel marks a Retrying card as stuck. Before this
+# change they marked it.
+case_mods_leave_a_retrying_agent_unmarked() {
+  local mod line state
+  for mod in cards steps; do
+    line=$(grep -E '^const stuck = ' "$ROOT/herdr/mods/$mod/main.js") || { fail "the $mod mod has no stuck()"; continue; }
+    for state in delegating retrying checking; do
+      grep -qF "agent.state !== \"$state\"" <<<"$line" || fail "the $mod mod's stuck() does not leave out $state: $line"
+    done
+  done
+}
+
 # Once no subagent runs, or those recorded were started by a session that
 # no longer runs, the card shows as it did before this change: Working while
 # its agent carries on, and Stuck once its turn has ended without a
@@ -1727,8 +1808,8 @@ $want"
 
 # machines_js <checks>: what node prints for the checks, run after
 # machines.js and search.js as one module, as order_js runs them after
-# order.js, so that they can narrow Machines' rows with narrowLinear. Fails,
-# saying why, when there is no node, no machines.js or no search.js.
+# order.js, so that they can narrow Machines' rows with narrowMachines.
+# Fails, saying why, when there is no node, no machines.js or no search.js.
 machines_js() {
   [ -n "$NODE" ] ||
     { echo "there is no node on the PATH the tests started with, and it takes one to run machines.js"; return 1; }
@@ -1751,7 +1832,7 @@ machines_js() {
 #     marked, and the heads come by name alone.
 #   - When a machine holds every card, No machine still ends the rows, with
 #     a count of 0 and no card under it.
-#   - A search narrows the rows as it does Linear's: a matching card shows
+#   - A search narrows the rows with narrowMachines: a matching card shows
 #     under its machine's head, a search for a machine's name, or for this
 #     machine, shows that machine's cards, and a matching card no machine
 #     holds shows under No machine, which keeps its count of all the cards
@@ -1780,10 +1861,10 @@ case_card_list_lists_the_open_cards_by_machine() {
     console.log("rows:", show(rows));
     console.log("no name:", show(machineRows(cards, null, row)));
     console.log("search:", ["lab-7", "MAC-C", "this machine", "released", "ld", "nothing like it"]
-      .map((q) => show(narrowLinear(rows, q))).join(" | "));
+      .map((q) => show(narrowMachines(rows, q))).join(" | "));
     const whole = machineRows(cards.filter((k) => k.holder && !k.holder.released), "mac-m", row);
     console.log("held whole:", show(whole));
-    console.log("held whole searched:", ["mac-b", "nothing like it"].map((q) => show(narrowLinear(whole, q))).join(" | "));
+    console.log("held whole searched:", ["mac-b", "nothing like it"].map((q) => show(narrowMachines(whole, q))).join(" | "));
     console.log("none:", show(machineRows([], "mac-m", row)), show(machineRows(undefined, "mac-m", row)));
     console.log("left as they were:", JSON.stringify(cards) === kept);') || { fail "$out"; return; }
   want='rows: head:mac-m(this machine,2) LAB-12 LAB-3 head:mac-b(1) LAB-7 head:mac-c(1) LAB-9 loose:No machine(3) LAB-10 LAB-5 LAB-2
@@ -1804,14 +1885,21 @@ $want"
 # spaces under that machine's one head, each row with its own space. Cards
 # of two teams come by team key, the highest first, and two cards of one ID
 # by their spaces' names. A head's count is of its cards in every space, and
-# No machine's of every space's cards that no machine holds.
+# No machine's of every space's cards that no machine holds. A sub-issue
+# nests only under the parent of its own space: shop's SHOP-11 under shop's
+# SHOP-10, whose row is made from shop's card and carries its space, and not
+# under notes' SHOP-10, which no card of notes names, so that it keeps a
+# card's row.
 case_card_list_lists_every_spaces_cards_by_machine() {
   local out want
   out=$(machines_js '
-    const show = (rows) => rows.map((r) => (r.head ? `head:${r.title}(${[r.word, r.count].filter((v) => v !== "").join(",")})`
-      : r.loose ? `loose:${r.title}(${r.count})` : `${r.space}/${r.id}`)).join(" ");
+    const show = (rows) => rows.map((r) => (r.machine ? `head:${r.title}(${[r.word, r.count].filter((v) => v !== "").join(",")})`
+      : r.loose ? `loose:${r.title}(${r.count})` : r.head ? `[${r.space}/${r.id} ${r.merged}]`
+      : `${r.place !== undefined ? `${r.place}:` : ""}${r.space}/${r.id}`)).join(" ");
     const row = (k) => ({ id: k.id, title: k.title, space: k.space });
+    const head = (k) => ({ head: true, id: k.id, title: k.title, space: k.space });
     const held = (machine) => ({ machine, released: false, at: "2026-12-09T08:00:00.000Z", step: "build" });
+    const gifts = { id: "SHOP-10", title: "Gift cards", subIssues: 2, done: 1 };
     console.log(show(machineRows([
       { space: "shop", id: "SHOP-2", title: "Notes", holder: held("mac-a") },
       { space: "shop", id: "SHOP-6", title: "Refunds", holder: held("mac-b") },
@@ -1819,9 +1907,155 @@ case_card_list_lists_every_spaces_cards_by_machine() {
       { space: "site", id: "WEB-7", title: "Pricing", holder: held("mac-a") },
       { space: "site", id: "WEB-9", title: "Footer", holder: held("mac-b") },
       { space: "notes", id: "SHOP-4", title: "Same ID", holder: null },
-    ], "mac-a", row)));') || { fail "$out"; return; }
-  want='head:mac-a(this machine,2) site/WEB-7 shop/SHOP-2 head:mac-b(2) site/WEB-9 shop/SHOP-6 loose:No machine(2) notes/SHOP-4 shop/SHOP-4'
+      { space: "shop", id: "SHOP-11", title: "Gift card balance", parent: gifts, place: 2, holder: held("mac-a") },
+      { space: "notes", id: "SHOP-10", title: "Same ID as a parent", holder: held("mac-a") },
+      { space: "shop", id: "SHOP-10", title: "Gift cards", holder: held("mac-a") },
+    ], "mac-a", row, head)));') || { fail "$out"; return; }
+  want='head:mac-a(this machine,5) site/WEB-7 notes/SHOP-10 [shop/SHOP-10 1/2 merged] 2/2:shop/SHOP-11 shop/SHOP-2 head:mac-b(2) site/WEB-9 shop/SHOP-6 loose:No machine(2) notes/SHOP-4 shop/SHOP-4'
   [ "$out" = "$want" ] || fail "machines.js did not put every space's cards under the machine that holds each as it should. It gave:
+$out
+and not:
+$want"
+}
+
+# Machines draws a sliced card with its open slices under it, as Linear
+# does, wherever the machines that hold them are. machines.js gives a card
+# that a listed card names as its parent the row its head callback makes,
+# with how many of its sub-issues have merged, from what its sub-issues say
+# of it, under the machine that holds it, or under No machine:
+#   - Under mac-m, LAB-30's row reads 1/5 merged though its slice LAB-32 is
+#     on mac-b. Directly under it come its sub-issues mac-m holds, by their
+#     places, LAB-31 at 1/5 before LAB-33 at 3/5 though LAB-33 is listed
+#     first, each with its place and its parent's ID and title as its of.
+#   - A card with sub-issues is never nested itself: LAB-70, a sub-issue of
+#     LAB-30 that LAB-71 names as its parent, has a parent's row of its own,
+#     with LAB-71 under it.
+#   - Under No machine, LAB-40, which no machine holds, has its sub-issues
+#     that no machine holds under it, the one mac-b released among them.
+#   - A sub-issue whose parent sits under another row stays under its own,
+#     with the line about its parent, as `2/2 of LAB-50 On b`: LAB-52, whose
+#     parent mac-b holds, LAB-43, whose parent no machine holds, and LAB-32,
+#     on mac-b, whose parent mac-m holds. So does one whose parent is not
+#     listed, LAB-61 under mac-m and LAB-62 under No machine. A nested row has
+#     no such line, and a card with no parent, LAB-12, has none either.
+#   - A card whose sub-issues have all merged, so that no listed card names
+#     it, has a parent's row too, from its own counts, its children, as
+#     `task ls --json` gives them, with nothing under it: LAB-80 under mac-m
+#     reads 5/5 merged, and so does LAB-90 under No machine.
+#   - The rows come in the order they did, a parent's row in its card's place
+#     among them, and the counts are of every card a row holds, parents and
+#     sub-issues alike.
+#   - The cards given are left as they were.
+case_card_list_draws_a_machines_sub_issues_under_their_parent() {
+  local out want
+  out=$(machines_js '
+    const show = (rows) => rows.map((r) => (r.machine ? `${r.title}(${[r.word, r.count].filter((v) => v !== "").join(",")})`
+      : r.loose ? `${r.title}(${r.count})` : r.head ? `  ${r.id} head ${r.merged}`
+      : r.place !== undefined ? `    ${r.place} ${r.id} of ${r.of}${r.parent ? ` · ${r.parent}` : ""}`
+      : `  ${r.id}${r.of ? ` of ${r.of}` : ""}${r.parent ? ` · ${r.parent}` : ""}`)).join("\n");
+    const row = (k) => ({ id: k.id, title: k.title, parent: null, word: "Todo", time: null, tok: null });
+    const head = (k) => ({ head: true, id: k.id, title: k.title, word: "no agent" });
+    const held = (machine, released = false) => ({ machine, released, at: "2026-12-09T08:00:00.000Z", step: "build" });
+    const vibe = { id: "LAB-30", title: "Vibe layout", subIssues: 5, done: 1 };
+    const sub = { id: "LAB-70", title: "Sub-parent", subIssues: 1, done: 0 };
+    const onB = { id: "LAB-50", title: "On b", subIssues: 2, done: 1 };
+    const loose = { id: "LAB-40", title: "Loose parent", subIssues: 3, done: 0 };
+    const gone = { id: "LAB-60", title: "Merged parent", subIssues: 2, done: 1 };
+    const cards = [
+      { id: "LAB-12", title: "No parent", holder: held("mac-m") },
+      { id: "LAB-33", title: "Third", parent: vibe, place: 3, holder: held("mac-m") },
+      { id: "LAB-30", title: "Vibe layout", holder: held("mac-m") },
+      { id: "LAB-32", title: "Second, on b", parent: vibe, place: 2, holder: held("mac-b") },
+      { id: "LAB-31", title: "First", parent: vibe, place: 1, holder: held("mac-m") },
+      { id: "LAB-70", title: "Sub-parent", parent: vibe, place: 5, holder: held("mac-m") },
+      { id: "LAB-71", title: "Under the sub-parent", parent: sub, place: 1, holder: held("mac-m") },
+      { id: "LAB-50", title: "On b", holder: held("mac-b") },
+      { id: "LAB-52", title: "Its parent on b", parent: onB, place: 2, holder: held("mac-m") },
+      { id: "LAB-40", title: "Loose parent", holder: null },
+      { id: "LAB-42", title: "Loose two", parent: loose, place: 2 },
+      { id: "LAB-41", title: "Released one", parent: loose, place: 1, holder: held("mac-b", true) },
+      { id: "LAB-43", title: "Its parent on no machine", parent: loose, place: 3, holder: held("mac-m") },
+      { id: "LAB-61", title: "Its parent not open", parent: gone, place: 2, holder: held("mac-m") },
+      { id: "LAB-62", title: "Its parent not open, loose", parent: gone, place: 1 },
+      { id: "LAB-80", title: "All merged", children: { subIssues: 5, done: 5 }, holder: held("mac-m") },
+      { id: "LAB-90", title: "All merged, loose", children: { subIssues: 5, done: 5 } },
+    ];
+    const kept = JSON.stringify(cards);
+    console.log(show(machineRows(cards, "mac-m", row, head)));
+    console.log("left as they were:", JSON.stringify(cards) === kept);') || { fail "$out"; return; }
+  want='mac-m(this machine,10)
+  LAB-80 head 5/5 merged
+  LAB-70 head 0/1 merged
+    1/1 LAB-71 of LAB-70 Sub-parent
+  LAB-61 · 2/2 of LAB-60 Merged parent
+  LAB-52 · 2/2 of LAB-50 On b
+  LAB-43 · 3/3 of LAB-40 Loose parent
+  LAB-30 head 1/5 merged
+    1/5 LAB-31 of LAB-30 Vibe layout
+    3/5 LAB-33 of LAB-30 Vibe layout
+  LAB-12
+mac-b(2)
+  LAB-50 head 1/2 merged
+  LAB-32 · 2/5 of LAB-30 Vibe layout
+No machine(5)
+  LAB-90 head 5/5 merged
+  LAB-62 · 1/2 of LAB-60 Merged parent
+  LAB-40 head 0/3 merged
+    1/3 LAB-41 of LAB-40 Loose parent
+    2/3 LAB-42 of LAB-40 Loose parent
+left as they were: true'
+  [ "$out" = "$want" ] || fail "machines.js did not draw each parent with its open sub-issues under it as it should. It gave:
+$out
+and not:
+$want"
+}
+
+# A search in Machines keeps a sub-issue under its parent's row wherever it
+# is drawn there with no search, as Linear does (search.js's narrowMachines):
+#   - A search for a sub-issue under No machine shows its parent's row and
+#     that parent's other sub-issues there, with only the match marked.
+#   - A search for a card under No machine with no sub-issues shows that card
+#     alone, and one for a parent's merged count shows its row with its
+#     sub-issues, only the row marked.
+#   - A search for a sub-issue under mac-m shows mac-m's whole group, as
+#     a search for any card a machine holds does.
+#   - A Dashboard note, the line for a space whose cards could not be listed,
+#     is left out, even when a search names what it says.
+#   - An empty search gives the rows back as they are, and so does one of
+#     spaces alone; with no rows there are none.
+#   - The rows given are left as they were.
+case_card_list_search_keeps_a_sub_issue_under_its_parent_in_machines() {
+  local out want
+  out=$(machines_js '
+    const ids = (rows) => rows.map((r) => (r.note ? "note" : r.machine ? `head:${r.title}` : r.loose ? "loose"
+      : r.head ? `[${r.id}]` : r.id) + (r.hit ? "*" : "")).join(" ") || "none";
+    const row = (k) => ({ id: k.id, title: k.title, parent: null, word: "Todo", time: null, tok: null });
+    const head = (k) => ({ head: true, id: k.id, title: k.title, word: "no agent" });
+    const held = (machine, released = false) => ({ machine, released, at: "2026-12-09T08:00:00.000Z", step: "build" });
+    const vibe = { id: "LAB-30", title: "Vibe layout", subIssues: 3, done: 1 };
+    const loose = { id: "LAB-40", title: "Loose parent", subIssues: 2, done: 0 };
+    const rows = [{ note: "notes: space \x27notes\x27 has no Linear team", error: true }, ...machineRows([
+      { id: "LAB-30", title: "Vibe layout", holder: held("mac-m") },
+      { id: "LAB-31", title: "Brainstorm pane", parent: vibe, place: 1, holder: held("mac-m") },
+      { id: "LAB-12", title: "Mine", holder: held("mac-m") },
+      { id: "LAB-7", title: "On b", holder: held("mac-b") },
+      { id: "LAB-40", title: "Loose parent" },
+      { id: "LAB-41", title: "Toast", parent: loose, place: 1 },
+      { id: "LAB-42", title: "Board keyboard nav", parent: loose, place: 2, holder: held("mac-b", true) },
+      { id: "LAB-20", title: "Alone" },
+    ], "mac-m", row, head)];
+    const kept = JSON.stringify(rows);
+    console.log("rows:", ids(rows));
+    console.log("search:", ["keyboard", "alone", "0/2 merged", "brainstorm", "no linear team", "nothing like it"]
+      .map((q) => ids(narrowMachines(rows, q))).join(" | "));
+    console.log("empty:", ["", "   ", null, undefined].map((q) => JSON.stringify(narrowMachines(rows, q)) === kept).join(" "),
+      JSON.stringify(narrowMachines(undefined, "x")));
+    console.log("left as they were:", JSON.stringify(rows) === kept);') || { fail "$out"; return; }
+  want='rows: note head:mac-m [LAB-30] LAB-31 LAB-12 head:mac-b LAB-7 loose [LAB-40] LAB-41 LAB-42 LAB-20
+search: loose [LAB-40] LAB-41 LAB-42* | loose LAB-20* | loose [LAB-40]* LAB-41 LAB-42 | head:mac-m [LAB-30] LAB-31* LAB-12 | none | none
+empty: true true true true []
+left as they were: true'
+  [ "$out" = "$want" ] || fail "search.js did not keep a sub-issue under its parent in Machines as it should. It gave:
 $out
 and not:
 $want"
@@ -2087,10 +2321,13 @@ case_card_list_mod_asks_ocnus() {
     'const NOT_A_SPACE = "The shown space is not an ocnus space.";' \
     'const OLD_CLI = "This ocnus is too old for the card list. Run: ocnus update";' \
     'const NONE_RUNNING = "No card is running.";' 'const NONE_OPEN = "No open card.";' \
-    '"No parent card"' '"no agent"' '"no parent card"' '"Not started"' '"Held"' '`waits on ${' ' merged`' ' tok`' \
+    '"No parent card"' '"no agent"' '"Not started"' '"Held"' '`waits on ${' ' merged`' ' tok`' \
     'Number(t.total) > 0' 'c.agent?.for ?? c.for'; do
     grep -qF -- "$want" "$f" || fail "main.js does not have: $want"
   done
+  # The line about a card's parent is machines.js's, which Agents' rows and
+  # Machines' share.
+  grep -qF '"no parent card"' "$CARD_LIST/machines.js" || fail "machines.js does not have: \"no parent card\""
   grep -qE '^const LOOK_MS = 2000;' "$f" || fail "main.js does not look every 2 seconds"
   grep -qE '^const LOG_MS = 6000;' "$f" || fail "main.js does not read the log again every 6 seconds"
   grep -qE '^const CARDS_MS = 60000;' "$f" || fail "main.js does not read the cards again every 60 seconds"
@@ -2236,7 +2473,7 @@ case_card_list_mod_asks_ocnus() {
   # A row resumes its card only when the log gives it parked.
   [ "$(printf '%s\n' "$code" | grep -cF 'resumes:')" = 2 ] &&
     grep -qF 'opens: true, resumes: c.parked === true,' <<<"$code" &&
-    grep -qF 'resumes: c?.parked === true });' <<<"$code" ||
+    grep -qF 'resumes: c?.parked === true };' <<<"$code" ||
     fail "a row resumes its card other than when the log gives it parked: $(printf '%s\n' "$code" | grep -F 'resumes:')"
   # resumeAgent(): task resume, one card at a time, with --no-focus on the
   # Dashboard and no fallback, and ocnus.open set only once it has exited 0.
@@ -2259,7 +2496,7 @@ case_card_list_mod_asks_ocnus() {
     *) fail "parts() does not draw each space's rows with its space and none selected, or its one line: $part" ;;
   esac
   [ "$(printf '%s\n' "$code" | grep -cE 'opens: (true|live|false)')" = 3 ] &&
-    grep -qxF '    const live = c?.running === true || c?.parked === true;' <<<"$code" ||
+    grep -qxF '  const live = c?.running === true || c?.parked === true;' <<<"$code" ||
     fail "a row opens other than when its card is running or parked: $(printf '%s\n' "$code" | grep -F -e 'opens:' -e 'const live')"
   grep -qF 'const opened = shared(OPEN);' "$f" || fail "main.js does not draw the selected row from shared(\"ocnus.open\")"
   # openAgent() sets ocnus.open, and then shows the card's space while the
@@ -2422,7 +2659,7 @@ case_card_list_mod_asks_ocnus() {
     '"needs-human"' '"ready"' 'running: false' 'held: true' 'waits: true' 'tokens: null' 'tokens: { total: 0' 'tokens: null, outdated: true' \
     'const SAMPLE_STARTING = ' 'const SAMPLE_TAKING = ' 'const SAMPLE_PICKS = ' 'machine: "mac-a",' \
     'sampleHolder("mac-b", true, ' 'sampleHolder("mac-b", false, ' 'sampleHolder("mac-c", false, ' 'sampleHolder("mac-a", false, ' \
-    'type: "backlog"' 'type: "unstarted"' 'SAMPLE_OTHER' 'SAMPLE_LINES' \
+    'type: "backlog"' 'type: "unstarted"' 'SAMPLE_OTHER' 'SAMPLE_LINES' 'children: { subIssues: 5, done: 5 }' \
     'close: true, closing: false' 'close: true, closing: true' 'const SAMPLE_BOARD = ' \
     'stack: { below: null, inGitHubStack: true, changeComing: false, canMerge: true }' \
     'stack: { below: "ABC-9", inGitHubStack: null, changeComing: true, canMerge: false }' \
@@ -2488,7 +2725,7 @@ case_card_list_mod_asks_ocnus() {
   esac
   grep -qxF 'const NO_MATCH = "No card matches the search.";' "$f" || fail "main.js has no line for a search no card matches"
   part=$(printf '%s\n' "$code" | awk '/^function searched\(/{ on = 1 } on { print } on && /^}$/{ exit }')
-  for want in 'const narrow = { agents: narrowAgents, linear: narrowLinear, machines: narrowLinear };' \
+  for want in 'const narrow = { agents: narrowAgents, linear: narrowLinear, machines: narrowMachines };' \
     'for (const name of Object.keys(narrow)) {' \
     'out[name] = rows.length ? { rows } : { line: NO_MATCH, error: false };' '.filter((p) => p.rows.length);' \
     'out[name] = parts.length ? { parts } : { line: NO_MATCH, error: false };'; do
@@ -2501,6 +2738,9 @@ case_card_list_mod_asks_ocnus() {
   esac
   case $part in *'rows.push({ loose: true, text: "No parent card" });'*) ;;
     *) fail "linearRows() does not give its line for the cards with no parent its text" ;;
+  esac
+  case $part in *'rows.push(parentRow(g.parent, logged.get(id) ?? null));'*) ;;
+    *) fail "linearRows() does not draw a parent's row with parentRow(), as Machines does" ;;
   esac
   # Machines: a third view, on the toggle with its count of the machines that
   # hold an open card, as machines.js counts them
@@ -2517,7 +2757,11 @@ case_card_list_mod_asks_ocnus() {
   # machines.js gives whenever a card is listed, never shows where one line
   # stands in place of the rows. No machine, a loose row with a count, is
   # drawn as a machine's row is, with its count in brackets after its name,
-  # and Linear's No parent card, which has none, as the dim line it was.
+  # and Linear's No parent card, which has none, as the dim line it was. A
+  # parent card's row is the one Linear draws a parent's with (parentRow),
+  # with its space on the Dashboard, which head() draws before its ID, and
+  # which items() keys it and acts in, as it does a card's row
+  # (case_card_list_draws_a_machines_sub_issues_under_their_parent).
   grep -qF 'machines: "every open card · by machine"' "$f" || fail "VIEWS has no Machines view"
   case $(mod_method "$code" 'header(view, counts, query, t)') in
     *'.child(side("linear", "Linear", counts.linear))'*'.child(side("machines", "Machines", counts.machines)))'*) ;;
@@ -2525,7 +2769,7 @@ case_card_list_mod_asks_ocnus() {
   esac
   part=$(printf '%s\n' "$code" | awk '/^function machinesRows\(/{ on = 1 } on { print } on && /^}$/{ exit }')
   for want in 'return machineRows(cards, me, (k) => {' 'linearRow(k, logged(log).get(k.id.toUpperCase()) ?? null, log.steps, undefined, me)' \
-    '{ ...row, space: k.space }'; do
+    '{ ...row, space: k.space }' '(k, p) => inSpace(k, parentRow(p, logged(logFor(k)).get(k.id.toUpperCase()) ?? null))'; do
     case $part in *"$want"*) ;; *) fail "machinesRows() does not have: $want" ;; esac
   done
   part=$(printf '%s\n' "$code" | awk '/^function shape\(/{ on = 1 } on { print } on && /^}$/{ exit }')
@@ -2547,6 +2791,7 @@ case_card_list_mod_asks_ocnus() {
   part=$(mod_method "$code" 'items(rows, view, space, opened, starting, t)')
   for want in 'if (r.loose && r.count !== undefined) return this.machineHead(r, `${view}-none-${space}`, t);' \
     'if (r.loose) return' '.child(r.text);' 'if (r.machine) return this.machineHead(' 'const at = r.space ?? space;' \
+    'if (r.head) return this.head(r, `${view}-head-${at}-${r.id}`, at, open(r.id), t);' \
     'this.row(r, `${view}-${at}-${r.id}`, at, open(r.id), starting, view !== "agents", t)'; do
     case $part in *"$want"*) ;; *) fail "items() does not have: $want" ;; esac
   done
@@ -2557,10 +2802,12 @@ case_card_list_mod_asks_ocnus() {
     *'.child(div().min_w(0).truncate().child(r.title))'*'.child(div().flex_none().child(`(${r.count})`)))'*'.child(r.word)'*) ;;
     *) fail "machineHead() does not draw the count in brackets after the name, kept whole, and this machine at the row's end" ;;
   esac
-  case $(mod_method "$code" 'row(r, key, space, open, starting, wide, t)') in
-    *'.when(Boolean(r.space), (el) => el.child('*'.child(r.space)))'*'.child(r.id))'*) ;;
-    *) fail "row() does not draw a row's own space before its ID" ;;
-  esac
+  for want in 'row(r, key, space, open, starting, wide, t)' 'head(r, key, space, open, t)'; do
+    case $(mod_method "$code" "$want") in
+      *'.when(Boolean(r.space), (el) => el.child('*'.child(r.space)))'*'.child(r.id))'*) ;;
+      *) fail "${want%%(*}() does not draw a row's own space before its ID" ;;
+    esac
+  done
   # A row that matches has a border in the accent colour, and keeps its
   # click, Start and Close, which the checks above find unchanged.
   for want in 'row(r, key, space, open, starting, wide, t)' 'head(r, key, space, open, t)'; do

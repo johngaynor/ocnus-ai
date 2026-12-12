@@ -396,7 +396,16 @@ case_log_shows_a_blocked_agent() {
 }
 
 # An agent that hit an error shows too, and both show for a card waiting on
-# the human, whose log ends with it after the wait.
+# the human, whose log ends with it after the wait. With no error kept beside
+# its turn file it is plain "agent hit an error". With one kept, from the
+# terminal hc says is in error, it is named: while ocnus's watch has a retry
+# of it to come the agent is retrying, with the retry that is next out of 3
+# and when it falls due; once the 3 retries are made it is in error with
+# the retries made; and an error that is never retried, or of a type ocnus
+# does not know, is in error at once, named. One kept from another terminal
+# is not the agent's, which stays plain. In a space whose retries are off,
+# a server error the watch would otherwise retry is plain too, in error at
+# once. Before this change every one was plain "agent hit an error".
 case_log_shows_an_agent_that_hit_an_error() {
   planning
   stub_hc_status
@@ -406,6 +415,40 @@ case_log_shows_an_agent_that_hit_an_error() {
   log_has '^ABC-122 +agent hit an error +for 2m [0-5][0-9]s, tokens not recorded$'
   out=$("$E" task log demo ABC-122 --json) || fail "task log --json exited non-zero"
   j_is .agent.state error; j_is .agent.kind null; j_is .agent.label 'agent hit an error'
+  # <what> | <type> | <seconds since the error> | <retries made> | <terminal> | <state> | <label, as a pattern>
+  local what type ago made term state label
+  while IFS='|' read -r what type ago made term state label; do
+    rm -f "$(turn_file demo ABC-122 write-up)".*
+    turn_error ABC-122 write-up "$type" "$term" "$ago"
+    [ "$made" = 0 ] || turn_retries ABC-122 write-up "$made" 5
+    out=$("$E" task log demo) || { fail "$what: task log exited non-zero"; continue; }
+    grep -Eq "^ABC-122 +$label +for 2m [0-5][0-9]s, tokens not recorded\$" <<<"$out" ||
+      fail "$what: the log has no line like '$label': $out"
+    out=$("$E" task log demo ABC-122 --json) || { fail "$what: task log --json exited non-zero"; continue; }
+    [ "$(j .agent.state)" = "$state" ] || fail "$what: the agent's state is '$(j .agent.state)', not '$state'"
+    grep -Eq "^$label\$" <<<"$(j .agent.label)" || fail "$what: the agent's label is '$(j .agent.label)', not like '$label'"
+  done <<'ROWS'
+a server error, no retry made|server_error|10|0|t1|retrying|agent hit an error: a server error, retry 1 of 3 in [0-5][0-9]s
+a rate limit, 1 retry made|rate_limit|10|1|t1|retrying|agent hit an error: a rate limit, retry 2 of 3 in 4m [0-5][0-9]s
+an overloaded API, its retry due|overloaded|70|0|t1|retrying|agent hit an error: an overloaded API, retry 1 of 3 due now
+a server error, 3 retries made|server_error|10|3|t1|error|agent hit an error: a server error, retried 3 times
+a failed sign-in|authentication_failed|10|0|t1|error|agent hit an error: a failed sign-in
+billing|billing_error|10|0|t1|error|agent hit an error: billing
+an account on hold|account_on_hold|10|0|t1|error|agent hit an error: an account on hold
+an organisation not allowed|oauth_org_not_allowed|10|0|t1|error|agent hit an error: an organisation not allowed
+a bad request|invalid_request|10|0|t1|error|agent hit an error: a bad request
+a model not found|model_not_found|10|0|t1|error|agent hit an error: a model not found
+verification required|verification_required|10|0|t1|error|agent hit an error: verification required
+cloud credentials|cloud_credential_error|10|0|t1|error|agent hit an error: cloud credentials
+a type ocnus does not know|some_new_error|10|0|t1|error|agent hit an error: some_new_error
+a server error from another terminal|server_error|10|0|t2|error|agent hit an error
+ROWS
+  rm -f "$(turn_file demo ABC-122 write-up)".*
+  printf 'off\n' > "$P/demo/retry"
+  turn_error ABC-122 write-up server_error t1 10
+  out=$("$E" task log demo ABC-122 --json) || fail "with the retries off, task log --json exited non-zero"
+  j_is .agent.state error; j_is .agent.kind null; j_is .agent.label 'agent hit an error'
+  rm -rf "$HOME/.config/ocnus/turns" "$P/demo/retry"
   put 2026-01-01T10:02:00Z plan needs-human
   for state in error blocked; do
     hc_term t1 "$state" question

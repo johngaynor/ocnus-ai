@@ -921,7 +921,7 @@ case_brainstorm_tells_the_chat_its_space() {
   want=$(jq -cn --arg prompt "--append-system-prompt=$prompt" --arg api "--add-dir=$HOME/Dev/api" \
     --arg web "--add-dir=$HOME/Dev/web" --arg set "--settings={\"statusLine\":{\"type\":\"command\",\"command\":\"$(CHAT_LINE | sed 's/"/\\"/g')\"}}" '
     ["/bin/zsh", "-lic", "exec \"$@\"", "/bin/zsh", "env", "-u", "ANTHROPIC_API_KEY", "-u", "ANTHROPIC_AUTH_TOKEN",
-     "-u", "CLAUDE_CODE_AGENT", "-u", "OCNUS_CARD", "-u", "OCNUS_SPACE", "claude", $prompt, $api, $web,
+     "-u", "CLAUDE_CODE_AGENT", "-u", "OCNUS_CARD", "-u", "OCNUS_SPACE", "OCNUS_CALLER=chat:brainstorm", "claude", $prompt, $api, $web,
      "--disallowedTools=Edit,Write,NotebookEdit,Bash(ocnus task close:*),Bash(ocnus task resume:*),Bash(ocnus task restart:*),Bash(ocnus task answer:*),Bash(ocnus task shells:*),Bash(ocnus task tell:*)", $set]')
   [ "$(hc_run_argv)" = "$want" ] || fail "the chat's command is not as wanted: $(hc_run_argv)"
 }
@@ -971,7 +971,7 @@ case_brainstorm_tells_the_dashboards_chat_every_space() {
     --arg web "--add-dir=$HOME/Dev/web" --arg ops "--add-dir=$HOME/Dev/ops" \
     --arg set "--settings={\"statusLine\":{\"type\":\"command\",\"command\":\"$(CHAT_LINE | sed 's/"/\\"/g')\"}}" '
     ["/bin/zsh", "-lic", "exec \"$@\"", "/bin/zsh", "env", "-u", "ANTHROPIC_API_KEY", "-u", "ANTHROPIC_AUTH_TOKEN",
-     "-u", "CLAUDE_CODE_AGENT", "-u", "OCNUS_CARD", "-u", "OCNUS_SPACE", "claude", $prompt, $api, $web, $ops,
+     "-u", "CLAUDE_CODE_AGENT", "-u", "OCNUS_CARD", "-u", "OCNUS_SPACE", "OCNUS_CALLER=chat:brainstorm", "claude", $prompt, $api, $web, $ops,
      "--disallowedTools=Edit,Write,NotebookEdit,Bash(ocnus task close:*),Bash(ocnus task resume:*),Bash(ocnus task restart:*),Bash(ocnus task answer:*),Bash(ocnus task shells:*),Bash(ocnus task tell:*)", $set]')
   [ "$(hc_run_argv)" = "$want" ] || fail "the chat's command is not as wanted: $(hc_run_argv)"
   # With no space, it says how to make one.

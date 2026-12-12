@@ -10,7 +10,10 @@
 // No machine, as machines.js puts them. Each machine's row, and No machine's,
 // has its count of cards in brackets after its name, as `mac-a (3)`, and No
 // machine shows whenever a card is listed, as `No machine (0)` when a
-// machine holds every one.
+// machine holds every one. There a parent card has Linear's row of a parent,
+// with how many of its sub-issues have merged, and the sub-issues held under
+// the same row are under it, each with its place, as in Linear, while a
+// sub-issue whose parent is elsewhere names its parent under its title.
 //
 // Which ocnus space a Herdr space is, which cards are open and how each one
 // stands are the ocnus command's to say. `ocnus space ls --json` names the
@@ -92,9 +95,9 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { exec, spaces, panes, terminals, notify, theme, window, checking, appHome, shared, setShared, run, layout } from "herdr";
 import { idOrder, agentOrder } from "./order.js";
-import { narrowAgents, narrowLinear } from "./search.js";
+import { narrowAgents, narrowLinear, narrowMachines } from "./search.js";
 import { fastOf, markFast } from "./fast.js";
-import { machineRows, machineCount, holderOf } from "./machines.js";
+import { machineRows, machineCount, holderOf, parentLine } from "./machines.js";
 import { commands, opened } from "./show.js";
 
 // How often to see whether another space is showing, or Herdr's tabs in it
@@ -185,12 +188,19 @@ const colors = (t) => ({ stuck: t.ansi1, "needs-human": t.ansi3, ready: t.ansi2,
 // alone, after the lines, since in a row they would have every other Pick up
 // and Take wait. Machines has the same cards under mac-a, this machine, then
 // mac-b and mac-c, and the rest, ABC-26, which mac-b released, among them,
-// under No machine, each name with its count. Then Machines again, of only
+// under No machine, each name with its count. There ABC-33, a parent mac-a
+// holds, has a parent's row, with its slice ABC-34, which mac-a holds too,
+// under it at 2/3, and its slice ABC-35, which mac-b holds, under mac-b,
+// with the line naming ABC-33. Under No machine, ABC-30 has its slices
+// under it, in their places, the slices of ABC-8, which is not listed, each
+// name it, and ABC-36, whose sub-issues have all merged, so that it has
+// none open, has a parent's row reading 5/5 merged, from its own counts, as
+// `task ls --json` gives each listed parent's. Then Machines again, of only
 // the cards a machine holds, which draws No machine (0) with no card under
-// it. Every view is marked from SAMPLE_FAST, with test runs queued: a running
-// card, ABC-14, one mac-b holds, ABC-27, a running parent, ABC-30, and on
-// the Dashboard SHOP-2. Then Linear once more with test runs shared, under a
-// space of its own, so that the dimmed mark is drawn.
+// it. Every view is marked from SAMPLE_FAST, with test runs queued: a
+// running card, ABC-14, one mac-b holds, ABC-27, a running parent, ABC-30,
+// and on the Dashboard SHOP-2. Then Linear once more with test runs shared,
+// under a space of its own, so that the dimmed mark is drawn.
 const SAMPLE_STEPS = ["research", "define", "plan", "breakdown", "start", "refresh", "build", "review", "pr"];
 const SAMPLE_LOG = {
   steps: SAMPLE_STEPS,
@@ -230,8 +240,12 @@ const SAMPLE_LOG = {
 };
 const SAMPLE_PARENT = { id: "ABC-30", title: "Vibe layout in Herdr", subIssues: 4, done: 0 };
 const SAMPLE_OTHER = { id: "ABC-8", title: "Sidebar polish", subIssues: 3, done: 1 };
-const sampleCard = (id, title, more = {}) => ({ id, title, url: "", parent: null, place: null, waits: false, held: false, waitsOn: [],
-  holder: null, stack: null, ...more });
+const SAMPLE_NEST = { id: "ABC-33", title: "Machines nests slices", subIssues: 3, done: 1 };
+const sampleCard = (id, title, more = {}) => ({ id, title, url: "", parent: null, place: null, children: null, waits: false,
+  held: false, waitsOn: [], holder: null, stack: null, ...more });
+// A parent's own counts, as `task ls --json` gives them in the parent's
+// children, from the parent `p` as its sub-issues give it.
+const sampleChildren = (p) => ({ children: { subIssues: p.subIssues, done: p.done } });
 const sampleHolder = (machine, released, step) => ({ machine, released, at: "2026-12-08T09:30:00.000Z", step });
 const SAMPLE_CARDS = {
   space: "sample",
@@ -250,7 +264,7 @@ const SAMPLE_CARDS = {
       sampleCard("ABC-13", "Idle section remembers fold"),
     ] },
     { name: "In Progress", type: "started", cards: [
-      sampleCard("ABC-30", "Vibe layout in Herdr"),
+      sampleCard("ABC-30", "Vibe layout in Herdr", sampleChildren(SAMPLE_PARENT)),
       sampleCard("ABC-15", "Brainstorm pane per space", { parent: SAMPLE_PARENT, place: 1 }),
       sampleCard("ABC-16", "Agent board mod", { parent: SAMPLE_PARENT, place: 2 }),
       sampleCard("ABC-12", "Steps timeline for each card", { parent: SAMPLE_OTHER, place: 2,
@@ -264,6 +278,12 @@ const SAMPLE_CARDS = {
       sampleCard("ABC-28", "Card list sort order", { holder: sampleHolder("mac-c", false, "review") }),
       sampleCard("ABC-31", "Machine with a long name", { holder: sampleHolder("john-mbp-m1-upstairs-studio", false, "plan") }),
       sampleCard("ABC-29", "Machine names in Linear", { holder: sampleHolder("mac-a", false, "build") }),
+      sampleCard("ABC-33", "Machines nests slices", { ...sampleChildren(SAMPLE_NEST), holder: sampleHolder("mac-a", false, "build") }),
+      sampleCard("ABC-36", "Card list sorts by machine", { children: { subIssues: 5, done: 5 } }),
+      sampleCard("ABC-34", "Nest a slice under its parent", { parent: SAMPLE_NEST, place: 2,
+        holder: sampleHolder("mac-a", false, "review") }),
+      sampleCard("ABC-35", "Name a parent held elsewhere", { parent: SAMPLE_NEST, place: 3,
+        holder: sampleHolder("mac-b", false, "build") }),
     ] },
     { name: "In Review", type: "started", cards: [
       sampleCard("ABC-9", "Space colors in the sidebar", { parent: SAMPLE_OTHER, place: 1,
@@ -287,18 +307,24 @@ const SAMPLE_FAST = { cards: ["ABC-14", "ABC-27", "ABC-30", "SHOP-2"], share: fa
 // with no team. Their names are not the sample's, so no row's id is another's.
 // Of the first two, mac-a, this machine, holds the running cards, and mac-b
 // holds a card of each, with Take, so that Machines has each machine's
-// cards from both spaces under its one head, each row with its space.
+// cards from both spaces under its one head, each row with its space. mac-a
+// holds shop's SHOP-8 too, and its slice SHOP-9, so that Machines draws the
+// parent's row with its space, and the slice under it.
 const SAMPLE_BOARD = [
   { name: "shop", folder: "/sample/shop" },
   { name: "site", folder: "/sample/site" },
   { name: "notes", folder: "/sample/notes" },
 ];
+const SAMPLE_GIFTS = { id: "SHOP-8", title: "Gift cards", subIssues: 2, done: 1 };
 const SAMPLE_ALL_CARDS = { parts: [
   { space: "shop", machine: "mac-a", statuses: [
     { name: "Backlog", type: "backlog", cards: [sampleCard("SHOP-4", "Export orders as CSV")] },
     { name: "In Progress", type: "started", cards: [
       sampleCard("SHOP-2", "Notes the customer sees", { holder: sampleHolder("mac-a", false, "build") }),
       sampleCard("SHOP-6", "Refunds by email", { holder: sampleHolder("mac-b", false, "review") }),
+      sampleCard("SHOP-8", "Gift cards", { ...sampleChildren(SAMPLE_GIFTS), holder: sampleHolder("mac-a", false, "build") }),
+      sampleCard("SHOP-9", "Gift card balance", { parent: SAMPLE_GIFTS, place: 2,
+        holder: sampleHolder("mac-a", false, "build") }),
     ] },
   ] },
   { space: "site", machine: "mac-a", statuses: [
@@ -327,10 +353,12 @@ const SAMPLE_LINES = [
 // header that has the search and its ×. In Agents, "space" matches ABC-9,
 // at the bottom of the stack of three, and ABC-15, alone; in Linear, ABC-15
 // among the sub-issues of ABC-30 and ABC-9 among those of ABC-8, and ABC-11
-// alone under No parent card; in Machines, the three under No machine. On
-// the Dashboard, "customer" matches SHOP-2, and leaves out the site and
+// alone under No parent card; in Machines, under No machine, ABC-15 with its
+// parent ABC-30 and that parent's other sub-issues, and ABC-11 and ABC-9
+// alone. On the Dashboard, "customer" matches SHOP-2, and leaves out the site and
 // notes spaces, and shop's SHOP-4, and in Machines, SHOP-2 shows under
-// mac-a with WEB-7, which mac-a holds too.
+// mac-a with the rest of what mac-a holds, WEB-7, and SHOP-8 with SHOP-9
+// under it.
 // Machines is drawn under spaces named for it, so that no row's id is the
 // same as the row's of the same card in Linear.
 const SAMPLE_QUERY = "space";
@@ -408,14 +436,6 @@ function runAll(list) {
 function tokens(c) {
   const t = c?.tokens;
   return t && Number(t.total) > 0 && t.short ? `${t.short} tok` : null;
-}
-
-// Which sub-issue of which parent card a card is, as "2/4 of ABC-30" and the
-// parent's title, or that it has none.
-function parentLine(k) {
-  const p = k.parent;
-  if (!p?.id) return "no parent card";
-  return `${k.place ?? "?"}/${p.subIssues ?? "?"} of ${p.id} ${p.title ?? ""}`.trim();
 }
 
 // The row of a running or parked card: its ID and title, with the line
@@ -535,11 +555,23 @@ function loggedOf(log) {
   return new Map(log.cards.filter((c) => typeof c?.card === "string").map((c) => [c.card.toUpperCase(), c]));
 }
 
+// A parent card's row, in Linear and in Machines: `p` is the parent as its
+// sub-issues give it, with its ID, its title, how many sub-issues it has and
+// how many of them are done, and `c` the parent as the log gives it, or null.
+// The row is its ID, its title, its word when it is running or parked or "no
+// agent", and how many of its sub-issues have merged, as `1/4 merged`. A
+// click opens its agent when it is running or parked, as a card's does.
+function parentRow(p, c) {
+  const live = c?.running === true || c?.parked === true;
+  return { head: true, id: p.id, title: p.title ?? "", word: live ? c.word ?? "" : "no agent",
+    tone: live ? c.mark ?? null : null, merged: `${p.done ?? 0}/${p.subIssues ?? 0} merged`, opens: live,
+    resumes: c?.parked === true };
+}
+
 // The cards `task ls` listed, each under its parent's row: the parents by ID,
 // the highest number first, each card by its place, then the cards with no
-// parent under a line of their own. A parent's row is its ID, its title, its
-// word when it is running or parked or "no agent", and how many of its
-// sub-issues have merged. A card that is a parent heads its own group alone.
+// parent under a line of their own. A parent's row is the one parentRow()
+// gives. A card that is a parent heads its own group alone.
 // `me` is this machine's name, as `task ls` gives it, or null.
 function linearRows(cards, log, me) {
   const logged = loggedOf(log);
@@ -558,11 +590,7 @@ function linearRows(cards, log, me) {
   }
   const rows = [];
   for (const [id, g] of [...groups].sort((a, b) => idOrder(b[0], a[0]))) {
-    const c = logged.get(id) ?? null;
-    const live = c?.running === true || c?.parked === true;
-    rows.push({ head: true, id: g.parent.id, title: g.parent.title ?? "", word: live ? c.word ?? "" : "no agent",
-      tone: live ? c.mark ?? null : null, merged: `${g.parent.done ?? 0}/${g.parent.subIssues ?? 0} merged`, opens: live,
-      resumes: c?.parked === true });
+    rows.push(parentRow(g.parent, logged.get(id) ?? null));
     g.kids.sort((a, b) => (a.place ?? Infinity) - (b.place ?? Infinity) || idOrder(a.id, b.id));
     // A sub-issue's row has no line about its parent, so its of, the parent's
     // ID and title, is what a search finds it by (search.js).
@@ -586,21 +614,24 @@ function linearRows(cards, log, me) {
 // card, with its count, followed by the cards it holds, then No machine,
 // with its count, and the cards no machine holds, as machines.js gives them,
 // whenever any card is listed. Each card's row is the one
-// Linear draws it with (linearRow), with no place under its parent, and
-// with its space, when it has one, which row() draws before its ID. `logFor`
-// gives the log of a card's space, and `me` is this machine's name, as `task
-// ls` gives it, or null.
+// Linear draws it with (linearRow), and a parent card's the one Linear
+// draws its parent's with (parentRow), with the sub-issues under it with
+// their places and the line about its parent on any other sub-issue, as
+// machines.js adds them. Each row has its space, when its card has one,
+// which row() and head() draw before its ID. `logFor` gives the log of a
+// card's space, and `me` is this machine's name, as `task ls` gives it, or
+// null.
 function machinesRows(cards, logFor, me) {
   const seen = new Map();
   const logged = (log) => {
     if (!seen.has(log)) seen.set(log, loggedOf(log));
     return seen.get(log);
   };
+  const inSpace = (k, row) => (typeof k.space === "string" ? { ...row, space: k.space } : row);
   return machineRows(cards, me, (k) => {
     const log = logFor(k);
-    const row = linearRow(k, logged(log).get(k.id.toUpperCase()) ?? null, log.steps, undefined, me);
-    return typeof k.space === "string" ? { ...row, space: k.space } : row;
-  });
+    return inSpace(k, linearRow(k, logged(log).get(k.id.toUpperCase()) ?? null, log.steps, undefined, me));
+  }, (k, p) => inSpace(k, parentRow(p, logged(logFor(k)).get(k.id.toUpperCase()) ?? null)));
 }
 
 // The open cards that `task ls` lists for one space, `got`, each with its
@@ -722,15 +753,15 @@ function board(listed, got, log) {
 // What shape() or board() gives, `s`, narrowed to the search `query`, as
 // search.js narrows each view's rows: a space's own rows, or on the Dashboard
 // each space's, where a space left with no row, or with only its one line,
-// is left out. Machines is narrowed as Linear is, its machines' heads as
-// Linear's parents, and on the Dashboard as one list, whose lines for the
-// spaces whose cards could not be listed come before its first head, so
-// that a search leaves them out. NO_MATCH stands in place of the rows when no card is left. A
+// is left out. Machines is narrowed by narrowMachines, and on the Dashboard
+// as one list, whose lines for the spaces whose cards could not be listed
+// come before its first head, so that a search leaves them out. NO_MATCH
+// stands in place of the rows when no card is left. A
 // view that is one line already stays as it is, and so do the counts. An
 // empty search changes nothing.
 function searched(s, query) {
   if (String(query ?? "").trim() === "") return s;
-  const narrow = { agents: narrowAgents, linear: narrowLinear, machines: narrowLinear };
+  const narrow = { agents: narrowAgents, linear: narrowLinear, machines: narrowMachines };
   const out = { ...s };
   for (const name of Object.keys(narrow)) {
     const v = s[name];
@@ -1372,15 +1403,15 @@ export default class CardList extends View {
       .child(r.fast);
   }
 
-  // A card's row: its place under its parent in Linear, or its space in
-  // Machines on the Dashboard, its ID, its title and, in Agents, the line
-  // under it, or in Linear and Machines the line that names the machine
-  // that holds it and its step there, for a card another machine holds,
-  // and its stack's line, green when it can be merged now, its steps, its
-  // word, Close when its card can be closed, and at the end its time and
-  // tokens, Start, Pick up or Take, or what it waits on, which `wide` makes
-  // room for in Linear, and which Take from <machine>? may grow past. In
-  // Agents, the row of a card
+  // A card's row: its place under its parent in Linear and Machines, then
+  // its space in Machines on the Dashboard, its ID, its title and, in
+  // Agents, the line under it, or in Linear and Machines the line that
+  // names the machine that holds it and its step there, for a card another
+  // machine holds, and its stack's line, green when it can be merged now,
+  // its steps, its word, Close when its card can be closed, and at the end
+  // its time and tokens, Start, Pick up or Take, or what it waits on, which
+  // `wide` makes room for in Linear, and which Take from <machine>? may grow
+  // past. In Agents, the row of a card
   // drawn under the card it is built on starts further in, by its depth, and
   // is in all else the row it would be alone. The line under the title
   // starts with the label of its card's agent when it can't be read, which
@@ -1433,12 +1464,13 @@ export default class CardList extends View {
           .when(Boolean(r.tok), (el) => el.child(div().text_size(10.5).child(r.tok))));
   }
 
-  // A parent card's row: its ID, its title, its word when it is running or
-  // parked or "no agent", and how many of its sub-issues have merged. It has
-  // no steps and no Start. When it is running or parked, a click opens its
-  // agent, as a card's row does (openRow). It has the border of a row that
-  // matches the search when it does, and the fast track's mark after its
-  // title when it is on it.
+  // A parent card's row: its space in Machines on the Dashboard, as a card's
+  // row has it, its ID, its title, its word when it is running or parked or
+  // "no agent", and how many of its sub-issues have merged. It has no steps
+  // and no Start. When it is running or parked, a click opens its agent, as a
+  // card's row does (openRow). It has the border of a row that matches the
+  // search when it does, and the fast track's mark after its title when it
+  // is on it.
   head(r, key, space, open, t) {
     const word = colors(t)[r.tone] ?? t.dim;
     return h_flex().id(key).flex_none().min_h(32).mt(6).px(10).gap(10).items_center().rounded(8)
@@ -1446,6 +1478,8 @@ export default class CardList extends View {
       .when(r.opens && open, (el) => el.bg(t.selected))
       .when(r.opens && !open, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)))
       .when(r.opens, (el) => el.on_click((_e, cx) => this.openRow(space, r, cx)))
+      .when(Boolean(r.space), (el) => el.child(div().w(52).flex_none().truncate().text_size(11).text_color(t.muted)
+        .child(r.space)))
       .child(div().w(58).flex_none().truncate().text_size(11.5).text_color(t.dim).child(r.id))
       .child(h_flex().flex_1().min_w(0).gap(6).items_center()
         .child(div().min_w(0).truncate().font_semibold().text_color(t.foreground).child(r.title))
@@ -1471,11 +1505,11 @@ export default class CardList extends View {
   }
 
   // A view's rows, of the space `space`, or of each row's own space where it
-  // has one, as in Machines on the Dashboard, for its id, its click and its
-  // buttons. `view` and the space make each row's id its own, `opened` is
-  // the card whose agent is open, which only a row of `space` can be, and
-  // `starting` the card being started. A row of Linear or Machines has room
-  // for Pick up, Take and what a card waits on. A loose row with a count,
+  // has one, as in Machines on the Dashboard, a parent's row too, for its id,
+  // its click and its buttons. `view` and the space make each row's id its
+  // own, `opened` is the card whose agent is open, which only a row of
+  // `space` can be, and `starting` the card being started. A row of Linear
+  // or Machines has room for Pick up, Take and what a card waits on. A loose row with a count,
   // Machines' No machine, is drawn as a machine's row is, and one without,
   // Linear's No parent card, as a smaller, dim line.
   items(rows, view, space, opened, starting, t) {
@@ -1485,8 +1519,8 @@ export default class CardList extends View {
       if (r.loose && r.count !== undefined) return this.machineHead(r, `${view}-none-${space}`, t);
       if (r.loose) return div().flex_none().px(10).pt(14).pb(4).text_size(11.5).text_color(t.dim).child(r.text);
       if (r.machine) return this.machineHead(r, `${view}-head-${space}-${r.machine}`, t);
-      if (r.head) return this.head(r, `${view}-head-${space}-${r.id}`, space, open(r.id), t);
       const at = r.space ?? space;
+      if (r.head) return this.head(r, `${view}-head-${at}-${r.id}`, at, open(r.id), t);
       return this.row(r, `${view}-${at}-${r.id}`, at, open(r.id), starting, view !== "agents", t);
     });
   }

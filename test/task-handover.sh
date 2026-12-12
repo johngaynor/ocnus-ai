@@ -1351,10 +1351,14 @@ summary: Revised the Plan.'
 # A researched card approved on A, whose research task went at the
 # approval, is taken as any card approved whose build phase has not started:
 # B makes no research task, which would stop task start at the name it makes
-# the card's task under, opens no tab, and says to start it with task start.
+# the card's task under, and starts its build phase, as task start starts
+# it, which stops here at the card's type, research, so it opens no tab.
 case_take_makes_no_research_task_for_an_approved_researched_card() {
   research_handover_demo
   local a=$HOME/.config/ocnus out
+  # The whole card, with no sub-issue, as the take asks Linear for it.
+  sliced_card_answer ABC-122 '{}' | jq -c '.data.issues.nodes[0] |= (.title = "How are orders exported"
+    | .labels.nodes = [{name: "research", parent: {name: "Type"}}])' > "$TMP/linear/card.json"
   handover_row "$a" research answered
   handover_row "$a" research done define 'Approved all of them.'
   handover_row "$a" define done plan 'Wrote the Specification.'
@@ -1371,25 +1375,72 @@ summary: Approved as one piece.'
   [ ! -e "$RB" ] || fail "B made a research task for an approved card: $(ls -A "$RB" 2>&1)"
   case $out in *'Making task'*) fail "B made a task for an approved card: $out" ;; esac
   case $out in
-    *'Picked up ABC-122 from mac-a'*'no tab was opened. Start it here with: ocnus task start demo ABC-122.'*) ;;
-    *) fail "did not take the approved researched card and say how to start it: $out" ;;
+    *'Picked up ABC-122 from mac-a'*'Starting ABC-122 here'*) ;;
+    *) fail "did not take the approved researched card and start it: $out" ;;
   esac
   [ "$(tab_calls)" = 0 ] && [ "$(hc_runs)" = 0 ] || fail "opened a tab for the approved researched card: $(hc_calls) $(tab_opened)"
 }
 
 # A card approved on A, mac-a, whose build phase has not started, has no
 # task to carry and no agent to start, so should mac-a be lost, B's take
-# holds it on mac-b, from mac-a, with A's hand-offs, opens no tab, and says
-# to start it with task start: first ABC-122 itself, whose log ends at its
-# approval, as the approval holds a card; then ABC-122 as a slice that mac-a
-# holds from its approval with an empty log (holder_approve), which gives B
-# no rows. Without --take, B's pickup refuses it. Before this, the take read
-# such a card as one in its write-up phase, and opened a write-up tab whose
+# starts its build phase on B, as task start starts it, as a released
+# card's pickup does (case_pickup_starts_a_released_approved_card), with
+# nothing more run: its task on its branch, its build tab, whose agent
+# builds it, and B's start row. The take starts it, not ocnus's watch, so
+# it starts with the chain on or off: first ABC-122, whose log ends at its
+# approval, as the approval holds a card, with the chain on; then ABC-123,
+# a slice that mac-a holds from its approval with an empty log
+# (holder_approve), with the chain off. Before this, the take started
+# nothing, and said to run task start.
+case_take_starts_an_approved_card() {
+  handover_demo
+  local row card chain lower out
+  b_repo
+  tab_closed
+  typed_card_answer ABC-122 '{}' > "$TMP/linear/card-ABC-122.json"
+  typed_card_answer ABC-123 '{}' > "$TMP/linear/card-ABC-123.json"
+  a_hands "$(printf 'step: breakdown\nstatus: done\nnext: start\nsummary: Approved as one piece.')"
+  [ "$(jq -c '[.machine, .released, .step]' <<< "$(kept)")" = '["mac-a",false,"breakdown"]' ] ||
+    fail "A's approval did not hold the card on mac-a in Linear: $(kept)"
+  b_approval | jq -c '.machine = "mac-a"' > "$TMP/linear/attachment-ABC-123.json"
+  for row in 'ABC-122 on' 'ABC-123 off'; do
+    read -r card chain <<< "$row"
+    lower=$(printf '%s' "$card" | tr '[:upper:]' '[:lower:]')
+    as_b chain "$chain" >/dev/null 2>&1 || fail "$card: chain $chain on B exited non-zero"
+    : > "$TMP/hc-calls.log"; : > "$TMP/herdr-calls.log"
+    out=$(as_b task pickup demo "$card" --take 2>&1) || fail "$card: the take exited non-zero: $out"
+    [ "$(git -C "$TMP/b/spaces/demo/tasks/$lower-sliced/api" branch --show-current 2>&1)" = "feat/$lower-sliced" ] ||
+      fail "$card: the take did not make its task on its branch: $(ls -A "$TMP/b/spaces/demo/tasks" 2>&1) $out"
+    [ "$(tab_calls)" = 1 ] || fail "$card: the take did not open one tab: $(tab_calls) $out"
+    [ "$(tab_opened | jq -r '.name')" = "$lower-sliced" ] &&
+      [ "$(tab_opened | jq -r '.argv | join(" ")')" = "/bin/sh -c ocnus task build demo $card" ] ||
+      fail "$card: the take did not open its build tab: $(tab_opened)"
+    case $out in
+      *"Taking $card from mac-a"*"Picked up $card from mac-a"*"Starting $card here"*"Opened task '$lower-sliced' on branch feat/$lower-sliced"*) ;;
+      *) fail "$card: the take did not say it started the card: $out" ;;
+    esac
+    case $out in *'no tab was opened'* | *'was not started'*) fail "$card: the take said the card did not start: $out" ;; esac
+    [ "$(b_q "select step || ' ' || status from handoffs where card = '$card' order by id desc limit 1")" = 'start done' ] ||
+      fail "$card: B did not record its start: $(b_q "select step, status from handoffs where card = '$card'")"
+  done
+}
+
+# A card approved on A, mac-a, whose build phase has not started, that B's
+# take cannot start now is taken all the same: should mac-a be lost, B's
+# take holds it on mac-b, from mac-a, with A's hand-offs, and starts its
+# build phase, as task start starts it, which stops here, since B's space
+# has no repo, so the take says why, and how to start it, and opens no tab:
+# first ABC-122 itself, whose log ends at its approval, as the approval
+# holds a card; then ABC-122 as a slice that mac-a holds from its approval
+# with an empty log (holder_approve), which gives B no rows. Without
+# --take, B's pickup refuses it. Before the take started such a card, it
+# read one as a card in its write-up phase, and opened a write-up tab whose
 # agent started it again from define.
-case_take_holds_an_approved_card_and_opens_no_tab() {
+case_take_says_how_to_start_an_approved_card_it_could_not() {
   handover_demo
   local out
   tab_closed
+  sliced_card_answer ABC-122 '{}' > "$TMP/linear/card.json"
   a_hands "$(printf 'step: breakdown\nstatus: done\nnext: start\nsummary: Approved as one piece.')"
   [ "$(jq -c '[.machine, .step, .next]' <<< "$(kept)")" = '["mac-a","breakdown","start"]' ] ||
     fail "A's approval did not hold the card on mac-a in Linear: $(kept)"
@@ -1397,8 +1448,8 @@ case_take_holds_an_approved_card_and_opens_no_tab() {
   : > "$TMP/hc-calls.log"; : > "$TMP/herdr-calls.log"
   out=$(as_b task pickup demo ABC-122 --take 2>&1) || fail "the take of the approved card exited non-zero: $out"
   case $out in
-    *'Taking ABC-122 from mac-a'*'Picked up ABC-122 from mac-a'*'note      ABC-122 is approved and its build phase has not started, so no tab was opened. Start it here with: ocnus task start demo ABC-122.'*) ;;
-    *) fail "did not take the approved card and say how to start it: $out" ;;
+    *'Taking ABC-122 from mac-a'*'Picked up ABC-122 from mac-a'*"note      ABC-122 was not started: task start stopped: space 'demo' has no repos. Start it here with: ocnus task start demo ABC-122"*) ;;
+    *) fail "did not take the approved card and say why it did not start, and how to start it: $out" ;;
   esac
   [ "$(jq -c '[.machine, .released, .from, .step, .next]' <<< "$(kept)")" = '["mac-b",false,"mac-a","breakdown","start"]' ] ||
     fail "Linear does not have the approved card held by mac-b, from mac-a: $(kept)"
@@ -1410,8 +1461,8 @@ case_take_holds_an_approved_card_and_opens_no_tab() {
   : > "$TMP/hc-calls.log"; : > "$TMP/herdr-calls.log"
   out=$(as_b task pickup demo ABC-122 --take 2>&1) || fail "the take of the slice exited non-zero: $out"
   case $out in
-    *'Picked up ABC-122 from mac-a'*'no tab was opened. Start it here with: ocnus task start demo ABC-122.'*) ;;
-    *) fail "did not take the slice and say how to start it: $out" ;;
+    *'Picked up ABC-122 from mac-a'*"ABC-122 was not started: task start stopped: space 'demo' has no repos. Start it here with: ocnus task start demo ABC-122"*) ;;
+    *) fail "did not take the slice and say why it did not start, and how to start it: $out" ;;
   esac
   [ "$(jq -c '[.machine, .released, .from, .step, .next, .log]' <<< "$(kept)")" = '["mac-b",false,"mac-a","breakdown","start","[]"]' ] ||
     fail "Linear does not have the slice held by mac-b, from mac-a: $(kept)"
@@ -1588,6 +1639,127 @@ summary: Revised the Plan.'
       'breakdown needs-human Approve ABC-122?' ] ||
       fail "$how: $x did not get $y's row: $(q_on "$x" "select step, status, question from handoffs where card = 'ABC-122'") $out"
   done
+}
+
+# A sliced card approved on A, mac-a, is built in its open sub-issues, not
+# itself, so should mac-a be lost, B's take of the card takes with it each
+# sub-issue that mac-a holds from its approval and has not started,
+# ABC-123 and ABC-124: each is held on mac-b, from mac-a, with mac-b's
+# Machine label alone, and its build phase starts, in order, as a released
+# card's pickup starts it
+# (case_pickup_starts_each_released_sub_issue_that_needs_no_other):
+# ABC-123, which needs no other slice, with its task and build tab, and
+# ABC-124, which ABC-123 blocks, held, as task start holds it, with no task,
+# for ocnus's watch on B to start once ABC-123 is done. The card itself does
+# not start. Before this, the take held the card alone, and named each
+# sub-issue to take with --take.
+case_take_starts_each_unstarted_sub_issue() {
+  approved_demo '{"ABC-123":"Backlog","ABC-124":"Backlog"}' 'ABC-123 ABC-124'
+  local out sub tasks=$TMP/b/spaces/demo/tasks
+  b_repo
+  tab_closed
+  b_approval | jq -c '.machine = "mac-a"' > "$TMP/linear/attachment-ABC-122.json"
+  typed_card_answer ABC-122 '{"ABC-123":"Backlog","ABC-124":"Backlog"}' > "$TMP/linear/card.json"
+  blocked_card_answer ABC-123 'First slice' feat Backlog '{}' ABC-122 > "$TMP/linear/card-ABC-123.json"
+  blocked_card_answer ABC-124 'Second slice' feat Backlog '{"ABC-123":{"status":"Backlog","parent":"ABC-122"}}' ABC-122 \
+    > "$TMP/linear/card-ABC-124.json"
+  : > "$TMP/hc-calls.log"; : > "$TMP/herdr-calls.log"
+  out=$(as_b task pickup demo ABC-122 --take 2>&1) || fail "the take of the sliced card exited non-zero: $out"
+  [ "$(jq -c '[.machine, .released, .from]' <<< "$(kept)")" = '["mac-b",false,"mac-a"]' ] ||
+    fail "Linear does not have the sliced card held by mac-b, from mac-a: $(kept)"
+  for sub in ABC-123 ABC-124; do
+    [ "$(jq -c '[.machine, .released, .from]' <<< "$(held_meta "$sub")")" = '["mac-b",false,"mac-a"]' ] ||
+      fail "Linear does not have $sub held by mac-b, from mac-a: $(held_meta "$sub")"
+    [ "$(machine_label "$sub")" = mac-b ] || fail "$sub has not mac-b's Machine label alone: $(machine_label "$sub")"
+  done
+  [ "$(git -C "$tasks/abc-123-first-slice/api" branch --show-current 2>&1)" = feat/abc-123-first-slice ] ||
+    fail "the take did not make ABC-123's task on its branch: $(ls -A "$tasks" 2>&1) $out"
+  [ "$(tab_calls)" = 1 ] && [ "$(tab_opened | jq -r '.argv | join(" ")')" = '/bin/sh -c ocnus task build demo ABC-123' ] ||
+    fail "the take did not open ABC-123's build tab alone: $(tab_calls) $(tab_opened)"
+  [ -z "$(ls -d "$tasks"/abc-124-* "$tasks"/abc-122-* 2>/dev/null)" ] ||
+    fail "the take made a task for ABC-124 or ABC-122: $(ls -A "$tasks")"
+  case $out in
+    *'Taking ABC-122 from mac-a'*'Picked up ABC-122 from mac-a'*'Picked up ABC-123 from mac-a'*'Picked up ABC-124 from mac-a'*'held      ABC-123 ABC-124, its sub-issues, which mac-a approved and had not started'*'Starting ABC-123, a slice of ABC-122, here'*"Opened task 'abc-123-first-slice'"*'Starting ABC-124, a slice of ABC-122, here'*'ABC-124 is held: a card that blocks it is not done yet, so no task was made for it.'*'blocker   ABC-123, in Backlog, blocks ABC-124'*) ;;
+    *) fail "the take did not hold both sub-issues, start ABC-123 and hold ABC-124: $out" ;;
+  esac
+  case $out in *'Starting ABC-122 here'* | *'was not started:'* | *'no tab was opened'*) fail "the take started the card, or a sub-issue stopped: $out" ;; esac
+}
+
+# A take on B that stopped once it held the card and ABC-123, before their
+# hand-offs were added, as when the store could not be written, is run
+# again down the path of a card this machine holds, and takes ABC-123, which
+# B holds by then, from mac-a, with an empty log, and ABC-124, which mac-a
+# holds still, as the first would have, then starts each, as task start
+# starts it, which stops here, since B's space has no repo.
+case_take_run_again_takes_the_sub_issues() {
+  approved_demo '{"ABC-123":"Backlog","ABC-124":"Backlog"}' 'ABC-123 ABC-124'
+  local out sub
+  tab_closed
+  a_hands "$(printf 'step: breakdown\nstatus: done\nnext: start\nsummary: Approved in two slices.')"
+  # The first take held the card and ABC-123 on mac-b, from mac-a, and
+  # stopped there.
+  kept | jq -c '.machine = "mac-b" | .released = false | .from = "mac-a"' > "$TMP/linear/attachment-ABC-122.new"
+  mv "$TMP/linear/attachment-ABC-122.new" "$TMP/linear/attachment-ABC-122.json"
+  b_approval | jq -c '.from = "mac-a"' > "$TMP/linear/attachment-ABC-123.json"
+  b_approval | jq -c '.machine = "mac-a"' > "$TMP/linear/attachment-ABC-124.json"
+  out=$(as_b task pickup demo ABC-122 --take 2>&1) || fail "the take run again exited non-zero: $out"
+  for sub in ABC-123 ABC-124; do
+    [ "$(jq -c '[.machine, .released, .from]' <<< "$(held_meta "$sub")")" = '["mac-b",false,"mac-a"]' ] ||
+      fail "the take run again did not hold $sub for mac-b, from mac-a: $(held_meta "$sub")"
+  done
+  [ "$(b_q "select count(*) from handoffs where card = 'ABC-122' and step = 'breakdown'")" != 0 ] ||
+    fail "the take run again did not add the card's hand-offs on B: $(b_q "select step, status from handoffs where card = 'ABC-122'")"
+  case $out in
+    *'held      ABC-123 ABC-124, its sub-issues, which mac-a approved and had not started'*"ABC-123, a slice of ABC-122, was not started: task start stopped: space 'demo' has no repos"*"ABC-124, a slice of ABC-122, was not started: task start stopped: space 'demo' has no repos"*) ;;
+    *) fail "the take run again did not hold both sub-issues and start each: $out" ;;
+  esac
+}
+
+# A sliced card approved on A, mac-a, is built in its open sub-issues, not
+# itself, so should mac-a be lost, B's take of the card holds it on mac-b,
+# from mac-a, and leaves each open sub-issue that mac-a did not approve and
+# leave unstarted where it is: it takes none of them, makes no task for the
+# card and opens no tab, and it names each and how to take it by itself, by
+# who holds it in Linear: ABC-123, which mac-a holds and has started there,
+# to take with --take; ABC-124, which mac-c holds and has not released, to
+# hand over there, or to take should mac-c be lost too; ABC-125, which no
+# machine holds, to start here; and ABC-126, which mac-c released, to pick
+# up. Each sub-issue stays where it is.
+case_take_leaves_a_sub_issue_another_machine_holds_or_that_started() {
+  approved_demo '{"ABC-123":"Backlog","ABC-124":"Backlog","ABC-125":"Backlog","ABC-126":"Backlog"}' 'ABC-123'
+  local out want started
+  tab_closed
+  b_approval | jq -c '.machine = "mac-a"' > "$TMP/linear/attachment-ABC-122.json"
+  started='[{"origin":"mac-a","id":7,"at":"2026-12-08T11:00:00Z","step":"start","status":"done","next":"refresh"}]'
+  b_approval | jq -c --arg log "$started" '.machine = "mac-a" | .step = "start" | .next = "refresh" | .log = $log' \
+    > "$TMP/linear/attachment-ABC-123.json"
+  b_approval | jq -c '.machine = "mac-c"' > "$TMP/linear/attachment-ABC-124.json"
+  b_approval | jq -c '.machine = "mac-c" | .released = true' > "$TMP/linear/attachment-ABC-126.json"
+  : > "$TMP/hc-calls.log"; : > "$TMP/herdr-calls.log"
+  out=$(as_b task pickup demo ABC-122 --take 2>&1) || fail "the take of the sliced card exited non-zero: $out"
+  case $out in
+    *'Taking ABC-122 from mac-a'*'Picked up ABC-122 from mac-a'*'note      ABC-122 was not started, since its open sub-issues start in its place: ABC-123, ABC-124, ABC-125, ABC-126'*) ;;
+    *) fail "did not take the sliced card and say its sub-issues start in its place: $out" ;;
+  esac
+  for want in \
+    'note      ABC-123 is held by mac-a, which has not released it, and has started there, so it was not taken with ABC-122: take it here by itself with: ocnus task pickup demo ABC-123 --take' \
+    'note      ABC-124 is held by mac-c, which has not released it, so it was left there: hand it over there with: ocnus task handover <space> ABC-124, then pick it up here with: ocnus task pickup demo ABC-124. Should mac-c be lost too, take it here with: ocnus task pickup demo ABC-124 --take' \
+    'note      ABC-125 is held by no machine in Linear: start it here with: ocnus task start demo ABC-125' \
+    'note      ABC-126 was released by mac-c: pick it up here with: ocnus task pickup demo ABC-126'; do
+    case $out in *"$want"*) ;; *) fail "did not say: $want: $out" ;; esac
+  done
+  case $out in *'Starting ABC-12'* | *'held      '*) fail "took or started the card or a sub-issue: $out" ;; esac
+  [ -z "$(ls -A "$TMP/b/spaces/demo/tasks" 2>/dev/null)" ] || fail "made a task for the sliced card: $(ls -A "$TMP/b/spaces/demo/tasks")"
+  [ "$(tab_calls)" = 0 ] && [ "$(hc_runs)" = 0 ] || fail "opened a tab for the sliced card: $(hc_calls) $(tab_opened)"
+  [ "$(jq -c '[.machine, .released, .from]' <<< "$(kept)")" = '["mac-b",false,"mac-a"]' ] ||
+    fail "Linear does not have the sliced card held by mac-b, from mac-a: $(kept)"
+  [ "$(jq -c '[.machine, .released, .step]' <<< "$(held_meta ABC-123)")" = '["mac-a",false,"start"]' ] ||
+    fail "the take moved ABC-123 from mac-a: $(held_meta ABC-123)"
+  [ "$(jq -c '[.machine, .released]' <<< "$(held_meta ABC-124)")" = '["mac-c",false]' ] ||
+    fail "the take moved ABC-124 from mac-c: $(held_meta ABC-124)"
+  [ "$(jq -c '[.machine, .released]' <<< "$(held_meta ABC-126)")" = '["mac-c",true]' ] ||
+    fail "the take changed ABC-126, which mac-c released: $(held_meta ABC-126)"
+  [ -z "$(held_meta ABC-125)" ] || fail "the take wrote an attachment for ABC-125: $(held_meta ABC-125)"
 }
 
 # --- an approved card, handed over with its sub-issues ----------------------
@@ -1772,8 +1944,9 @@ case_handover_refuses_an_approved_card_whose_sub_issue_cannot_go() {
 # Machine label on each, and opens no write-up tab. Then it starts each
 # sub-issue, as task start starts it, which stops here, since B's space has
 # no repo: the pickup says why, and how to start each, and goes on to the
-# next. The pickup of an approved card that was taken, not released, holds
-# it alone (case_take_holds_an_approved_card_and_opens_no_tab).
+# next. The take of an approved card, which was never released, takes with
+# it each sub-issue the machine it was taken from approved and had not
+# started (case_take_starts_each_unstarted_sub_issue).
 case_pickup_holds_a_released_card_and_its_sub_issues() {
   approved_demo '{"ABC-123":"Backlog","ABC-124":"Backlog"}' 'ABC-123 ABC-124'
   local out sub want

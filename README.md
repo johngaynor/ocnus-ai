@@ -14,6 +14,7 @@ The words these docs use, such as step, phase and harness, are in [GLOSSARY.md](
 
 ## Status
 
+- [Linear requests](guide/linear-requests.md)
 - [Skills](guide/skills.md)
 - [What a machine needs](guide/what-a-machine-needs.md)
 - [What is still off](guide/what-is-still-off.md)
@@ -54,6 +55,7 @@ The words these docs use, such as step, phase and harness, are in [GLOSSARY.md](
 - [Tasks: permission prompts](guide/tasks/permission-prompts.md)
 - [Tasks: quick cards](guide/tasks/quick-cards.md)
 - [Tasks: research before the write-up](guide/tasks/research-cards.md)
+- [Tasks: retrying an agent that hit an error](guide/tasks/retries.md)
 - [Tasks: stacking slices](guide/tasks/stacking-slices.md)
 - [Tasks: targets and branches](guide/tasks/targets-and-branches.md)
 - [Tasks: `task answer`](guide/tasks/task-answer.md)
@@ -69,6 +71,7 @@ The words these docs use, such as step, phase and harness, are in [GLOSSARY.md](
 - [Tasks: `task handover` and `task pickup`](guide/tasks/task-handover.md)
 - [Tasks: `task log`](guide/tasks/task-log.md)
 - [Tasks: `task ls`](guide/tasks/task-ls.md)
+- [Tasks: `task merged`](guide/tasks/task-merged.md)
 - [Tasks: `task miss`](guide/tasks/task-miss.md)
 - [Tasks: `task new`](guide/tasks/task-new.md)
 - [Tasks: `task replay`](guide/tasks/task-replay.md)

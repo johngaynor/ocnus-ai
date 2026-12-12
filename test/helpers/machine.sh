@@ -92,6 +92,13 @@ held_says() {
   printf '%s is held by mac-b in Linear, which has not released it, and this machine never held it there, so this machine leaves it alone. To go on with it here, hand it over on mac-b with: ocnus task handover <space> %s, then pick it up here with: ocnus task pickup demo %s.' \
     "$1" "$1" "$1"
 }
+# What ocnus's watch leaves for task log and status of the card $1 of demo,
+# waiting on its merge, once it finds mac-b holds it, as held_by_b leaves it:
+# what it says of the card (held_says), then how to record its merge here.
+held_watch_says() {
+  printf '%s Once its pull requests have merged, record the merge here with: ocnus task merged demo %s.' \
+    "$(held_says "$1")" "$1"
+}
 
 # --- a card another machine approved, which it has not started -------------
 

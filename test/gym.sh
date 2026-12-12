@@ -1,6 +1,6 @@
 # Tests for the gym: the gym mod (herdr/mods/gym), every agent in Herdr as a
-# lifter on one open gym floor, and the gym layout (herdr/layouts/gym.json)
-# that shows it. Who lifts and where each lifter stands is worked out in
+# lifter on one open gym floor, who waits on you, who is done and which card
+# each is on, and the gym layout (herdr/layouts/gym.json) that shows it. Who lifts and where each lifter stands is worked out in
 # lifters.js, which imports nothing, so node runs it here, with the gym's data
 # beside it. What main.js and floor.js draw is read from their source, since
 # only Herdr can run them. That install, update and status link the layout is
@@ -66,9 +66,12 @@ case_gym_layout_places_the_floor() {
 # started by hand, with no tab name or title, each with one of Herdr's
 # statuses. Only the working ones lift; the rest stand. Each one gets a
 # machine. An entry with no address is no lifter, an address listed twice is
-# one, and anything that is not a list gives none. main.js takes its lifters
-# from agents() through liftersOf, and floor.js lifts while working and
-# stands otherwise.
+# one, and anything that is not a list gives none. A lifter whose terminal
+# has an ocnus.card label, as terminals() gives it, is labelled with its card
+# ID, and the others, the chats, the agent by hand and one whose card label
+# is empty, have none. main.js takes its lifters from agents() through
+# liftersOf, with the labels from terminals(), and floor.js lifts while
+# working and stands otherwise.
 case_gym_puts_every_agent_on_the_floor() {
   local out want code
   out=$(gym_js '
@@ -81,46 +84,147 @@ case_gym_puts_every_agent_on_the_floor() {
       { space: "s1", status: "working" },
       { address: "w1:p1:t1", status: "working" },
     ];
-    const lifters = liftersOf(agents);
-    for (const l of lifters) console.log(l.address, l.working ? "lifts" : "stands");
+    const labels = labelsOf([
+      { address: "w1:p1:t1", labels: { "ocnus.space": "ocnus", "ocnus.card": "LAB-1", "ocnus.tab": "LAB-1 a card" } },
+      { address: "w2:p1:t1", labels: { "ocnus.space": "physiq", "ocnus.card": "PHY-9" } },
+      { address: "w1:p2:t1", labels: { "ocnus.brainstorm": "ocnus", "ocnus.tab": "Brainstorm" } },
+      { address: "w1:p3:t1", labels: { "ocnus.space": "ocnus", "ocnus.card": "" } },
+      { address: "w3:p1:t1" },
+      null,
+    ]);
+    const lifters = liftersOf(agents, labels);
+    for (const l of lifters) console.log(l.address, l.working ? "lifts" : "stands", l.card ?? "no label");
     const state = newState();
     const outside = seat(state, lifters, META.stations.length, META.seats.length);
     console.log(lifters.map((l) => { const s = state.slots.get(l.address); return !s ? "none" : s.lobby ? "lobby" : "machine " + s.i; }).join(", "), "outside", outside.length);
     console.log([undefined, null, "x", {}].map((x) => JSON.stringify(liftersOf(x))).join(" "), JSON.stringify(liftersOf()));') ||
     { fail "$out"; return; }
-  want='w1:p1:t1 lifts
-w2:p1:t1 stands
-w1:p2:t1 stands
-w1:p3:t1 stands
-w3:p1:t1 lifts
+  want='w1:p1:t1 lifts LAB-1
+w2:p1:t1 stands PHY-9
+w1:p2:t1 stands no label
+w1:p3:t1 stands no label
+w3:p1:t1 lifts no label
 machine 0, machine 1, machine 2, machine 3, machine 4 outside 0
 [] [] [] [] []'
-  gym_wants "$want" "$out" "lifters.js does not make every agent a lifter that lifts only while working"
+  gym_wants "$want" "$out" "lifters.js does not make every agent a lifter that lifts only while working, labelled with its card"
   [ -f "$GYM/main.js" ] && [ -f "$GYM/floor.js" ] || { fail "there is no herdr/mods/gym/main.js or floor.js"; return; }
   code=$(grep -v '^ *//' "$GYM/main.js")
-  grep -qF 'liftersOf(agents())' <<<"$code" || fail "main.js does not take its lifters from agents() through liftersOf"
+  grep -qF 'liftersOf(agents(), labelsOf(terminals()), this.waiting)' <<<"$code" ||
+    fail "main.js does not take its lifters from agents() through liftersOf, with the labels from terminals()"
+  grep -qF 'if (!l.card) return null;' "$GYM/floor.js" && grep -qF '.child(t(l.card, ' "$GYM/floor.js" ||
+    fail "floor.js does not tag a lifter with its card ID, and only a lifter on a card"
   grep -qF 'const pose = l.working ? `w${liftFrame(l.address, now)}` : "i";' "$GYM/floor.js" ||
     fail "floor.js does not lift while working and stand otherwise"
+}
+
+# Where each lifter's state comes from, a row for each agent: on a card or
+# on none, each of Herdr's statuses, and its card listed by task asks or not.
+# An agent on a card waits on you while task asks lists a question for its
+# card, in its space, and Herdr's status alone never makes it wait: it lifts
+# while working, shows the check while done or idle, and stands with no mark
+# while blocked. An agent with no card waits on you while Herdr says it is
+# blocked, whatever task asks lists. Only a lifter that lifts is working.
+# waitingOf takes the cards from task asks --all --json, as space/card,
+# leaving out a space it could not list, and gives null, so that the floor
+# keeps its last read, for anything that is not that answer.
+case_gym_lifter_state_comes_from_task_asks_or_herdr() {
+  local out want
+  out=$(gym_js '
+    const labels = labelsOf([
+      { address: "card", labels: { "ocnus.space": "ocnus", "ocnus.card": "LAB-7" } },
+      { address: "other-space", labels: { "ocnus.space": "physiq", "ocnus.card": "LAB-7" } },
+      { address: "none", labels: { "ocnus.brainstorm": "ocnus" } },
+    ]);
+    const asks = (listed) => waitingOf({ spaces: [
+      { space: "ocnus", questions: listed ? [{ card: "LAB-7", kind: "choice" }] : [] },
+      { space: "physiq", error: "could not list" },
+    ] });
+    for (const address of ["card", "none"])
+      for (const status of ["working", "blocked", "done", "idle"])
+        for (const listed of [false, true]) {
+          const l = lifterOf({ address, status }, labels, asks(listed));
+          console.log(address, status, listed ? "listed" : "not listed", l.state, l.working ? "working" : "not working");
+        }
+    console.log("other space", lifterOf({ address: "other-space", status: "working" }, labels, asks(true)).state);
+    const got = waitingOf({ spaces: [
+      { space: "ocnus", questions: [{ card: "LAB-1" }, { card: "LAB-2", kind: "permission" }, { card: "" }, null] },
+      { space: "physiq", questions: [{ card: "PHY-3" }] },
+      { space: "demo", error: "not an ocnus space" },
+      null,
+    ] });
+    console.log([...got].sort().join(" "));
+    console.log([null, {}, { spaces: "x" }, "x"].map((x) => String(waitingOf(x))).join(" "));') ||
+    { fail "$out"; return; }
+  want='card working not listed working working
+card working listed waiting not working
+card blocked not listed standing not working
+card blocked listed waiting not working
+card done not listed done not working
+card done listed waiting not working
+card idle not listed done not working
+card idle listed waiting not working
+none working not listed working working
+none working listed working working
+none blocked not listed waiting not working
+none blocked listed waiting not working
+none done not listed done not working
+none done listed done not working
+none idle not listed done not working
+none idle listed done not working
+other space working
+ocnus/LAB-1 ocnus/LAB-2 physiq/PHY-3
+null null null null'
+  gym_wants "$want" "$out" "lifters.js does not take each lifter's state from task asks for a card and from Herdr otherwise"
+}
+
+# The billboard counts the floor: how many lifters work and how many wait on
+# you, of every lifter, those in the lobby and outside too, and 0 and 0 on an
+# empty floor. floor.js writes the two numbers inside the billboard's box.
+case_gym_billboard_counts_the_floor() {
+  local out
+  out=$(gym_js '
+    const floor = [
+      { state: "working" }, { state: "working" }, { state: "waiting" },
+      { state: "done" }, { state: "standing" }, { state: "waiting" }, { state: "working" },
+    ];
+    console.log(JSON.stringify(counts(floor)), JSON.stringify(counts([])), JSON.stringify(counts()));') ||
+    { fail "$out"; return; }
+  gym_wants '{"working":3,"waiting":2} {"working":0,"waiting":0} {"working":0,"waiting":0}' "$out" \
+    "counts does not count the lifters working and waiting on you"
+  [ -f "$GYM/floor.js" ] || { fail "there is no herdr/mods/gym/floor.js"; return; }
+  grep -qF '.child(t(`${n.working} working · ${n.waiting} waiting on you`' "$GYM/floor.js" ||
+    fail "floor.js does not write the billboard's two numbers"
+  grep -qF 'const bb = META.billboard;' "$GYM/floor.js" && grep -qF 'counts(lifters)' "$GYM/floor.js" ||
+    fail "floor.js does not put the counts of the floor's lifters in META.billboard's box"
 }
 
 # The mod ships each sprite the floor can draw, as artNames names them, and
 # nothing else in sprites3d/: the building, the car, the doors, each machine
 # empty and with a lifter in the neutral shirt, or the purple one on the
-# turfs, walking in each, and sitting in the lobby, 498 in all. The gym's
-# data has the offsets of each. Each font in fonts/ has its OFL licence
+# turfs, walking in each, sitting in the lobby, and agent-gym's two bubbles,
+# 500 in all. The gym's data has the offsets of each but the bubbles, which
+# floor.js draws 7 x 8 at the bubble mark of a lifter's spot. Each font in fonts/ has its OFL licence
 # beside it.
 case_gym_has_every_sprite_it_draws() {
   local out names files f lic
   out=$(gym_js '
     const names = artNames(META);
-    console.log(names.length, names.filter((n) => !SPR[n]).join(" ") || "every one has offsets");
+    console.log(names.length, names.filter((n) => !SPR[n]).join(" ") || "every one has offsets", JSON.stringify(BUBBLES));
     for (const n of names) console.log(n);') || { fail "$out"; return; }
-  gym_wants '498 every one has offsets' "$(head -n 1 <<<"$out")" "artNames does not name the 498 sprites, each with its offsets in gym3d-data.js"
+  gym_wants '500 bubble-blocked bubble-done {"waiting":"bubble-blocked","done":"bubble-done"}' "$(head -n 1 <<<"$out")" \
+    "artNames does not name the 500 sprites, each with its offsets in gym3d-data.js but the two bubbles"
   names=$(tail -n +2 <<<"$out" | LC_ALL=C sort)
   files=$(ls "$GYM/sprites3d" 2>/dev/null | sed 's/\.svg$//' | LC_ALL=C sort)
   [ "$names" = "$files" ] || fail "herdr/mods/gym/sprites3d does not hold the sprites artNames names, and only those (< named, not there; > there, not named):
 $(diff <(printf '%s\n' "$names") <(printf '%s\n' "$files"))"
   grep -qF 'const ART = new Set(artNames(META));' "$GYM/floor.js" || fail "floor.js does not draw from the sprites artNames names"
+  grep -qF 'const marks = s.lobby ? META.seat : META.kinds[`${spot.t}${spot.face}`];' "$GYM/floor.js" &&
+    grep -qF 'if (BUBBLES[l.state]) over.push(bubble(S, BUBBLES[l.state], ax + marks.bubble[0], ay + marks.bubble[1]));' "$GYM/floor.js" ||
+    fail "floor.js does not draw a waiting or done lifter's bubble at its spot's bubble mark"
+  for f in bubble-blocked.svg bubble-done.svg; do
+    grep -qF '<svg xmlns="http://www.w3.org/2000/svg" width="7" height="8" viewBox="0 0 7 8"' "$GYM/sprites3d/$f" 2>/dev/null ||
+      fail "herdr/mods/gym/sprites3d/$f is not agent-gym's bubble, 7 x 8"
+  done
   for f in PixelifySans-Regular.ttf PixelifySans-Bold.ttf PressStart2P-Regular.ttf; do
     [ -f "$GYM/fonts/$f" ] || fail "there is no herdr/mods/gym/fonts/$f"
     lic=$GYM/fonts/OFL-${f%%-*}.txt
@@ -169,8 +273,9 @@ n4=m3 n6=m5 n33=m4 n34=l1 n41=l0 n42=out | outside 4'
 # drawn: nobody, or lifters who all stand, are never redrawn by it (never);
 # a lifter arriving is redrawn at once (now); a working lifter is redrawn
 # when its lift turns to its other frame, and not before; and of two working
-# lifters, at the sooner turn. main.js notifies only once that time has come,
-# which floor.js sets from nextChange as it draws.
+# lifters, at the sooner turn. main.js's clock notifies only once that time
+# has come, which floor.js sets from nextChange as it draws, and its only
+# other notify is after a read of the questions that changed what it read.
 case_gym_redraws_only_when_the_floor_changes() {
   local out want code
   out=$(gym_js '
@@ -193,31 +298,79 @@ the sooner'
   gym_wants "$want" "$out" "lifters.js does not say the floor changes by itself only while a lifter works or arrives"
   [ -f "$GYM/main.js" ] && [ -f "$GYM/floor.js" ] || { fail "there is no herdr/mods/gym/main.js or floor.js"; return; }
   code=$(grep -v '^ *//' "$GYM/main.js")
-  [ "$(grep -c 'notify()' <<<"$code")" = 2 ] && grep -qF 'if (Date.now() >= this.g3.next) cx.notify();' <<<"$code" ||
-    fail "main.js's clock does not notify only once the floor's next change has come"
+  [ "$(grep -c 'notify()' <<<"$code")" = 3 ] && grep -qF 'if (Date.now() >= this.g3.next) cx.notify();' <<<"$code" &&
+    grep -qF 'if (changed) cx.notify();' <<<"$code" ||
+    fail "main.js does not notify only once the floor's next change has come, or once a read changed what it read"
   grep -qF 'st.next = o.sample ? Infinity : nextChange(drawn, now);' "$GYM/floor.js" ||
     fail "floor.js does not set when the floor next changes from nextChange"
+}
+
+# --- the questions ----------------------------------------------------------
+
+# main.js reads the questions that wait on you with `ocnus task asks --all
+# --json`, and no file of the mod reads agent-gym's hooks: no agent-gym.*
+# label, and none of its state file. It reads again at most 3 s apart, at
+# once when an agent's status changes, on the clock's tick, and only while
+# the window is shown. A read that fails keeps the last read and shows what
+# ocnus said at the floor's foot.
+case_gym_reads_often_enough_and_no_hooks() {
+  local code f ms tick hooks
+  [ -f "$GYM/main.js" ] && [ -f "$GYM/floor.js" ] || { fail "there is no herdr/mods/gym/main.js or floor.js"; return; }
+  code=$(grep -v '^ *//' "$GYM/main.js")
+  grep -qF 'await this.ocnus(["task", "asks", "--all", "--json"]);' <<<"$code" ||
+    fail "main.js does not read the questions with ocnus task asks --all --json"
+  ms=$(sed -nE 's/^const READ_MS = ([0-9]+);$/\1/p' <<<"$code")
+  [ -n "$ms" ] && [ "$ms" -le 3000 ] || fail "main.js does not read the questions again at most 3 s apart: READ_MS is ${ms:-not set}"
+  grep -qF 'if (statuses === this.statuses && Date.now() - this.readAt < READ_MS) return;' <<<"$code" &&
+    grep -qF 'const statuses = statusesOf(agents());' <<<"$code" ||
+    fail "main.js does not read again once READ_MS has passed or an agent's status has changed"
+  grep -qF 'if (this.busy || appWindow()?.visible === false) return;' <<<"$code" ||
+    fail "main.js reads the questions while the window is hidden"
+  tick=$(grep -A3 'cx.timer.every(TICK_MS' <<<"$code")
+  grep -qF 'this.look(cx);' <<<"$tick" ||
+    fail "main.js does not look on each tick of its clock, to read at once when a status changes"
+  grep -qF 'let waiting = this.waiting;' <<<"$code" && grep -qF 'if (got) waiting = got;' <<<"$code" ||
+    fail "main.js does not keep the last read when one fails"
+  grep -qF 'error: sample ? SAMPLE_ERROR : this.error' <<<"$code" && grep -qF '.when(!!o.error, (e) => e.child(foot(o.error)))' "$GYM/floor.js" ||
+    fail "the floor does not say at its foot what ocnus said when a read failed"
+  for f in "$GYM"/*.js; do
+    hooks=$(grep -v '^ *//' "$f" | grep -E 'agent-gym\.|state\.json|entourage')
+    [ -z "$hooks" ] || fail "herdr/mods/gym/${f##*/} reads agent-gym's hooks: $(head -n 1 <<<"$hooks")"
+  done
 }
 
 # --- look only --------------------------------------------------------------
 
 # The gym is look only: no file of the mod handles a click or a press, runs
-# a command, opens an overlay, shares or writes anything or picks a folder,
-# and only main.js takes anything from Herdr, agents() and what it needs to
-# draw. Its folder has none of agent-gym's hooks, sample, panels, lists,
-# meters or 2D floor, and the layout has no toast.
+# a command but ocnus, and readlink for the PATH fallback, opens an overlay,
+# shares or writes anything or picks a folder, and only main.js takes
+# anything from Herdr: agents(), terminals() for their labels, exec and
+# appHome to read the questions, and what it needs to draw. Its folder has
+# none of agent-gym's hooks, sample, panels, lists, meters, 2D floor or 2D
+# sprites, and the layout has no toast.
 case_gym_is_look_only() {
-  local f code bad
+  local f code bad calls
   [ -f "$GYM/main.js" ] || { fail "there is no herdr/mods/gym/main.js"; return; }
   for f in "$GYM"/*.js; do
     code=$(grep -v '^ *//' "$f")
-    for bad in on_click on_mouse_down on_mouse_up on_scroll exec\( hc\( openOverlay setShared pickFolder writeTextFile setAgentOrder; do
+    for bad in on_click on_mouse_down on_mouse_up on_scroll hc\( openOverlay setShared pickFolder writeTextFile setAgentOrder; do
       ! grep -qF "$bad" <<<"$code" || fail "herdr/mods/gym/${f##*/} has $bad, so the gym is not look only"
     done
     ! grep -qE '(^|[^A-Za-z0-9_.])run\(' <<<"$code" || fail "herdr/mods/gym/${f##*/} runs a command with run("
+    # Every exec runs this.cmd, which is ocnus, or readlink, and only in main.js.
+    calls=$(grep -oE '(^|[^A-Za-z0-9_.])exec\([^,)]*' <<<"$code" | sed -E 's/^[^e]*exec\(//' | sort -u)
+    if [ "${f##*/}" = main.js ]; then
+      [ "$calls" = "$(printf '"readlink"\nthis.cmd')" ] ||
+        fail "main.js runs with exec more than ocnus, as this.cmd, and readlink: $(tr '\n' ' ' <<<"$calls")"
+    else
+      [ -z "$calls" ] || fail "herdr/mods/gym/${f##*/} runs a command with exec"
+    fi
   done
-  [ "$(grep -h 'from "herdr"' "$GYM"/*.js)" = 'import { agents, checking, window as appWindow } from "herdr";' ] ||
-    fail "the mod takes from Herdr more than agents, checking and window, or not in main.js alone: $(grep -h 'from "herdr"' "$GYM"/*.js)"
+  grep -qE '^ *this\.cmd = "ocnus";' "$GYM/main.js" && grep -qF 'this.cmd = `${at.slice(0, -LINKED_AT.length)}/cli/ocnus`;' "$GYM/main.js" &&
+    [ "$(grep -c 'this\.cmd = ' "$GYM/main.js")" = 2 ] ||
+    fail "main.js's this.cmd is something other than ocnus on the PATH or the linked copy's cli/ocnus"
+  [ "$(grep -h 'from "herdr"' "$GYM"/*.js)" = 'import { agents, appHome, checking, exec, terminals, window as appWindow } from "herdr";' ] ||
+    fail "the mod takes from Herdr more than agents, appHome, checking, exec, terminals and window, or not in main.js alone: $(grep -h 'from "herdr"' "$GYM"/*.js)"
   for f in hooks sprites sample.json cpu.js usage.js panel.js list.js models.js data.js floor3d.js; do
     [ ! -e "$GYM/$f" ] || fail "herdr/mods/gym has agent-gym's $f"
   done

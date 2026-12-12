@@ -1251,6 +1251,9 @@ brainstorm_args() {
   esac
   account_args "$(usage_status_line)"
   AGENT_ENV+=("${BRAINSTORM_NOT_AGENT[@]}")
+  # Each Linear request the chat's commands send is counted as the chat's,
+  # by its kind (linear-usage.sh), after env's -u words, as env needs.
+  AGENT_ENV+=("OCNUS_CALLER=chat:$BRAINSTORM_KIND")
   BRAINSTORM_ARGS+=("--settings=$ACCOUNT_SETTINGS")
 }
 

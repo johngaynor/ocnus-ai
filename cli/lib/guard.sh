@@ -31,9 +31,11 @@ is_worktree_copy() {
 # Whether a command line only reads. The list names what may run, not what
 # may not, so a command added later is refused until it is added here. A
 # command is added only when every form of it allowed here leaves the
-# machine as it was, the hand-off store included. CLAUDE.md's Working in a
-# worktree lists these reads, and a case in test/guard.sh checks that the
-# two match.
+# machine as it was, the hand-off store included, but for the lines the
+# request log gains for the requests it sends Linear, which spend the saved
+# key's requests whichever copy sends them (linear-usage.sh). CLAUDE.md's
+# Working in a worktree lists these reads, and a case in test/guard.sh
+# checks that the two match.
 is_read() {
   local word card=0 json=0
   case ${1:-help} in
@@ -43,8 +45,9 @@ is_read() {
         ls | list) return 0 ;;
         # With keys after the name it writes the space's teams.
         team) [ "$#" -le 3 ] ;;
-        # The name alone, or with --json: on and off write its automerge file.
-        automerge)
+        # The name alone, or with --json: on and off write its automerge
+        # file, and off and on its retry file.
+        automerge | retry)
           [ -n "${3:-}" ] && [ "${3#-}" = "$3" ] || return 1
           case $# in
             3) return 0 ;;
@@ -63,7 +66,7 @@ is_read() {
       ;;
     linear)
       case ${2:-} in
-        archive)
+        archive | usage)
           case $# in
             2) return 0 ;;
             3) [ "$3" = --json ] ;;

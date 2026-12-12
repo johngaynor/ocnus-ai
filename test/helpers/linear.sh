@@ -34,7 +34,9 @@ key_given_to_curl() { sed -n 's/^header = "Authorization: \(.*\)"$/\1/p' "$TMP/c
 # (linear_hides_archived). With $TMP/linear/reads-filters.jq, it then keeps
 # in each answer's list of cards only those the question's $filter picks, as
 # Linear reads the filter, and keeps what it answered the Nth call in
-# $TMP/linear/judged-N.json (linear_reads_filters).
+# $TMP/linear/judged-N.json (linear_reads_filters). With $TMP/linear/N.headers,
+# it writes those headers to the file --dump-header names, as the real one
+# writes Linear's (linear_headers_at).
 stub_linear() {
   mkdir -p "$TMP/linear"
   stand_in "$TMP/bin/curl" <<EOF
@@ -42,13 +44,15 @@ stub_linear() {
 d="$TMP/linear"
 printf '%s\n' "\$*" >> "$TMP/curl-calls.log"
 cat >> "$TMP/curl-stdin.log"
-body=''
+body='' headers=''
 while [ "\$#" -gt 0 ]; do
   [ "\$1" != --data-binary ] || body=\${2:-}
+  [ "\$1" != --dump-header ] || headers=\${2:-}
   shift
 done
 n=\$(( \$(cat "\$d/count" 2>/dev/null || echo 0) + 1 ))
 echo "\$n" > "\$d/count"
+[ -z "\$headers" ] || [ ! -f "\$d/\$n.headers" ] || cp "\$d/\$n.headers" "\$headers"
 if [ -f "\$d/exit" ] || { [ -f "\$d/exit-from" ] && [ "\$n" -ge "\$(cat "\$d/exit-from")" ]; }; then
   echo "curl: (6) Could not resolve host: api.linear.app" >&2
   exit "\$(cat "\$d/exit" 2>/dev/null || echo 6)"
@@ -123,6 +127,23 @@ linear_status() { echo "$1" > "$TMP/linear/status"; }
 linear_status_at() { echo "$2" > "$TMP/linear/$1.status"; }
 # Linear out of reach from the Nth call on, as when the network goes.
 linear_gone_from() { echo "$1" > "$TMP/linear/exit-from"; }
+# The headers of the Nth answer, one argument for each line, as in
+#   linear_headers_at 1 'x-ratelimit-requests-remaining: 0'
+# which the stand-in writes with an HTTP status line before them and a CR at
+# the end of each line, as curl's --dump-header does.
+linear_headers_at() {
+  local n=$1 line
+  shift
+  { printf 'HTTP/2 %s\r\n' "$(cat "$TMP/linear/$n.status" 2>/dev/null || cat "$TMP/linear/status" 2>/dev/null || echo 200)"
+    for line in "$@"; do printf '%s\r\n' "$line"; done
+    printf '\r\n'; } > "$TMP/linear/$n.headers"
+}
+# Linear's rate limit holding ocnus until the time $1, in seconds since the
+# epoch, as ocnus notes it once Linear has limited it.
+linear_limited() {
+  mkdir -p "$HOME/.config/ocnus/linear"
+  printf '%s\n' "$1" > "$HOME/.config/ocnus/linear/limited"
+}
 
 # Linear's answer when asked for one card: the card $1, titled $2, with $3 as
 # its label in the Type group, or none there when $3 is empty, $4 as the card

@@ -35,6 +35,17 @@
 #     answers. The answer, start answered, is no step under way: no agent
 #     takes it (`task answer`, in asks.sh).
 #   - Blocked or error always shows.
+#   - An agent in error is named by its error, which the turn hooks keep
+#     beside the turn file of its phase (fail, in turns.sh), as "agent hit
+#     an error: billing", when the error was written from the terminal hc
+#     says is in error. While ocnus's watch has a retry of it to come
+#     (retry_state, in retry.sh), it is retrying, not in error, labelled
+#     with the retry that is next and when it falls due, as "agent hit an
+#     error: a server error, retry 2 of 3 in 4m 00s", or "due now", so that
+#     its card is not Stuck. Once the retries are spent it is in error,
+#     labelled with how many were made, as "agent hit an error: a server
+#     error, retried 3 times". With no error kept, as for an agent started
+#     before the turn hooks kept it, it is plain "agent hit an error".
 #   - While a card waits on its agent's question, or on the pull request
 #     below (pr waiting), an agent whose turn has ended since, as the turn
 #     file of the card's phase says (turn_over, in turns.sh), is idle,
@@ -416,7 +427,7 @@ card_seen() {
 # there is nothing to say, or one line of JSON, {state, kind, tab, label,
 # for, seconds, pulls}. state is blocked, error, stopped, dismissed, not
 # running, unread, busy, closed, conflict, failing, checking, unwatched,
-# behind, asked, delegating or overdue; kind is permission, question, auth or null; tab is the tab's name,
+# behind, asked, delegating, overdue or retrying; kind is permission, question, auth or null; tab is the tab's name,
 # or null when it is closed or there is no agent; pulls are the URLs of the
 # pull requests the label names, a list that is empty for any state but
 # closed, conflict, failing, checking and behind. for and seconds count from when hc says the status
@@ -509,12 +520,44 @@ card_agent() {
       fi
       ;;
   esac
+  # The phase the card's step is in, whose files the turn and subagent hooks
+  # write.
+  local phase=build
+  ! write_up_step "$step" || phase=write-up
+  # An agent that hit an error: which error it was, as the turn hooks kept
+  # it, and where ocnus's watch's retries of it stand (retry_state, in
+  # retry.sh), when the error was written from the terminal hc says is in
+  # error. While a retry is to come the agent is retrying, not in error. Any
+  # other agent in error is named by its error, with the retries made when
+  # they are spent, or is plain "agent hit an error" when no error was kept,
+  # as for an agent started before the turn hooks kept it, or when the
+  # space's retries are off, as before the retries were.
+  local said=''
+  if [ "$state" = error ]; then
+    retry_state "$space" "$card" "$phase"
+    if [ "$RETRY_STATE" != none ] && [ "$RETRY_STATE" != off ] && [ "$RETRY_TERMINAL" = "$AGENT_TERMINAL" ]; then
+      retry_words "$RETRY_TYPE"
+      said=$RETRY_WORDS
+      case $RETRY_STATE in
+        spent) said="$said, retried ${#RETRY_WAITS[@]} times" ;;
+        waiting | due)
+          state=retrying
+          if [ "$RETRY_STATE" = due ]; then
+            said="$said, retry $RETRY_NTH of ${#RETRY_WAITS[@]} due now"
+          else
+            local left=$((RETRY_DUE - $(date +%s)))
+            [ "$left" -gt 0 ] || left=0
+            took_text "$left"
+            said="$said, retry $RETRY_NTH of ${#RETRY_WAITS[@]} in $TOOK"
+          fi
+          ;;
+      esac
+    fi
+  fi
   # An agent hc says is working, whose own turn has ended while subagents it
   # started from that terminal run on in the background (subagents.sh), in
   # the folder of the phase its step is in.
   if [ -z "$state" ] && [ "$under" = 1 ] && [ "$seen" = working ]; then
-    local phase=build
-    ! write_up_step "$step" || phase=write-up
     ! subagents_seen "$space" "$card" "$phase" "$AGENT_TERMINAL" "$ms" || state=delegating
     # The first of them has run too long, as when one has hung.
     [ "$state" != delegating ] || [ "$SUBAGENTS_SECS" -lt "$AGENT_DELEGATE_LIMIT" ] || state=overdue
@@ -580,7 +623,8 @@ card_agent() {
         *) kind='' label='agent waiting on you in its tab' ;;
       esac
       ;;
-    error) kind='' label='agent hit an error' ;;
+    error) kind='' label="agent hit an error${said:+: $said}" ;;
+    retrying) kind='' label="agent hit an error: $said" ;;
     stopped) kind='' label='agent stopped without handing off' ;;
     dismissed) kind='' label='question dismissed: waiting on you in its chat' ;;
     'not running') kind='' label='agent not running' ;;
