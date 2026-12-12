@@ -809,12 +809,17 @@ case_log_words_an_agent_whose_subagent_has_run_30_minutes() {
 }
 
 # A card whose agent looks hung, working on a step under way with no sign
-# of work for 10 minutes and nothing of the card's to wait on, is Stuck, as
-# its agent's state, hung, says: marked stuck in the counts too, and its row
-# has Close. At 9 minutes it is Working, as an agent hc says is working
-# always was, and so is one waiting on a tool it called 30 minutes ago that
-# has not ended. Before this change no agent hc says is working was Stuck
-# from its own silence.
+# of work for 10 minutes and nothing of the card's to wait on, is Retrying
+# while ocnus's watch has a try of it to come, as for an agent whose error
+# retry is to come (case_log_words_an_agent_whose_retry_is_to_come, which
+# checks the counts, the label under the title and Close of a Retrying
+# card). Once the 3 tries are made it is Stuck, marked stuck in the counts
+# too, with no label under its title, and its row has Close. The state and
+# the label of its agent, with the space's retries off too, are checked in
+# case_log_tells_a_hung_agent_from_a_busy_one (handoff-view.sh). At 9
+# minutes it is Working, as an agent hc says is working always was, and so
+# is one waiting on a tool it called 30 minutes ago that has not ended.
+# Before this change it was Stuck while a try of it was to come.
 case_log_words_a_hung_agent() {
   reviewing
   hc_term t1 working '' claude:ABC-122:build 540
@@ -828,11 +833,12 @@ case_log_words_a_hung_agent() {
   turn_tools ABC-122 build pre 1800 t1
   word_is 'a tool called 30 minutes ago, not ended' 'Working working 3'
   turn_tools ABC-122 build pre 700 t1 post 660 t1
-  word_is 'quiet for 11 minutes' 'Stuck stuck 0'
-  j_is "$CARD | .agent.state" hung
+  word_is 'quiet for 11 minutes' 'Retrying working 3'
+  turn_retries ABC-122 build 3 5
+  word_is 'its 3 tries made' 'Stuck stuck 0'
   j_is "$CARD | .label" null
-  counts_are 'quiet for 11 minutes' 'review 1 [stuck]'
-  can_close 'quiet for 11 minutes' true
+  counts_are 'its 3 tries made' 'review 1 [stuck]'
+  can_close 'its 3 tries made' true
 }
 
 # A card still waiting on its agent's question, whose tab has read as

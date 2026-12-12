@@ -76,22 +76,24 @@ It shows the cards of the space that is showing in three views, so that you can 
 
   | Status | Colour | The card |
   |---|---|---|
-  | Stuck | Red | `task log` says its agent is stuck or has stopped: it hit an error, stopped without handing off, had its question dismissed, is not running, can't be read, is still working 10 minutes after it asked, waits on a subagent of its own that has run in the background for 30 minutes or looks hung, or a pull request of the card's is closed, in conflict, has a check that failed or is unwatched |
+  | Stuck | Red | `task log` says its agent is stuck or has stopped: it hit an error, stopped without handing off, had its question dismissed, is not running, can't be read, is still working 10 minutes after it asked, waits on a subagent of its own that has run in the background for 30 minutes or looks hung with no try of ocnus's watch's to come, or a pull request of the card's is closed, in conflict, has a check that failed or is unwatched |
   | Permission | Amber | Its agent waits on a permission prompt in its tab |
   | Approve? | Amber | `sdlc-breakdown` asks you to approve the card |
   | Asking | Amber | It waits on you for anything else: a question its step asked, its agent asking in its tab or waiting for a sign-in, or the question ocnus's watch asks about a card a canceled card holds (see [Tasks: the chain](../../../guide/tasks/the-chain.md)) |
   | Merge? | Green or amber | Its pull requests wait on you to merge them: green once the card is ready to merge, as its dot in the Step counts section is, and amber until then |
   | Waiting | Blue | Its pr step waits for the pull request of the slice below to open, which asks you nothing, and the line under its title names the slice each of its repos sits on (see [Stacking slices](../../../guide/tasks/stacking-slices.md)) |
   | Delegating | Blue | It is running, and its agent has ended its turn to wait on subagents it runs in the background, such as the review step's defect pass (see [Tasks: the subagent hooks](../../../guide/tasks/subagents.md)) |
-  | Retrying | Blue | It is running, and its agent hit an error that ocnus's watch has a retry of to come (see [Tasks: retrying an agent that hit an error](../../../guide/tasks/retries.md)) |
+  | Retrying | Blue | It is running, and its agent hit an error, or looks hung, that ocnus's watch has a retry of to come (see [Tasks: retrying an agent that hit an error](../../../guide/tasks/retries.md)) |
   | Working | Blue | It is running, and none of those holds: its step is under way |
 
   A card whose step failed is Stuck too.
   A card whose pr step waits for the pull request below is Waiting whether it is running or parked, and is not Stuck for having no agent running.
   A Delegating card is not Stuck, and has no Close, as a Working card has none: it only waits on its subagents.
   Once the first of them has run for 30 minutes, as when one has hung, it is Stuck, and has Close.
-  A Working card whose agent looks hung, its turn going on with nothing of the card's to wait on and no sign of work for 10 minutes, is Stuck, and has Close, which presses Esc in its tab to end that turn before it puts the session away (see [Tasks: `task log`](../../../guide/tasks/task-log.md)).
-  A Retrying card is not Stuck, since ocnus's watch is seeing to its agent's error, but keeps Close, as a Stuck card has it, since its agent's turn has ended.
+  A Working card whose agent looks hung, its turn going on with nothing of the card's to wait on and no sign of work for 10 minutes, is Retrying while ocnus's watch has a try of it to come, Esc then `continue`, with the try that is next under its title, as `agent looks hung, retry 1 of 3 in 45s` (see [Tasks: retrying an agent that hit an error](../../../guide/tasks/retries.md#a-hung-agent)).
+  Once its 3 tries have been made and its agent is counted as hung again, or at once in a space whose retries are off, it is Stuck (see [Tasks: `task log`](../../../guide/tasks/task-log.md)).
+  Either way it has Close, which presses Esc in its tab to end that turn before it puts the session away.
+  A Retrying card is not Stuck, since ocnus's watch is seeing to its agent's error or hang, but keeps Close, as a Stuck card has it, since its agent's turn has ended on the error, or, for a hang, would never end.
   Once its 3 retries have been made and its agent hits such an error again, or its agent hits an error that is never retried, it is Stuck, and `task log` names the error.
   A parked card has the status of what it asks, Asking, Approve? or Merge?, and is not Stuck for having no agent running, but is Stuck for its pull requests as any card with no agent running is: while one is closed, in conflict or has a check that failed, until ocnus's watch has resumed it, and while nothing can watch them (see [Hand-offs](../hand-offs/stuck-agents.md)).
 

@@ -69,12 +69,19 @@
 #     timed as delegating is. It is not delegating, so its card is Stuck,
 #     and the stall shows.
 #   - While a step is under way, an agent hc says is working, neither
-#     delegating nor overdue, is hung once its call to the model has
+#     delegating nor overdue, looks hung once its call to the model has
 #     stopped: its turn goes on, with no tool, subagent, command or test run
 #     of the card's that it waits on, and with no sign of work for 10
-#     minutes (hang_state, in retry.sh). It is labelled "agent looks hung",
-#     and timed from its last sign of work. Its card is Stuck, as for
-#     overdue, so the stall shows.
+#     minutes (hang_state, in retry.sh). It is timed from its last sign of
+#     work. While ocnus's watch has a try of it to come, Esc then continue,
+#     it is retrying, not hung, labelled with the try that is next and when
+#     it falls due, as "agent looks hung, retry 1 of 3 in 45s", or "due
+#     now", so that its card is not Stuck while the watch sees to it. Once
+#     the tries it shares with the error retries are spent it is hung,
+#     labelled with how many were made, as "agent looks hung, retried 3
+#     times", and with the space's retries off it is hung at once, labelled
+#     "agent looks hung". A hung card is Stuck, as for overdue, so the stall
+#     shows.
 #   - An agent whose question the human dismissed, its latest hand-off an
 #     answer that is ASK_DISMISS (ask_dismissed, in asks.sh), waits for them
 #     to type in its chat, its turn over: done or idle is dismissed then, in
@@ -268,6 +275,24 @@ took_text() {
   fi
 }
 
+# Set AGENT_TRY to the words for the retry of ocnus's watch that is next, the
+# $1th of RETRY_WAITS, which falls due at $2, in seconds since 1970, as
+# retry_state and hang_state give them: "retry 2 of 3 in 4m 00s" while it is
+# waiting, or "retry 1 of 3 due now" once $3 says it is due.
+#   agent_try <nth> <due> <waiting | due>
+AGENT_TRY=''
+agent_try() {
+  local left=0
+  if [ "$3" = due ]; then
+    AGENT_TRY="retry $1 of ${#RETRY_WAITS[@]} due now"
+    return 0
+  fi
+  left=$(($2 - $(date +%s)))
+  [ "$left" -gt 0 ] || left=0
+  took_text "$left"
+  AGENT_TRY="retry $1 of ${#RETRY_WAITS[@]} in $TOOK"
+}
+
 # jq: from what `hc get --json` said of each terminal of a card's tabs, one
 # object a line as card_seen wraps it, {tab, t, hc}, two lines. The first is
 # each terminal hc says is working, as <address>=<when its status last
@@ -445,8 +470,10 @@ card_seen() {
 # subagents it waits on started, which its label names, as "running
 # ocnus-defects", and so they do for overdue, once that first one has run
 # for AGENT_DELEGATE_LIMIT seconds, as "subagent running for over 30
-# minutes: ocnus-defects". For hung, "agent looks hung", they count from
-# the agent's last sign of work (HANG_QUIET, from hang_state in retry.sh).
+# minutes: ocnus-defects". For hung, "agent looks hung", and for retrying
+# when the agent looks hung, as "agent looks hung, retry 1 of 3 due now",
+# they count from the agent's last sign of work (HANG_QUIET, from
+# hang_state in retry.sh).
 # AGENT_LABEL and AGENT_FOR are the label and for as they are, for the card's
 # own log. It runs for every card in the log, so it starts no
 # program for a card with no tab open whose pull requests do not wait on the
@@ -550,14 +577,8 @@ card_agent() {
         spent) said="$said, retried ${#RETRY_WAITS[@]} times" ;;
         waiting | due)
           state=retrying
-          if [ "$RETRY_STATE" = due ]; then
-            said="$said, retry $RETRY_NTH of ${#RETRY_WAITS[@]} due now"
-          else
-            local left=$((RETRY_DUE - $(date +%s)))
-            [ "$left" -gt 0 ] || left=0
-            took_text "$left"
-            said="$said, retry $RETRY_NTH of ${#RETRY_WAITS[@]} in $TOOK"
-          fi
+          agent_try "$RETRY_NTH" "$RETRY_DUE" "$RETRY_STATE"
+          said="$said, $AGENT_TRY"
           ;;
       esac
     fi
@@ -572,11 +593,24 @@ card_agent() {
   fi
   # An agent hc says is working on a step under way, whose turn goes on with
   # nothing of the card's to wait on, and no sign of work for 10 minutes:
-  # its call to the model has stopped (hang_state, in retry.sh). It is hung
-  # wherever ocnus's watch's tries of it stand, off, waiting, due or spent.
+  # its call to the model has stopped (hang_state, in retry.sh). While
+  # ocnus's watch has a try of it to come, waiting or due, it is retrying,
+  # not hung, with the try that is next and when it falls due, so that its
+  # card is not Stuck. Once the tries are spent it is hung, with how many
+  # were made, and with the space's retries off it is plain hung at once.
+  local hang=0
   if [ -z "$state" ] && [ "$under" = 1 ] && [ "$seen" = working ]; then
     hang_state "$space" "$card" "$phase" "$AGENT_TERMINAL" "$ms"
-    [ "$HANG_STATE" = none ] || state=hung
+    case $HANG_STATE in
+      none) ;;
+      waiting | due)
+        state=retrying hang=1
+        agent_try "$HANG_NTH" "$HANG_DUE" "$HANG_STATE"
+        said=$AGENT_TRY
+        ;;
+      spent) state=hung said="retried ${#RETRY_WAITS[@]} times" ;;
+      *) state=hung ;;
+    esac
   fi
   # An agent that `task new` or `task start` has only just started.
   case $state in
@@ -640,7 +674,10 @@ card_agent() {
       esac
       ;;
     error) kind='' label="agent hit an error${said:+: $said}" ;;
-    retrying) kind='' label="agent hit an error: $said" ;;
+    retrying)
+      kind=''
+      if [ "$hang" = 1 ]; then label="agent looks hung, $said"; else label="agent hit an error: $said"; fi
+      ;;
     stopped) kind='' label='agent stopped without handing off' ;;
     dismissed) kind='' label='question dismissed: waiting on you in its chat' ;;
     'not running') kind='' label='agent not running' ;;
@@ -661,7 +698,7 @@ card_agent() {
     behind) kind='' label="$names behind its default branch, not brought up to date: $MERGES_WHY" ;;
     delegating) kind='' label="running $SUBAGENTS_TYPES" ;;
     overdue) kind='' label="subagent running for over $((AGENT_DELEGATE_LIMIT / 60)) minutes: $SUBAGENTS_TYPES" ;;
-    hung) kind='' label='agent looks hung' ;;
+    hung) kind='' label="agent looks hung${said:+, $said}" ;;
     *) return 0 ;;
   esac
 
@@ -673,6 +710,7 @@ card_agent() {
   case $state in
     delegating | overdue) secs=$SUBAGENTS_SECS ;;
     hung) secs=$HANG_QUIET ;;
+    retrying) [ "$hang" = 0 ] || secs=$HANG_QUIET ;;
   esac
   local k=null tb=null list=''
   [ -z "$kind" ] || k="\"$kind\""

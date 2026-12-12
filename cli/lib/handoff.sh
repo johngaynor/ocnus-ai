@@ -1061,13 +1061,14 @@ stand_sql() {
 #   - needs-human  its agent is blocked on a prompt in its tab
 #   - stuck        its agent has any state but blocked, delegating, an agent
 #                  that waits on subagents it runs in the background, and
-#                  retrying, one that hit an error that ocnus's watch has a
-#                  retry of to come (agents.sh), as the log says it: it hit
-#                  an error, stopped without handing off, had its question
-#                  dismissed, is not running, can't be read, is still
-#                  working 10 minutes after it asked, waits on a subagent
-#                  that has run for 30 minutes (overdue, in agents.sh) or
-#                  looks hung (hung, in agents.sh), or a
+#                  retrying, one that hit an error, or looks hung, that
+#                  ocnus's watch has a retry of to come (agents.sh), as the
+#                  log says it: it hit an error, stopped without handing
+#                  off, had its question dismissed, is not running, can't be
+#                  read, is still working 10 minutes after it asked, waits
+#                  on a subagent that has run for 30 minutes (overdue, in
+#                  agents.sh) or looks hung with its tries spent or the
+#                  space's retries off (hung, in agents.sh), or a
 #                  pull request of the card's is closed, in conflict, has
 #                  a check that failed, is unwatched, or is behind its
 #                  default branch and not brought up to date; or its step
@@ -1167,7 +1168,8 @@ counts_none() {
 #                               running, as the log says it, one that
 #                               can't be read, overdue, a subagent that
 #                               has run for 30 minutes, and hung, an agent
-#                               that looks hung (agents.sh), among
+#                               that looks hung with no try of ocnus's
+#                               watch's to come (agents.sh), among
 #                               them, or its step failed
 #   Permission  needs-human  1  its agent is blocked on a permission prompt
 #   Approve?    needs-human  1  breakdown, or quick for a quick card, asks
@@ -1188,9 +1190,10 @@ counts_none() {
 #   Delegating  working      3  it is running, and its agent has ended its
 #                               turn to wait on subagents it runs in the
 #                               background (delegating, in agents.sh)
-#   Retrying    working      3  it is running, and its agent hit an error
-#                               that ocnus's watch has a retry of to come
-#                               (retrying, in agents.sh, and retry.sh)
+#   Retrying    working      3  it is running, and its agent hit an error,
+#                               or looks hung, that ocnus's watch has a
+#                               retry of to come (retrying, in agents.sh,
+#                               and retry.sh)
 #   Working     working      3  it is running
 # A card none of these holds for is not running, and its word, mark and need
 # are null. waits is the pull requests a Waiting card waits on, as the log
@@ -1203,8 +1206,9 @@ counts_none() {
 # label is what the card list shows first under the card's title: its
 # agent's label while it is Delegating, naming the subagents it waits on, as
 # "running ocnus-defects", whose time is the agent's for, or while it is
-# Retrying, naming the error and the retry to come, as "agent hit an error:
-# a server error, retry 2 of 3 in 4m 00s", and null for any other word.
+# Retrying, naming the error, or the hang, and the retry to come, as "agent
+# hit an error: a server error, retry 2 of 3 in 4m 00s" or "agent looks
+# hung, retry 1 of 3 due now", and null for any other word.
 #
 # close is 1 when the card list offers Close on the card's row, which puts
 # its agent's session away (`task close --detach`, in close.sh): the card is
@@ -1215,7 +1219,9 @@ counts_none() {
 # pull requests wait on the human to merge them, or no agent runs there, or a
 # close already waits for it. A Delegating card has no Close, as a Working
 # one has none, since hc says its agent is working. A Retrying card has
-# Close, as a Stuck one has, since its agent's turn has ended on the error.
+# Close, as a Stuck one has, since its agent's turn has ended on the error,
+# or, for a hang, would never end, so that the close presses Esc to end it
+# (end_agent, in close.sh).
 # closing is 1 while such
 # a close waits in herdr-core for the agent's turn to end (the agents
 # table's closing), when the card list's Close reads Closing….
