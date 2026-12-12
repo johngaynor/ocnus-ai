@@ -162,6 +162,12 @@ Each says what goes wrong, what to do instead, and the commit that paid for it, 
   Have the `sleep` stand-in write what is to come later at the call it stands for, stamped with the second that wait would end in, as `agent_turns go-stop` in `test/task-handover.sh` does, and hold the clock with `clock_held` there, so that the case runs with the fast machine's timing every time.
   (e6e0274)
 
+- **`mktemp` with no template ignores `$TMPDIR` on a Mac, so a case that looks in `$TMPDIR` for a file a command left sees nothing there.**
+  macOS's `mktemp` makes its file in the user's own temp folder under `/var/folders`, whatever `$TMPDIR` holds, while Linux's makes it in `$TMPDIR`.
+  `linear_post` saved Linear's headers in a `mktemp` file, which a Ctrl-C while curl waited left behind: `case_ctrl_c_stops_status_and_leaves_the_terminal_usable` in `test/progress.sh` passed on a Mac and failed on CI's runner, finding it in the case's `$TMPDIR`.
+  Give `mktemp` a template in `$TMPDIR`, as `linear_post` does with `"${TMPDIR:-/tmp}/ocnus-linear.XXXXXX"`, so that a case sees the file on every machine, and remove it in an EXIT trap where a signal may end the shell first.
+  (035aa60)
+
 - **Removing a stand-in from `$TMP/bin` leaves a real command of that name in `/usr/bin` or `/bin` on the case's PATH.**
   A case's PATH is `$TMP/bin:/usr/bin:/bin`, so `rm -f "$TMP/bin/gh"` means that gh is not installed only on a machine with no `gh` there.
   On a Mac, `gh` is in `/opt/homebrew/bin`, off that PATH, so `case_pr_check_says_what_to_run_when_github_cannot_be_asked` passed there.
