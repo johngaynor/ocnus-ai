@@ -1554,11 +1554,11 @@ case_stack_merges_three_slices_from_the_bottom() {
   done
 }
 
-# A pull request merged into the slice below's branch has not reached the
-# default branch, so its slice's merge is not recorded, nor its task
-# finished. Once the pull request below merges into the default branch with
-# it, the commit at its head is in the default branch, and the next pass
-# records the merges of both.
+# A pull request merged into the slice below's branch with a merge commit
+# is in the default branch once the pull request below merges into the
+# default branch with it, as the commit at its head is: the pass records the
+# merges of both. One whose pull request below has not merged stays waiting,
+# as case_stack_leaves_a_slice_whose_work_missed_the_default_branch shows.
 case_stack_records_a_merge_only_in_the_default_branch() {
   stacked_demo
   commit_in "$W2" two.txt
@@ -1566,17 +1566,10 @@ case_stack_records_a_merge_only_in_the_default_branch() {
   reviewed ABC-102
   pr_waits ABC-102 "$PR2"
   merge_on_origin "$API" "$B2" "$B1"
-  gh_now "$(pr_of "$B1" "$PR1" OPEN)" "$(pr_of "$B2" "$PR2" MERGED "$B1" "$(head_of "$W2")")"
-  ANSWERS=()
-  above_answer ABC-102
-  linear_next "${ANSWERS[@]}"
-  merges_pass
-  [ "$(merged_rows ABC-102)" = 0 ] || fail "recorded the merge of a pull request merged into the branch below: $MERGES_OUT"
-  [ -d "$W2" ] || fail "finished the task of a pull request merged into the branch below"
-  [ -z "$(changes_sent)" ] || fail "moved a card in Linear: $(changes_sent)"
   merge_on_origin "$API" "$B1"
   gh_now "$(pr_of "$B1" "$PR1" MERGED)" "$(pr_of "$B2" "$PR2" MERGED "$B1" "$(head_of "$W2")")"
   ANSWERS=()
+  above_answer ABC-102
   merge_answers ABC-101
   merge_answers ABC-102
   linear_next "${ANSWERS[@]}"
@@ -1680,14 +1673,12 @@ case_stack_records_a_chain_squashed_from_the_bottom() {
 
 # ABC-102's pull request merged into ABC-101's branch, but its work never
 # reached main, so its merge is not recorded, its task stays and nothing
-# moves in Linear for it. Rows: ABC-101's pull request was closed without
-# merging; ABC-101's merged into main by squash before ABC-102's merged into
-# its branch, so main holds none of ABC-102's work. The row whose pull
-# request below is still open is
-# case_stack_records_a_merge_only_in_the_default_branch's.
+# moves in Linear for it. Rows: ABC-101's pull request is still open, or was
+# closed without merging; ABC-101's merged into main by squash before
+# ABC-102's merged into its branch, so main holds none of ABC-102's work.
 case_stack_leaves_a_slice_whose_work_missed_the_default_branch() {
   local row m2 moved
-  for row in closed squashed-first; do
+  for row in open closed squashed-first; do
     demo_afresh stacked_demo
     commit_in "$W2" two.txt
     git -C "$W2" push -q -u origin "$B2"
@@ -1695,10 +1686,10 @@ case_stack_leaves_a_slice_whose_work_missed_the_default_branch() {
     pr_waits ABC-102 "$PR2"
     ANSWERS=()
     above_answer ABC-102
-    if [ "$row" = closed ]; then
+    if [ "$row" != squashed-first ]; then
       merge_by squash "$B2" "$B1" refs/pull/8/head
       m2=$MERGED_AS
-      gh_now "$(pr_of "$B1" "$PR1" CLOSED)" "$(pr_merge_commit "$(pr_of "$B2" "$PR2" MERGED "$B1" "$(head_of "$W2")")" "$m2")"
+      gh_now "$(pr_of "$B1" "$PR1" "$(printf '%s' "$row" | tr '[:lower:]' '[:upper:]')")" "$(pr_merge_commit "$(pr_of "$B2" "$PR2" MERGED "$B1" "$(head_of "$W2")")" "$m2")"
       moved=0
     else
       merge_by squash "$B1" main refs/pull/7/head

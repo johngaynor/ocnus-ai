@@ -292,28 +292,6 @@ squash_on_origin() {
   fi
 }
 
-# A pull request merged by squash, on GitHub or GitLab, leaves none of the
-# branch's commits in main. The forge says it has merged, and every commit
-# is in its head as it merged, so the task is finished as one merged with a
-# merge commit is.
-case_task_finish_removes_a_task_merged_by_squash() {
-  task_demo api
-  local forge wt=$T/abc-1-x/api out
-  for forge in github gitlab; do
-    on_forge "$forge" api
-    task_afresh api
-    commit_in "$wt" "$forge.txt"
-    squash_on_origin api
-    herdr_shows_the_task
-    out=$("$E" task finish demo ABC-1 2>&1) || fail "task finish exited non-zero on $forge: $out"
-    [ ! -e "$T/abc-1-x" ] || fail "the task folder is still there on $forge: $(ls -A "$T/abc-1-x" 2>&1)"
-    [ "$(worktrees_of "$API")" = 1 ] || fail "git still lists the worktree on $forge: $(git -C "$API" worktree list)"
-    has_branch "$API" feat/abc-1-x && fail "the branch is still there on $forge"
-    [ "$(last_call)" = 'do tab.close {"id":"tbtask"}' ] || fail "did not close the task's tab last on $forge: $(last_call)"
-    case $out in *"Finished task 'abc-1-x'"*) ;; *) fail "did not say it finished on $forge: $out" ;; esac
-  done
-}
-
 # The branch of a slice below ABC-1's, which ABC-1's pull request goes
 # into, and the URL of that slice's pull request, 5, on the forge.
 BELOW=feat/abc-0-below
@@ -360,24 +338,31 @@ squash_through_below() {
   fi
 }
 
-# A slice's pull request merged into the slice below's branch, which then
-# merged into main by squash, leaves none of the slice's commits in main, on
-# GitHub or GitLab. The forge says it has merged into the branch below, so
-# its line is below, and the pull request below has taken its work into
-# main, so task finish finishes the task as one merged into main.
-case_task_finish_removes_a_task_merged_into_a_branch_squashed_below() {
+# A pull request merged by squash, on GitHub or GitLab, leaves none of the
+# branch's commits in main. The forge says it has merged, and every commit
+# is in its head as it merged, so the task is finished as one merged with a
+# merge commit is. Each row is the forge, then where the pull request merged:
+# into main, or into the branch of a slice below, whose pull request then
+# merged into main by squash, as a stacked slice's does (squash_through_below).
+case_task_finish_removes_a_task_merged_by_squash() {
   task_demo api
-  local forge wt=$T/abc-1-x/api out
-  for forge in github gitlab; do
+  local row forge wt=$T/abc-1-x/api out
+  for row in github:main gitlab:main github:below gitlab:below; do
+    forge=${row%:*}
     on_forge "$forge" api
     git -C "$API" push -q origin ":refs/heads/$BELOW" 2>/dev/null || true
     task_afresh api
-    commit_in "$wt" "$forge.txt"
-    squash_through_below api
+    commit_in "$wt" "${row/:/-}.txt"
+    if [ "${row#*:}" = main ]; then squash_on_origin api
+    else squash_through_below api
+    fi
     herdr_shows_the_task
-    out=$("$E" task finish demo ABC-1 2>&1) || fail "task finish exited non-zero on $forge: $out"
-    [ ! -e "$T/abc-1-x" ] || fail "the task folder is still there on $forge: $(ls -A "$T/abc-1-x" 2>&1)"
-    case $out in *"Finished task 'abc-1-x'"*) ;; *) fail "did not say it finished on $forge: $out" ;; esac
+    out=$("$E" task finish demo ABC-1 2>&1) || fail "task finish exited non-zero on $row: $out"
+    [ ! -e "$T/abc-1-x" ] || fail "the task folder is still there on $row: $(ls -A "$T/abc-1-x" 2>&1)"
+    [ "$(worktrees_of "$API")" = 1 ] || fail "git still lists the worktree on $row: $(git -C "$API" worktree list)"
+    has_branch "$API" feat/abc-1-x && fail "the branch is still there on $row"
+    [ "$(last_call)" = 'do tab.close {"id":"tbtask"}' ] || fail "did not close the task's tab last on $row: $(last_call)"
+    case $out in *"Finished task 'abc-1-x'"*) ;; *) fail "did not say it finished on $row: $out" ;; esac
   done
 }
 
