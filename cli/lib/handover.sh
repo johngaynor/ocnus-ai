@@ -1892,12 +1892,20 @@ task_pickup() {
   count=${#PU_CARDS[@]}
 
   # Linear first, so that two machines picking the card up at once cannot
-  # both go on: the one whose write reads back keeps it.
+  # both go on: the one whose write reads back keeps it. The machine the
+  # attachment named in from goes into taken, but this machine and the one
+  # it came from now, so that a machine the card was taken from is still
+  # named once the card has gone on to another (holder_took, in
+  # linear-holder.sh), as a run that takes over one that ended keeps it
+  # (HOLDER_TAKE_OVER): its log may hold none of that machine's rows.
   for ((k = 0; k < count; k++)); do
     c=${PU_CARDS[$k]} tdir=${PU_TDIRS[$k]}
     at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
     meta=$(printf '%s' "${PU_METAS[$k]}" | jq -c --arg m "$me" --arg at "$at" --arg from "${PU_FROMS[$k]}" \
-      '.machine = $m | .released = false | .at = $at | .from = $from') ||
+      '((.taken // [] | if type == "array" then . else [] end) + [.from]
+        | map(select(type == "string" and length > 0 and . != $m and . != $from)) | unique) as $taken
+      | .machine = $m | .released = false | .at = $at | .from = $from
+      | if $taken == [] then del(.taken) else .taken = $taken end') ||
       die "could not put $c's attachment together. Nothing was changed."
     holder_write "$c" "$meta"
     back=$(holder_read "$c")

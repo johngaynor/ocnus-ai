@@ -1502,63 +1502,92 @@ case_the_watch_records_the_merge_of_a_card_a_take_kept() {
 ABC-122 pr done merged" ] || fail "the watch did not record the answer, then the merge, alone: $(tr '\n' ';' <<< "$out")"
 }
 
-# A row A records before it sees the card taken is no row it carried the
-# card on with, even when A could not reach Linear then, so that no
-# handover row follows it (holder_moved): B's log, which took A's rows with
-# the card, comes from a machine that carried the card on from A, so once
-# B hands it back, A gets B's row, though A's stray row was recorded after
-# it, and A is not ahead of B's log.
-case_a_row_recorded_before_a_take_was_seen_does_not_keep_the_card() {
+# Run the case's copy of ocnus as the machine $1, a, b or c, with the
+# arguments after it.
+#   as_on <a|b|c> <argument>...
+as_on() {
+  local m=$1
+  shift
+  case $m in a) "$E" "$@" ;; b) as_b "$@" ;; *) OCNUS_HOME=$TMP/$m "$E" "$@" ;; esac
+}
+# One statement against the store of the machine $1, a, b or c.
+q_on() {
+  case $1 in a) a_q "$2" ;; b) b_q "$2" ;; *) sqlite3 -init /dev/null -batch "$TMP/$1/ocnus.db" "$2" 2>&1 ;; esac
+}
+# The ocnus folder of the machine $1, a, b or c.
+home_of() { if [ "$1" = a ]; then printf '%s' "$HOME/.config/ocnus"; else printf '%s' "$TMP/$1"; fi; }
+
+# Put the machines back as handover_demo left them, for another row of a
+# case: ABC-122's rows go from every store, A has its new, define and plan
+# rows again, and the attachment goes.
+handover_afresh() {
+  local m
+  for m in a b c; do
+    [ ! -f "$(home_of "$m")/ocnus.db" ] || q_on "$m" "delete from handoffs where card = 'ABC-122'" >/dev/null
+  done
+  rm -f "$TMP/linear/attachment-ABC-122.json"
+  handover_row "$HOME/.config/ocnus" new done define 'Took the full write-up.'
+  handover_row "$HOME/.config/ocnus" define done plan 'Wrote the Specification.'
+  handover_row "$HOME/.config/ocnus" plan done breakdown 'Wrote the Plan.'
+}
+
+# A machine the card was taken from is never ahead of the log of a machine
+# that went on with it, for a row it recorded after the take, before it
+# saw it, with no key, so that no handover row follows it (holder_moved),
+# though the row is dated after that machine's newest: once the card comes
+# back, the machine taken from gets the row it lacks. Its rows:
+#   took       B takes the card from A, so B's log holds A's rows;
+#   took-back  B picks the card up from A, and A takes it back, so A's log
+#              holds none of B's, and only the attachment's from names B;
+#   passed-on  as took-back, then C picks the card up and hands it over,
+#              which writes from anew, so only the attachment's taken
+#              names B.
+case_a_machine_taken_from_is_never_ahead() {
   handover_demo
-  local out
-  tab_closed
-  a_hands 'step: plan
+  another_machine c
+  local how x y out want
+  for how in took took-back passed-on; do
+    [ "$how" = took ] || handover_afresh
+    tab_closed
+    if [ "$how" = took ]; then
+      x=a y=b
+      a_hands 'step: plan
 status: done
 next: breakdown
 summary: Revised the Plan.'
-  as_b task pickup demo ABC-122 --take >/dev/null 2>&1 || fail "task pickup --take on B exited non-zero"
-  handover_row "$TMP/b" breakdown needs-human '' '' 'Approve ABC-122?' 'approve | change'
-  printf 'step: breakdown\nstatus: needs-human\nquestion: Approve it?\noptions: approve | change\n' |
-    LINEAR_API_KEY='' "$E" task handoff demo ABC-122 >/dev/null 2>&1 || fail "A's hand-off with no key exited non-zero"
-  [ "$(a_q "select step || ' ' || status from handoffs where card = 'ABC-122' order by id desc limit 1")" = 'breakdown needs-human' ] ||
-    fail "A did not record its row alone, with no handover after it: $(a_q "select step, status from handoffs where card = 'ABC-122'")"
-  # A's stray row was recorded after B's.
-  a_q "update handoffs set at = '2099-01-01T00:00:00Z' where card = 'ABC-122' and step = 'breakdown'" >/dev/null
-  out=$(as_b task handover demo ABC-122 2>&1) || fail "task handover on B exited non-zero: $out"
-  out=$("$E" task pickup demo ABC-122 2>&1) || fail "task pickup on A exited non-zero: $out"
-  case $out in *'Kept ABC-122'*) fail "A kept the card at the row it recorded before it saw the take: $out" ;; esac
-  [ "$(a_q "select step || ' ' || status || ' ' || coalesce(question, '-') from handoffs where card = 'ABC-122' order by id desc limit 1")" = \
-    'breakdown needs-human Approve ABC-122?' ] ||
-    fail "A did not get B's row: $(a_q "select step, status, question, at from handoffs where card = 'ABC-122'") $out"
-}
-
-# A machine the card was taken from is never ahead of the log of the
-# machine that took it, though that log holds none of its rows, as when it
-# picked the card up and was taken from before its first hand-off reached
-# Linear: only the attachment's from names it then (holder_took). B picks
-# the card up from A and A takes it back. B's agent then records a row
-# with no key, so no handover row follows it, dated after A's next row,
-# and once A hands the card over again, B gets A's row.
-case_a_machine_taken_from_before_its_first_hand_off_is_not_ahead() {
-  handover_demo
-  local out
-  tab_closed
-  "$E" task handover demo ABC-122 >/dev/null 2>&1 || fail "task handover on A exited non-zero"
-  as_b task pickup demo ABC-122 >/dev/null 2>&1 || fail "task pickup on B exited non-zero"
-  "$E" task pickup demo ABC-122 --take >/dev/null 2>&1 || fail "the take on A exited non-zero"
-  printf 'step: plan\nstatus: done\nnext: breakdown\nsummary: Revised on B.\n' |
-    LINEAR_API_KEY='' OCNUS_HOME=$TMP/b "$E" task handoff demo ABC-122 >/dev/null 2>&1 || fail "B's hand-off with no key exited non-zero"
-  b_q "update handoffs set at = '2099-01-01T00:00:00Z' where card = 'ABC-122' and summary = 'Revised on B.'" >/dev/null
-  handover_row "$HOME/.config/ocnus" breakdown needs-human '' '' 'Approve ABC-122?' 'approve | change'
-  tab_closed
-  out=$("$E" task handover demo ABC-122 2>&1) || fail "the second task handover on A exited non-zero: $out"
-  [ "$(jq -c '[.machine, .released, .from, (.log | fromjson | map(.origin) | unique)]' <<< "$(kept)")" = '["mac-a",true,"mac-b",["mac-a"]]' ] ||
-    fail "the attachment is not A's, released, from mac-b, with no row of B's: $(kept)"
-  out=$(as_b task pickup demo ABC-122 2>&1) || fail "the second task pickup on B exited non-zero: $out"
-  case $out in *'Kept ABC-122'*) fail "B kept the card at the row it recorded after A took it back: $out" ;; esac
-  [ "$(b_q "select step || ' ' || status || ' ' || coalesce(question, '-') from handoffs where card = 'ABC-122' order by id desc limit 1")" = \
-    'breakdown needs-human Approve ABC-122?' ] ||
-    fail "B did not get A's row: $(b_q "select step, status, question, at from handoffs where card = 'ABC-122'") $out"
+      as_b task pickup demo ABC-122 --take >/dev/null 2>&1 || fail "$how: the take on B exited non-zero"
+    else
+      x=b y=a
+      "$E" task handover demo ABC-122 >/dev/null 2>&1 || fail "$how: the handover on A exited non-zero"
+      as_b task pickup demo ABC-122 >/dev/null 2>&1 || fail "$how: the pickup on B exited non-zero"
+      "$E" task pickup demo ABC-122 --take >/dev/null 2>&1 || fail "$how: the take on A exited non-zero"
+    fi
+    printf 'step: plan\nstatus: done\nnext: breakdown\nsummary: Stray on %s.\n' "$x" |
+      LINEAR_API_KEY='' as_on "$x" task handoff demo ABC-122 >/dev/null 2>&1 || fail "$how: the stray hand-off on $x exited non-zero"
+    [ "$(q_on "$x" "select summary from handoffs where card = 'ABC-122' order by id desc limit 1")" = "Stray on $x." ] ||
+      fail "$how: $x's stray row is not its latest, with no handover after it: $(q_on "$x" "select step, status, summary from handoffs where card = 'ABC-122'")"
+    q_on "$x" "update handoffs set at = '2099-01-01T00:00:00Z' where card = 'ABC-122' and summary = 'Stray on $x.'" >/dev/null
+    handover_row "$(home_of "$y")" breakdown needs-human '' '' 'Approve ABC-122?' 'approve | change'
+    tab_closed
+    out=$(as_on "$y" task handover demo ABC-122 2>&1) || fail "$how: the handover on $y exited non-zero: $out"
+    case $how in
+      took) want='["mac-a",null,["mac-a","mac-b"]]' ;;
+      took-back) want='["mac-b",null,["mac-a"]]' ;;
+      passed-on)
+        as_c task pickup demo ABC-122 >/dev/null 2>&1 || fail "$how: the pickup on C exited non-zero"
+        tab_closed
+        out=$(as_c task handover demo ABC-122 2>&1) || fail "$how: the handover on C exited non-zero: $out"
+        want='["mac-a",["mac-b"],["mac-a"]]'
+        ;;
+    esac
+    [ "$(jq -c '[.from, .taken, (.log | fromjson | map(.origin) | unique)]' <<< "$(kept)")" = "$want" ] ||
+      fail "$how: the attachment does not name the machine taken from as $want: $(kept)"
+    out=$(as_on "$x" task pickup demo ABC-122 2>&1) || fail "$how: the pickup on $x exited non-zero: $out"
+    case $out in *'Kept ABC-122'*) fail "$how: $x kept the card at the row it recorded after the take: $out" ;; esac
+    [ "$(q_on "$x" "select step || ' ' || status || ' ' || coalesce(question, '-') from handoffs where card = 'ABC-122' order by id desc limit 1")" = \
+      'breakdown needs-human Approve ABC-122?' ] ||
+      fail "$how: $x did not get $y's row: $(q_on "$x" "select step, status, question from handoffs where card = 'ABC-122'") $out"
+  done
 }
 
 # --- an approved card, handed over with its sub-issues ----------------------
