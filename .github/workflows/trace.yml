@@ -1,0 +1,232 @@
+# Runs the whole test suite as the Tests check does (tests.yml), in all its
+# shards, with a tracer that logs every removal from a test run's shared copy
+# of the read-only trees (ocnus-test-run.*/shared in TMPDIR, made in
+# test/helpers/case.sh), with the process that made it, its parents and the
+# case it came from. It is for finding what removes files from that copy
+# partway through a run, which happens only on GitHub's Linux runners
+# (LAB-674), and it runs only when dispatched by hand:
+#
+#   gh workflow run trace.yml --ref main
+#
+# GitHub dispatches a workflow only once its file is on the default branch,
+# so this file has to be on main before it can run, on main or on another
+# branch named with --ref. guide/pull-request-checks.md says what each line
+# of the log says and where to find it.
+#
+# The shard and tests jobs are those of tests.yml, line for line, but for the
+# trace's own steps in the shard job, so that a traced run runs the same
+# cases in the same way: test/pr-checks.sh fails until they are. A shard
+# fails when its tests fail, when the tracer does not start or does not see
+# the test removal (canary) it makes before the tests, and when the trace
+# holds a removal from the shared copy of a run that is still going, made by
+# anything but that run's own run.sh. The run's own removal of its folder as
+# it ends, a run's removal of a run that has ended, and the removals inside
+# shared.tmp while a copy is built are logged, marked expected. Nothing is
+# retried and no case is skipped.
+name: Trace
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  shard:
+    name: shard ${{ matrix.shard }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      # bpftrace is installed here, on the runner alone: nothing else needs it.
+      - name: Install bpftrace
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q bpftrace
+      # The tracer goes on running after this step, in the background, until
+      # the step that stops it. Its first line, tracing, comes once every
+      # probe is in place.
+      - name: Start the tracer
+        env:
+          TRACE_LOG: ${{ runner.temp }}/trace.log
+          TRACE_OUT: ${{ runner.temp }}/bpftrace.out
+        run: |
+          sudo bpftrace -B line -o "$TRACE_LOG" .github/scripts/trace-shared.bt > "$TRACE_OUT" 2>&1 &
+          for _ in $(seq 120); do
+            if grep -q ' tracing$' "$TRACE_LOG" 2>/dev/null; then exit 0; fi
+            if ! pgrep -x bpftrace > /dev/null; then
+              echo "The tracer stopped before it started tracing:" >&2
+              cat "$TRACE_OUT" >&2
+              exit 1
+            fi
+            sleep 1
+          done
+          echo "The tracer did not start tracing in 2 minutes:" >&2
+          cat "$TRACE_OUT" >&2
+          exit 1
+      # The canary: a removal from a shared copy, in a folder named as a run's
+      # is but for no run, which the log has to show before the tests start.
+      - name: Check the tracer sees a removal
+        env:
+          TRACE_LOG: ${{ runner.temp }}/trace.log
+          CANARY: ${{ runner.temp }}/ocnus-test-run.trace-check/shared
+        run: |
+          mkdir -p "$CANARY"
+          echo canary > "$CANARY/canary"
+          rm "$CANARY/canary"
+          for _ in $(seq 60); do
+            if grep -q ' run=ocnus-test-run.trace-check .*/canary pid=' "$TRACE_LOG"; then
+              rmdir "$CANARY" "${CANARY%/*}"
+              grep ' run=ocnus-test-run.trace-check ' "$TRACE_LOG"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "The trace did not show the canary's removal in a minute:" >&2
+          cat "$TRACE_LOG" >&2
+          exit 1
+      - run: npm test
+        env:
+          OCNUS_TEST_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+          OCNUS_TEST_TIMES: ${{ runner.temp }}/case-times
+      # With no if of its own, it runs only once npm test has passed, so a
+      # run's times are those of a shard that passed, which
+      # scripts/refresh-case-times takes test/case-times from.
+      - name: Upload the case times
+        uses: actions/upload-artifact@v7
+        with:
+          name: case-times-${{ matrix.shard }}-of-${{ strategy.job-total }}
+          path: ${{ runner.temp }}/case-times
+      # The trace's last three steps run however the steps before them ended,
+      # so that a shard whose tests failed still shows what it removed.
+      - name: Stop the tracer
+        if: ${{ always() }}
+        env:
+          TRACE_OUT: ${{ runner.temp }}/bpftrace.out
+        run: |
+          sudo pkill -INT -x bpftrace || true
+          for _ in $(seq 30); do
+            if ! pgrep -x bpftrace > /dev/null; then break; fi
+            sleep 1
+          done
+          cat "$TRACE_OUT" 2>/dev/null || true
+      # Judges each removal the log holds, in the order they came, and prints
+      # each with its verdict, which it also writes beside the log. A run is
+      # going from its run line to its exit line. A removal fails the shard
+      # when it is from the shared copy of a run that is going, made by
+      # anything but that run's own run.sh, its parent or itself, or from a
+      # copy whose run the log never saw start. And the shard fails when the
+      # log does not show the canary's removal, made and done.
+      - name: Check the trace
+        if: ${{ always() }}
+        env:
+          TRACE_LOG: ${{ runner.temp }}/trace.log
+          TRACE_JUDGED: ${{ runner.temp }}/trace-judged.log
+        run: |
+          if [ ! -s "$TRACE_LOG" ]; then
+            echo "There is no trace: $TRACE_LOG is missing or empty." | tee "$TRACE_JUDGED" >&2
+            exit 1
+          fi
+          code=0
+          awk '
+            function val(key,   i, n) {
+              n = length(key) + 1
+              for (i = 3; i <= NF; i++) if (substr($i, 1, n) == key "=") return substr($i, n + 1)
+              return ""
+            }
+            function judge(   run, p, ppid, parents) {
+              run = val("run")
+              if (run == "ocnus-test-run.trace-check") return "canary"
+              if (val("copy") == "shared.tmp") return "expected, the copy being built"
+              p = substr(run, length("ocnus-test-run.") + 1)
+              sub(/[.].*/, "", p)
+              if (p !~ /^[0-9]+$/) return "UNEXPECTED, not in a test run'"'"'s folder"
+              if (!(p in seen)) return "UNEXPECTED, its run never started under the tracer"
+              if (!(p in going)) return "expected, its run had ended"
+              parents = val("parents")
+              ppid = parents
+              sub(/:.*/, "", ppid)
+              if (ppid == p || val("pid") == p) return "expected, its run'"'"'s own run.sh"
+              return "UNEXPECTED, its run was going and this was not its run.sh"
+            }
+            function case_of(   list, k, n, pid, i) {
+              list = val("pid") "," val("parents")
+              n = split(list, k, ",")
+              for (i = 1; i <= n; i++) {
+                pid = k[i]
+                sub(/:.*/, "", pid)
+                if (pid in cases) return cases[pid]
+              }
+              return "none seen"
+            }
+            $2 == "run" { seen[val("pid")] = 1; going[val("pid")] = 1 }
+            $2 == "exit" { delete going[val("pid")] }
+            $2 == "case" { cases[val("pid")] = val("area") " " val("case") }
+            $2 == "try" {
+              tries++
+              line[tries] = $0
+              verdict[tries] = judge()
+              where[tries] = case_of()
+              result[tries] = "no result"
+              open[val("id")] = open[val("id")] " " tries
+            }
+            $2 == "done" {
+              id = val("id")
+              n = split(open[id], waiting, " ")
+              for (j = 1; j <= n; j++) result[waiting[j]] = val("ret")
+              open[id] = ""
+            }
+            END {
+              for (t = 1; t <= tries; t++) {
+                print verdict[t] ": " line[t] " case=" where[t] " ret=" result[t]
+                if (verdict[t] == "canary") {
+                  canaries++
+                  if (result[t] == "0") canary_done = 1
+                } else if (verdict[t] ~ /^UNEXPECTED/) {
+                  bad++
+                } else {
+                  expected++
+                }
+              }
+              printf "%d removals: %d canary, %d expected, %d unexpected.\n", tries, canaries, expected, bad
+              if (!canary_done) print "FAIL: the trace does not show the canary removed."
+              if (bad) print "FAIL: the trace shows " bad " unexpected removal(s) from a running test run'"'"'s shared copy."
+              exit ((bad || !canary_done) ? 1 : 0)
+            }
+          ' "$TRACE_LOG" > "$TRACE_JUDGED" || code=$?
+          cat "$TRACE_JUDGED"
+          exit "$code"
+      - name: Upload the trace
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: trace-${{ matrix.shard }}-of-${{ strategy.job-total }}
+          path: |
+            ${{ runner.temp }}/trace.log
+            ${{ runner.temp }}/trace-judged.log
+
+  # It runs in every run, a cancelled one too, and fails there, as tests.yml's
+  # does, so that a traced run passes only when every shard passed.
+  tests:
+    needs: shard
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      # A step's own if is success() unless it says otherwise, which is false
+      # in a cancelled run, and a job whose steps were all skipped passes.
+      - name: Check every shard passed
+        if: ${{ always() }}
+        env:
+          SHARDS: ${{ needs.shard.result }}
+        run: |
+          if [ "$SHARDS" != success ]; then
+            echo "The shards did not all pass: $SHARDS" >&2
+            exit 1
+          fi

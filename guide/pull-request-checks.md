@@ -99,3 +99,40 @@ So the `sdlc-pr` skill tells an agent never to run a failed check again, and the
 To run a pull request's check again without a new push, open its run from the pull request's Checks tab and choose Re-run all jobs, or Re-run failed jobs to run only the shards that failed, then `tests` after them.
 From the command line, `gh run list --workflow tests.yml --branch <the pull request's branch>` lists its runs, and `gh run rerun <run id>`, or `gh run rerun <run id> --failed`, runs one again.
 `gh run view <run id> --json jobs` gives each job's start and end, which show how long the check took.
+
+## Tracing removals from the shared copy
+
+The workflow `.github/workflows/trace.yml`, named Trace, runs the whole suite as the Tests check does, with a tracer that logs every removal from a test run's shared copy of the read-only trees.
+That copy is the folder `shared`, or `shared.tmp` while it is being built, in the run's own folder, `ocnus-test-run.<the run's pid>.XXXXXX` in TMPDIR.
+It is for finding what removes files from that copy partway through a run, which happens only on GitHub's Linux runners.
+It runs only when dispatched by hand, never on a pull request or a push, and it can only read the repo.
+
+Dispatch it with `gh workflow run trace.yml --ref <branch>`, or with Run workflow on its page in the Actions tab.
+GitHub dispatches a workflow only once its file is on the default branch, so it can run only since it reached `main`, on `main` or on another branch named with `--ref`.
+`gh run list --workflow trace.yml` lists its runs, and `gh run watch <run id>` follows one.
+
+Its `shard` and `tests` jobs are those of `tests.yml`, line for line, but for the tracer's own steps, so that it runs every case in the same 8 shards, and `test/pr-checks.sh` fails until they are.
+It retries no shard and skips no case, and its `tests` job passes only when every shard passed.
+Each shard installs bpftrace on the runner, then starts `.github/scripts/trace-shared.bt`, which traces `vfs_unlink`, `vfs_rmdir` and `vfs_rename` in the kernel.
+Before `npm test`, it removes a file from a folder named as a run's shared copy is, `ocnus-test-run.trace-check/shared`, and waits until the log shows that test removal, the canary.
+After `npm test`, however it ended, it stops the tracer, judges the log and uploads it.
+
+Each line of the log starts with the time it was written, then says what happened:
+
+- `tracing`: the tracer has every probe in place.
+- `run pid=<pid> ppid=<ppid>`: a test run started, the one whose folder is named for that pid.
+- `case pid=<pid> ppid=<ppid> area=<area> case=<case>`: a case started, as `run.sh --case`.
+- `exit pid=<pid>`: a test run's process ended.
+- `try id=<id> op=<op> run=<run's folder> copy=<shared|shared.tmp> path=<path> pid=<pid> comm=<command> parents=<pid>:<command>,...`: something tried to remove a file or folder from a shared copy.
+  `op` is `unlink` for a file, `rmdir` for a folder, `rename-from` for one moved away from its place, and `rename-over` for one a rename wrote over.
+  `path` is the last six names of its path, and `parents` its parent processes, the nearest first, four levels up.
+- `done id=<id> ret=<ret>`: what the `try` with that id came to, 0 when it was removed, or the error it failed with, as -2 for no such file.
+
+The step Check the trace prints each removal with how it was judged, the case it came from, read from the pids of its process and its parents, and its result, then how many were judged each way.
+A removal from the shared copy of a run that is going, from its `run` line to its `exit` line, made by anything but that run's own `run.sh`, is unexpected, and fails the shard, an attempt that failed too.
+So is a removal from a copy whose run the log never saw start.
+The rest are marked expected: the run's own removal of its folder as it ends, a removal once its run has ended, as the run after a run killed with `kill -9` makes, and the removals inside `shared.tmp` while the copy is built.
+The shard fails too when the log does not show the canary removed.
+
+Each shard uploads its log and what was judged of it as the artifact `trace-<i>-of-<n>`, which holds `trace.log` and `trace-judged.log`, even when its tests failed.
+Download them from the run's page, or with `gh run download <run id> --pattern 'trace-*'`.
