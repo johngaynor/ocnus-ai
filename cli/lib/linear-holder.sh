@@ -1109,10 +1109,18 @@ holder_released_here() {
 # (holder_read_many), and each card whose attachment names another machine
 # is left out, as holder_check leaves it alone: recorded as handed over here
 # when that machine took it from here (holder_moved), and with a note alone
-# when it took nothing from here (holder_elsewhere). A card whose run there
-# has ended, and that took nothing from here, is watched. All of them,
-# asking nothing, on a machine with no name or no key (holder_on), and with a
-# note when Linear cannot be asked.
+# when it took nothing from here (holder_elsewhere). For such a card, the
+# note goes in merges/<space>/<card>.holder too, as one line, the time, then
+# the note, then how to record its merge here (task_merged, in merges.sh), for
+# `task log` and `status` to say why the watch leaves it (merges_seen and
+# merges_status): with nothing else waiting, the watch ends without writing
+# merges/.alive, and they would blame a watch that is not running. The watch
+# keeps the file while the card waits on its merge (merges_tidy), and the
+# launchd agent wakes it every minute while the card waits, so the file is
+# written afresh each minute. A card whose run there has ended, and that took
+# nothing from here, is watched. All of them, asking nothing, on a machine
+# with no name or no key (holder_on), and with a note when Linear cannot be
+# asked.
 #   holder_watch <the cards, as merges_waiting prints them>
 holder_watch() {
   local waiting=$1 me sep=$'\x1f' space card ids metas meta holder
@@ -1139,6 +1147,9 @@ holder_watch() {
       else
         holder_elsewhere "$space" "$card" "$meta"
         holder_note "$HOLDER_WHY"
+        # On stderr, with the notes: what it prints on stdout is the cards kept.
+        merges_write "$space/$card.holder" \
+          "$(date +%s) $HOLDER_WHY Once its pull requests have merged, record the merge here with: ocnus task merged $space $card." >&2
       fi
       continue
     fi

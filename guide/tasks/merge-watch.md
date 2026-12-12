@@ -32,6 +32,11 @@ Then it starts the cards the merged card was blocking that are ready, as the cha
 It ends once no card waits, and `--once` checks once.
 Once a card's merge is recorded, `task handoff` refuses any other block for it, saying the merge is recorded already, until `task new` starts the card again.
 The check is part of recording the row, so the merge is recorded once, and the agent records nothing more and runs no `task finish`.
+A card that waits on its merge, which Linear says another machine holds and this machine never held there, the watch leaves alone: it asks GitHub nothing about it, records nothing of it, and says why in its terminal.
+It also writes why in `merges/<space>/<card>.holder`, naming that machine and the commands to go on, `task merged` among them.
+It writes the file afresh each minute while the card waits, as the launchd agent wakes the watch every minute, though the watch ends at once when no other card waits.
+So `task log` says `nothing watching its pull requests:` and that, in place of `ocnus's watch not running` (see [Tasks: `task log`](task-log.md)), and `ocnus status` gives the card a problem of its own that says the same, and does not count it among the cards the watch is for (see [Setting up a machine](../setting-up/install.md)).
+The file goes once the card no longer waits on its merge, or once a pass watches it again, as when that machine's run of it has ended.
 A merge the watch did not see, as for a card it left alone because Linear said another machine held it, is recorded with [`task merged`](task-merged.md), which records it, moves the card and finishes the task as the watch would have.
 
 When a pull request is closed without merging, or comes into conflict with its default branch, such as when you merge other pull requests overnight, the watch wakes the card's agent, within a few minutes.
