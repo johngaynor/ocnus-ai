@@ -32,6 +32,7 @@ Then it starts the cards the merged card was blocking that are ready, as the cha
 It ends once no card waits, and `--once` checks once.
 Once a card's merge is recorded, `task handoff` refuses any other block for it, saying the merge is recorded already, until `task new` starts the card again.
 The check is part of recording the row, so the merge is recorded once, and the agent records nothing more and runs no `task finish`.
+A merge the watch did not see, as for a card it left alone because Linear said another machine held it, is recorded with [`task merged`](task-merged.md), which records it, moves the card and finishes the task as the watch would have.
 
 When a pull request is closed without merging, or comes into conflict with its default branch, such as when you merge other pull requests overnight, the watch wakes the card's agent, within a few minutes.
 A closed one comes first.
