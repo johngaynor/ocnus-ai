@@ -74,6 +74,11 @@ A message sent in the same second as a hand-off shows after it.
 `--json` gives the card's messages as `messages`, oldest first, each with its `at`, its `clock` as a row has it, and its `text` as it was sent, line breaks and all, or `[]` for a card with none.
 The list of the space's cards and `task log --all` do not show them.
 
+Each move of the card's status that Linear refused, and that ocnus keeps for its watch to make, shows at its time among the rows too, as a `linear` line when it was kept and another once it has been written, dropped or failed.
+Such a line is no hand-off, as a message is not, so a card's last hand-off row may have `linear` and `message` rows after it.
+While one is still kept, a line after what the card has used in all names what is still to be written, after `waiting for Linear:`, and the line on what its agent is doing, when there is one, still comes last (see [Linear requests: moves Linear refuses](../linear-requests.md#moves-linear-refuses)).
+`--json`, the list of the space's cards and `task log --all` do not show them.
+
 Leave the card out to see every card in the space that has hand-offs, newest first by its latest one, with where each stands and for how long, and what it has used in all, or `tokens not recorded`.
 `--json` gives every card's total in one call:
 

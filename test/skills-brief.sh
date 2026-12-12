@@ -178,14 +178,15 @@ case_brief_in_a_copy_gives_the_brief_alone() {
 }
 
 # A merged card, whose task is finished, still gets a brief from a copy of
-# its build session. Its log ends with the merge, and the skill has the copy
-# say on Now that the card has merged.
+# its build session. Its last hand-off row is the merge, whatever message and
+# linear rows come after it, as a move kept at the merge puts one there, and
+# the skill has the copy say on Now that the card has merged.
 case_brief_in_a_copy_says_a_merged_card_has_merged() {
   local section
   section=$(copy_section)
   [ -n "$section" ] || { fail "the brief skill has no section for a copy made by \`ocnus task brief\`"; return; }
   case $section in
-    *'When the log'"'"'s last row is `done, then merged`, the card'"'"'s pull requests have merged'*'**Now:** says that the card has merged'*) ;;
+    *'When the log'"'"'s last hand-off row is `done, then merged`, the card'"'"'s pull requests have merged'*'whatever `message` and `linear` rows, which are no hand-offs, come after it'*'**Now:** says that the card has merged'*) ;;
     *) fail "the brief skill's section for a copy does not say what Now says of a merged card: $section" ;;
   esac
 }
