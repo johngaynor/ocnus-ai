@@ -276,6 +276,7 @@ logs a call before it counts it|stub_linear|$TMP/linear/count|curl_count|linear_
 stand-in `sleep` that returns at once|stub_sleep|turn_moved|agent_turns go-stop|clock_held|e6e0274
 Removing a stand-in from `$TMP/bin`|/usr/bin|ubuntu-latest|hide_cmd|test/helpers/tools.sh|21a5a3c
 ignores `$TMPDIR` on a Mac|/var/folders|case_ctrl_c_stops_status_and_leaves_the_terminal_usable|"${TMPDIR:-/tmp}/ocnus-linear.XXXXXX"|EXIT trap|035aa60
+`stat -f` gives a format on a Mac|GNU `stat`|case_tests_host_add_makes_copies_names_and_prints|perl|1cfe409a
 .claude/profiles/ocnus-reviewer.md|bash 3.2|declare -A|mapfile|${x,,}|${arr[@]+"${arr[@]}"}
 EOF
   for want in '## Adding a trap' 'adds the trap here, with its commit' 'git cat-file -e'; do
