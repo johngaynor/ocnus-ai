@@ -124,31 +124,45 @@ case_task_merges_leaves_a_card_another_machine_took() {
 # left out of a pass, with a note, and nothing of it is recorded here or
 # written in Linear, so the next pass asks again, though this machine has a
 # start of it: as once mac-b wrote it up, at plan, or once mac-b started it,
-# past its approval, which no start here takes from mac-b. Once mac-b's run
-# of it has ended, it holds the card for no machine, and the pass watches
-# it: its merge is recorded here.
+# past its approval, which no start here takes from mac-b. With no other
+# card waiting, the pass ends without writing .alive, and task log says
+# that mac-b holds the card, with the commands to go on, task merged among
+# them, as the pass left it in the card's .holder file. Before LAB-668 it
+# said only that ocnus's watch was not running, as LAB-645's did. Once
+# mac-b's run of it has ended, it holds the card for no machine, and the
+# pass watches it: its merge is recorded here, and the .holder file goes.
 case_task_merges_leaves_out_a_card_held_elsewhere_and_records_nothing() {
   merges_demo api web
-  local held
+  local held at out now holder=$HOME/.config/ocnus/merges/demo/ABC-1.holder
   # No canned answers: the stand-in answers from the attachments it keeps.
   rm -rf "$TMP/linear"
   held_by_b ABC-1
   both_merged
   for held in "$(b_attachment)" "$(b_approval | jq -c '.step = "start" | .next = "refresh"')"; do
+    at="mac-b at $(jq -r .step <<< "$held")"
     printf '%s\n' "$held" > "$TMP/linear/attachment-ABC-1.json"
     rm -f "$TMP/gh-calls.log" "$TMP/curl-calls.log"
     merges --once
-    [ "$MERGES_CODE" = 0 ] || fail "mac-b at $(jq -r .step <<< "$held"): the pass exited $MERGES_CODE: $MERGES_OUT"
-    [ "$(gh_count)" = 0 ] || fail "mac-b at $(jq -r .step <<< "$held"): the pass asked GitHub about a card mac-b holds: $(gh_calls)"
-    case $MERGES_OUT in *"$(held_says ABC-1)"*) ;; *) fail "mac-b at $(jq -r .step <<< "$held"): the pass did not say mac-b holds ABC-1: $MERGES_OUT" ;; esac
-    [ "$(abc1_rows | grep -c '^handover ')" = 0 ] || fail "mac-b at $(jq -r .step <<< "$held"): recorded a card mac-b holds as handed over: $(abc1_rows)"
-    [ -z "$(attachments_sent)" ] || fail "mac-b at $(jq -r .step <<< "$held"): wrote the attachment of a card mac-b holds: $(attachments_sent)"
-    task_whole "a card mac-b holds at $(jq -r .step <<< "$held")"
+    [ "$MERGES_CODE" = 0 ] || fail "$at: the pass exited $MERGES_CODE: $MERGES_OUT"
+    [ "$(gh_count)" = 0 ] || fail "$at: the pass asked GitHub about a card mac-b holds: $(gh_calls)"
+    case $MERGES_OUT in *"$(held_says ABC-1)"*) ;; *) fail "$at: the pass did not say mac-b holds ABC-1: $MERGES_OUT" ;; esac
+    [ "$(abc1_rows | grep -c '^handover ')" = 0 ] || fail "$at: recorded a card mac-b holds as handed over: $(abc1_rows)"
+    [ -z "$(attachments_sent)" ] || fail "$at: wrote the attachment of a card mac-b holds: $(attachments_sent)"
+    task_whole "a card mac-b holds, $at"
+    [ ! -e "$HOME/.config/ocnus/merges/.alive" ] || fail "$at: the pass wrote .alive with no card to watch"
+    out=$("$E" task log demo ABC-1 2>&1)
+    now=$(tail -n 1 <<< "$out")
+    case $now in
+      "    now: nothing watching its pull requests: $(held_watch_says ABC-1), for "*) ;;
+      *) fail "$at: task log does not name mac-b and the commands to go on, task merged among them: $out" ;;
+    esac
+    case $now in *"ocnus's watch not running"*) fail "$at: task log says the watch is not running: $now" ;; esac
   done
   b_attachment ended > "$TMP/linear/attachment-ABC-1.json"
   merges --once
   [ "$(abc1_rows | grep -c '^pr done merged$')" = 1 ] ||
     fail "did not record the merge of a card whose run ended on mac-b: $(abc1_rows) $MERGES_OUT"
+  [ ! -e "$holder" ] || fail "left the .holder file of a card it watched: $(cat "$holder")"
 }
 
 # A card this machine started while mac-b held it approved and unstarted,
