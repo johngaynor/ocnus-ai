@@ -1740,10 +1740,10 @@ case_stack_leaves_a_merge_request_whose_work_missed_the_default_branch_on_gitlab
 # Work pushed to ABC-102's branch after its pull request merged into
 # ABC-101's is not in main, though the rest of its work is. The watch
 # records the merge, but leaves the task, naming the commit on the merge's
-# flags, and task finish refuses it, naming the commit too. Once the
-# worktree no longer holds that commit, task finish, run by hand, finishes
-# the task: the rest of its work reached main through the pull request
-# below.
+# flags, and task finish, run by hand, refuses it, naming that commit alone:
+# not the one that went into main through the pull request below, which
+# the same task_finish finishes a task of when it is all there, as the
+# watch does in case_stack_records_a_slice_merged_into_a_branch_squashed_below.
 case_stack_keeps_work_pushed_after_a_merge_into_the_branch_below() {
   stacked_demo
   local m2 h2 late out
@@ -1772,10 +1772,7 @@ case_stack_keeps_work_pushed_after_a_merge_into_the_branch_below() {
   esac
   out=$("$E" task finish demo ABC-102 2>&1) && fail "task finish finished a task with work pushed after its merge: $out"
   case $out in *"$late change late.txt"*) ;; *) fail "task finish did not name the work kept: $out" ;; esac
-  git -C "$W2" reset -q --hard "$h2"
-  out=$("$E" task finish demo ABC-102 2>&1) || fail "task finish refused the task once the late work was dropped: $out"
-  [ ! -e "$W2" ] || fail "task finish left ABC-102's worktree: $out"
-  case $out in *"Finished task 'abc-102-second-slice'"*) ;; *) fail "task finish did not say it finished: $out" ;; esac
+  case $out in *"change two.txt"*) fail "task finish named the work that reached main through the pull request below: $out" ;; esac
 }
 
 # --- never under an agent at work, and forced only with lease ---------------
