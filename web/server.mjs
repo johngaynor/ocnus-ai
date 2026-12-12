@@ -192,8 +192,11 @@
 //     whose query names another machine on any other route, a POST whose
 //     query does, and a message whose body does, gets 400 and why, with
 //     nothing run or asked of anyone.
-//   - GET /, and /<name>.html, .js or .css: that file of web/page/, and no
-//     file anywhere else, but for /order.js: the card list's order.js, in
+//   - GET /, and /<name>.html, .js, .css, .png or .webmanifest: that file
+//     of web/page/, such as the service worker, sw.js, the manifest,
+//     manifest.webmanifest, and the icons, icon-<size>.png, which make the
+//     page an app a phone can add to its home screen, and no file anywhere
+//     else, but for /order.js: the card list's order.js, in
 //     herdr/mods/card-list/, so that the page orders the running and parked
 //     cards as the card list does, with the same code; and /cpu.js and
 //     /memory.js: the CPU and Memory mods' reading.js, in herdr/mods/cpu/
@@ -249,11 +252,13 @@ const MOD_FILES = new Map([
 ]);
 // A file of the page: a name of plain letters, digits and dashes, so that
 // nothing outside web/page/ can be named.
-const FILE = /^\/([a-z0-9-]+)\.(html|js|css)$/;
+const FILE = /^\/([a-z0-9-]+)\.(html|js|css|png|webmanifest)$/;
 const TYPES = new Map([
   ["html", "text/html; charset=utf-8"],
   ["js", "text/javascript; charset=utf-8"],
   ["css", "text/css; charset=utf-8"],
+  ["png", "image/png"],
+  ["webmanifest", "application/manifest+json"],
 ]);
 // What each route runs, after the path of cli/ocnus.
 const ROUTES = new Map([

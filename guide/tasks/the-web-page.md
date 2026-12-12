@@ -11,6 +11,7 @@ Serving the questions that wait on you at https://mac.example.ts.net/, for the d
 ```
 
 Open that address on the phone.
+To open it from the phone's home screen, as an app of its own, add it there, as [Tasks: the web page on the home screen](the-web-page-on-the-home-screen.md) says.
 The page names the machine that serves it, by the name `ocnus install` gave it, such as `john-mm-m4`, in the bar at its top, above every view alike.
 Its title starts with that name too, as in `john-mm-m4 · ocnus`, so pages from two machines open in one browser show different names in their tabs.
 The page opens on a main pane that shows the questions that wait on you, and nothing else: the cards, the board, the machine's CPU and memory and its test runs are each a tap away in the sidebar (see [The sidebar](#the-sidebar)).
@@ -496,7 +497,7 @@ Only an agent's terminal, and a message to its agent, have a gate of their own: 
 
   | Path | What it answers |
   |---|---|
-  | `/` | The page, from `web/page/`, which with `/order.js`, `/cpu.js` and `/memory.js` is all it serves of the files on the Mac |
+  | `/` | The page, from `web/page/`, with its service worker `/sw.js`, its manifest `/manifest.webmanifest` and its icons `/icon-180.png`, `/icon-192.png` and `/icon-512.png`, which with `/order.js`, `/cpu.js` and `/memory.js` is all it serves of the files on the Mac |
   | `/order.js` | The card list's `herdr/mods/card-list/order.js`, which the page orders the running and parked cards with, as the card list does |
   | `/cpu.js` | The CPU mod's `herdr/mods/cpu/reading.js`, which the page writes the CPU figure with, as the CPU section does |
   | `/memory.js` | The Memory mod's `herdr/mods/memory/reading.js`, which the page writes the memory figures with, as the Memory section does |

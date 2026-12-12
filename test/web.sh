@@ -298,6 +298,21 @@ web_ask() {
     req.on("error", (e) => console.log(e.code === "ECONNREFUSED" ? "refused" : `error ${e.code}`));
     req.end();' "$@"
 }
+
+# web_body_sum <port> <path>: the SHA-1 of what a GET of <path> at
+# 127.0.0.1:<port> answers, byte for byte, as shasum prints it, so that an
+# image is compared with its file as text is.
+web_body_sum() {
+  "$NODE" -e '
+    const http = require("node:http");
+    const { createHash } = require("node:crypto");
+    const [port, path] = process.argv.slice(1);
+    http.get({ host: "127.0.0.1", port: Number(port), path }, (res) => {
+      const hash = createHash("sha1");
+      res.on("data", (d) => hash.update(d));
+      res.on("end", () => console.log(hash.digest("hex")));
+    }).on("error", (e) => console.log(`error ${e.code}`));' "$@"
+}
 # The status, the headers and the body of what web_ask printed.
 answer_status() { sed -n 1p <<< "$1"; }
 answer_headers() { sed -n 2p <<< "$1"; }
@@ -1671,7 +1686,7 @@ case_web_mod_asks_ocnus() {
 # of web/page/ are served. The server, beside the repo's package.json as on
 # a clone, prints nothing on stderr, such as node's warning on how it read it.
 case_web_server_runs_ocnus_for_the_page_alone() {
-  local out want='{"spaces":[{"space":"shop","questions":[]}]}' path h
+  local out want='{"spaces":[{"space":"shop","questions":[]}]}' path h row
   web_repo || return
   stub_ocnus_for_web
   printf '%s\n' "$want" > "$TMP/ocnus-says"
@@ -1729,15 +1744,17 @@ case_web_server_runs_ocnus_for_the_page_alone() {
   [ "$(answer_status "$out")" = 502 ] || fail "an answer that is not JSON did not give 502: $out"
   [ "$(answer_body "$out" | jq -r .error)" = 'ocnus did not answer with JSON.' ] || fail "the 502 does not say why: $out"
 
-  for path in /index.html /view.js /app.js /style.css; do
+  for row in '/index.html text/html' '/view.js text/javascript' '/app.js text/javascript' '/style.css text/css' \
+    '/sw.js text/javascript' '/manifest.webmanifest application/manifest+json' \
+    '/icon-180.png image/png' '/icon-192.png image/png' '/icon-512.png image/png'; do
+    path=${row%% *}
     out=$(web_ask GET "$SERVER_PORT" "$path")
     [ "$(answer_status "$out")" = 200 ] || { fail "$path did not answer 200: $out"; continue; }
-    [ "$(answer_body "$out")" = "$(cat "$WEB/page${path}")" ] || fail "$path is not web/page$path"
+    case $(answer_headers "$out") in *"\"${row#* }"*) ;; *) fail "$path is not served as ${row#* }: $(answer_headers "$out")" ;; esac
+    [ "$(web_body_sum "$SERVER_PORT" "$path")" = "$(shasum < "$WEB/page${path}" | cut -d' ' -f1)" ] || fail "$path is not web/page$path"
   done
-  case $(answer_headers "$(web_ask GET "$SERVER_PORT" /view.js)") in
-    *'"text/javascript'*) ;; *) fail "view.js is not served as JavaScript" ;;
-  esac
-  for path in /server.mjs /server.js /host.mjs /host.js /../server.mjs /%2e%2e/server.mjs /page/view.js /web/server.mjs /..%2fserver.js /Index.html /.hidden.js; do
+  for path in /server.mjs /server.js /host.mjs /host.js /../server.mjs /%2e%2e/server.mjs /page/view.js /web/server.mjs /..%2fserver.js /Index.html /.hidden.js \
+    /manifest.json /icon-180.PNG /../banner-light.gif /%2e%2e/icon-180.png /banner-light.gif; do
     out=$(web_ask GET "$SERVER_PORT" "$path")
     [ "$(answer_status "$out")" = 404 ] || fail "$path did not get 404: $out"
   done
@@ -3717,6 +3734,162 @@ case_web_page_fits_a_phone() {
   esac
 }
 
+# png_header <file>: a PNG's width, height and colour type, from its IHDR,
+# as "<width> <height> <type>", where type 2 is RGB with no alpha, or
+# "not a PNG".
+png_header() {
+  perl -e 'open(my $f, "<:raw", shift) or die "$!\n"; read($f, my $b, 26) == 26 or do { print "not a PNG\n"; exit };
+    my ($sig, $type, $w, $h, $depth, $colour) = unpack("a8 x4 a4 N N C C", $b);
+    print $sig eq "\x89PNG\r\n\x1a\n" && $type eq "IHDR" ? "$w $h $colour\n" : "not a PNG\n"' "$1"
+}
+
+# The page installs on a phone as an app called ocnus (LAB-685). index.html
+# links the manifest and the 180-pixel icon iOS takes for the home screen,
+# names the app ocnus for iOS, which would otherwise take the title app.js
+# sets, opens it full screen with the default status bar, and does not
+# reach under the clock and the notch, since its viewport has no
+# viewport-fit=cover. It gives a theme colour for light and for dark,
+# style.css's --bg in each. The manifest names the app ocnus, opens / as a
+# standalone app, scoped to /, and gives a 192 and a 512 icon, the 512 again
+# as maskable. Each icon is a PNG of the size the manifest gives it, and
+# the 180 one too, with no alpha, since iOS fills what is clear with black.
+case_web_page_installs_as_an_app() {
+  local html manifest want got size path
+  html=$(cat "$WEB/page/index.html")
+  for want in '<link rel="manifest" href="manifest.webmanifest">' '<link rel="apple-touch-icon" href="icon-180.png">' \
+    '<meta name="apple-mobile-web-app-capable" content="yes">' '<meta name="mobile-web-app-capable" content="yes">' \
+    '<meta name="apple-mobile-web-app-title" content="ocnus">' '<meta name="apple-mobile-web-app-status-bar-style" content="default">' \
+    '<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">' \
+    '<meta name="theme-color" content="#0d1117" media="(prefers-color-scheme: dark)">'; do
+    case $html in *"$want"*) ;; *) fail "index.html does not have: $want" ;; esac
+  done
+  case $html in *viewport-fit*) fail "index.html reaches under the clock and the notch: $html" ;; esac
+  grep -q -- '--bg: #ffffff;' "$WEB/page/style.css" && grep -q -- '--bg: #0d1117;' "$WEB/page/style.css" ||
+    fail "the theme colours are not style.css's --bg in light and dark"
+
+  manifest="$WEB/page/manifest.webmanifest"
+  got=$(jq -c '[.name, .short_name, .id, .start_url, .scope, .display]' "$manifest" 2>&1)
+  [ "$got" = '["ocnus","ocnus","/","/","/","standalone"]' ] || fail "the manifest does not open / as a standalone app called ocnus: $got"
+  got=$(jq -c '[.icons[] | [.src, .sizes, .type, (.purpose // "any")]]' "$manifest" 2>&1)
+  [ "$got" = '[["icon-192.png","192x192","image/png","any"],["icon-512.png","512x512","image/png","any"],["icon-512.png","512x512","image/png","maskable"]]' ] ||
+    fail "the manifest does not give a 192 and a 512 icon, and the 512 as maskable: $got"
+  for path in icon-180.png icon-192.png icon-512.png; do
+    size=${path#icon-}
+    size=${size%.png}
+    got=$(png_header "$WEB/page/$path")
+    [ "$got" = "$size $size 2" ] || fail "$path is not a $size-pixel PNG with no alpha: $got"
+  done
+}
+
+# The page's service worker, sw.js, run in node with a stand-in self, caches
+# and fetch, keeps the page's own files and nothing else (LAB-685). On
+# install it keeps each file of the page, each asked for alone, so that one
+# an older server does not serve, as /cpu.js here, fails alone, then takes
+# over at once; on activate it deletes the caches of its older copies, and
+# no other site's, and claims the open pages. Each file is asked of the
+# network first, and what it answers is given and kept, so that a newer
+# /app.js takes the place of the one kept, as after an update of ocnus.
+# When the network fails, answers with an error, or gives nothing for 3
+# seconds, the kept copy is given, and a load of the page, whatever its
+# path, is given the kept /. A request under /api/, a POST, and a GET of
+# another site are left to the network, unanswered by the worker, which
+# keeps nothing of them.
+case_web_sw_keeps_the_pages_files() {
+  local out
+  [ -n "$NODE" ] || { fail "there is no node on the PATH the tests started with, and it takes one to run sw.js"; return; }
+  out=$("$NODE" -e '
+    const vm = require("node:vm");
+    const fs = require("node:fs");
+    const ORIGIN = "https://mac-a.example.ts.net";
+    const net = new Map([["/", "page 1"], ["/app.js", "app 1"], ["/view.js", "view"], ["/style.css", "css"], ["/order.js", "order"],
+      ["/memory.js", "memory"], ["/manifest.webmanifest", "manifest"], ["/icon-180.png", "180"], ["/icon-192.png", "192"], ["/icon-512.png", "512"]]);
+    let mode = "up";
+    let asked = [];
+    const answer = (body, status = 200) => ({ ok: status >= 200 && status < 300, status, body, clone: () => answer(body, status) });
+    const fetch = async (path) => {
+      asked.push(String(path));
+      if (mode === "silent") return new Promise(() => {});
+      if (mode === "down") throw new TypeError("Load failed");
+      if (mode === "502") return answer("bad gateway", 502);
+      return net.has(path) ? answer(net.get(path)) : answer("none", 404);
+    };
+    const stores = new Map([["ocnus-page-0", new Map([["/", answer("page 0")]])], ["another-app", new Map()]]);
+    const store = (name) => {
+      if (!stores.has(name)) stores.set(name, new Map());
+      const m = stores.get(name);
+      return { put: async (key, r) => { m.set(String(key), r); }, match: async (key) => m.get(String(key)) };
+    };
+    const caches = { open: async (name) => store(name), keys: async () => [...stores.keys()], delete: async (name) => stores.delete(name) };
+    const on = {};
+    const did = [];
+    const self = { location: { origin: ORIGIN }, addEventListener: (type, f) => { on[type] = f; },
+      skipWaiting: async () => { did.push("skipWaiting"); }, clients: { claim: async () => { did.push("claim"); } } };
+    const timers = [];
+    const setTimeout = (f, ms) => { timers.push([f, ms]); return timers.length; };
+    vm.runInNewContext(fs.readFileSync(process.argv[1], "utf8"), { self, caches, fetch, URL, setTimeout, clearTimeout: () => {} });
+    const settle = async () => { for (let i = 0; i < 50; i++) await new Promise((r) => setImmediate(r)); };
+    const lifecycle = async (type) => {
+      const waits = [];
+      on[type]({ waitUntil: (p) => waits.push(p) });
+      await Promise.all(waits);
+    };
+    const kept = () => [...stores].filter(([name]) => name !== "another-app" && name !== "ocnus-page-0").map(([, m]) => m)[0] ?? new Map();
+    const keptNames = () => [...kept().keys()].sort().join(",");
+    // What the worker answers a request with: its body, "left" when it leaves
+    // it to the network, or "pending" when it has not answered once settled.
+    const get = async (path, { method = "GET", reqMode = "cors", origin = ORIGIN, fire = false } = {}) => {
+      let given = null;
+      on.fetch({ request: { url: origin + path, method, mode: reqMode }, respondWith: (p) => { given = p; }, waitUntil: () => {} });
+      if (!given) return "left";
+      let body = "pending";
+      given.then((r) => { body = r.body; }, (e) => { body = `error ${e.message}`; });
+      await settle();
+      if (fire) for (const [f, ms] of timers.splice(0)) if (ms === 3000) f();
+      await settle();
+      return body;
+    };
+    (async () => {
+      await lifecycle("install");
+      console.log(keptNames(), did.join(","));
+      await lifecycle("activate");
+      console.log([...stores.keys()].filter((n) => n !== "ocnus-page-0").length, stores.has("ocnus-page-0"), stores.has("another-app"), did.join(","));
+      net.set("/app.js", "app 2");
+      net.set("/", "page 2");
+      console.log(await get("/app.js"), kept().get("/app.js").body);
+      console.log(await get("/", { reqMode: "navigate" }), await get("/index.html", { reqMode: "navigate" }), await get("/?x=1", { reqMode: "navigate" }));
+      mode = "down";
+      console.log(await get("/", { reqMode: "navigate" }), await get("/app.js"), await get("/style.css"));
+      mode = "502";
+      console.log(await get("/", { reqMode: "navigate" }), await get("/view.js"));
+      mode = "silent";
+      timers.length = 0;
+      console.log(await get("/", { reqMode: "navigate" }), await get("/", { reqMode: "navigate", fire: true }), await get("/app.js", { fire: true }));
+      mode = "up";
+      const before = keptNames();
+      asked = [];
+      for (const [path, opts] of [["/api/asks", {}], ["/api/card?space=shop&card=ABC-5", {}], ["/api/answer", { method: "POST" }],
+        ["/api", {}], ["/", { method: "POST", reqMode: "navigate" }], ["/app.js", { origin: "https://evil.example" }]]) {
+        console.log(path, opts.method ?? "GET", await get(path, opts));
+      }
+      console.log(asked.length, keptNames() === before);
+    })().catch((e) => console.log("failed", e));' "$WEB/page/sw.js" 2>&1) ||
+    { fail "sw.js did not run: $out"; return; }
+  [ "$(sed -n 1p <<< "$out")" = '/,/app.js,/icon-180.png,/icon-192.png,/icon-512.png,/manifest.webmanifest,/memory.js,/order.js,/style.css,/view.js skipWaiting' ] ||
+    fail "install does not keep each of the page's files, each alone, then take over at once: $out"
+  [ "$(sed -n 2p <<< "$out")" = '2 false true skipWaiting,claim' ] ||
+    fail "activate does not delete the older copy's cache, and no other, and claim the open pages: $out"
+  [ "$(sed -n 3p <<< "$out")" = 'app 2 app 2' ] || fail "a newer file from the network is not given and kept in place of the one kept: $out"
+  [ "$(sed -n 4p <<< "$out")" = 'page 2 page 2 page 2' ] || fail "a load of the page, whatever its path, is not given /: $out"
+  [ "$(sed -n 5p <<< "$out")" = 'page 2 app 2 css' ] || fail "with the network down, the kept copies are not given: $out"
+  [ "$(sed -n 6p <<< "$out")" = 'page 2 view' ] || fail "when the network answers with an error, the kept copies are not given: $out"
+  [ "$(sed -n 7p <<< "$out")" = 'pending page 2 app 2' ] ||
+    fail "when the network gives nothing, the kept copy is not given at 3 seconds, or before them: $out"
+  for want in '/api/asks GET left' '/api/card?space=shop&card=ABC-5 GET left' '/api/answer POST left' '/api GET left' '/ POST left' '/app.js GET left'; do
+    grep -qxF -- "$want" <<< "$out" || fail "the worker does not leave it to the network: $want: $out"
+  done
+  [ "$(sed -n 14p <<< "$out")" = '0 true' ] || fail "the worker asked for or kept something of what it left to the network: $out"
+}
+
 # --- the cards, and a card's view ----------------------------------------------
 
 # Each space's open cards, under its name, in the card list's order: the
@@ -5492,8 +5665,11 @@ case_web_page_shows_the_hosts_cpu_and_memory() {
 # the last read's start, and at once when the page shows again: the figures
 # it gives then show, a run that starts or ends shows or goes at that read,
 # and rows that were opened stay open. A read that fails shows that the CPU,
-# the memory and the test runs could not be read, and why, and the
-# questions still show.
+# the memory and the test runs could not be read, and why, which for a read
+# that could not reach the server is that the machine is out of reach, by
+# its name, and the questions still show. Once no read reaches the server,
+# as with the Mac out of reach, the questions' line and the cards' line say
+# so too (LAB-685).
 case_web_page_opens_and_folds_the_test_runs() {
   local out
   [ -n "$NODE" ] || { fail "there is no node on the PATH the tests started with, and it takes one to run app.js"; return; }
@@ -5505,10 +5681,11 @@ case_web_page_opens_and_folds_the_test_runs() {
     let shown = { ...host, cpu: { user: 15.2, sys: 7.6 },
       memory: { total: 16 * GB, used: 9.4 * GB, pressure: "normal", swap: 0, claude: 3.3 * GB } };
     let down = false;
+    let away = false;
     const asks = { spaces: [{ space: "shop", questions: [{ id: "1", card: "ABC-1", kind: "choice", seconds: 5, text: "Which?", options: ["a"] }] }] };
     globalThis.fetch = async (path) => {
       reads.push(path);
-      if (path === "/api/host" && down) throw new TypeError("Load failed");
+      if ((path === "/api/host" && down) || away) throw new TypeError("Load failed");
       const body = path === "/api/machine" ? { machine: "mac-a" } : path === "/api/host" ? shown : path === "/api/asks" ? asks : { spaces: [] };
       return { ok: true, status: 200, json: async () => body };
     };
@@ -5569,7 +5746,11 @@ case_web_page_opens_and_folds_the_test_runs() {
     console.log(strip());
     console.log(els.list.innerHTML.includes("data-card=\"ABC-1\""), els.heading.textContent);
     console.log(shownFirst);
-    console.log(shownNext);' "$TMP/page/app.js" 2>&1) ||
+    console.log(shownNext);
+    away = true;
+    for (const name of ["readAsks", "readLog"]) await timers.filter(([f]) => f.name === name).pop()[0]();
+    await settle();
+    console.log(`${els.status.textContent} | ${els["cards-status"].textContent}`);' "$TMP/page/app.js" 2>&1) ||
     { fail "app.js did not run: $out"; return; }
   [ "$(sed -n 1p <<< "$out")" = 'true false false Tests: 1 going, 2 waiting · queue -' ] ||
     fail "the page does not read /api/host and show its tests line, folded: $out"
@@ -5580,12 +5761,14 @@ case_web_page_opens_and_folds_the_test_runs() {
     fail "a read again does not show a run that started, or still shows one that ended, or does not keep the rows open: $out"
   [ "$(sed -n 5p <<< "$out")" = 'false Tests: 2 going, 1 waiting · queue -' ] || fail "a second tap does not fold the rows away: $out"
   [ "$(sed -n 6p <<< "$out")" = 1 ] || fail "the page does not read /api/host at once when it shows again: $out"
-  [ "$(sed -n 7p <<< "$out")" = '<p class="host-figures"><span class="figure-problem">Could not read the CPU or the memory: could not reach the page&#39;s server: Load failed</span></p><p class="tests-problem">Could not read the test runs: could not reach the page&#39;s server: Load failed</p>' ] ||
-    fail "a read of /api/host that failed does not say the CPU, the memory and the test runs could not be read, and why: $out"
+  [ "$(sed -n 7p <<< "$out")" = '<p class="host-figures"><span class="figure-problem">Could not read the CPU or the memory: mac-a is out of reach: Load failed</span></p><p class="tests-problem">Could not read the test runs: mac-a is out of reach: Load failed</p>' ] ||
+    fail "a read of /api/host that failed does not say the CPU, the memory and the test runs could not be read, and that mac-a is out of reach: $out"
   [ "$(sed -n 8p <<< "$out")" = 'true 1 question waits on you' ] || fail "the questions do not show while the test runs cannot be read: $out"
   [ "$(sed -n 9p <<< "$out")" = 'CPU 23%,MEM 9.4 / 16 GB,claude 3.3,swap 0' ] || fail "the page does not show the CPU and memory /api/host gave: $out"
   [ "$(sed -n 10p <<< "$out")" = 'CPU 50%,MEM 12.4 / 16 GB,claude 3.3,swap 0' ] ||
     fail "a read again does not show the CPU and memory it gave: $out"
+  [ "$(sed -n 11p <<< "$out")" = 'Could not read the questions: mac-a is out of reach: Load failed | Could not read where the cards stand: mac-a is out of reach: Load failed' ] ||
+    fail "with no read reaching the server, the questions' and the cards' lines do not say mac-a is out of reach: $out"
 }
 
 # A server that `ocnus web start` began before `ocnus update` brought this
@@ -5923,6 +6106,7 @@ case_web_page_reads_the_other_machines_every_30_seconds() {
     const at = (m) => `https://${m}.example.ts.net/`;
     let shown = { machines: [{ machine: "mac-b", url: at("mac-b"), serving: true }] };
     let down = false;
+    let away = false;
     const asks = { spaces: [{ space: "shop", questions: [{ id: "1", card: "ABC-1", kind: "choice", seconds: 5, text: "Which?", options: ["a"] }] }] };
     globalThis.fetch = async (path) => {
       reads.push(path);

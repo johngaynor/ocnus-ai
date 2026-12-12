@@ -453,13 +453,16 @@ const isOpen = (at) => Boolean(open && at && open.space === at.space && open.car
 // page reads another machine only from a name its server's /api/machines
 // gave, which the server's own refusal of a bad name never meets. Any other
 // answer that failed with no mark, as a proxy gives while the server
-// restarts, is a read that failed, as any other.
+// restarts, is a read that failed, as any other. A fetch that throws, as
+// with the Mac out of reach, or ocnus web stopped, is an Error that says the
+// machine is out of reach, by its name once /api/machine has given it, so
+// that the questions', the cards' and the strip's lines say so.
 async function read(path, init = {}, from = null) {
   let r;
   try {
     r = await fetch(path, { ...init, headers: { ...HEADERS, ...init.headers }, cache: "no-store" });
   } catch (e) {
-    throw new Error(`could not reach the page's server: ${e?.message ?? e}`);
+    throw new Error(`${machine ?? "the Mac that serves this page"} is out of reach: ${e?.message ?? e}`);
   }
   const marked = from !== null && r.headers?.get?.("X-Ocnus-Relay") === from;
   if (from !== null && (marked || r.ok)) {
@@ -1502,6 +1505,13 @@ document.addEventListener("visibilitychange", () => {
     readScreen();
   }
 });
+
+// The service worker, sw.js, which keeps the page's own files, so that the
+// page added to a phone's home screen opens with the Mac out of reach and
+// shows its frame. It answers nothing under /api/. Node, which runs this
+// file in the tests, has none, and nor has a page that is not served over
+// HTTPS or from localhost.
+globalThis.navigator?.serviceWorker?.register("/sw.js").catch(() => {});
 
 drawDrawer();
 drawHost();
