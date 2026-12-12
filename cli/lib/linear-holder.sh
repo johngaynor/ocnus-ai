@@ -303,7 +303,11 @@ log_import_sql() {
 # handed over, with its task left as it is. A machine that never held the
 # card in Linear leaves a card another machine holds alone too, but records
 # nothing of it (holder_elsewhere), and a run of the card that has ended
-# holds it for no machine (holder_ended). The approval at breakdown holds
+# holds it for no machine (holder_ended). But a card started here while
+# another machine held it approved and never started it is held here from
+# the first hand-off or watch pass here that can write Linear
+# (holder_unstarted_elsewhere), and the machine that approved it sees it
+# taken from it (holder_took). The approval at breakdown holds
 # each open sub-issue of the card for this machine too, before they move to
 # Todo (holder_approve), since a sub-issue has no row of its own until it
 # starts: so another machine's watch and its task start leave the card's
@@ -374,6 +378,38 @@ holder_took() {
     <<< "$1" 2>/dev/null)" = true ]
 }
 
+# Whether the card is one this machine, named $4, started while Linear held
+# it for another machine that approved it and never started it, as when
+# task start here could not ask Linear who held it (holder_check), so that
+# this machine holds it from then on (holder_sync): the attachment's
+# metadata $3 names another machine, which holds the card, not released,
+# at an approval it has not started (approved_unstarted, in handover.sh),
+# in a run that has not ended (holder_ended); and the card's log here has a
+# start, done, recorded here, with no new or handover row after it, which
+# would begin another run of it or hand it over, nor a merge row with a row
+# after it, as of a run here that ended before another began. The merge row
+# that is the card's latest is this run's own: the merge's write holds the
+# card at its merge (merge_record, in merges.sh), when Linear refused every
+# write before it. A card that machine has started since, whose attachment
+# is past its approval, is not one: it stays there (holder_elsewhere).
+#   holder_unstarted_elsewhere <space> <card ID, in upper case> <the attachment's metadata> <this machine's name>
+holder_unstarted_elsewhere() {
+  local name=$1 card=$2 meta=$3 me=$4 step='' status='' next='' s c n=''
+  [ "$(jq -r --arg me "$me" '.machine != $me and .released == false' <<< "$meta" 2>/dev/null)" = true ] || return 1
+  ! holder_ended "$meta" || return 1
+  IFS=$'\x1f' read -r step status next <<< "$(jq -r '[.step, .status, .next] | map(. // "" | tostring) | join("\u001f")' \
+    <<< "$meta" 2>/dev/null)"
+  approved_unstarted "$step" "$status" "$next" || return 1
+  have_sqlite && [ -f "$STORE" ] || return 1
+  s=$(sql_str "$name") c=$(sql_str "$card")
+  n=$(store "$STORE" "select count(*) from handoffs h where h.space = $s and h.card = $c
+    and h.step = 'start' and h.status = 'done' and h.origin is null
+    and not exists (select 1 from handoffs a where a.space = $s and a.card = $c and a.id > h.id
+      and (a.step in ('new', 'handover') or (a.status = 'done' and a.next = 'merged'
+        and exists (select 1 from handoffs b where b.space = $s and b.card = $c and b.id > a.id))));" 2>/dev/null) || n=''
+  case $n in '' | 0 | *[!0-9]*) return 1 ;; esac
+}
+
 # Why a command leaves alone a card that another machine holds in Linear, or
 # released there, and that took nothing from this one (holder_took), as
 # HOLDER_WHY, from the attachment's metadata $3. This machine never held the
@@ -440,13 +476,18 @@ holder_with() {
 # from, its taken and the origins of its log's rows, but the machine whose
 # run ended, which gave the card up when its run ended, and the one that
 # takes it over, which holds it now. Both holder_sync and task_handover
-# (handover.sh) take a card over so.
-HOLDER_TAKE_OVER='def take_over($machine):
-  .machine as $ended
-  | ((.taken // [] | if type == "array" then . else [] end) + [.from]
+# (handover.sh) take a card over so. Its take_unstarted is the jq of a card
+# this machine started while another machine held it approved and
+# unstarted (holder_unstarted_elsewhere): the same, but the machine that
+# approved it is kept in taken too, since it gave nothing up, so that it
+# sees the card was taken from it (holder_took) and leaves it alone.
+HOLDER_TAKE_OVER='def taken_but($machine; $gave_up):
+  ((.taken // [] | if type == "array" then . else [] end) + [.from, .machine]
       + ((.log // "[]") | (fromjson? // []) | if type == "array" then map(objects | .origin) else [] end)
-    | map(select(type == "string" and length > 0 and . != $machine and . != $ended)) | unique) as $taken
-  | del(.from, .taken) + (if $taken == [] then {} else {taken: $taken} end);'
+    | map(select(type == "string" and length > 0 and . != $machine and . != $gave_up)) | unique) as $taken
+  | del(.from, .taken) + (if $taken == [] then {} else {taken: $taken} end);
+def take_over($machine): taken_but($machine; .machine);
+def take_unstarted($machine): taken_but($machine; "");'
 
 # Bring the card's attachment up to date once a row of it is recorded here:
 # held by this machine, at the card's latest hand-off, with its whole log
@@ -472,7 +513,15 @@ HOLDER_TAKE_OVER='def take_over($machine):
 # gave the card up when its run ended, and this one, which holds it now.
 # Each of them still sees that the card was taken from it, though the log
 # holds none of its rows, and later writes keep taken, as task pickup and
-# task handover do too (handover.sh). Nor does it write
+# task handover do too (handover.sh). A card this machine started while
+# another machine held it approved and unstarted, as when task start here
+# could not ask Linear who held it (holder_unstarted_elsewhere), is held
+# here the same way, but with the machine that approved it kept in taken
+# too (take_unstarted), since it gave nothing up: so that machine sees the
+# card was taken from it (holder_took), records it as handed over
+# (holder_moved), and its task start, its chain and its watch leave it
+# alone, as LAB-645 was not, whose hold stayed on the machine that approved
+# it at every hand-off here. Nor does it write
 # when this machine released the card, nor when the attachment's log has
 # hand-offs this machine lacks, as once a pickup here stopped part way: the
 # write would lose them. But it writes when this machine is ahead of that
@@ -488,7 +537,7 @@ HOLDER_TAKE_OVER='def take_over($machine):
 #   holder_sync <space> <card ID, in upper case> [--new]
 holder_sync() {
   local name=$1 card=$2 new=0 me old='' holder='' released='' n row step='' status='' next='' log at meta said
-  local repos='[]' kind sep=$'\x1f' claim=false stack='' group='' lack=''
+  local repos='[]' kind sep=$'\x1f' claim=false unstarted=false stack='' group='' lack=''
   [ "${3:-}" != --new ] || new=1
   me=$(holder_on) || return 0
   ! handed_over "$name" "$card" || return 0
@@ -502,6 +551,8 @@ holder_sync() {
     if [ "$holder" != "$me" ]; then
       if holder_ended "$old" && { [ "$new" = 1 ] || ! holder_took "$old" "$me"; }; then
         claim=true
+      elif holder_unstarted_elsewhere "$name" "$card" "$old" "$me"; then
+        claim=true unstarted=true
       elif holder_took "$old" "$me"; then
         holder_moved "$name" "$card" "$old"
         return 0
@@ -564,12 +615,14 @@ holder_sync() {
     fi
   fi
   at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-  # A run that took the card over from one that ended (HOLDER_TAKE_OVER).
+  # A run that took the card over from one that ended, or a card started
+  # here over another machine's approval (HOLDER_TAKE_OVER).
   if ! meta=$(jq -cn --argjson old "${old:-null}" --arg machine "$me" --arg at "$at" --arg step "$step" \
       --arg status "$status" --arg next "$next" --argjson repos "$repos" --arg log "$log" --argjson claim "$claim" \
-      --argjson stack "${stack:-null}" '
+      --argjson unstarted "$unstarted" --argjson stack "${stack:-null}" '
       '"$HOLDER_TAKE_OVER"'
-      ($old // {} | if $claim then take_over($machine) else . end | del(.stack)) + {machine: $machine, released: false, at: $at,
+      ($old // {} | if $unstarted then take_unstarted($machine) elif $claim then take_over($machine) else . end
+        | del(.stack)) + {machine: $machine, released: false, at: $at,
         step: $step, status: $status, next: (if $next == "" then null else $next end), repos: $repos}
         + (if $stack == null then {} else {stack: $stack} end) + {log: $log}' 2>/dev/null); then
     holder_note "could not put $card's attachment together, so it was not brought up to date in Linear."
@@ -1201,9 +1254,13 @@ holder_released_here() {
 # keeps the file while the card waits on its merge (merges_tidy), and the
 # launchd agent wakes it every minute while the card waits, so the file is
 # written afresh each minute. A card whose run there has ended, and that took
-# nothing from here, is watched. All of them, asking nothing, on a machine
-# with no name or no key (holder_on), and with a note when Linear cannot be
-# asked.
+# nothing from here, is watched. So is a card this machine started while
+# another machine held it approved and unstarted (holder_unstarted_elsewhere),
+# which a write of its attachment holds here first (holder_sync), and which is
+# watched whether or not Linear took that write, as any card this machine
+# holds is, so that its merge is recorded here. All of them, asking nothing,
+# on a machine with no name or no key (holder_on), and with a note when
+# Linear cannot be asked.
 #   holder_watch <the cards, as merges_waiting prints them>
 holder_watch() {
   local waiting=$1 me sep=$'\x1f' space card ids metas meta holder
@@ -1225,7 +1282,10 @@ holder_watch() {
     [ -z "$meta" ] || holder=$(jq -r '.machine' <<< "$meta" 2>/dev/null) || holder=''
     if [ -n "$meta" ] && [ "$holder" != "$me" ] && ! handed_over "$space" "$card" &&
         ! { holder_ended "$meta" && ! holder_took "$meta" "$me"; }; then
-      if holder_took "$meta" "$me"; then
+      if holder_unstarted_elsewhere "$space" "$card" "$meta" "$me"; then
+        holder_sync "$space" "$card" </dev/null >&2
+        printf '%s\n' "$space$sep$card"
+      elif holder_took "$meta" "$me"; then
         holder_moved "$space" "$card" "$meta"
       else
         holder_elsewhere "$space" "$card" "$meta"
