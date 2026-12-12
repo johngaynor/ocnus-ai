@@ -108,6 +108,10 @@ setup() {
   # call to the stand-in for Linear its own answer, and counts its calls,
   # so every question is asked. The cases of the cache turn it on.
   export OCNUS_LINEAR_CACHE=0
+  # No wait before the quick retries of a move Linear refused for an error
+  # that may pass (kept_pause, in linear-kept.sh), so that no case waits
+  # seconds for them. The cases that time them set it again.
+  export OCNUS_KEPT_WAIT=0
   P=$HOME/.config/ocnus/spaces
   mkdir -p "$APP/mods" "$APP/layouts" "$TMP/bin"
   # Stub herdr-app: logs calls, and the environment each one sees in

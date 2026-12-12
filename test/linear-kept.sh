@@ -56,17 +56,24 @@ linear_forgotten() {
 # pass: Linear out of reach, an answer at HTTP status 5xx, or an empty one.
 # The flags of the row it was kept for say it is kept, why, and when the
 # watch makes it, in place of "was not moved". No command waits for the
-# limit to reset, and none asks Linear again once it refused: one call for
-# the move. Each row: the path, what Linear did, the card moved and where
-# to, then why the move is kept. Before this change, every such move was a
-# flag and nothing more, and was never made.
+# limit to reset, and none asks Linear again once it refused for it: one
+# call for the move. One refused for an error that may pass is tried twice
+# more first, as case_a_short_refusal_is_tried_again has it, and is kept
+# once Linear has refused all three tries. When the first try moved the card
+# and Linear refused its sub-issue with a 503, then went out of reach, so
+# that each retry fails at its first question, the line that says the move
+# is kept names the sub-issue and its 503, the first try's refusal, and the
+# card's move is said once. Each row: the path, what Linear did, the card
+# moved and where to, then why the move is kept. Before this change, every
+# such move was a flag and nothing more, and was never made.
 KEPT_ROWS='merge|limit|ABC-122|merged|limit
 approval|limit|ABC-123|approved|limit
 start|limit|ABC-2|started|limit
 watch|limit|ABC-1|merged|limit
 approval|out of reach|ABC-124|approved|passing
 approval|502|ABC-125|approved|passing
-approval|empty|ABC-126|approved|passing'
+approval|empty|ABC-126|approved|passing
+approval|sub-issue 503|ABC-127|approved|passing'
 case_a_move_linear_refused_is_kept() {
   export TZ=$KEPT_ZONE
   merges_demo api
@@ -78,10 +85,16 @@ case_a_move_linear_refused_is_kept() {
     case $refusal in
       limit) if [ "$path" = start ]; then refused_at 2 "$reset"; else refused_at 1 "$reset"; fi ;;
       'out of reach') echo 6 > "$TMP/linear/exit" ;;
-      502) linear_answers '{"errors":[{"message":"Bad gateway"}]}'; linear_status_at 1 502 ;;
+      502) linear_answers '{"errors":[{"message":"Bad gateway"}]}'; linear_status 502 ;;
       empty) printf '\n' > "$TMP/linear/1.json" ;;
+      'sub-issue 503')
+        linear_answers "$(move_answer "$card" Backlog '' "[$(move_card ABC-128 Backlog)]")" "$(moved_answer Todo)" "$UNAVAILABLE"
+        linear_status_at 3 503
+        linear_gone_from 4 ;;
     esac
     calls=1
+    [ "$why" = limit ] || calls=3
+    [ "$refusal" != 'sub-issue 503' ] || calls=5
     before=$(date +%s)
     case $path in
       merge | approval)
@@ -113,10 +126,15 @@ case_a_move_linear_refused_is_kept() {
       'out of reach') said='could not reach Linear (curl: (6) Could not resolve host: api.linear.app)' ;;
       502) said='Linear answered with an error: Bad gateway' ;;
       empty) said="Linear's answer was empty, with HTTP status 200" ;;
+      'sub-issue 503') said='ABC-128 was not moved: Linear answered with an error: Service unavailable' ;;
     esac
     want="$card's move ($to) is kept: $said; ocnus's watch makes it at $(kept_clock "$due")"
     case $out in *"$want"*) ;; *) fail "$path, $refusal: did not say the move is kept, '$want': $out" ;; esac
-    case $out in *"was not moved"*) fail "$path, $refusal: said the card was not moved, though its move is kept: $out" ;; esac
+    case $out in *"was not moved in Linear"*) fail "$path, $refusal: said a card was not moved, though the move is kept: $out" ;; esac
+    if [ "$refusal" = 'sub-issue 503' ]; then
+      [ "$(grep -c "^$card " <<< "$out")" = 1 ] && grep -qxF "$card moved to Todo in Linear (it was Backlog)" <<< "$out" ||
+        fail "$path, $refusal: did not say once that the card moved: $out"
+    fi
     case $flags in *"$want"*) ;; *) fail "$path, $refusal: the row's flags do not say the move is kept: $flags" ;; esac
   done <<< "$KEPT_ROWS"
 }
@@ -171,10 +189,12 @@ case_a_hold_linear_refused_is_kept_then_made() {
           "$TMP/linear/labels-ABC-124.json"
         # Calls 1 and 2 read the sub-issues and their attachments, then the
         # approval writes each of the two, which Linear refuses, or writes it
-        # and asks for its label, which Linear refuses; then the approval's
-        # move.
-        first=5
-        [ "$refused" != label ] || first=7
+        # and asks for its label, which Linear refuses. A refusal at 503 may
+        # pass, so the approval tries the holds twice more, each try reading
+        # both again, then writing both, or, once mac-a holds them, asking
+        # for both labels again; then the approval's move.
+        first=$(( 4 * 3 + 1 ))
+        [ "$refused" != label ] || first=$(( 6 + 4 * 2 + 1 ))
         move_answer ABC-122 Backlog '' "[$(move_card ABC-123 Backlog),$(move_card ABC-124 Backlog)]" > "$TMP/linear/$first.json"
         for n in 1 2 3; do moved_answer Todo > "$TMP/linear/$((first + n)).json"; done
         out=$(printf '%s\n' "$APPROVE_BLOCK" | "$E" task handoff demo "$card" 2>&1) || fail "$path, $refused: task handoff exited non-zero: $out" ;;
@@ -230,6 +250,70 @@ case_a_hold_linear_refused_is_kept_then_made() {
         done ;;
     esac
   done <<< "$KEPT_HOLDS"
+}
+
+# A move Linear refused for an error that passes within seconds, an answer at
+# HTTP status 503 or a request that timed out, is tried again by the command
+# that made it, about a second later, then about three seconds after that,
+# each wait with up to a second of jitter. Once Linear makes it, nothing is
+# kept, and the hand-off says only that the card moved, as when Linear made
+# it at once. Each try asks for the card again, as the first did, before it
+# moves it. One that Linear refuses on all three tries is kept, and one
+# refused for the rate limit is not tried again in the command, as
+# case_a_move_linear_refused_is_kept has it. Each row: what Linear does, how
+# many of the first calls it refuses so, then the whole seconds of each
+# wait. Before this change, the command kept the move at once, and never
+# tried it again.
+KEPT_SHORT_ROWS='503|1|1
+timed out|1|1
+503|2|1 3'
+case_a_short_refusal_is_tried_again() {
+  demo
+  linear_for_moves
+  stub_sleep
+  export OCNUS_KEPT_WAIT=1
+  local refusal refused waits n out flags slept wait
+  while IFS='|' read -r refusal refused waits; do
+    linear_forgotten
+    rm -f "$TMP/sleep-calls.log"
+    n=0
+    while [ "$n" -lt "$refused" ]; do
+      n=$((n + 1))
+      case $refusal in
+        503) printf '%s\n' "$UNAVAILABLE" > "$TMP/linear/$n.json"; linear_status_at "$n" 503 ;;
+        'timed out') linear_gone_at "$n" 28 ;;
+      esac
+    done
+    printf '%s\n' "$(move_answer ABC-122 Backlog)" > "$TMP/linear/$((refused + 1)).json"
+    printf '%s\n' "$(moved_answer Todo)" > "$TMP/linear/$((refused + 2)).json"
+    out=$(hand "$APPROVE_BLOCK" 2>"$TMP/err") || fail "$refusal, $refused: task handoff exited non-zero: $(cat "$TMP/err")"
+    [ "$out" = "$APPROVE_BLOCK" ] || fail "$refusal, $refused: did not print the block back as it is: $out"
+    [ "$(curl_count)" = $((refused + 2)) ] ||
+      fail "$refusal, $refused: asked Linear $(curl_count) times, not $((refused + 2)): $(curl_calls)"
+    n=1
+    while [ "$n" -le "$refused" ]; do
+      n=$((n + 1))
+      [ "$(sent_body "$n")" = "$(sent_body 1)" ] || fail "$refusal, $refused: try $n did not ask for the card again: $(sent_body "$n")"
+    done
+    case "$(changes_sent | grep -c '') $(changes_sent)" in
+      '1 '*'"id":"id-ABC-122"'*'"stateId":"s-todo"'*) ;;
+      *) fail "$refusal, $refused: did not move the card to Todo once: $(changes_sent)" ;;
+    esac
+    [ "$(cat "$TMP/err")" = 'ABC-122 moved to Todo in Linear (it was Backlog)' ] ||
+      fail "$refusal, $refused: did not say only that the card moved: $(cat "$TMP/err")"
+    [ -z "$(kept_rows)" ] || fail "$refusal, $refused: kept a move Linear made: $(kept_rows)"
+    flags=$(q "select coalesce(flags, '') from handoffs where id = (select max(id) from handoffs)")
+    [ -z "$flags" ] || fail "$refusal, $refused: the row's flags name the move: $flags"
+    slept=$(sleeps)
+    [ "$(wc -w <<< "$slept" | tr -d ' ')" = "$(wc -w <<< "$waits" | tr -d ' ')" ] ||
+      fail "$refusal, $refused: waited '$slept', not once for each of '$waits'"
+    # shellcheck disable=SC2086
+    set -- $slept
+    for wait in $waits; do
+      case ${1:-} in "$wait".[0-9][0-9][0-9]) ;; *) fail "$refusal, $refused: waited ${1:-nothing}, not $wait seconds and up to one more: '$slept'" ;; esac
+      [ "$#" = 0 ] || shift
+    done
+  done <<< "$KEPT_SHORT_ROWS"
 }
 
 # Linear answers the card's history, with no change in it, then refuses the
