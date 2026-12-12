@@ -56,7 +56,9 @@ MACHINE_QUERY='query($card: String!, $team: String!, $machine: String!, $group: 
 # to make (kept_run, in linear-kept.sh): done, when the labels are as they
 # should be, or nothing was to be asked; missing, when the group or this
 # machine's label is missing in Linear; or failed, when Linear could not be
-# asked, refused the change or answered with what ocnus cannot read.
+# asked, refused the change or answered with what ocnus cannot read. Once
+# Linear has the card's labels as they should be, a label kept for it before
+# is replaced, never to be made (kept_label_done, in linear-kept.sh).
 #   holder_label <card ID, in upper case> <on|off>
 HOLDER_LABELLED=''
 holder_label() {
@@ -110,7 +112,7 @@ holder_label() {
   esac
   add=$(jq -c '.add' <<< "$plan")
   remove=$(jq -c '.remove' <<< "$plan")
-  [ "$add" != '[]' ] || [ "$remove" != '[]' ] || { HOLDER_LABELLED=done; return 0; }
+  [ "$add" != '[]' ] || [ "$remove" != '[]' ] || { HOLDER_LABELLED=done; kept_label_done "$card"; return 0; }
   if ! data=$(linear_update "$LINEAR_API_KEY" "$(jq -r '.id' <<< "$plan")" \
       "$(jq -cn --argjson add "$add" --argjson remove "$remove" \
         '{} + (if $add == [] then {} else {addedLabelIds: $add} end) + (if $remove == [] then {} else {removedLabelIds: $remove} end)')" \
@@ -119,6 +121,7 @@ holder_label() {
     return 0
   fi
   HOLDER_LABELLED=done
+  kept_label_done "$card"
   # What Linear says the card now has: this machine's label alone, or none.
   saved=$(printf '%s' "$data" | jq -r --arg group "$MACHINE_GROUP" \
     '[.issueUpdate.issue.labels.nodes[]? | select(.parent.name? == $group) | .name] | join(", ")' 2>/dev/null) || saved='?'

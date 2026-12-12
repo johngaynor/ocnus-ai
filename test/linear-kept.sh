@@ -595,9 +595,16 @@ case_what_becomes_of_a_kept_hold_or_label_once_it_is_due() {
 # the later hand-off, with mac-a's Machine label. A hold that a hand-off
 # makes at once replaces one kept before it the same way: a third hand-off
 # under the limit keeps a hold, a fourth after the reset writes it, and the
-# watch's pass writes nothing. Before this change, no hold was kept, and
-# with each kept, each would be written, the earlier ones for nothing, and
-# after the later one.
+# watch's pass writes nothing. A hold puts the card's Machine label as it
+# should be too, so it replaces a label kept before it the same way, even
+# when it finds the label as it wants it already, which Linear's history
+# shows no change for: a label off kept, as a handover keeps it, then a
+# fifth hand-off that finds mac-a's label on, leave the label on, and the
+# pass takes nothing off. A hold the watch makes replaces only a label kept
+# before it: one kept after a hold kept under the limit is made after it.
+# Before this change, no hold was kept, and with each kept, each would be
+# written, the earlier ones for nothing, and after the later one, and the
+# label off kept before the fifth hand-off was made after it.
 case_the_later_kept_hold_of_a_card_is_made_alone() {
   local first second
   demo
@@ -640,4 +647,34 @@ ABC-122|$second|hold|sync|kept" ] || fail "the second hold did not replace the f
   rm -f "$TMP/curl-calls.log"
   merges --once
   [ -z "$(attachments_sent)" ] || fail "the pass wrote a hold that one made since replaced: $(attachments_sent)"
+
+  kept_label_off
+  printf 'step: plan\nstatus: done\nnext: breakdown\nsummary: Wrote the Plan once more.\n' | "$E" task handoff demo ABC-122 >/dev/null 2>"$TMP/err" ||
+    fail "the fifth hand-off exited non-zero: $(cat "$TMP/err")"
+  [ "$(kept_rows | tail -n 1 | cut -d '|' -f 4,5,9)" = 'label|off|replaced' ] ||
+    fail "the hold the fifth hand-off made did not replace the label kept before it: $(kept_rows)"
+  store_q "update linear_writes set due = strftime('%s', 'now') - 1;" >/dev/null
+  rm -f "$TMP/curl-calls.log"
+  merges --once
+  [ -z "$(label_changes)" ] && [ "$(machine_label ABC-122)" = mac-a ] ||
+    fail "the pass made a label that a hold made since replaced: $(label_changes) $(machine_label ABC-122)"
+
+  linear_limited $(( $(date +%s) + 600 ))
+  printf 'step: plan\nstatus: done\nnext: breakdown\nsummary: Wrote the Plan one last time.\n' | "$E" task handoff demo ABC-122 >/dev/null 2>"$TMP/err" ||
+    fail "the sixth hand-off exited non-zero: $(cat "$TMP/err")"
+  kept_label_off
+  linear_limited $(( $(date +%s) - 1 ))
+  store_q "update linear_writes set due = strftime('%s', 'now') - 1;" >/dev/null
+  rm -f "$TMP/curl-calls.log"
+  merges --once
+  [ "$(kept_rows | tail -n 2 | cut -d '|' -f 4,9 | tr '\n' ' ')" = 'hold|made label|made ' ] && [ -z "$(machine_label ABC-122)" ] ||
+    fail "the hold the pass made replaced the label kept after it: $(kept_rows) $(label_changes) $(machine_label ABC-122)"
+}
+
+# Keep a label off for ABC-122, as a handover keeps one Linear refused, due
+# a minute on.
+kept_label_off() {
+  store_q "insert into linear_writes (at, space, card, row, kind, arg, why, tries, due, state)
+    values (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'demo', 'ABC-122', null, 'label', 'off', 'passing', 1,
+      strftime('%s', 'now') + 60, 'kept');" >/dev/null
 }

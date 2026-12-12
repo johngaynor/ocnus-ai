@@ -25,7 +25,9 @@
 # its approval (holder_approve); and a label, this machine's Machine label
 # on the card or every one off it (holder_label). Keeping a hold or a label
 # replaces an earlier one of the same kind kept for the same card, since
-# each works the whole state out again, so that only the latest is made.
+# each works the whole state out again, so that only the latest is made, and
+# any write that leaves the card's Machine label as it should be replaces a
+# label kept for it before (kept_label_done).
 # Before a move or a label is made, one question reads the card's history
 # (kept_overtaken): a change of its status since a move was kept, as when
 # the human moved the card, or of its Machine label since a label was kept,
@@ -301,9 +303,11 @@ kept_parse() {
 # refused for good, or that cannot be kept, as with no store, is said as
 # kept_run said it, and so is a hold or subs whose step left the card as it
 # is on purpose. A hold or a label kept, or made, replaces any of the same
-# kind kept for the same card before it, which is never made, and a hold
-# tried while one that takes new is kept takes new too, since it is of the
-# same run. The row is
+# kind kept for the same card before it, which is never made, and a hold,
+# subs or a label made replaces a label kept for each card whose Machine
+# label it left as it should be (kept_label_done), and a hold tried while
+# one that takes new is kept takes new too, since it is of the same run.
+# The row is
 # the id of the hand-off row it is kept for, whose flags the caller adds the
 # line to (kept_notes), or empty at `task start`, which records its row
 # after the move and gives it to the card's kept writes then (kept_claim).
@@ -484,7 +488,7 @@ kept_end() {
 kept_make() {
   local id=$1 space=$2 card=$3 row=$4 kind=$5 arg=$6 tries=$7 since=$8 what due wait said
   what="$card's kept $kind ($arg)"
-  kept_parse "$(kept_attempt "$space" "$card" "$kind" "$arg" "$since")"
+  kept_parse "$(KEPT_MAKING=$id kept_attempt "$space" "$card" "$kind" "$arg" "$since")"
   case $KEPT_END in
     overtaken | left)
       case $kind in
@@ -527,6 +531,23 @@ kept_make() {
       case $KEPT_WHY in 'limit '*) return 1 ;; esac
       ;;
   esac
+}
+
+# Mark each label kept for the card $1 replaced, never to be made, once a
+# write has asked Linear and left the card's Machine label as it should be
+# (holder_label, in linear-machine.sh), as a hold, subs or a label does,
+# made at once or by ocnus's watch, and a pickup's label for a sub-issue it
+# released: the label kept before it would undo the later write, and when
+# that write found the label as it wanted it, Linear's history shows no
+# change, so kept_overtaken could not drop it. While ocnus's watch makes a
+# kept write, KEPT_MAKING names it, and only a label kept before it is
+# replaced, since one kept after it is the later, and is made after it. It
+# asks nothing of a store with no table for kept writes.
+#   kept_label_done <card ID, in upper case>
+kept_label_done() {
+  kept_has_table || return 0
+  store "$STORE" "update linear_writes set state = 'replaced', ended = $(sql_str "$(date -u +%Y-%m-%dT%H:%M:%SZ)")
+    where card = $(sql_str "$1") and kind = 'label' and state = 'kept'${KEPT_MAKING:+ and id < $KEPT_MAKING};" 2>/dev/null || true
 }
 
 # The time a newer change of the card counts from, for the kept write $1, in

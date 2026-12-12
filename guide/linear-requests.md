@@ -54,6 +54,7 @@ One refused for another error that may pass is due a minute on, and each time Li
 The kept writes outlive the command that kept them and a restart of the watch.
 A hold or a label kept for a card replaces any of the same kind kept for it before, which is never made, since the later one says what Linear should hold now.
 So does a hold or a label that Linear takes at once.
+Any write that leaves a card's `Machine` label as it should be, a hold's, the approval's for a sub-issue, a pickup's for a sub-issue it released or a label's, made at once or by the watch, also replaces a label kept for that card before it, even when it found the label as it wanted it, which the card's history shows no change for.
 Before the watch makes a move, it reads the card's history in Linear: when the card's status has changed there since the move was kept, as when you moved the card, the move is dropped, not made, and the row's flags name it after `dropped:`.
 Before it makes a label, it reads the history the same way, and a label of the `Machine` group added to the card or taken off it since then drops the label.
 A hold, or `subs`, is made by the step that would have written it, which reads the attachments first: when another machine has taken the card's hold since, or holds or released each open sub-issue by then, it writes nothing, and the row's flags name it after `dropped:`.
