@@ -56,7 +56,7 @@ key_seen_nowhere() {
 helper_and_line() {
   jq -e --arg line "$(usage_line "$2" "$3" "$4" api)" \
     'keys == ["apiKeyHelper", "hooks", "statusLine"]
-     and (.hooks | keys) == ["PermissionRequest", "PreToolUse", "SessionStart", "Stop", "StopFailure", "SubagentStart", "SubagentStop", "UserPromptSubmit"]
+     and (.hooks | keys) == ["PermissionRequest", "PostToolBatch", "PostToolUse", "PostToolUseFailure", "PreToolUse", "SessionStart", "Stop", "StopFailure", "SubagentStart", "SubagentStop", "UserPromptSubmit"]
      and .statusLine == {type: "command", command: $line}' <<< "$1" >/dev/null 2>&1 ||
     fail "the --settings= JSON is not the apiKeyHelper, the permission hook, the rules hook, the turn hooks, the subagent hooks and the statusLine for $3 on api ($5): $1"
 }
@@ -79,9 +79,9 @@ case_task_new_runs_on_the_api_key() {
   local mcp="--mcp-config=$REPO/agents/linear-mcp.json" argv cmd
   "$E" task new demo ABC-122 >/dev/null || fail "task new exited non-zero"
   argv=$(tab_argv)
-  jq -e --argjson env "$NO_ANTHROPIC" --arg mcp "$mcp" \
-    '.[:6] == $env and .[6:11] == ["--agent=ocnus-write-up", "--strict-mcp-config", $mcp, "--model=opus", "--effort=xhigh"]
-     and length == 12 and (.[11] | startswith("--settings="))' <<< "$argv" >/dev/null ||
+  jq -e --argjson env "$(no_anthropic ABC-122)" --arg mcp "$mcp" \
+    '.[:7] == $env and .[7:12] == ["--agent=ocnus-write-up", "--strict-mcp-config", $mcp, "--model=opus", "--effort=xhigh"]
+     and length == 13 and (.[12] | startswith("--settings="))' <<< "$argv" >/dev/null ||
     fail "the tab does not start claude on its profile with an apiKeyHelper: $argv"
   helper_prints_the_key "$(settings_arg <<< "$argv")" "the app open"
   helper_and_line "$(settings_arg <<< "$argv")" demo ABC-122 write-up "the app open"
@@ -89,10 +89,10 @@ case_task_new_runs_on_the_api_key() {
   app_closed
   "$E" task new demo ABC-123 >/dev/null || fail "task new exited non-zero with the app closed"
   argv=$(hc_run_argv)
-  jq -e --argjson env "$NO_ANTHROPIC" --arg mcp "$mcp" --arg msg "$(first_message ABC-123)" \
-    'index("env") as $i | $i != null and .[$i:$i + 6] == $env
-     and .[$i + 6:$i + 11] == ["--agent=ocnus-write-up", "--strict-mcp-config", $mcp, "--model=opus", "--effort=xhigh"]
-     and (.[$i + 11] | startswith("--settings=")) and .[$i + 12:] == [$msg]' <<< "$argv" >/dev/null || {
+  jq -e --argjson env "$(no_anthropic ABC-123)" --arg mcp "$mcp" --arg msg "$(first_message ABC-123)" \
+    'index("env") as $i | $i != null and .[$i:$i + 7] == $env
+     and .[$i + 7:$i + 12] == ["--agent=ocnus-write-up", "--strict-mcp-config", $mcp, "--model=opus", "--effort=xhigh"]
+     and (.[$i + 12] | startswith("--settings=")) and .[$i + 13:] == [$msg]' <<< "$argv" >/dev/null || {
     fail "herdr-core does not start claude on its profile with an apiKeyHelper: $argv"
     return
   }
@@ -164,7 +164,7 @@ case_task_build_leaves_the_key_out_on_the_subscription() {
   "$E" task new demo ABC-122 >/dev/null || fail "task new exited non-zero"
   [ "--settings=$(tab_argv | settings_arg)" = "$(usage_settings demo ABC-122 write-up subscription)" ] ||
     fail "task new gave claude more than the permission hook and the statusLine on the subscription: $(tab_argv)"
-  [ "$(tab_argv | jq -c 'length')" = 12 ] || fail "task new's tab does not start claude as on the subscription: $(tab_argv)"
+  [ "$(tab_argv | jq -c 'length')" = 13 ] || fail "task new's tab does not start claude as on the subscription: $(tab_argv)"
   key_seen_nowhere "task new"
 }
 

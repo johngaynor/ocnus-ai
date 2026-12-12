@@ -1344,6 +1344,41 @@ case_task_merges_looks_for_ready_cards_each_half_hour() {
   [ "$(waiting_asked | grep -c '')" = 1 ] || fail "did not look with a note it cannot read: $(curl_calls)"
 }
 
+# A look that Linear's rate limit stops is due again at the limit's reset,
+# not half an hour after it began: the watch notes it as begun half an hour
+# before the reset. Until the reset it asks Linear nothing, though that note
+# is in the future, as it is for a reset more than half an hour away. Once
+# the reset has passed, the next pass looks and starts the ready card it
+# missed, with no restart.
+case_task_merges_looks_again_once_linears_rate_limit_resets() {
+  STARTS=()
+  start_answers ABC-5 'Next slice' '{"ABC-4":"Done"}'
+  local reset
+  reset=$(( $(date +%s) + 2400 ))
+  catch_up_demo '{"errors":[{"message":"Rate limit exceeded. Only 2500 requests are allowed per 1 hour.","extensions":{"code":"RATELIMITED"}}]}'
+  linear_status_at 1 400
+  linear_headers_at 1 'x-ratelimit-requests-remaining: 0' "x-ratelimit-requests-reset: ${reset}000"
+  merges --once
+  [ "$MERGES_CODE" = 0 ] || fail "exited $MERGES_CODE: $MERGES_OUT"
+  case $MERGES_OUT in *"Linear's rate limit was reached, and it resets at"*) ;; *) fail "the watch did not say the limit: $MERGES_OUT" ;; esac
+  [ "$(ready_noted)" = $((reset - 1800)) ] || fail "did not note the look as due at the reset, $((reset - 1800)): '$(ready_noted)'"
+
+  catch_up_answers "$(waiting_page "[$(waiting_card ABC-5 Todo '{"ABC-4":"Done"}')]")" "${STARTS[@]}"
+  merges --once
+  [ "$(curl_count)" = 0 ] || fail "asked Linear before the limit reset: $(curl_calls)"
+  chain_left ABC-5 'a ready card, before the limit reset'
+
+  # The reset has passed, and the note is as the pass left it, half an hour
+  # before the reset.
+  reset=$(( $(date +%s) - 1 ))
+  linear_limited "$reset"
+  printf '%s\n' $((reset - 1800)) > "$HOME/.config/ocnus/merges/.ready"
+  merges --once
+  [ "$MERGES_CODE" = 0 ] || fail "exited $MERGES_CODE after the reset: $MERGES_OUT"
+  [ "$(waiting_asked | grep -c '')" = 1 ] || fail "did not look for the cards that wait once the limit reset: $(curl_calls)"
+  chain_started ABC-5 abc-5-next-slice 'a ready card, once the limit reset'
+}
+
 # The watch looks for ready cards with no card waiting on its merge too:
 # then nothing else needs it, so `task merges --wake`, which launchd runs
 # every minute, starts it once a look is due, and it ends when it has
@@ -1537,17 +1572,20 @@ case_task_ready_starts_a_slice_no_machine_holds() {
 
 # A merge on mac-a that frees a slice mac-b approved leaves the slice to
 # mac-b, and the merge's flags say so, as the watch does. The pass asks who
-# holds the card that waits on its merge first, then the move and the
-# chain's question, as chain_demo answers them, then who holds ABC-32.
+# holds the card that waits on its merge first, then the merge brings ABC-1's
+# attachment up to date, then the move and the chain's question, as
+# chain_demo answers them, then who holds ABC-32.
 case_task_merges_leaves_a_slice_another_machine_approved() {
   chain_demo "$(blocks_answer ABC-1 Done "[$(waiting_card ABC-30 Todo '{"ABC-1":"Done"}' both '' '' \
     '[["ABC-32","Todo","both",2],["ABC-31","Done","both",1]]')]")"
   machine_named mac-a
   stub_linear_holder
-  # chain_demo's answers, a call later: call 1 asks who holds ABC-1.
-  mv "$TMP/linear/3.json" "$TMP/linear/4.json"
-  mv "$TMP/linear/2.json" "$TMP/linear/3.json"
-  mv "$TMP/linear/1.json" "$TMP/linear/2.json"
+  # chain_demo's answers, four calls later: call 1 asks who holds ABC-1,
+  # and the merge's read and write of its attachment, and its look for a
+  # Machine label to take off, take three more (holder_sync).
+  mv "$TMP/linear/3.json" "$TMP/linear/7.json"
+  mv "$TMP/linear/2.json" "$TMP/linear/6.json"
+  mv "$TMP/linear/1.json" "$TMP/linear/5.json"
   b_approval > "$TMP/linear/attachment-ABC-32.json"
   chain_pass 'a merge that frees a slice mac-b approved'
   chain_left ABC-30 'a sliced card'

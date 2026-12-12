@@ -95,7 +95,9 @@
 # exit, is left as it is, with what is in the way on the merged row's flags,
 # so that `task log` shows it. There is no later try: the card no longer
 # waits, so the human finishes that task. No agent records the merge or runs
-# `task finish` (sdlc-pr).
+# `task finish` (sdlc-pr). A merge the watch never sees, as of a card it
+# leaves alone since Linear says another machine holds it, the human records
+# with `task merged` (task_merged, below), made of the same pieces.
 #
 # Then it runs the chain (merge_chain, in chain.sh): it starts each card the
 # merged card was blocking that is ready, and adds each card started, and
@@ -159,11 +161,21 @@
 # card (handoff.sh), so an agent that tries to record one after it records
 # nothing.
 #
-# After a pass it sleeps MERGES_PAUSE, a minute, then runs itself again with
+# A pass also retries each card's agent that hit an API error waiting can
+# fix, such as a server error or a rate limit, typing continue into its tab
+# 1, 5 and 15 minutes after its latest error, 3 retries in all, with the
+# Herdr app open or closed (retry_pass, in retry.sh), and the watch runs on
+# while a retry is left (retry_left). Then it recovers each card's agent
+# that looks hung, pressing Esc in its tab, then typing continue, 1, 5 and
+# 15 minutes after it is counted as hung, on the same count of 3
+# (hang_pass), and the watch runs on while a try is left (hang_left).
+#
+# After a pass it sleeps MERGES_PAUSE, a minute, or only until the next
+# retry or try when that comes sooner (merges_pause), then runs itself again with
 # exec, so that each pass runs the code the machine has then, even after
-# `ocnus update`. It exits once no card waits, no stack is open and no wait
-# for the pull request below is left to wake, having run a catch-up that was
-# due. --once makes one pass.
+# `ocnus update`. It exits once no card waits, no stack is open, no wait
+# for the pull request below is left to wake and no retry or try is left, having
+# run a catch-up that was due. --once makes one pass.
 #
 # `task handoff` wakes it once it has recorded a pr needs-human, a pr
 # checking or a pr waiting, or with stacking on a review done with next: pr, and `task
@@ -173,8 +185,9 @@
 # with `task merges --wake`, so it is back within a minute of herdr-core
 # starting after a restart, however herdr-core was started, and one that died
 # comes back the same way. With no card waiting, a wake starts it only for a
-# catch-up that is due, a stacked start that is due or a stack that is open,
-# and it ends once none is left. A wake never starts
+# catch-up that is due, a stacked start that is due, a stack that is open,
+# a retry that is left or a try for a hung agent that is, and it ends once
+# none is left. A wake never starts
 # herdr-core, and hc lets one live terminal hold a name, so there is never
 # more than one watch.
 #
@@ -192,7 +205,12 @@
 # run or have failed, a line each, running or failed then its URL, which
 # `task asks` marks them with; with none, the file goes. A card the watch
 # merged itself has merges/<space>/<card>.auto, naming each pull request it
-# merged, a line each, for merge_record. A pass
+# merged, a line each, for merge_record. A card a pass left out since
+# another machine holds it in Linear has merges/<space>/<card>.holder: on one
+# line, the time, then why, naming that machine and the commands to go on,
+# task merged among them (holder_watch, in linear-holder.sh), which `task
+# log` and `status` say in place of a watch not running; it stays while the
+# card waits on its merge, and goes once a pass watches it again. A pass
 # that could ask GitHub about none of them leaves the .pulls and .checks
 # files as the last pass that could wrote them. A pass whose call to GitHub failed as a whole writes
 # merges/.gh: the time, sign-in when gh needs signing in or else failed, then
@@ -257,7 +275,9 @@ task_worktrees() {
 
 # Start ocnus's watch on the merges while a card waits on its merge, once
 # its catch-up is due (ready_due), while a stacked start is due
-# (stack_due, in stack.sh), or while a stack is open (stack_open), unless it
+# (stack_due, in stack.sh), while a stack is open (stack_open), while a
+# retry of an agent that hit an error is left (retry_left, in retry.sh), or
+# while a try for an agent that looks hung is left (hang_left), unless it
 # runs already. Nothing waits
 # on it: it starts in the background,
 # and a wake that fails, as a second one does since the name is taken, is
@@ -267,7 +287,7 @@ task_worktrees() {
 # OCNUS_HOME, so that it reads the same store.
 merges_wake() {
   have_hc && have_sqlite || return 0
-  [ -n "$(merges_waiting 2>/dev/null)" ] || ready_due || stack_due || stack_open || stack_waits_left || return 0
+  [ -n "$(merges_waiting 2>/dev/null)" ] || ready_due || stack_due || stack_open || stack_waits_left || retry_left || hang_left || return 0
   hc_cmd server status --json >/dev/null 2>&1 || return 0
   local env=(PATH="$PATH")
   [ -z "${OCNUS_HOME:-}" ] || env+=(OCNUS_HOME="$OCNUS_HOME")
@@ -284,9 +304,10 @@ merges_wake() {
 # it into the user's own domain, gui/<uid>. launchd runs it once it is
 # loaded, as at login, and every MERGES_PAUSE, a minute, after that. It runs
 # `ocnus task merges --wake` (merges_wake), which starts the watch only
-# while a card waits on its merge, a stack is open or a slice's wait for the
-# pull request below is left to wake, or once its catch-up or a stacked
-# start is due, and
+# while a card waits on its merge, a stack is open, a slice's wait for the
+# pull request below is left to wake, a retry of an agent that hit an
+# error is left or a try for an agent that looks hung is, or once its
+# catch-up or a stacked start is due, and
 # herdr-core runs, so the watch is back within a minute of herdr-core
 # starting. It never starts herdr-core.
 MERGES_LABEL=com.johngaynor.ocnus.merges
@@ -530,26 +551,34 @@ merge_finish() {
 # checking, as when the human merged before every check had passed. Then the
 # card moves to Done in Linear, or where its team's map puts it at merged,
 # and with archiving on what is closed is archived (merge_linear), and what
-# that said is printed. Then the task is
-# finished (merge_finish), and last the card's attachment in Linear is
-# brought up to date (holder_sync). No one reads this
+# that said is printed, after the card's attachment in Linear is brought
+# up to date (holder_sync), first of what it asks Linear. Then the task is
+# finished (merge_finish). No one reads this
 # watch's output, so what still needs the human goes on the merged row's
 # flags, which `task log` shows under it: a card that was not moved, then
 # what kept the task from being finished, as `task not finished: …`. They are
 # cut to fit HANDOFF_LINE_MAX, the most a line of a block may hold. It fails
-# when it recorded nothing.
-#   merge_record <space> <card ID, in upper case> <each pull request's URL, a space between>
+# when it recorded nothing. With hand, as `task merged` records a merge the
+# watch did not see (task_merged), the answer is merged on <forge>, recorded
+# with ocnus task merged, and the summary ends Recorded with ocnus task
+# merged.; it still opens Merged on <forge>: <urls>., as review.sh and
+# digest.sh read it.
+#   merge_record <space> <card ID, in upper case> <each pull request's URL, a space between> [hand]
 merge_record() {
-  local space=$1 card=$2 urls=$3 at s c answer summary id notes line kept='' chain
+  local space=$1 card=$2 urls=$3 at s c answer summary id notes line kept='' chain by="Recorded by ocnus's watch."
   at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
   s=$(sql_str "$space") c=$(sql_str "$card")
   answer=$(merges_answer)
-  summary="Merged on $FORGE_NAME: ${urls// /, }. Recorded by ocnus's watch."
+  if [ "${4:-}" = hand ]; then
+    answer="merged on $FORGE_NAME, recorded with ocnus task merged"
+    by='Recorded with ocnus task merged.'
+  fi
+  summary="Merged on $FORGE_NAME: ${urls// /, }. $by"
   # A card the watch merged itself, every pull request of it, in a space with
   # auto merge on, is merged by ocnus.
   if automerge_merged "$space" "$card" "$urls"; then
     answer=$(automerge_answer)
-    summary="Merged by ocnus on $FORGE_NAME: ${urls// /, }. Recorded by ocnus's watch."
+    summary="Merged by ocnus on $FORGE_NAME: ${urls// /, }. $by"
   fi
   # -bail: a statement that fails ends the run, so that the transaction is
   # rolled back rather than going on without it.
@@ -566,6 +595,12 @@ merge_record() {
   case $id in '' | *[!0-9]*) return 1 ;; esac
   rm -f "$(auto_file "$space" "$card")"
   say "$card in '$space': every $FORGE_PULL has merged, so the merge is recorded"
+  # The card's attachment in Linear, with its merge in its log, as at any
+  # hand-off (holder_sync, in linear-holder.sh), first of what the merge asks
+  # Linear: nothing writes it once the task is finished, so a limit that the
+  # move, the archive or the chain's questions reach would leave a card
+  # started here over another machine's approval held there (LAB-666).
+  holder_sync "$space" "$card"
   notes=$(merge_linear "$space" "$card" 2>&1)
   [ -z "$notes" ] || printf '%s\n' "$notes"
   while IFS= read -r line; do
@@ -588,9 +623,6 @@ merge_record() {
   [ -z "$kept" ] ||
     store "$STORE" "update handoffs set flags = coalesce(flags || '; ', '') || $(sql_str "$kept") where id = $id;" ||
     say "could not add to the merge what still needs the human, so task log does not show it: $kept"
-  # The card's attachment in Linear, with its merge in its log, as at any
-  # hand-off (holder_sync, in linear-holder.sh).
-  holder_sync "$space" "$card"
 }
 
 # What ocnus's watch woke a card's agent for, a line each: closed or
@@ -656,12 +688,17 @@ woke_keep() {
 # when its pass writes .alive again and asks GitHub only about the branches
 # below the open stacks; then each folder left with nothing in it goes.
 # .ready stays, since it says when the last catch-up ran, whatever waits.
-#   merges_tidy <the cards that wait, as merges_waiting prints them>
+# The .holder file of a card another machine holds (holder_watch, in
+# linear-holder.sh) is kept while the card waits on its merge, though the
+# pass left it out, as $2 lists it, and goes once the pass watches it again,
+# so that `task log` and `status` no longer say another machine holds it.
+#   merges_tidy <the cards that wait, as merges_waiting prints them, but those another machine holds> <every card that waits, those among them>
 merges_tidy() {
-  local waiting=$1 f space card sep=$'\x1f'
+  local waiting=$1 all=${2:-$1} f space card sep=$'\x1f'
   for f in "$ENT_HOME"/merges/*/*; do
     [ -f "$f" ] || continue
     card=${f##*/}
+    space=${f%/*} space=${space##*/}
     case $card in
       *.woke) card=${card%.woke} ;;
       *.pulls) card=${card%.pulls} ;;
@@ -670,9 +707,14 @@ merges_tidy() {
       *.held) card=${card%.held} ;;
       *.update) card=${card%.update} ;;
       *.auto) card=${card%.auto} ;;
+      *.holder)
+        card=${card%.holder}
+        case $'\n'$all$'\n' in *$'\n'"$space$sep$card"$'\n'*) ;; *) rm -f "$f"; continue ;; esac
+        case $'\n'$waiting$'\n' in *$'\n'"$space$sep$card"$'\n'*) rm -f "$f" ;; esac
+        continue
+        ;;
       *.*) continue ;;
     esac
-    space=${f%/*} space=${space##*/}
     case $'\n'$waiting$'\n' in *$'\n'"$space$sep$card"$'\n'*) ;; *) rm -f "$f" ;; esac
   done
   [ -n "$waiting" ] || rm -f "$ENT_HOME/merges/.alive" "$ENT_HOME/merges/.gh"
@@ -689,8 +731,10 @@ READY_EVERY=1800
 # it to do. There is nothing to do with the chain off, with no Linear key
 # saved, or with no space that has a Linear team. Nor without gh or jq: the
 # watch stops before its catch-up without either, so a wake would start it
-# every minute for nothing. A note that cannot be read, or that is from the
-# future, as after the clock was set back, is no note.
+# every minute for nothing. Nor while Linear's rate limit holds, since
+# Linear would be asked nothing (linear_limited_until, in linear-limit.sh).
+# A note that cannot be read, or that is from the future, as after the
+# clock was set back, is no note.
 ready_due() {
   local at='' now d
   { read -r at < "$ENT_HOME/merges/.ready"; } 2>/dev/null || at=''
@@ -701,6 +745,7 @@ ready_due() {
       [ "$at" -gt "$now" ] || [ $((now - at)) -ge "$READY_EVERY" ] || return 1
       ;;
   esac
+  [ -z "$(linear_limited_until)" ] || return 1
   [ -n "${LINEAR_API_KEY:-}" ] || return 1
   forge_cli && command -v jq >/dev/null 2>&1 || return 1
   settings_load 2>/dev/null && [ "$SET_CHAIN" = true ] || return 1
@@ -715,11 +760,14 @@ ready_due() {
 # card that waits and is ready, as `task ready <space>` does (ready_cards in
 # chain.sh), but for a card whose team more than one space lists. It notes
 # when it began in merges/.ready first, so that a catch-up Linear cannot
-# answer is tried again in READY_EVERY seconds and not at every pass. What
+# answer is tried again in READY_EVERY seconds and not at every pass. One
+# that Linear's rate limit stopped is noted as begun READY_EVERY seconds
+# before the limit resets instead, so that the next is due at the reset, and
+# the cards it could not start are started then. What
 # each space's cards came to is said, a line each, and nothing is recorded:
 # a card that starts records its own start.
 ready_pass() {
-  local d name dir
+  local d name dir reset
   merges_write .ready "$(date +%s)"
   for d in "$SPACES"/*/; do
     [ -d "$d" ] || continue
@@ -731,6 +779,8 @@ ready_pass() {
     # In a shell of its own: it stops, as die does, when Linear cannot be asked.
     (ready_cards "$name" "$dir" watch) || true
   done
+  reset=$(linear_limited_until)
+  [ -z "$reset" ] || merges_write .ready "$((reset - READY_EVERY))"
   return 0
 }
 
@@ -858,9 +908,14 @@ MERGES_NOW='' MERGES_CORE=''
 #                      its URL, and MERGES_WHY GitHub's words
 #   unwatched          nothing can watch them: MERGES_WHY says why. Herdr's
 #                      hc is not installed, herdr-core is not running,
-#                      ocnus's watch has not begun a pass within
-#                      MERGES_FRESH seconds, or GitHub could not be asked, as
-#                      its last pass saw
+#                      ocnus's watch left the card within MERGES_FRESH
+#                      seconds since another machine holds it in Linear,
+#                      as its .holder file says (holder_watch, in
+#                      linear-holder.sh), and MERGES_WHY is its note, which
+#                      names that machine and the commands to go on, ocnus's
+#                      watch has not begun a pass within MERGES_FRESH
+#                      seconds, or GitHub could not be asked, as its last
+#                      pass saw
 # MERGES_READY is 1 when ocnus's watch is running and, within MERGES_FRESH
 # seconds, saw every pull request of the card open and ready to merge, and 0
 # otherwise. Whether an agent runs to be woken is card_agent's to say.
@@ -878,6 +933,15 @@ merges_seen() {
   [ "$MERGES_CORE" = up ] || { MERGES_WHY='herdr-core not running'; return 0; }
   [ -n "$MERGES_NOW" ] || MERGES_NOW=$(date +%s)
   # A file that is not there leaves the time empty, which is not fresh.
+  # Left since another machine holds it, the watch may still run for the
+  # other cards, or have ended for want of any.
+  at='' rest=''
+  { read -r at rest < "$ENT_HOME/merges/$space/$card.holder"; } 2>/dev/null || true
+  rest=${rest//[[:cntrl:]]/ }
+  if merges_fresh "$at" && [ -n "$rest" ]; then
+    MERGES_WHY=$rest
+    return 0
+  fi
   at=''
   { read -r at < "$ENT_HOME/merges/.alive"; } 2>/dev/null || true
   merges_fresh "$at" || { MERGES_WHY="ocnus's watch not running"; return 0; }
@@ -912,10 +976,16 @@ merges_fresh() {
 # state). It reads what the watch leaves, as merges_seen does for `task log`,
 # and the store, and starts nothing: no terminal, no herdr-core, no launchd
 # agent and no wake, so that a worktree's copy may run it. Its exit code is
-# the number of problems it printed. The watch is:
+# the number of problems it printed. A card that waits, which the watch left
+# within MERGES_FRESH seconds since another machine holds it in Linear, as
+# its .holder file says (holder_watch, in linear-holder.sh), is a problem of
+# its own, after the watch's line: its note, which names that machine and
+# the commands to go on. The watch is for the other cards, which its line
+# counts, saying how many it left so. The watch is:
 #   running      it began a pass within MERGES_FRESH seconds, and herdr-core
 #                runs: how long ago, and how many cards wait on their merge
-#   not running  with no card waiting on its merge, which is in order
+#   not running  with no card waiting on its merge, or none but those
+#                another machine holds, which is in order
 #   a problem    with cards waiting, and neither: ocnus update wakes it,
 #                once herdr-core runs, which an update never starts
 # While cards wait, a last pass within MERGES_FRESH seconds that found gh
@@ -924,18 +994,36 @@ merges_fresh() {
 #   merges_status <herdr-core, as status found it: up, down, or none when Herdr is not installed>
 merges_status() {
   local core=$1 waiting='' line n=0 cards at='' ago how words with='' problems=0
+  local space='' card='' note='' held=0 heldnotes=() needs='nothing needs it'
   say "Watch on the merges: $MERGES_TERMINAL, in herdr-core"
   if have_sqlite && ! waiting=$(merges_waiting); then
     printf '  %-10s %s\n' note "the hand-offs in $STORE could not be read, so which cards wait on their merge is not known"
     waiting=''
   fi
-  while IFS= read -r line; do [ -z "$line" ] || n=$((n + 1)); done <<< "$waiting"
+  MERGES_NOW=$(date +%s)
+  while IFS=$'\x1f' read -r space card; do
+    [ -n "$card" ] || continue
+    at='' note=''
+    { read -r at note < "$ENT_HOME/merges/$space/$card.holder"; } 2>/dev/null || true
+    note=${note//[[:cntrl:]]/ }
+    if merges_fresh "$at" && [ -n "$note" ]; then
+      held=$((held + 1))
+      heldnotes+=("$card in '$space': $note")
+    else
+      n=$((n + 1))
+    fi
+  done <<< "$waiting"
   case $n in
     0) cards='no card waits on its merge' ;;
     1) cards='1 card waits on its merge' ;;
     *) cards="$n cards wait on their merge" ;;
   esac
-  MERGES_NOW=$(date +%s)
+  case $held in
+    0) ;;
+    1) cards="$cards, besides 1 that another machine holds" needs='nothing here needs it' ;;
+    *) cards="$cards, besides $held that other machines hold" needs='nothing here needs it' ;;
+  esac
+  at=''
   { read -r at < "$ENT_HOME/merges/.alive"; } 2>/dev/null || at=''
   if [ "$core" = up ] && merges_fresh "$at"; then
     ago=$((MERGES_NOW - at))
@@ -943,7 +1031,7 @@ merges_status() {
     took_text "$ago"
     printf '  %-10s %s\n' watch "running: its last pass began $TOOK ago, and $cards"
   elif [ "$n" = 0 ]; then
-    printf '  %-10s %s\n' watch "not running; $cards, so nothing needs it"
+    printf '  %-10s %s\n' watch "not running; $cards, so $needs"
   else
     problems=$((problems + 1))
     case $core in
@@ -961,6 +1049,10 @@ merges_status() {
     esac
     printf '  %-10s %s\n' problem "$line"
   fi
+  for note in ${heldnotes[@]+"${heldnotes[@]}"}; do
+    problems=$((problems + 1))
+    printf '  %-10s %s\n' problem "$note"
+  done
   if [ "$n" -gt 0 ]; then
     at='' how='' words='' with=''
     # The second line, the command that signs the tool in, is there only when
@@ -1560,7 +1652,7 @@ merges_checking() {
 # card's file.
 #   merges_check <space> <card> <the card's lines of forge_pulls> <a folder for its check> <the space's folder> <the card's lines of the behind file>
 merges_check() {
-  local space=$1 card=$2 pulls=$3 scratch=$4 dir=$5 behind=$6 low state url urls='' woke update
+  local space=$1 card=$2 pulls=$3 scratch=$4 dir=$5 behind=$6 low state url urls='' woke update reset said
   MERGES_SAW=none
   woke=$(woke_file "$space" "$card")
   update=$(behind_file "$space" "$card")
@@ -1638,6 +1730,17 @@ merges_check() {
   while read -r state url; do
     [ "$state" != merged ] || urls=${urls:+$urls }$url
   done < "$scratch/check"
+  # While Linear's rate limit holds, the merge waits for it to reset, and
+  # the card waits on its merge until then: recorded now, its move to Done
+  # and its attachment would be held back, and nothing writes them after
+  # the task is finished, so a card started here over another machine's
+  # approval would stay that machine's (LAB-666).
+  reset=$(linear_limited_until)
+  if [ -n "$reset" ]; then
+    said=$(linear_limit_said "$reset")
+    say "$card in '$space': every $FORGE_PULL has merged, but ${said%.}, so the merge is recorded once it resets"
+    return 0
+  fi
   merge_record "$space" "$card" "$urls"
 }
 
@@ -1669,7 +1772,11 @@ merges_kept() {
 # below and the slices of each open stack, as once another machine took
 # the stack from this one (holder_watch, in linear-holder.sh), then runs the chain's
 # catch-up when one is due (ready_pass), then the stack pass's starts
-# (stack_starts, in stack.sh).
+# (stack_starts, in stack.sh), then the retries of each agent that hit an
+# error waiting can fix (retry_pass, in retry.sh), then the tries for each
+# agent that looks hung (hang_pass), and it runs on while a retry is left
+# (retry_left) or a try is (hang_left), sleeping only until the next when
+# that comes sooner than a minute (merges_pause).
 # With --wake it only wakes the watch, as the launchd agent has it do every
 # minute (merges_wake), and says nothing.
 task_merges() {
@@ -1681,14 +1788,21 @@ task_merges() {
     '') ;;
     *) die "$MERGES_USAGE" ;;
   esac
+  # Each Linear request the watch sends, and the commands it runs send, is
+  # counted as the watch's (linear-usage.sh). An agent it starts names
+  # itself, as profile_args has it.
+  export OCNUS_CALLER=watch
   have_sqlite || die "$SQLITE is not installed, so no hand-offs are recorded on this machine."
   forge_cli ||
     die "$FORGE_CLI is not installed, so $FORGE_NAME cannot be asked about the ${FORGE_PULL}s. Install it ($FORGE_CLI_URL), sign in with: $FORGE_LOGIN"
   command -v jq >/dev/null 2>&1 || die "jq is not installed, so ${FORGE_NAME}'s answers cannot be read. Install it."
   trap 'exit 0' HUP TERM
 
-  local waiting waits='' kept='' stacked=''
+  local waiting waits='' kept='' stacked='' all=''
   waiting=$(merges_waiting) || die "could not read the hand-offs in $STORE. It may not be ocnus's store."
+  # Every card that waits on its merge, those another machine holds among
+  # them, whose .holder files merges_tidy keeps.
+  all=$waiting
   # The slices whose pr step waits for the pull request below, as
   # merges_waiting prints a card (stack_waits_rows, in stack.sh).
   waits=$(stack_waits_rows | cut -d $'\x1f' -f 1,2) || waits=''
@@ -1711,15 +1825,20 @@ task_merges() {
     waiting=$(merges_kept "$waiting" "$kept")
     waits=$(merges_kept "$waits" "$kept")
   fi
-  merges_tidy "$waiting"
+  merges_tidy "$waiting" "$all"
   stack_tidy "$waiting"
   # The catch-up, when one is due, whether or not a card waits on its merge.
   ! ready_due || ready_pass
   # The slices that start on a slice past its review step, with stacking on.
   ! stack_due || stack_starts
-  # With no card waiting on its merge, it runs on while a stack is open, or
-  # a slice's wait for the pull request below has not woken its agent yet.
-  [ -n "$waiting" ] || stack_open || stack_waits_left "$waits" || return 0
+  # Each agent that hit an error waiting can fix, once its retry is due.
+  retry_pass
+  # Each agent that looks hung, once its try is due.
+  hang_pass
+  # With no card waiting on its merge, it runs on while a stack is open, a
+  # slice's wait for the pull request below has not woken its agent yet, a
+  # retry is left or a try for a hung agent is.
+  [ -n "$waiting" ] || stack_open || stack_waits_left "$waits" || retry_left || hang_left || return 0
   merges_write .alive "$(date +%s)"
 
   local scratch sep=$'\x1f' space card last='' dir='' tdir i j how note spaces=() cards=() dirs=()
@@ -1796,6 +1915,142 @@ task_merges() {
   # Each question or wake held for a stacked slice, once the follow is done.
   merges_held
   [ "$once" = 0 ] || return 0
-  sleep "$MERGES_PAUSE" || exit 0
+  sleep "$(merges_pause)" || exit 0
   exec "$REPO/cli/ocnus" task merges
+}
+
+# `task merged`: record a card's merge that ocnus's watch did not see, as one
+# it left alone since Linear said another machine held the card, and finish
+# its task, as the watch would have. It is made of the watch's own pieces: it
+# finds the task's branches (task_worktrees), asks the forge about their pull
+# requests in one call (forge_pulls, read by merges_pulls), reads the task's
+# tab (agents_read, card_seen), then merge_record does the rest, with hand:
+# the human's answer, pr done with merged next naming each pull request, the
+# card's attachment in Linear (holder_sync), the move to Done (merge_linear),
+# the task finished (merge_finish) and the chain (merge_chain). It does
+# not ask Linear who holds the card. It refuses, naming why, and records and
+# removes nothing, when the card's latest hand-off is not pr needs-human or
+# pr checking, it has no task here or a worktree is not on a branch, a pull
+# request is open, merged only into the branch below, closed without merging
+# or in conflict, naming each, the forge could not be asked, no pull request
+# is found on any of its branches, it runs in a terminal of the card's tab,
+# or its agent is at work in its tab, or while Linear's rate limit holds
+# (linear_limited_until), saying when it resets, as the watch waits it out
+# before it records a merge. With
+# no tab to read, as with herdr-core and the app both down, no agent can be
+# at work in one, so the tab is taken for closed.
+#   task_merged <space> <card>
+task_merged() {
+  local name=${1:-} card=${2:-} dir tdir low scratch sep=$'\x1f' j state url urls='' bad='' nothing latest='' tab='' terms='' t=''
+  local reset said
+  local usage='usage: ocnus task merged <space> <card>'
+  nothing='Nothing was recorded or removed.'
+  [ -n "$name" ] || die "$usage"
+  dir=$(space_dir "$name")
+  [ -n "$card" ] ||
+    die "which card? Usage: ocnus task merged $name <card>, like: ocnus task merged $name ABC-122"
+  [[ $card =~ $CARD_RE ]] || die "'$card' is not a card ID like ABC-122."
+  [ "$#" -le 2 ] || die "$usage"
+  card=$(printf '%s' "$card" | tr '[:lower:]' '[:upper:]')
+  have_sqlite || die "$SQLITE is not installed, so no hand-offs are recorded on this machine. $nothing"
+  forge_cli ||
+    die "$FORGE_CLI is not installed, so $FORGE_NAME cannot be asked about the ${FORGE_PULL}s. Install it ($FORGE_CLI_URL), sign in with: $FORGE_LOGIN. $nothing"
+  command -v jq >/dev/null 2>&1 || die "jq is not installed, so ${FORGE_NAME}'s answers cannot be read. Install it. $nothing"
+
+  # Only a card that waits on its merge, as the watch reads one. With no
+  # store, nothing is asked of sqlite3, which would make an empty file in its
+  # place that task log could not read, as merges_waiting leaves it.
+  [ -e "$STORE" ] || die "$card has no hand-offs in '$name', so it does not wait on its merge. $nothing"
+  latest=$(store "$STORE" "select step || ' ' || status from handoffs
+    where space = $(sql_str "$name") and card = $(sql_str "$card") order by id desc limit 1;" 2>/dev/null) ||
+    die "could not read the hand-offs in $STORE. It may not be ocnus's store. $nothing"
+  case $latest in
+    'pr needs-human' | 'pr checking') ;;
+    '') die "$card has no hand-offs in '$name', so it does not wait on its merge. $nothing" ;;
+    'pr done') die "$card's latest hand-off is pr done: its merge is recorded already. $nothing" ;;
+    *) die "$card's latest hand-off is $latest, not the pr step's wait on its merge, pr needs-human or pr checking, so there is no merge to record. $nothing" ;;
+  esac
+  # Not while Linear's rate limit holds, as the watch waits it out too.
+  reset=$(linear_limited_until)
+  if [ -n "$reset" ]; then
+    said=$(linear_limit_said "$reset")
+    die "${said%.}, so the card's move to Done and its attachment there would be held back, and nothing would write them once its task is finished. Run this again once it resets. $nothing"
+  fi
+  tdir=$(task_folder "$dir" "$card") || exit 1
+  task_worktrees "$dir" "$tdir" "$card" || die "$TASK_WHY $nothing"
+
+  # Its pull requests, in one call, as a pass asks about them.
+  scratch=$(mktemp -d) || die "could not make a folder for ${FORGE_NAME}'s answers. $nothing"
+  # shellcheck disable=SC2064
+  trap "rm -rf $(sh_quote "$scratch")" EXIT
+  : > "$scratch/branches"
+  for ((j = 0; j < ${#TASK_WTS[@]}; j++)); do
+    printf '%s\n' "0$sep${TASK_WTS[j]}$sep${TASK_BRANCHES[j]}" >> "$scratch/branches"
+  done
+  FORGE_SIGN_IN=0 FORGE_CALL_WHY='' FORGE_SIGN_IN_WITH=''
+  forge_pulls "$scratch" < "$scratch/branches" > "$scratch/pulls" || true
+  merges_pulls "$scratch/pulls" > "$scratch/check" 2>/dev/null
+  if [ "$CHECK_FAILED" -gt 0 ]; then
+    if [ "$CHECK_SIGN_IN" = 1 ]; then
+      die "could not ask $FORGE_NAME about $card's ${FORGE_PULL}s: $CHECK_WHY. Sign in with: ${FORGE_SIGN_IN_WITH:-$FORGE_LOGIN}. $nothing"
+    fi
+    die "could not ask $FORGE_NAME about $card's ${FORGE_PULL}s: $CHECK_WHY. $nothing"
+  fi
+  while read -r state url; do
+    case $state in
+      merged) urls=${urls:+$urls }$url ;;
+      open) bad=${bad:+$bad; }"$url is open" ;;
+      closed) bad=${bad:+$bad; }"$url was closed without merging" ;;
+      conflict) bad=${bad:+$bad; }"$url is in conflict with its default branch" ;;
+      below) bad=${bad:+$bad; }"$url has merged into the branch below, not into its default branch yet" ;;
+    esac
+  done < "$scratch/check"
+  rm -rf "$scratch"
+  trap - EXIT
+  [ -z "$bad" ] || die "$card's ${FORGE_PULL}s have not all merged: $bad. $nothing"
+  [ -n "$urls" ] ||
+    die "$FORGE_NAME has no $FORGE_PULL on any of $card's branches, so there is no merge to record. $nothing"
+
+  # Who is in the task's tab, as the watch reads it once the pull requests
+  # have merged.
+  agents_read "$name" "$dir"
+  if [ "$AGENTS_ON" = 1 ]; then
+    low=$(printf '%s' "$card" | tr '[:upper:]' '[:lower:]')
+    # Not from a terminal of the card's tabs, as card_seen and merge_finish
+    # find them: it would read itself as the card's agent, and finishing the
+    # task would end it, as `task close` refuses to.
+    while IFS=$sep read -r tab terms; do
+      case $tab in "$low" | "$low"-*) ;; *) continue ;; esac
+      for t in $terms; do
+        [ "$t" != "${HC_TERMINAL_ID:-}" ] ||
+          die "this runs in the tab of $card's task, $tab, in $t, so it would read itself as the card's agent and end itself with the task. Run it in another terminal. $nothing"
+      done
+    done <<< "$AGENT_TABS"
+    card_seen "$card" "$low" pr
+  else
+    AGENT_SEEN=closed
+  fi
+  case $AGENT_SEEN in
+    closed | none | idle | done) ;;
+    *) die "$card's agent is $AGENT_SEEN in its tab, $AGENT_TAB, so it may be at work. Once its turn is over, or it has exited, run this again. $nothing" ;;
+  esac
+  merge_record "$name" "$card" "$urls" hand ||
+    die "$card's latest hand-off changed while this ran, so it no longer waits on its merge. $nothing"
+}
+
+# How long to sleep after a pass, in seconds: MERGES_PAUSE, or less when a
+# retry falls due sooner (retry_next, in retry.sh), or a try for a hung agent
+# does (hang_next), so that it goes within a minute of its time, and at
+# least a second.
+merges_pause() {
+  local next='' hang='' pause=$MERGES_PAUSE
+  next=$(retry_next) || next=''
+  hang=$(hang_next) || hang=''
+  [ -z "$hang" ] || { [ -n "$next" ] && [ "$next" -le "$hang" ]; } || next=$hang
+  if [ -n "$next" ]; then
+    next=$((next - $(date +%s)))
+    [ "$next" -ge "$pause" ] || pause=$next
+    [ "$pause" -ge 1 ] || pause=1
+  fi
+  printf '%s\n' "$pause"
 }

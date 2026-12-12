@@ -44,6 +44,7 @@ Its folder is `~/.config/ocnus/dashboard`, beside the spaces folder, so it is no
 `ocnus dashboard` shows it, and so does the Dashboard button above the Ocnus spaces panel's heading.
 It has Brainstorm chats of its own, which `ocnus brainstorm --dashboard` names in a space's place.
 It has Orchestrate chats of its own too, which `ocnus orchestrate --dashboard` names in a space's place.
+It has Admin chats of its own too, which `ocnus admin --dashboard` names in a space's place.
 
 ## Step
 
@@ -231,6 +232,7 @@ The card's label from the `Machine` label group in Linear names the machine that
 Taking a card is a pickup with `--take`, of a card whose holder never released it, as one on a machine that is lost: it goes on from what the holder's last hand-off left in Linear and on origin.
 A machine a card was taken from records the card as handed over once it sees the new holder in Linear, and leaves it alone from then on, with its task left as it was.
 A machine named in the attachment took the card from this one only when the attachment says the card came from here, or its log holds a hand-off this machine recorded: any other holder is left alone with nothing recorded, and a holder whose run of the card has ended holds it for no machine.
+A machine that approved a card and never started it no longer holds it once another machine has started it: the machine that started it holds it from its first write to Linear after the start, and the machine that approved it sees the card taken from it.
 A machine that has handed a card over keeps a row of the card's own, its handover, and leaves the card alone from then on, until it picks the card up again.
 A card is handed over in its write-up phase, a researched card among them, whose research task is thrown away on the machine that hands it over and made again, from the default branches, on the one that picks it up.
 A card is handed over in its build phase too, while its pull requests wait on their merge as well: the commits origin lacks go to origin under `refs/ocnus/wip/<branch>`, never under the branch's own name, its task is thrown away on the machine that hands it over, and the one that picks it up makes its task again on its branch from those commits, on top of the branch the pr step pushed where there is one.
@@ -365,6 +367,16 @@ It starts a card, closes, resumes or restarts its session, and answers its agent
 The Dashboard has Orchestrate chats of its own, which are no space's: `ocnus orchestrate --dashboard` finds or starts them, each told by `prompts/orchestrate-dashboard.md` what it is, and each says what is stuck in every space, read from `ocnus task log --all` and `ocnus task asks --all`, naming each card's space.
 Like a Brainstorm chat it is neither an agent nor a task.
 It is not the orchestrator, which is the `ocnus` CLI: the chat reads what the orchestrator records, and runs its commands only as the human tells it to, or on a yes to what it offered, as the human would.
+
+## Admin chat
+
+A Claude chat of a space's own, or of the Dashboard's, beside its Brainstorm and Orchestrate chats, for the work that does not fit the card flow, such as fixing ocnus itself, setting a machine up and one-off changes.
+It is a third kind of the chats `ocnus brainstorm` runs, which `ocnus admin` finds or starts, and the `vibe` layout shows in the same place, under a pill of its own.
+Each space has one or more, named `admin: new` until it has been written to, then `admin:` and what it is about, and told by `prompts/admin.md` what it is.
+It has every tool and no permission prompts: it edits files, commits in the space's repos, pushes a branch, opens a pull request and runs any command, the `ocnus task` session commands included.
+It asks the human in the chat first, every time, before it merges a pull request, throws a task away, deletes files, pushes to a repo's default branch or force-pushes, and does it only on a yes to that question.
+The Dashboard has Admin chats of its own, which are no space's: `ocnus admin --dashboard` finds or starts them, each told by `prompts/admin-dashboard.md` what it is, and each may work in every space's repos.
+Like a Brainstorm chat it is neither an agent nor a task, and it records no hand-off.
 
 ## Harness
 

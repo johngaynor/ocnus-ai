@@ -58,7 +58,8 @@ In the card list and Needs you, only a click that opens a card's agent leaves th
   `Brief me & open →`, and Something else on the question ocnus's watch asks, show the card's space with its agent opened, a parked card's resumed first.
   The heading counts every space's questions.
 - **Brainstorm**, on `vibe`, has the Dashboard's own Brainstorm chats in its row of tabs, which are no space's, with `+` and × as in a space, from `ocnus brainstorm --dashboard --json` (see [The Dashboard's chats](../../guide/tasks/the-brainstorm-chat.md#the-dashboards-chats)).
-  It has the same two pills as in a space, `Brainstorm` and `Orchestrate`, and the `Orchestrate` pill has the Dashboard's own Orchestrate chats, from `ocnus orchestrate --dashboard --json`, which say what is stuck in every space (see [The Dashboard's Orchestrate chats](../../guide/tasks/the-orchestrate-chat.md#the-dashboards-orchestrate-chats)).
+  It has the same three pills as in a space, `Brainstorm`, `Orchestrate` and `Admin`, and the `Orchestrate` pill has the Dashboard's own Orchestrate chats, from `ocnus orchestrate --dashboard --json`, which say what is stuck in every space (see [The Dashboard's Orchestrate chats](../../guide/tasks/the-orchestrate-chat.md#the-dashboards-orchestrate-chats)).
+  The `Admin` pill has the Dashboard's own Admin chats, from `ocnus admin --dashboard --json`, which may work in every space's repos (see [The Dashboard's Admin chats](../../guide/tasks/the-admin-chat.md#the-dashboards-admin-chats)).
   Each knows every space's repos and teams, and asks which space a card belongs to before it makes one.
   A click on a space shows that space's own chats again, as you left them.
 

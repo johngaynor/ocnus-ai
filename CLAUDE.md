@@ -115,6 +115,7 @@ Which copy to run for what:
   - `linear archive` alone or with `--json`
   - `linear moves <team>`
   - `linear search <space> <word>...` or `linear search --all <word>...`
+  - `linear usage` alone or with `--json`
   - `pr check <space> <card>`
   - `pr checks <url>` alone or with `--json`
   - `pr diff <url>`
@@ -122,6 +123,7 @@ Which copy to run for what:
   - `profile ls`
   - `space automerge <name>` alone or with `--json`
   - `space ls`
+  - `space retry <name>` alone or with `--json`
   - `space team <name>` with no teams
   - `stack` alone or with `--json`
   - `status`

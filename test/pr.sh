@@ -114,8 +114,10 @@ case_pr_check_says_what_to_run_when_github_cannot_be_asked() {
 
 # pr open opens a pull request from the worktree's branch when it has none
 # open, and updates the open one when it has, its title, description and
-# base, rather than opening a second. It prints the link either way. A
-# closed one does not count. No call has --draft.
+# base, rather than opening a second, giving the base only when it differs
+# from the open one's, since GitHub refuses any change of base on a pull
+# request in a stack. It prints the link either way. A closed one does not
+# count. No call has --draft.
 case_pr_open_opens_one_or_updates_the_open_one() {
   watch_demo api
   local out calls body=$TMP/body.md url=https://github.com/acme/api/pull/1 view
@@ -145,6 +147,17 @@ case_pr_open_opens_one_or_updates_the_open_one() {
   view=$("$E" pr view "$url" --json 2>&1) || fail "pr view exited non-zero: $view"
   [ "$(jq -r '.title' <<< "$view")" = 'feat: y' ] && [ "$(jq -r '.body' <<< "$view")" = 'Builds ABC-1, on the slice below.' ] &&
     [ "$(jq -r '.base' <<< "$view")" = feat/abc-0-below ] || fail "pr open did not update the pull request: $view"
+
+  rm -f "$TMP/gh-calls.log"
+  out=$("$E" pr open demo ABC-1 api --base feat/abc-0-below --title 'feat: y2' --body-file "$body" 2>&1) ||
+    fail "pr open of an open pull request with the same base exited non-zero: $out"
+  [ "$out" = "$url" ] || fail "pr open with the same base did not print the open pull request's link: $out"
+  calls=$(gh_calls)
+  [ "$(grep '^pr edit' <<< "$calls")" = "pr edit $url --title feat: y2 --body-file $body" ] ||
+    fail "pr open gave the base to gh pr edit though it is the open pull request's already: $calls"
+  view=$("$E" pr view "$url" --json 2>&1) || fail "pr view exited non-zero: $view"
+  [ "$(jq -r '.title' <<< "$view")" = 'feat: y2' ] && [ "$(jq -r '.base' <<< "$view")" = feat/abc-0-below ] ||
+    fail "pr open with the same base did not update the title: $view"
 
   "$E" pr close "$url" >/dev/null 2>&1 || fail "pr close exited non-zero"
   out=$("$E" pr open demo ABC-1 api --base main --title 'feat: z' --body-file "$body" 2>&1) ||

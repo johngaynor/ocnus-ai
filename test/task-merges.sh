@@ -120,28 +120,137 @@ case_task_merges_leaves_a_card_another_machine_took() {
   [ "$(curl_count)" = 0 ] && [ "$(gh_count)" = 0 ] || fail "the next pass asked about the card: $(curl_calls) $(gh_calls)"
 }
 
-# A card that mac-b holds in Linear, which it took nothing from here, as
-# once mac-b wrote it up, is left out of a pass, with a note, and nothing of
-# it is recorded here, so the next pass asks again. Once mac-b's run of it
-# has ended, it holds the card for no machine, and the pass watches it: its
-# merge is recorded here.
+# A card that mac-b holds in Linear, which it took nothing from here, is
+# left out of a pass, with a note, and nothing of it is recorded here or
+# written in Linear, so the next pass asks again, though this machine has a
+# start of it: as once mac-b wrote it up, at plan, or once mac-b started it,
+# past its approval, which no start here takes from mac-b. With no other
+# card waiting, the pass ends without writing .alive, and task log says
+# that mac-b holds the card, with the commands to go on, task merged among
+# them, as the pass left it in the card's .holder file. Before LAB-668 it
+# said only that ocnus's watch was not running, as LAB-645's did. Once
+# mac-b's run of it has ended, it holds the card for no machine, and the
+# pass watches it: its merge is recorded here, and the .holder file goes.
 case_task_merges_leaves_out_a_card_held_elsewhere_and_records_nothing() {
   merges_demo api web
+  local held at out now holder=$HOME/.config/ocnus/merges/demo/ABC-1.holder
   # No canned answers: the stand-in answers from the attachments it keeps.
   rm -rf "$TMP/linear"
   held_by_b ABC-1
   both_merged
-  rm -f "$TMP/gh-calls.log"
-  merges --once
-  [ "$MERGES_CODE" = 0 ] || fail "the pass exited $MERGES_CODE: $MERGES_OUT"
-  [ "$(gh_count)" = 0 ] || fail "the pass asked GitHub about a card mac-b holds: $(gh_calls)"
-  case $MERGES_OUT in *"$(held_says ABC-1)"*) ;; *) fail "the pass did not say mac-b holds ABC-1: $MERGES_OUT" ;; esac
-  [ "$(abc1_rows | grep -c '^handover ')" = 0 ] || fail "recorded a card mac-b holds as handed over: $(abc1_rows)"
-  task_whole 'a card mac-b holds'
+  for held in "$(b_attachment)" "$(b_approval | jq -c '.step = "start" | .next = "refresh"')"; do
+    at="mac-b at $(jq -r .step <<< "$held")"
+    printf '%s\n' "$held" > "$TMP/linear/attachment-ABC-1.json"
+    rm -f "$TMP/gh-calls.log" "$TMP/curl-calls.log"
+    merges --once
+    [ "$MERGES_CODE" = 0 ] || fail "$at: the pass exited $MERGES_CODE: $MERGES_OUT"
+    [ "$(gh_count)" = 0 ] || fail "$at: the pass asked GitHub about a card mac-b holds: $(gh_calls)"
+    case $MERGES_OUT in *"$(held_says ABC-1)"*) ;; *) fail "$at: the pass did not say mac-b holds ABC-1: $MERGES_OUT" ;; esac
+    [ "$(abc1_rows | grep -c '^handover ')" = 0 ] || fail "$at: recorded a card mac-b holds as handed over: $(abc1_rows)"
+    [ -z "$(attachments_sent)" ] || fail "$at: wrote the attachment of a card mac-b holds: $(attachments_sent)"
+    task_whole "a card mac-b holds, $at"
+    [ ! -e "$HOME/.config/ocnus/merges/.alive" ] || fail "$at: the pass wrote .alive with no card to watch"
+    out=$("$E" task log demo ABC-1 2>&1)
+    now=$(tail -n 1 <<< "$out")
+    case $now in
+      "    now: nothing watching its pull requests: $(held_watch_says ABC-1), for "*) ;;
+      *) fail "$at: task log does not name mac-b and the commands to go on, task merged among them: $out" ;;
+    esac
+    case $now in *"ocnus's watch not running"*) fail "$at: task log says the watch is not running: $now" ;; esac
+  done
   b_attachment ended > "$TMP/linear/attachment-ABC-1.json"
   merges --once
   [ "$(abc1_rows | grep -c '^pr done merged$')" = 1 ] ||
     fail "did not record the merge of a card whose run ended on mac-b: $(abc1_rows) $MERGES_OUT"
+  [ ! -e "$holder" ] || fail "left the .holder file of a card it watched: $(cat "$holder")"
+}
+
+# A card this machine started while mac-b held it approved and unstarted,
+# as LAB-645 was, is watched here: one pass holds it on mac-a, taken from
+# mac-b, records the answer and then the merge, moves the card to Done and
+# finishes its task. So it is too when Linear refuses the pass's first
+# write with an error: the merge's own write holds the card then, at its
+# merge. When it refuses it for its rate limit, which holds back every
+# question until it resets, the merge's write too (LAB-657), the pass
+# records nothing, says the merge waits for the reset and leaves the task
+# and Linear as they are; the first pass after the reset holds the card,
+# records the merge and finishes the task. And when the limit begins after
+# the pass's write, at the move to Done, the merge's write has held the
+# card already, as the first thing the merge asks Linear: the merge is
+# recorded and the task finished, with the card not moved. Before LAB-666,
+# the pass left the card out as mac-b's, and its merge was never recorded;
+# before round 5 of LAB-666, a refused first write left mac-b holding the
+# card after its merge; before round 7, a rate-limited one did, for good;
+# and before round 8, so did a limit that the move reached.
+case_task_merges_watches_a_card_it_started_over_another_machines_approval() {
+  merges_demo api web
+  local first move
+  for first in written refused limited move-limited; do
+    merges_reset
+    rm -f "$HOME/.config/ocnus/linear/limited"
+    # No canned answers but the move's, and the refusals: the stand-in
+    # answers from the attachments it keeps. The pass asks who holds the
+    # cards that wait, then reads the hold and writes it, which with the
+    # Machine label takes four calls; then the merge reads and writes the
+    # hold again, and takes the label off, in four more, so the move's three
+    # answers come from the tenth call on. With the pass's write refused at
+    # the third, which puts no label on, there is no label to take off, which
+    # one call finds, so they come from the seventh; with it
+    # refused for the rate limit, which asks nothing more that pass, from the
+    # thirteenth, the next pass asking from the fourth as the first did; and
+    # with the write refused and the limit at the move, the seventh call is
+    # the limit's, and nothing more is asked.
+    rm -rf "$TMP/linear"
+    held_by_b ABC-1
+    b_approval > "$TMP/linear/attachment-ABC-1.json"
+    move=10
+    case $first in
+      refused | move-limited)
+        echo '{"errors":[{"message":"Internal server error","extensions":{"code":"INTERNAL_SERVER_ERROR"}}]}' > "$TMP/linear/3.json"
+        move=7 ;;
+      limited)
+        echo '{"errors":[{"message":"Rate limit exceeded","extensions":{"code":"RATELIMITED"}}]}' > "$TMP/linear/3.json"
+        move=13 ;;
+    esac
+    if [ "$first" = move-limited ]; then
+      echo '{"errors":[{"message":"Rate limit exceeded","extensions":{"code":"RATELIMITED"}}]}' > "$TMP/linear/$move.json"
+    else
+      move_answer ABC-1 'In Review' > "$TMP/linear/$move.json"
+      moved_answer Done > "$TMP/linear/$((move + 1)).json"
+      blocks_answer ABC-1 Done > "$TMP/linear/$((move + 2)).json"
+    fi
+    both_merged
+    merges --once
+    [ "$MERGES_CODE" = 0 ] || fail "first write $first: the pass exited $MERGES_CODE: $MERGES_OUT"
+    if [ "$first" = limited ]; then
+      case $MERGES_OUT in
+        *"ABC-1 in 'demo': every pull request has merged, but Linear's rate limit was reached, and it resets at "*", so the merge is recorded once it resets"*) ;;
+        *) fail "first write limited: did not say the merge waits for the limit to reset: $MERGES_OUT" ;;
+      esac
+      [ "$(abc1_rows | grep -c '^pr done merged$')" = 0 ] || fail "first write limited: recorded the merge while Linear limited ocnus: $(abc1_rows)"
+      task_whole 'first write limited'
+      [ "$(cat "$TMP/linear/attachment-ABC-1.json")" = "$(b_approval)" ] ||
+        fail "first write limited: changed mac-b's attachment while Linear limited ocnus: $(cat "$TMP/linear/attachment-ABC-1.json")"
+      # The limit resets.
+      rm -f "$HOME/.config/ocnus/linear/limited"
+      merges --once
+      [ "$MERGES_CODE" = 0 ] || fail "first write limited: the pass after the reset exited $MERGES_CODE: $MERGES_OUT"
+    fi
+    if [ "$first" = move-limited ]; then
+      [ "$(abc1_rows | grep -c '^pr done merged$')" = 1 ] || fail "first write move-limited: the merge is not recorded once: $(abc1_rows) $MERGES_OUT"
+      case $MERGES_OUT in
+        *"ABC-1 was not moved in Linear: Linear's rate limit was reached"*) ;;
+        *) fail "first write move-limited: did not say the limit kept the card from moving: $MERGES_OUT" ;;
+      esac
+    else
+      merge_recorded_once "first write $first"
+    fi
+    grep -qx "pr needs-human  pr answered  pr done merged " <<<"$(abc1_rows | tail -n 3 | tr '\n' ' ')" ||
+      fail "first write $first: did not record the answer, then the merge: $(abc1_rows)"
+    task_finished "first write $first"
+    [ "$(jq -c '[.machine, .taken, .step, .next]' "$TMP/linear/attachment-ABC-1.json")" = '["mac-a",["mac-b"],"pr","merged"]' ] ||
+      fail "first write $first: Linear does not have the card held by mac-a at its merge, taken from mac-b: $(cat "$TMP/linear/attachment-ABC-1.json") $MERGES_OUT"
+  done
 }
 
 # The question about who holds the cards that wait gets the attachments of
@@ -152,7 +261,7 @@ case_task_merges_leaves_out_a_card_held_elsewhere_and_records_nothing() {
 # named for ABC, none of which waits. The pass leaves both cards out as held
 # by mac-b, with a note, and asks GitHub nothing. What Linear answered holds
 # ABC-1 and XYZ-2 alone, and the question costs no more than Linear lets one
-# cost. Before this change each team's key and numbers were one item of the
+# cost. The request is counted under the watch, as `linear usage` shows. Before this change each team's key and numbers were one item of the
 # filter's or, which Linear joins with or, so it answered with the newest 2
 # cards of both teams, and the pass watched both cards as held by no machine.
 case_task_merges_asks_linear_who_holds_exactly_the_cards_that_wait() {
@@ -166,7 +275,7 @@ case_task_merges_asks_linear_who_holds_exactly_the_cards_that_wait() {
   held_by_b ABC-1 XYZ-2 XYZ-1
   for n in $(seq 2 24); do b_attachment > "$TMP/linear/attachment-ABC-$n.json"; done
   both_merged
-  rm -f "$TMP/gh-calls.log" "$TMP/curl-calls.log"
+  rm -f "$TMP/gh-calls.log" "$TMP/curl-calls.log" "$HOME/.config/ocnus/linear/requests"
   merges --once
   [ "$MERGES_CODE" = 0 ] || fail "the pass exited $MERGES_CODE: $MERGES_OUT"
   [ "$(curl_count)" = 1 ] || fail "did not ask Linear once: $(curl_calls)"
@@ -176,6 +285,9 @@ case_task_merges_asks_linear_who_holds_exactly_the_cards_that_wait() {
   elif [ "$cost" -gt 10000 ]; then fail "the question costs $cost points, over Linear's cap"
   fi
   [ "$(gh_count)" = 0 ] || fail "the pass asked GitHub about the cards mac-b holds: $(gh_calls)"
+  # The request is counted as the watch's.
+  [ "$("$E" linear usage --json | jq -c '[.callers, .commands]')" = '[[{"caller":"watch","requests":1}],[{"command":"task merges","requests":1}]]' ] ||
+    fail "the pass's request was not counted under the watch: $("$E" linear usage --json 2>&1)"
   case $MERGES_OUT in *"$(held_says ABC-1)"*) ;; *) fail "the pass did not say mac-b holds ABC-1: $MERGES_OUT" ;; esac
   case $MERGES_OUT in *"$(held_says XYZ-2)"*) ;; *) fail "the pass did not say mac-b holds XYZ-2: $MERGES_OUT" ;; esac
   [ "$(abc1_rows | grep -c '^pr done merged$')" = 0 ] || fail "recorded the merge of a card mac-b holds: $(abc1_rows)"
@@ -435,8 +547,12 @@ summary: Merged.'; do
 
 # `task merges --wake`, which the launchd agent runs every minute, wakes the
 # watch as the other wakes do: it starts ocnus-merges while a card waits
-# on its merge, herdr-core runs and no watch runs. It starts nothing with no
-# card waiting, while a watch holds the name, which hc refuses a second
+# on its merge, a retry of an agent that hit an error waiting can fix is
+# left, or a try for an agent that looks hung, quiet for 10 minutes, is,
+# herdr-core runs and no watch runs. It starts nothing with no card
+# waiting and no retry or try left, as in a space whose retries are off, for
+# an agent the watch passes over until its turn file changes, while a
+# watch holds the name, which hc refuses a second
 # terminal, or with herdr-core stopped, which it never starts. It says
 # nothing, and exits zero, whatever it found.
 case_task_merges_wake_starts_the_watch_only_when_needed() {
@@ -446,6 +562,39 @@ case_task_merges_wake_starts_the_watch_only_when_needed() {
   out=$("$E" task merges --wake 2>&1) || fail "exited non-zero with no card waiting: $out"
   [ -z "$out" ] || fail "said something with no card waiting: $out"
   [ -z "$(merges_runs)" ] || fail "started the watch with no card waiting: $(merges_runs)"
+
+  # With no card waiting, a retry of ABC-1's agent that is left, due or to
+  # come, starts it, and one spent, for an error waiting can't fix or in a
+  # space whose retries are off does not. So does a try for its agent that
+  # looks hung, its turn going on with no tool open and no mark for over 10
+  # minutes, but not once the 3 are spent, with the retries off, nor while
+  # its .calm file holds its turn file's line, as once the watch found the
+  # agent not working.
+  local row f
+  f=$(turn_file demo ABC-1 build)
+  for row in 'to come|1' 'due|1' 'spent|0' 'not retryable|0' 'due, retries off|0' \
+      'hang to come|1' 'hang spent|0' 'hang, retries off|0' 'hang passed over|0'; do
+    rm -rf "$HOME/.config/ocnus/turns"
+    rm -f "$P/demo/retry"
+    case ${row%|*} in
+      'to come') turn_error ABC-1 build server_error t1 10 ;;
+      due) turn_error ABC-1 build server_error t1 61 ;;
+      spent) turn_error ABC-1 build server_error t1 61 && turn_retries ABC-1 build 3 0 ;;
+      'not retryable') turn_error ABC-1 build billing_error t1 61 ;;
+      'due, retries off') turn_error ABC-1 build server_error t1 61 && printf 'off\n' > "$P/demo/retry" ;;
+      hang*) turn_at ABC-1 build go t1 680 && turn_tools ABC-1 build pre 680 t1 post 640 t1 ;;
+    esac
+    case ${row%|*} in
+      'hang spent') turn_retries ABC-1 build 3 0 ;;
+      'hang, retries off') printf 'off\n' > "$P/demo/retry" ;;
+      'hang passed over') cp "$f" "$f.calm" ;;
+    esac
+    hc_forget
+    out=$("$E" task merges --wake 2>&1) || fail "exited non-zero with a retry ${row%|*}: $out"
+    [ "$(merges_runs | grep -c '')" = "${row#*|}" ] || fail "a retry ${row%|*} started the watch $(merges_runs | grep -c '') times: $(merges_runs)"
+  done
+  rm -rf "$HOME/.config/ocnus/turns"
+  rm -f "$P/demo/retry"
 
   store_q "insert into handoffs (at, space, card, step, status, question, options)
     values (strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-10 minutes'), 'demo', 'ABC-1', 'pr', 'needs-human',
@@ -2127,4 +2276,101 @@ case_task_merges_takes_the_machine_label_off_at_the_merge() {
   [ -z "$(machine_label ABC-1)" ] || fail "did not take the Machine label off at the merge: $(label_changes)"
   [ "$(label_changes)" = '{"id":"uuid-ABC-1","input":{"removedLabelIds":["machine-mac-a"]}}' ] ||
     fail "did not take mac-a's label off alone: $(label_changes)"
+}
+
+# --- tasks: `task merged`, a merge the watch did not see ---------------------
+
+# Run `task merged demo` for the card $1, in the terminal $2, t9 when left
+# out, none of the task's, leaving what it said in MERGES_OUT and its exit
+# code in MERGES_CODE, as merges leaves them.
+merged_run() {
+  MERGES_CODE=0
+  MERGES_OUT=$(HC_TERMINAL_ID=${2:-t9} "$E" task merged demo "$1" 2>&1) || MERGES_CODE=$?
+}
+
+# Both of ABC-1's pull requests have merged, but the watch left the card
+# alone, since mac-b holds it in Linear, as LAB-645 was left. `task merged`
+# records the merge as the watch would have, whichever machine Linear says
+# holds it: the human's answer, timed as the wait it ends, then pr done with
+# merged next, naming each pull request, then the move to Done, and it
+# finishes the task, so that task log shows the card merged. Before this
+# change nothing recorded such a merge: the card stayed waiting in task log
+# and In Review in Linear, and kept its task.
+case_task_merged_records_a_merge_the_watch_did_not_see() {
+  merges_demo api web
+  herdr_as stopped
+  held_by_b ABC-1
+  # merges_demo's answers, a call later: the merge first asks who holds
+  # ABC-1 (holder_sync), and leaves mac-b's attachment as it is.
+  mv "$TMP/linear/3.json" "$TMP/linear/4.json"
+  mv "$TMP/linear/2.json" "$TMP/linear/3.json"
+  mv "$TMP/linear/1.json" "$TMP/linear/2.json"
+  both_merged
+  merged_run abc-1
+  [ "$MERGES_CODE" = 0 ] || fail "task merged exited $MERGES_CODE: $MERGES_OUT"
+  merge_recorded_once 'task merged'
+  [ "$(abc1_rows | tail -n 3 | tr '\n' ' ')" = 'pr needs-human  pr answered  pr done merged ' ] ||
+    fail "did not record the answer, then the merge: $(abc1_rows)"
+  [ "$(store_q "select answer from handoffs where card = 'ABC-1' and status = 'answered'")" = \
+    'merged on GitHub, recorded with ocnus task merged' ] ||
+    fail "recorded another answer: $(store_q "select answer from handoffs where card = 'ABC-1'")"
+  [ "$(store_q "select summary from handoffs where card = 'ABC-1' and next = 'merged'")" = \
+    "Merged on GitHub: $API_PR, $WEB_PR. Recorded with ocnus task merged." ] ||
+    fail "the merge's summary is not as the command records it: $(store_q "select summary from handoffs where next = 'merged'")"
+  task_finished 'task merged'
+}
+
+# `task merged` refuses a card whose pull requests have not all merged,
+# naming each one that has not, or why it found none: api's open, closed
+# without merging or in conflict, no pull request on either branch, and
+# GitHub answering with an error. It refuses too, with both merged, when it
+# runs in a terminal of the card's tab, with the agent idle there, which it
+# would read as the card's agent and end with the task; on a machine
+# with no store, which it leaves with none, so that task log still says no
+# hand-off is recorded, rather than failing on an empty file; and while
+# Linear's rate limit holds, which would hold back the move to Done and the
+# card's attachment, saying when it resets (LAB-666). Each exits
+# non-zero, records nothing, asks Linear to change nothing and leaves the
+# task whole.
+case_task_merged_refuses_a_card_not_all_merged() {
+  merges_demo api web
+  herdr_as stopped
+  local before row api says term db=$HOME/.config/ocnus/ocnus.db out
+  before=$(abc1_rows)
+  for row in open closed conflict none error own-tab no-store limited; do
+    merges_reset
+    rm -f "$TMP/hc-ls.json" "$TMP"/hc-get-t1.json "$HOME/.config/ocnus/linear/limited"
+    herdr_tabs 1:t5
+    term=t9
+    gh_answers web "$(pr_answer MERGED "$WEB_PR" 600)"
+    case $row in
+      open) api=$(pr_answer OPEN "$API_PR" 600) says="$API_PR is open" ;;
+      closed) api=$(pr_answer CLOSED "$API_PR" 600) says="$API_PR was closed without merging" ;;
+      conflict) api=$(pr_answer OPEN "$API_PR" 600 CONFLICTING) says="$API_PR is in conflict with its default branch" ;;
+      none) api='[]' says="no pull request on any of ABC-1's branches"; gh_answers web '[]' ;;
+      error) api='' says='could not ask GitHub'; gh_fails_at api 1 ;;
+      own-tab)
+        api=$(pr_answer MERGED "$API_PR" 600) says="this runs in the tab of ABC-1's task, abc-1-x, in t1"
+        core_terminals abc-1-x:t1; hc_term t1 idle; herdr_tabs abc-1-x:t1; term=t1 ;;
+      no-store) api=$(pr_answer MERGED "$API_PR" 600) says="ABC-1 has no hand-offs in 'demo'"; mv "$db" "$db.kept" ;;
+      limited)
+        api=$(pr_answer MERGED "$API_PR" 600) says="Linear's rate limit was reached, and it resets at "
+        linear_limited $(( $(date +%s) + 600 )) ;;
+    esac
+    [ -z "$api" ] || gh_answers api "$api"
+    merged_run ABC-1 "$term"
+    [ "$MERGES_CODE" != 0 ] || fail "$row: task merged exited 0: $MERGES_OUT"
+    case $MERGES_OUT in
+      *"$says"*'Nothing was recorded or removed.'*) ;;
+      *) fail "$row: did not say '$says', and that nothing was recorded or removed: $MERGES_OUT" ;;
+    esac
+    if [ "$row" = no-store ]; then
+      [ ! -e "$db" ] || fail "no-store: left a store behind: $(ls -l "$db")"
+      out=$("$E" task log demo 2>&1) || fail "no-store: task log failed after it: $out"
+      [ "$out" = "No hand-offs recorded in 'demo'." ] || fail "no-store: task log says: $out"
+      mv "$db.kept" "$db"
+    fi
+    nothing_recorded "$row" "$before"
+    task_whole "$row"
+  done
 }

@@ -3,35 +3,66 @@
 # (cli/lib/brainstorm.sh), each of the other kind: its name, its labels, its
 # record, which kind's pill is picked, and what it is told
 # (prompts/orchestrate.md), and with --dashboard the Dashboard's own
-# Orchestrate chats, told prompts/orchestrate-dashboard.md. What the
-# brainstorm mod draws of both kinds is in test/brainstorm.sh. chat_core
-# stands in for hc, and no case starts a real claude. Sourced by
-# test/run.sh.
+# Orchestrate chats, told prompts/orchestrate-dashboard.md. The cases that
+# start, name, close and bring back a chat loop over the Admin chats too,
+# which `ocnus admin` keeps with the same code, and what is the Admin
+# chats' alone is in test/admin.sh. What the brainstorm mod draws of every
+# kind is in test/brainstorm.sh. chat_core stands in for hc, and no case
+# starts a real claude. Sourced by test/run.sh.
 
 . "${BASH_SOURCE[0]%/*}/shared/chats.sh"
 
 # `orchestrate <space> --json`, which must exit zero, and print one line.
-orch_json() {
+orch_json() { kind_json orchestrate "$1"; }
+
+# `<kind> <space> --json`, for a kind of chat other than Brainstorm,
+# orchestrate or admin, which must exit zero, and print one line.
+kind_json() {
   local out
-  out=$("$E" orchestrate "$1" --json 2>"$TMP/err") || fail "orchestrate $1 --json exited non-zero: $(cat "$TMP/err")"
+  out=$("$E" "$1" "$2" --json 2>"$TMP/err") || fail "$1 $2 --json exited non-zero: $(cat "$TMP/err")"
   printf '%s' "$out"
 }
 
 # The terminals named, of those chats set up, labelled as Orchestrate chats,
 # as `ocnus orchestrate` labels each it starts: in what hc ls lists and in
 # what hc get says of each.
-as_orchestrate() {
-  local t
+as_orchestrate() { as_kind orchestrate "$@"; }
+
+# The terminals named after the kind $1, of those chats set up, labelled as
+# chats of that kind, orchestrate or admin, as `ocnus orchestrate` and
+# `ocnus admin` label each they start.
+as_kind() {
+  local t kind=$1
+  shift
   for t in "$@"; do
-    jq -c --arg t "$t" '.terminals |= map(if .address == $t then .labels["ocnus.brainstorm.kind"] = "orchestrate" else . end)' \
+    jq -c --arg t "$t" --arg kind "$kind" \
+      '.terminals |= map(if .address == $t then .labels["ocnus.brainstorm.kind"] = $kind else . end)' \
       "$TMP/hc-ls.json" > "$TMP/hc-ls.next"
     mv "$TMP/hc-ls.next" "$TMP/hc-ls.json"
     if [ -f "$TMP/hc-get-$t.json" ]; then
-      jq -c '.labels["ocnus.brainstorm.kind"] = "orchestrate" | .labels["ocnus.tab"] = "orchestrate: new"' \
+      jq -c --arg kind "$kind" '.labels["ocnus.brainstorm.kind"] = $kind | .labels["ocnus.tab"] = ($kind + ": new")' \
         "$TMP/hc-get-$t.json" > "$TMP/hc-get-$t.next"
       mv "$TMP/hc-get-$t.next" "$TMP/hc-get-$t.json"
     fi
   done
+}
+
+# The word for the kind $1 in what a run says: Orchestrate or Admin.
+kind_word() {
+  case $1 in
+    admin) printf 'Admin\n' ;;
+    *) printf 'Orchestrate\n' ;;
+  esac
+}
+
+# Forget every chat the case has, of every kind, and the Dashboard's folder:
+# herdr-core runs no terminal, the record has no row, and every call to hc
+# so far is forgotten, so that a case that loops over the kinds starts each
+# one as chat_demo left it.
+chats_forgotten() {
+  rm -rf "$TMP"/hc-get-*.json "$TMP/hc-ls.json" "$TMP/hc-calls.log" "$TMP/hc-run.json" "$TMP/hc-runs.jsonl" \
+    "$TMP"/hc-sent-* "$TMP/hc-run-number" "$HOME/.config/ocnus/dashboard"
+  [ ! -f "$HOME/.config/ocnus/ocnus.db" ] || sqlite3 "$HOME/.config/ocnus/ocnus.db" 'delete from brainstorm;' 2>/dev/null || true
 }
 
 # The record of the chats of space $1 (demo when left out), of both kinds, a
@@ -57,95 +88,110 @@ pill_of() { jq -c '[.kind, .picked]' <<< "$1" 2>&1; }
 # chat, number 1 beside the Brainstorm chat's 1, and as no pill picked. Its
 # answer has its kind, and lists no Brainstorm chat. `ocnus brainstorm demo`
 # lists no Orchestrate chat in its turn, and starts none. The words name the
-# Orchestrate chats.
+# Orchestrate chats. `ocnus admin demo` does all the same for an Admin chat,
+# named admin-demo, labelled ocnus.brainstorm.kind=admin, in a tab named
+# admin: new.
 case_orchestrate_starts_a_chat_beside_the_brainstorm_chat() {
   chat_demo
-  chats t4:demo:live:chA
-  local out id label
-  chat_json demo >/dev/null
-  rm -f "$TMP/hc-calls.log"
-  out=$(orch_json demo)
-  id=$(jq -r '.chats[0].id' <<< "$out" 2>&1)
-  grep -Eqx 'ch[0-9a-f]{32}' <<< "$id" &&
-    [ "$out" = "{\"space\":\"demo\",\"kind\":\"orchestrate\",\"picked\":null,\"showing\":\"$id\",\"chats\":[{\"id\":\"$id\",\"terminal\":\"t9\",\"name\":\"orchestrate: new\"}]}" ] ||
-    fail "did not start an Orchestrate chat named orchestrate: new in t9, alone, as the one that shows: $out"
-  [ "$(hc_calls | grep -v '^server ' | head -n 1)" = 'ls --json --label ocnus.brainstorm=demo --label ocnus.brainstorm.kind=orchestrate' ] ||
-    fail "did not ask herdr-core for the space's Orchestrate chats alone: $(hc_calls)"
-  [ "$(hc_runs)" = 1 ] || fail "expected one hc run, got $(hc_runs): $(hc_calls)"
-  [ "$(run_opt --name)" = orchestrate-demo ] || fail "the chat is not named orchestrate-demo: $(hc_run_opts)"
-  [ "$(run_opt --cwd)" = "$P/demo" ] || fail "the chat is not in the space's folder: $(hc_run_opts)"
-  [ "$(hc_run_label ocnus.brainstorm)" = demo ] && [ "$(hc_run_label ocnus.brainstorm.chat)" = "$id" ] &&
-    [ "$(hc_run_label ocnus.brainstorm.kind)" = orchestrate ] && [ "$(hc_run_label ocnus.tab)" = 'orchestrate: new' ] &&
-    grep -Eqx 'tb[0-9a-f]{32}' <<< "$(hc_run_label herdr.tab)" && [ -n "$(hc_run_label herdr.space)" ] ||
-    fail "the chat is not labelled as demo's Orchestrate chat, in a new tab named orchestrate: new: $(hc_run_opts)"
-  for label in ocnus.space ocnus.card; do
-    [ -z "$(hc_run_label "$label")" ] || fail "the chat has the label $label: $(hc_run_opts)"
+  local kind word out id label
+  for kind in orchestrate admin; do
+    chats_forgotten
+    word=$(kind_word "$kind")
+    chats t4:demo:live:chA
+    chat_json demo >/dev/null
+    rm -f "$TMP/hc-calls.log"
+    out=$(kind_json "$kind" demo)
+    id=$(jq -r '.chats[0].id' <<< "$out" 2>&1)
+    grep -Eqx 'ch[0-9a-f]{32}' <<< "$id" &&
+      [ "$out" = "{\"space\":\"demo\",\"kind\":\"$kind\",\"picked\":null,\"showing\":\"$id\",\"chats\":[{\"id\":\"$id\",\"terminal\":\"t9\",\"name\":\"$kind: new\"}]}" ] ||
+      fail "did not start an $word chat named $kind: new in t9, alone, as the one that shows: $out"
+    [ "$(hc_calls | grep -v '^server ' | head -n 1)" = "ls --json --label ocnus.brainstorm=demo --label ocnus.brainstorm.kind=$kind" ] ||
+      fail "did not ask herdr-core for the space's $word chats alone: $(hc_calls)"
+    [ "$(hc_runs)" = 1 ] || fail "expected one hc run for $kind, got $(hc_runs): $(hc_calls)"
+    [ "$(run_opt --name)" = "$kind-demo" ] || fail "the chat is not named $kind-demo: $(hc_run_opts)"
+    [ "$(run_opt --cwd)" = "$P/demo" ] || fail "the $word chat is not in the space's folder: $(hc_run_opts)"
+    [ "$(hc_run_label ocnus.brainstorm)" = demo ] && [ "$(hc_run_label ocnus.brainstorm.chat)" = "$id" ] &&
+      [ "$(hc_run_label ocnus.brainstorm.kind)" = "$kind" ] && [ "$(hc_run_label ocnus.tab)" = "$kind: new" ] &&
+      grep -Eqx 'tb[0-9a-f]{32}' <<< "$(hc_run_label herdr.tab)" && [ -n "$(hc_run_label herdr.space)" ] ||
+      fail "the chat is not labelled as demo's $word chat, in a new tab named $kind: new: $(hc_run_opts)"
+    for label in ocnus.space ocnus.card; do
+      [ -z "$(hc_run_label "$label")" ] || fail "the $word chat has the label $label: $(hc_run_opts)"
+    done
+    [ "$(jq '[.[:index("--")][] | select(. == "--label")] | length' "$TMP/hc-run.json")" = 6 ] ||
+      fail "the $word chat has labels besides its own, its kind's and its tab's: $(hc_run_opts)"
+    [ "$(kind_rows)" = "chA|brainstorm|1
+$id|$kind|1" ] || fail "did not record the chat as $word chat 1 beside Brainstorm chat 1: $(kind_rows)"
+    [ "$(sqlite3 "$HOME/.config/ocnus/ocnus.db" "select coalesce(shown, 'none') from brainstorm where id = '$id';" 2>&1)" = none ] ||
+      fail "an $word chat that started by itself was recorded as the pill picked"
+    # Both run: neither command lists the other's, nor starts one.
+    chats t4:demo:live:chA "t9:demo:live:$id"
+    as_kind "$kind" t9
+    [ "$(listed "$(chat_json demo)")" = '[["chA","t4","brainstorm: new"]]' ] ||
+      fail "brainstorm listed an $word chat: $(chat_json demo)"
+    [ "$(listed "$(kind_json "$kind" demo)")" = "[[\"$id\",\"t9\",\"$kind: new\"]]" ] ||
+      fail "$kind did not list its chat alone: $(kind_json "$kind" demo)"
+    [ "$(hc_runs)" = 1 ] || fail "started a chat where one of its kind runs: $(hc_calls)"
+    out=$("$E" "$kind" demo 2>&1) || fail "$kind exited non-zero: $out"
+    case $out in "The $word chats of 'demo', each in a tab of the space named after it"*"  $kind: new, in terminal t9. To see it here: hc attach t9"*) ;;
+      *) fail "did not name the $word chats in the words: $out" ;; esac
   done
-  [ "$(jq '[.[:index("--")][] | select(. == "--label")] | length' "$TMP/hc-run.json")" = 6 ] ||
-    fail "the chat has labels besides its own, its kind's and its tab's: $(hc_run_opts)"
-  [ "$(kind_rows)" = "chA|brainstorm|1
-$id|orchestrate|1" ] || fail "did not record the chat as Orchestrate chat 1 beside Brainstorm chat 1: $(kind_rows)"
-  [ "$(sqlite3 "$HOME/.config/ocnus/ocnus.db" "select coalesce(shown, 'none') from brainstorm where id = '$id';" 2>&1)" = none ] ||
-    fail "a chat that started by itself was recorded as the pill picked"
-  # Both run: neither command lists the other's, nor starts one.
-  chats t4:demo:live:chA "t9:demo:live:$id"
-  as_orchestrate t9
-  [ "$(listed "$(chat_json demo)")" = '[["chA","t4","brainstorm: new"]]' ] ||
-    fail "brainstorm listed an Orchestrate chat: $(chat_json demo)"
-  [ "$(listed "$(orch_json demo)")" = "[[\"$id\",\"t9\",\"orchestrate: new\"]]" ] ||
-    fail "orchestrate did not list its chat alone: $(orch_json demo)"
-  [ "$(hc_runs)" = 1 ] || fail "started a chat where one of its kind runs: $(hc_calls)"
-  out=$("$E" orchestrate demo 2>&1) || fail "orchestrate exited non-zero: $out"
-  case $out in "The Orchestrate chats of 'demo', each in a tab of the space named after it"*'  orchestrate: new, in terminal t9. To see it here: hc attach t9'*) ;;
-    *) fail "did not name the Orchestrate chats in the words: $out" ;; esac
 }
 
 # An Orchestrate chat is named as a Brainstorm chat is, with orchestrate: in
 # place of brainstorm:: orchestrate: new until it has been written to, then
 # orchestrate: and its topic, which Claude Code titles its terminal with, and
 # which its row records, so it keeps that name while its terminal's title
-# gives it none.
+# gives it none. An Admin chat is named the same, with admin: in place of
+# orchestrate:.
 case_orchestrate_names_each_chat_by_its_topic() {
   chat_demo
-  chats 't4:demo:live:chO:Claude Code' t5:demo:live:chP
-  as_orchestrate t4 t5
-  local out
-  out=$(orch_json demo)
-  [ "$(listed "$out")" = '[["chO","t4","orchestrate: new"],["chP","t5","orchestrate: new"]]' ] ||
-    fail "did not name the chats nobody has written to orchestrate: new: $out"
-  chats "t4:demo:live:chO:What is stuck" t5:demo:live:chP
-  as_orchestrate t4 t5
-  out=$(orch_json demo)
-  [ "$(listed "$out")" = '[["chO","t4","orchestrate: What is stuck"],["chP","t5","orchestrate: new"]]' ] ||
-    fail "did not name chat 1 orchestrate: and its topic: $out"
-  chats "t4:demo:live:chO:Claude Code" t5:demo:live:chP
-  as_orchestrate t4 t5
-  [ "$(listed "$(orch_json demo)" | jq -c '.[0]')" = '["chO","t4","orchestrate: What is stuck"]' ] ||
-    fail "did not name the chat after the topic its row recorded: $(orch_json demo)"
-  [ "$(hc_runs)" = 0 ] || fail "started a chat with two running: $(hc_calls)"
+  local kind out
+  for kind in orchestrate admin; do
+    chats_forgotten
+    chats 't4:demo:live:chO:Claude Code' t5:demo:live:chP
+    as_kind "$kind" t4 t5
+    out=$(kind_json "$kind" demo)
+    [ "$(listed "$out")" = "[[\"chO\",\"t4\",\"$kind: new\"],[\"chP\",\"t5\",\"$kind: new\"]]" ] ||
+      fail "did not name the chats nobody has written to $kind: new: $out"
+    chats "t4:demo:live:chO:What is stuck" t5:demo:live:chP
+    as_kind "$kind" t4 t5
+    out=$(kind_json "$kind" demo)
+    [ "$(listed "$out")" = "[[\"chO\",\"t4\",\"$kind: What is stuck\"],[\"chP\",\"t5\",\"$kind: new\"]]" ] ||
+      fail "did not name chat 1 $kind: and its topic: $out"
+    chats "t4:demo:live:chO:Claude Code" t5:demo:live:chP
+    as_kind "$kind" t4 t5
+    [ "$(listed "$(kind_json "$kind" demo)" | jq -c '.[0]')" = "[\"chO\",\"t4\",\"$kind: What is stuck\"]" ] ||
+      fail "did not name the $kind chat after the topic its row recorded: $(kind_json "$kind" demo)"
+    [ "$(hc_runs)" = 0 ] || fail "started a $kind chat with two running: $(hc_calls)"
+  done
 }
 
 # A live terminal of the space that hc cannot say more of is a chat of the
 # kind it is listed as: `ocnus brainstorm` asks herdr-core whether it is an
-# Orchestrate chat, and leaves it out when it is, so it neither lists it nor
-# takes it for a Brainstorm chat that runs, and starts one; while
-# `ocnus orchestrate` lists it as its own, with the row it may be.
+# Orchestrate chat or an Admin chat, and leaves it out when it is, so it
+# neither lists it nor takes it for a Brainstorm chat that runs, and starts
+# one; while `ocnus orchestrate`, or `ocnus admin` for an Admin chat, lists
+# it as its own, with the row it may be.
 case_orchestrate_keeps_a_chat_hc_cannot_say_more_of_apart() {
   chat_demo
-  chats t5:demo:live:chO
-  as_orchestrate t5
-  orch_json demo >/dev/null
-  rm "$TMP/hc-get-t5.json"
-  local out
-  out=$(chat_json demo)
-  [ "$(listed "$out" | jq -c 'map(.[1:])')" = '[["t9","brainstorm: new"]]' ] ||
-    fail "brainstorm took an Orchestrate chat hc cannot say more of for its own: $out"
-  [ "$(hc_runs)" = 1 ] || fail "did not start a Brainstorm chat beside the Orchestrate chat: $(hc_calls)"
-  grep -qx 'ls --json --label ocnus.brainstorm=demo --label ocnus.brainstorm.kind=orchestrate' <<< "$(hc_calls)" ||
-    fail "did not ask herdr-core which chats are Orchestrate chats: $(hc_calls)"
-  out=$(orch_json demo)
-  [ "$(listed "$out")" = '[["chO","t5","orchestrate: new"]]' ] || fail "orchestrate did not list its chat hc cannot say more of: $out"
-  [ "$(kind_rows | grep -c '|orchestrate|')" = 1 ] || fail "forgot the Orchestrate chat hc cannot say more of: $(kind_rows)"
+  local kind word out
+  for kind in orchestrate admin; do
+    chats_forgotten
+    word=$(kind_word "$kind")
+    chats t5:demo:live:chO
+    as_kind "$kind" t5
+    kind_json "$kind" demo >/dev/null
+    rm "$TMP/hc-get-t5.json"
+    out=$(chat_json demo)
+    [ "$(listed "$out" | jq -c 'map(.[1:])')" = '[["t9","brainstorm: new"]]' ] ||
+      fail "brainstorm took an $word chat hc cannot say more of for its own: $out"
+    [ "$(hc_runs)" = 1 ] || fail "did not start a Brainstorm chat beside the $word chat: $(hc_calls)"
+    grep -qx "ls --json --label ocnus.brainstorm=demo --label ocnus.brainstorm.kind=$kind" <<< "$(hc_calls)" ||
+      fail "did not ask herdr-core which chats are $word chats: $(hc_calls)"
+    out=$(kind_json "$kind" demo)
+    [ "$(listed "$out")" = "[[\"chO\",\"t5\",\"$kind: new\"]]" ] || fail "$kind did not list its chat hc cannot say more of: $out"
+    [ "$(kind_rows | grep -c "|$kind|")" = 1 ] || fail "forgot the $word chat hc cannot say more of: $(kind_rows)"
+  done
 }
 
 # --- several chats ----------------------------------------------------------
@@ -156,61 +202,66 @@ case_orchestrate_keeps_a_chat_hc_cannot_say_more_of_apart() {
 # `ocnus brainstorm` refuses an Orchestrate chat, each changing nothing.
 # Closing the last starts a new chat 1 in its place, which keeps the pill
 # picked when it was: when the Brainstorm pill was picked, it still is.
+# `ocnus admin` does all the same for the Admin chats.
 case_orchestrate_new_and_close() {
   chat_demo
   stub_sleep
-  chats t4:demo:live:chA t5:demo:live:chO
-  as_orchestrate t5
-  chat_doing t5 working
-  local out id
-  orch_json demo >/dev/null
-  chat_json demo >/dev/null
-  out=$("$E" orchestrate demo --new --json 2>"$TMP/err") || fail "orchestrate --new exited non-zero: $(cat "$TMP/err")"
-  id=$(jq -r '.chats[1].id' <<< "$out")
-  [ "$(listed "$out" | jq -c 'map(.[1:])')" = '[["t5","orchestrate: new"],["t9","orchestrate: new"]]' ] &&
-    [ "$(jq -r .showing <<< "$out")" = "$id" ] && [ "$(pill_of "$out")" = '["orchestrate","orchestrate"]' ] ||
-    fail "did not list the new chat last, showing, with its pill picked: $out"
-  [ "$(run_opt --name)" = orchestrate-demo-2 ] && [ "$(hc_run_label ocnus.brainstorm.kind)" = orchestrate ] ||
-    fail "the new chat is not Orchestrate chat 2: $(hc_run_opts)"
-  [ "$(pill_of "$(chat_json demo)")" = '["brainstorm","orchestrate"]' ] ||
-    fail "brainstorm's answer does not say the Orchestrate pill is picked: $(chat_json demo)"
-  # Each refuses the other's chat.
-  rm -f "$TMP/hc-calls.log" "$TMP/hc-run.json"
-  "$E" orchestrate demo --close chA --json >"$TMP/out" 2>"$TMP/err" && fail "orchestrate closed a Brainstorm chat"
-  said_why "'chA' is not an Orchestrate chat of 'demo'. Its chats are listed by: ocnus orchestrate demo" "--close of a Brainstorm chat"
-  "$E" orchestrate demo --show chA --json >"$TMP/out" 2>"$TMP/err" && fail "orchestrate showed a Brainstorm chat"
-  said_why "'chA' is not an Orchestrate chat of 'demo'" "--show of a Brainstorm chat"
-  "$E" brainstorm demo --close chO --json >"$TMP/out" 2>"$TMP/err" && fail "brainstorm closed an Orchestrate chat"
-  said_why "'chO' is not a Brainstorm chat of 'demo'. Its chats are listed by: ocnus brainstorm demo" "--close of an Orchestrate chat"
-  ! grep -Eq '^(kill|send) ' <<< "$(hc_calls)" || fail "ended a chat it was refused: $(hc_calls)"
-  # --close ends one.
-  chats t4:demo:live:chA t5:demo:live:chO "t9:demo:live:$id"
-  as_orchestrate t5 t9
-  chat_doing t9 working
-  out=$("$E" orchestrate demo --close "$id" --json 2>"$TMP/err") || fail "orchestrate --close exited non-zero: $(cat "$TMP/err")"
-  grep -qx 'kill t9' <<< "$(hc_calls)" || fail "did not end the chat it closed: $(hc_calls)"
-  [ "$(listed "$out")" = '[["chO","t5","orchestrate: new"]]' ] && [ "$(pill_of "$out")" = '["orchestrate","orchestrate"]' ] ||
-    fail "did not answer with the chat left, showing, with its pill still picked: $out"
-  # Closing the last starts a new one, and the pill stays.
-  chats t4:demo:live:chA t5:demo:live:chO
-  as_orchestrate t5
-  chat_doing t5 working
-  out=$("$E" orchestrate demo --close chO --json 2>"$TMP/err") || fail "orchestrate --close exited non-zero: $(cat "$TMP/err")"
-  [ "$(listed "$out" | jq -c 'map(.[1:])')" = '[["t9","orchestrate: new"]]' ] && [ "$(pill_of "$out")" = '["orchestrate","orchestrate"]' ] ||
-    fail "closing the last did not start a new one, with its pill still picked: $out"
-  [ "$(run_opt --name)" = orchestrate-demo ] || fail "the new chat is not Orchestrate chat 1: $(hc_run_opts)"
-  [ "$(pill_of "$(chat_json demo)")" = '["brainstorm","orchestrate"]' ] ||
-    fail "brainstorm's answer does not say the Orchestrate pill is picked: $(chat_json demo)"
-  # With the Brainstorm pill picked, closing the last Orchestrate chat leaves it so.
-  id=$(jq -r '.chats[0].id' <<< "$out")
-  "$E" brainstorm demo --show chA --json >/dev/null 2>"$TMP/err" || fail "brainstorm --show exited non-zero: $(cat "$TMP/err")"
-  chats t4:demo:live:chA "t9:demo:live:$id"
-  as_orchestrate t9
-  chat_doing t9 working
-  out=$("$E" orchestrate demo --close "$id" --json 2>"$TMP/err") || fail "orchestrate --close exited non-zero: $(cat "$TMP/err")"
-  [ "$(listed "$out" | jq -c 'map(.[1:])')" = '[["t9","orchestrate: new"]]' ] && [ "$(pill_of "$out")" = '["orchestrate","brainstorm"]' ] ||
-    fail "closing the last Orchestrate chat with the Brainstorm pill picked moved the pill: $out"
-  [ "$(pill_of "$(chat_json demo)")" = '["brainstorm","brainstorm"]' ] || fail "the Brainstorm pill is no longer picked: $(chat_json demo)"
+  local kind word out id
+  for kind in orchestrate admin; do
+    chats_forgotten
+    word=$(kind_word "$kind")
+    chats t4:demo:live:chA t5:demo:live:chO
+    as_kind "$kind" t5
+    chat_doing t5 working
+    kind_json "$kind" demo >/dev/null
+    chat_json demo >/dev/null
+    out=$("$E" "$kind" demo --new --json 2>"$TMP/err") || fail "$kind --new exited non-zero: $(cat "$TMP/err")"
+    id=$(jq -r '.chats[1].id' <<< "$out")
+    [ "$(listed "$out" | jq -c 'map(.[1:])')" = "[[\"t5\",\"$kind: new\"],[\"t9\",\"$kind: new\"]]" ] &&
+      [ "$(jq -r .showing <<< "$out")" = "$id" ] && [ "$(pill_of "$out")" = "[\"$kind\",\"$kind\"]" ] ||
+      fail "did not list the new $word chat last, showing, with its pill picked: $out"
+    [ "$(run_opt --name)" = "$kind-demo-2" ] && [ "$(hc_run_label ocnus.brainstorm.kind)" = "$kind" ] ||
+      fail "the new chat is not $word chat 2: $(hc_run_opts)"
+    [ "$(pill_of "$(chat_json demo)")" = "[\"brainstorm\",\"$kind\"]" ] ||
+      fail "brainstorm's answer does not say the $word pill is picked: $(chat_json demo)"
+    # Each refuses the other's chat.
+    rm -f "$TMP/hc-calls.log" "$TMP/hc-run.json"
+    "$E" "$kind" demo --close chA --json >"$TMP/out" 2>"$TMP/err" && fail "$kind closed a Brainstorm chat"
+    said_why "'chA' is not an $word chat of 'demo'. Its chats are listed by: ocnus $kind demo" "--close of a Brainstorm chat"
+    "$E" "$kind" demo --show chA --json >"$TMP/out" 2>"$TMP/err" && fail "$kind showed a Brainstorm chat"
+    said_why "'chA' is not an $word chat of 'demo'" "--show of a Brainstorm chat"
+    "$E" brainstorm demo --close chO --json >"$TMP/out" 2>"$TMP/err" && fail "brainstorm closed an $word chat"
+    said_why "'chO' is not a Brainstorm chat of 'demo'. Its chats are listed by: ocnus brainstorm demo" "--close of an $word chat"
+    ! grep -Eq '^(kill|send) ' <<< "$(hc_calls)" || fail "ended a chat it was refused: $(hc_calls)"
+    # --close ends one.
+    chats t4:demo:live:chA t5:demo:live:chO "t9:demo:live:$id"
+    as_kind "$kind" t5 t9
+    chat_doing t9 working
+    out=$("$E" "$kind" demo --close "$id" --json 2>"$TMP/err") || fail "$kind --close exited non-zero: $(cat "$TMP/err")"
+    grep -qx 'kill t9' <<< "$(hc_calls)" || fail "did not end the $word chat it closed: $(hc_calls)"
+    [ "$(listed "$out")" = "[[\"chO\",\"t5\",\"$kind: new\"]]" ] && [ "$(pill_of "$out")" = "[\"$kind\",\"$kind\"]" ] ||
+      fail "did not answer with the $word chat left, showing, with its pill still picked: $out"
+    # Closing the last starts a new one, and the pill stays.
+    chats t4:demo:live:chA t5:demo:live:chO
+    as_kind "$kind" t5
+    chat_doing t5 working
+    out=$("$E" "$kind" demo --close chO --json 2>"$TMP/err") || fail "$kind --close exited non-zero: $(cat "$TMP/err")"
+    [ "$(listed "$out" | jq -c 'map(.[1:])')" = "[[\"t9\",\"$kind: new\"]]" ] && [ "$(pill_of "$out")" = "[\"$kind\",\"$kind\"]" ] ||
+      fail "closing the last $word chat did not start a new one, with its pill still picked: $out"
+    [ "$(run_opt --name)" = "$kind-demo" ] || fail "the new chat is not $word chat 1: $(hc_run_opts)"
+    [ "$(pill_of "$(chat_json demo)")" = "[\"brainstorm\",\"$kind\"]" ] ||
+      fail "brainstorm's answer does not say the $word pill is picked: $(chat_json demo)"
+    # With the Brainstorm pill picked, closing the last chat of the kind leaves it so.
+    id=$(jq -r '.chats[0].id' <<< "$out")
+    "$E" brainstorm demo --show chA --json >/dev/null 2>"$TMP/err" || fail "brainstorm --show exited non-zero: $(cat "$TMP/err")"
+    chats t4:demo:live:chA "t9:demo:live:$id"
+    as_kind "$kind" t9
+    chat_doing t9 working
+    out=$("$E" "$kind" demo --close "$id" --json 2>"$TMP/err") || fail "$kind --close exited non-zero: $(cat "$TMP/err")"
+    [ "$(listed "$out" | jq -c 'map(.[1:])')" = "[[\"t9\",\"$kind: new\"]]" ] && [ "$(pill_of "$out")" = "[\"$kind\",\"brainstorm\"]" ] ||
+      fail "closing the last $word chat with the Brainstorm pill picked moved the pill: $out"
+    [ "$(pill_of "$(chat_json demo)")" = '["brainstorm","brainstorm"]' ] || fail "the Brainstorm pill is no longer picked: $(chat_json demo)"
+  done
 }
 
 # --- which pill is picked ---------------------------------------------------
@@ -295,33 +346,38 @@ chX|other|brainstorm|1||2026-12-01T09:30:00Z||-|-' ] || fail "did not keep each 
 # A restart of the machine brings back each Orchestrate chat that ran, as it
 # does each Brainstorm chat: under its own name in herdr-core, its chat label
 # and its kind's label, carrying its conversation on with --resume=, with its
-# name and the same chat showing, and with the pill as it was.
+# name and the same chat showing, and with the pill as it was. It brings back
+# each Admin chat the same way.
 case_orchestrate_brings_back_each_chat_after_a_restart() {
   chat_demo
   hc_numbers_runs
-  chats t4:demo:live:chA 't5:demo:live:chO:What is stuck' t6:demo:live:chP
-  as_orchestrate t5 t6
-  chat_json demo >/dev/null
-  orch_json demo >/dev/null
-  chat_session chA sA kept
-  chat_session chO sO kept
-  chat_session chP sP kept
-  "$E" orchestrate demo --show chP --json >/dev/null 2>"$TMP/err" || fail "orchestrate --show exited non-zero: $(cat "$TMP/err")"
-  restart
-  rm -f "$TMP/hc-runs.jsonl"
-  local out got
-  out=$(orch_json demo)
-  [ "$out" = '{"space":"demo","kind":"orchestrate","picked":"orchestrate","showing":"chP","chats":[{"id":"chO","terminal":"t11","name":"orchestrate: What is stuck"},{"id":"chP","terminal":"t12","name":"orchestrate: new"}]}' ] ||
-    fail "did not bring back the two Orchestrate chats, in order, with their names, chat 2 showing and the pill picked: $out"
-  got=$(jq -c '.[:index("--")] as $o | .[(index("--") + 1):] as $c
-    | [$o[($o | index("--name")) + 1], ($o | map(select(startswith("ocnus.brainstorm."))) ),
-      ($c | map(select(startswith("--resume=") or startswith("--session-id="))))]' "$TMP/hc-runs.jsonl" 2>&1)
-  [ "$got" = '["orchestrate-demo",["ocnus.brainstorm.chat=chO","ocnus.brainstorm.kind=orchestrate"],["--resume=sO"]]
-["orchestrate-demo-2",["ocnus.brainstorm.chat=chP","ocnus.brainstorm.kind=orchestrate"],["--resume=sP"]]' ] ||
-    fail "did not start each Orchestrate chat again under its name and labels, carrying its session on: $got"
-  out=$(chat_json demo)
-  [ "$(listed "$out" | jq -c 'map(.[:1])')" = '[["chA"]]' ] && [ "$(pill_of "$out")" = '["brainstorm","orchestrate"]' ] ||
-    fail "did not bring back the Brainstorm chat, with the pill left as it was: $out"
+  local kind out got
+  for kind in orchestrate admin; do
+    chats_forgotten
+    echo boot-1 > "$TMP/boot"
+    chats t4:demo:live:chA 't5:demo:live:chO:What is stuck' t6:demo:live:chP
+    as_kind "$kind" t5 t6
+    chat_json demo >/dev/null
+    kind_json "$kind" demo >/dev/null
+    chat_session chA sA kept
+    chat_session chO sO kept
+    chat_session chP sP kept
+    "$E" "$kind" demo --show chP --json >/dev/null 2>"$TMP/err" || fail "$kind --show exited non-zero: $(cat "$TMP/err")"
+    restart
+    rm -f "$TMP/hc-runs.jsonl"
+    out=$(kind_json "$kind" demo)
+    [ "$out" = "{\"space\":\"demo\",\"kind\":\"$kind\",\"picked\":\"$kind\",\"showing\":\"chP\",\"chats\":[{\"id\":\"chO\",\"terminal\":\"t11\",\"name\":\"$kind: What is stuck\"},{\"id\":\"chP\",\"terminal\":\"t12\",\"name\":\"$kind: new\"}]}" ] ||
+      fail "did not bring back the two $kind chats, in order, with their names, chat 2 showing and the pill picked: $out"
+    got=$(jq -c '.[:index("--")] as $o | .[(index("--") + 1):] as $c
+      | [$o[($o | index("--name")) + 1], ($o | map(select(startswith("ocnus.brainstorm."))) ),
+        ($c | map(select(startswith("--resume=") or startswith("--session-id="))))]' "$TMP/hc-runs.jsonl" 2>&1)
+    [ "$got" = "[\"$kind-demo\",[\"ocnus.brainstorm.chat=chO\",\"ocnus.brainstorm.kind=$kind\"],[\"--resume=sO\"]]
+[\"$kind-demo-2\",[\"ocnus.brainstorm.chat=chP\",\"ocnus.brainstorm.kind=$kind\"],[\"--resume=sP\"]]" ] ||
+      fail "did not start each $kind chat again under its name and labels, carrying its session on: $got"
+    out=$(chat_json demo)
+    [ "$(listed "$out" | jq -c 'map(.[:1])')" = '[["chA"]]' ] && [ "$(pill_of "$out")" = "[\"brainstorm\",\"$kind\"]" ] ||
+      fail "did not bring back the Brainstorm chat, with the pill left as it was, beside the $kind chats: $out"
+  done
 }
 
 # --- what the chat is told --------------------------------------------------
@@ -331,22 +387,39 @@ case_orchestrate_brings_back_each_chat_after_a_restart() {
 # of its tools that change files, and runs on the account billing names, as
 # a Brainstorm chat does. Unlike a Brainstorm chat, it may run the commands
 # that manage a card's session: only the tools that change files are denied.
+# An Admin chat is told prompts/admin.md, filled in the same way, may work
+# in the same repos, and is denied no tool: it starts with
+# --permission-mode=bypassPermissions in --disallowedTools' place, so that
+# no permission prompt shows.
 case_orchestrate_tells_the_chat_its_space() {
   chat_demo
-  SHELL=/bin/zsh "$E" orchestrate demo --json >/dev/null 2>"$TMP/err" || fail "orchestrate exited non-zero: $(cat "$TMP/err")"
-  local prompt want
-  prompt=$(chat_prompt)
-  [ -n "$prompt" ] || { fail "claude was given no --append-system-prompt=: $(hc_run_argv)"; return; }
-  for want in "Orchestrate chat of the ocnus space \`demo\`" "- api: $HOME/Dev/api" "- gone: $HOME/Dev/gone (not on this machine)" \
-      "The space's Linear teams: ABC." 'ocnus task log demo' 'ocnus task asks demo' "ocnus linear new demo 'Export orders as CSV'"; do
-    case $prompt in *"$want"*) ;; *) fail "the prompt does not have '$want': $prompt" ;; esac
+  local kind word flag prompt want
+  local -a wants=()
+  for kind in orchestrate admin; do
+    rm -f "$TMP/hc-run.json"
+    word=$(kind_word "$kind")
+    SHELL=/bin/zsh "$E" "$kind" demo --json >/dev/null 2>"$TMP/err" ||
+      { fail "$kind exited non-zero: $(cat "$TMP/err")"; continue; }
+    prompt=$(chat_prompt)
+    [ -n "$prompt" ] || { fail "the $word chat's claude was given no --append-system-prompt=: $(hc_run_argv)"; continue; }
+    wants=("$word chat of the ocnus space \`demo\`" "- api: $HOME/Dev/api" "- gone: $HOME/Dev/gone (not on this machine)" \
+      "The space's Linear teams: ABC.")
+    flag=--permission-mode=bypassPermissions
+    if [ "$kind" = orchestrate ]; then
+      wants+=('ocnus task log demo' 'ocnus task asks demo' "ocnus linear new demo 'Export orders as CSV'")
+      flag=--disallowedTools=Edit,Write,NotebookEdit
+    fi
+    for want in "${wants[@]}"; do
+      case $prompt in *"$want"*) ;; *) fail "the $word chat's prompt does not have '$want': $prompt" ;; esac
+    done
+    case $prompt in *'{space}'* | *'{repos}'* | *'{teams}'*) fail "the $word chat's prompt has a mark not filled in: $prompt" ;; esac
+    want=$(jq -cn --arg prompt "--append-system-prompt=$prompt" --arg api "--add-dir=$HOME/Dev/api" \
+      --arg web "--add-dir=$HOME/Dev/web" --arg flag "$flag" --arg caller "OCNUS_CALLER=chat:$kind" \
+      --arg set "--settings={\"statusLine\":{\"type\":\"command\",\"command\":\"$(CHAT_LINE | sed 's/"/\\"/g')\"}}" '
+      ["/bin/zsh", "-lic", "exec \"$@\"", "/bin/zsh", "env", "-u", "ANTHROPIC_API_KEY", "-u", "ANTHROPIC_AUTH_TOKEN",
+       "-u", "CLAUDE_CODE_AGENT", "-u", "OCNUS_CARD", "-u", "OCNUS_SPACE", $caller, "claude", $prompt, $api, $web, $flag, $set]')
+    [ "$(hc_run_argv)" = "$want" ] || fail "the $word chat's command is not as wanted: $(hc_run_argv)"
   done
-  case $prompt in *'{space}'* | *'{repos}'* | *'{teams}'*) fail "the prompt has a mark not filled in: $prompt" ;; esac
-  want=$(jq -cn --arg prompt "--append-system-prompt=$prompt" --arg api "--add-dir=$HOME/Dev/api" \
-    --arg web "--add-dir=$HOME/Dev/web" --arg set "--settings={\"statusLine\":{\"type\":\"command\",\"command\":\"$(CHAT_LINE | sed 's/"/\\"/g')\"}}" '
-    ["/bin/zsh", "-lic", "exec \"$@\"", "/bin/zsh", "env", "-u", "ANTHROPIC_API_KEY", "-u", "ANTHROPIC_AUTH_TOKEN",
-     "-u", "CLAUDE_CODE_AGENT", "-u", "OCNUS_CARD", "-u", "OCNUS_SPACE", "claude", $prompt, $api, $web, "--disallowedTools=Edit,Write,NotebookEdit", $set]')
-  [ "$(hc_run_argv)" = "$want" ] || fail "the chat's command is not as wanted: $(hc_run_argv)"
 }
 
 # The prompt says what the chat is: the space's Orchestrate chat, which says
@@ -391,61 +464,66 @@ case_orchestrate_prompt_says_what_the_chat_is() {
 # that folder, with neither ocnus.space nor ocnus.card; and none when one
 # runs. --new starts another, which shows and picks its pill, and --close
 # ends one. Its answer has "dashboard":true in place of a space, and its
-# words say whose chats they are.
+# words say whose chats they are. The Dashboard has Admin chats of its own
+# the same way, which `admin --dashboard` runs, named admin-_dashboard.
 case_orchestrate_dashboard_has_chats_of_its_own() {
   chat_demo
   dashboard_open
-  local dash=$HOME/.config/ocnus/dashboard out first second label
-  [ ! -e "$dash" ] || fail "the Dashboard's folder is there before anything made it"
-  out=$(orch_json --dashboard)
-  first=$(jq -r '.chats[0].id' <<< "$out" 2>&1)
-  grep -Eqx 'ch[0-9a-f]{32}' <<< "$first" &&
-    [ "$out" = "{\"dashboard\":true,\"kind\":\"orchestrate\",\"picked\":null,\"showing\":\"$first\",\"chats\":[{\"id\":\"$first\",\"terminal\":\"t9\",\"name\":\"orchestrate: new\"}]}" ] ||
-    fail "did not start an Orchestrate chat of the Dashboard's named orchestrate: new in t9, alone, as the one that shows: $out"
-  [ "$(hc_calls | grep -v '^server ' | head -n 1)" = 'ls --json --label ocnus.brainstorm=_dashboard --label ocnus.brainstorm.kind=orchestrate' ] ||
-    fail "did not ask herdr-core for the Dashboard's Orchestrate chats alone: $(hc_calls)"
-  [ "$(hc_runs)" = 1 ] || fail "expected one hc run, got $(hc_runs): $(hc_calls)"
-  [ -d "$dash" ] || fail "did not make the Dashboard's folder"
-  [ "$(run_opt --cwd)" = "$dash" ] || fail "the chat is not in the Dashboard's folder: $(hc_run_opts)"
-  [ "$(run_opt --name)" = orchestrate-_dashboard ] || fail "the chat is not named orchestrate-_dashboard: $(hc_run_opts)"
-  [ "$(hc_run_label ocnus.brainstorm)" = _dashboard ] && [ "$(hc_run_label ocnus.brainstorm.chat)" = "$first" ] &&
-    [ "$(hc_run_label ocnus.brainstorm.kind)" = orchestrate ] ||
-    fail "the chat is not labelled as the Dashboard's Orchestrate chat: $(hc_run_opts)"
-  [ "$(hc_run_label herdr.space)" = sp-dash ] || fail "the chat is not in a tab of the Dashboard's Herdr space: $(hc_run_opts)"
-  [ "$(hc_run_label ocnus.tab)" = 'orchestrate: new' ] && grep -Eqx 'tb[0-9a-f]{32}' <<< "$(hc_run_label herdr.tab)" ||
-    fail "the chat is not in a new tab named orchestrate: new: $(hc_run_opts)"
-  for label in ocnus.space ocnus.card; do
-    [ -z "$(hc_run_label "$label")" ] || fail "the chat has the label $label: $(hc_run_opts)"
+  local kind word dash=$HOME/.config/ocnus/dashboard out first second label
+  for kind in orchestrate admin; do
+    chats_forgotten
+    word=$(kind_word "$kind")
+    [ ! -e "$dash" ] || fail "the Dashboard's folder is there before anything made it"
+    out=$(kind_json "$kind" --dashboard)
+    first=$(jq -r '.chats[0].id' <<< "$out" 2>&1)
+    grep -Eqx 'ch[0-9a-f]{32}' <<< "$first" &&
+      [ "$out" = "{\"dashboard\":true,\"kind\":\"$kind\",\"picked\":null,\"showing\":\"$first\",\"chats\":[{\"id\":\"$first\",\"terminal\":\"t9\",\"name\":\"$kind: new\"}]}" ] ||
+      fail "did not start an $word chat of the Dashboard's named $kind: new in t9, alone, as the one that shows: $out"
+    [ "$(hc_calls | grep -v '^server ' | head -n 1)" = "ls --json --label ocnus.brainstorm=_dashboard --label ocnus.brainstorm.kind=$kind" ] ||
+      fail "did not ask herdr-core for the Dashboard's $word chats alone: $(hc_calls)"
+    [ "$(hc_runs)" = 1 ] || fail "expected one hc run for $kind, got $(hc_runs): $(hc_calls)"
+    [ -d "$dash" ] || fail "did not make the Dashboard's folder for its $word chat"
+    [ "$(run_opt --cwd)" = "$dash" ] || fail "the $word chat is not in the Dashboard's folder: $(hc_run_opts)"
+    [ "$(run_opt --name)" = "$kind-_dashboard" ] || fail "the chat is not named $kind-_dashboard: $(hc_run_opts)"
+    [ "$(hc_run_label ocnus.brainstorm)" = _dashboard ] && [ "$(hc_run_label ocnus.brainstorm.chat)" = "$first" ] &&
+      [ "$(hc_run_label ocnus.brainstorm.kind)" = "$kind" ] ||
+      fail "the chat is not labelled as the Dashboard's $word chat: $(hc_run_opts)"
+    [ "$(hc_run_label herdr.space)" = sp-dash ] || fail "the $word chat is not in a tab of the Dashboard's Herdr space: $(hc_run_opts)"
+    [ "$(hc_run_label ocnus.tab)" = "$kind: new" ] && grep -Eqx 'tb[0-9a-f]{32}' <<< "$(hc_run_label herdr.tab)" ||
+      fail "the chat is not in a new tab named $kind: new: $(hc_run_opts)"
+    for label in ocnus.space ocnus.card; do
+      [ -z "$(hc_run_label "$label")" ] || fail "the $word chat has the label $label: $(hc_run_opts)"
+    done
+    [ "$(kind_rows _dashboard)" = "$first|$kind|1" ] ||
+      fail "did not record the chat as the Dashboard's $word chat 1: $(kind_rows _dashboard)"
+    # A chat runs: none is started.
+    chats "t9:_dashboard:live:$first"
+    as_kind "$kind" t9
+    out=$(kind_json "$kind" --dashboard)
+    [ "$(listed "$out")" = "[[\"$first\",\"t9\",\"$kind: new\"]]" ] || fail "did not find the $word chat that runs: $out"
+    [ "$(hc_runs)" = 1 ] || fail "started a second $word chat while one runs: $(hc_calls)"
+    # --new starts another, which shows and picks its pill.
+    out=$("$E" "$kind" --dashboard --new --json 2>"$TMP/err") || fail "$kind --dashboard --new exited non-zero: $(cat "$TMP/err")"
+    [ "$(hc_runs)" = 2 ] || fail "--new did not start one $word chat: $(hc_calls)"
+    [ "$(run_opt --name)" = "$kind-_dashboard-2" ] && [ "$(hc_run_label ocnus.brainstorm.kind)" = "$kind" ] ||
+      fail "the new chat is not the Dashboard's $word chat 2: $(hc_run_opts)"
+    second=$(jq -r '.chats[1].id' <<< "$out")
+    [ "$(jq -c '[.dashboard, [.chats[].id] == ["'"$first"'", "'"$second"'"], .showing == "'"$second"'"]' <<< "$out" 2>&1)" = '[true,true,true]' ] &&
+      [ "$(pill_of "$out")" = "[\"$kind\",\"$kind\"]" ] ||
+      fail "did not list the new $word chat last, showing, with its pill picked: $out"
+    # --close ends one, for good.
+    chats "t9:_dashboard:live:$first" "t10:_dashboard:live:$second"
+    as_kind "$kind" t9 t10
+    out=$("$E" "$kind" --dashboard --close "$second" --json 2>"$TMP/err") ||
+      fail "$kind --dashboard --close exited non-zero: $(cat "$TMP/err")"
+    grep -qx 'kill t10' <<< "$(hc_calls)" || fail "did not end the $word chat it closed: $(hc_calls)"
+    [ "$(listed "$out" | jq -c 'map(.[:2])')" = "[[\"$first\",\"t9\"]]" ] || fail "did not answer with the $word chat left: $out"
+    [ "$(kind_rows _dashboard | cut -d '|' -f 1)" = "$first" ] || fail "did not forget the $word chat it closed: $(kind_rows _dashboard)"
+    # The words.
+    out=$("$E" "$kind" --dashboard 2>&1) || fail "$kind --dashboard exited non-zero: $out"
+    case $out in "The $word chats of the Dashboard, each in a tab of the Dashboard named after it, which the vibe layout shows as tabs:"*"$kind: new, in terminal t9"*"The one that shows: $kind: new, in terminal t9.") ;;
+      *) fail "did not say which $word chats are the Dashboard's: $out" ;; esac
   done
-  [ "$(kind_rows _dashboard)" = "$first|orchestrate|1" ] ||
-    fail "did not record the chat as the Dashboard's Orchestrate chat 1: $(kind_rows _dashboard)"
-  # A chat runs: none is started.
-  chats "t9:_dashboard:live:$first"
-  as_orchestrate t9
-  out=$(orch_json --dashboard)
-  [ "$(listed "$out")" = "[[\"$first\",\"t9\",\"orchestrate: new\"]]" ] || fail "did not find the chat that runs: $out"
-  [ "$(hc_runs)" = 1 ] || fail "started a second chat while one runs: $(hc_calls)"
-  # --new starts another, which shows and picks its pill.
-  out=$("$E" orchestrate --dashboard --new --json 2>"$TMP/err") || fail "orchestrate --dashboard --new exited non-zero: $(cat "$TMP/err")"
-  [ "$(hc_runs)" = 2 ] || fail "--new did not start one chat: $(hc_calls)"
-  [ "$(run_opt --name)" = orchestrate-_dashboard-2 ] && [ "$(hc_run_label ocnus.brainstorm.kind)" = orchestrate ] ||
-    fail "the new chat is not the Dashboard's Orchestrate chat 2: $(hc_run_opts)"
-  second=$(jq -r '.chats[1].id' <<< "$out")
-  [ "$(jq -c '[.dashboard, [.chats[].id] == ["'"$first"'", "'"$second"'"], .showing == "'"$second"'"]' <<< "$out" 2>&1)" = '[true,true,true]' ] &&
-    [ "$(pill_of "$out")" = '["orchestrate","orchestrate"]' ] ||
-    fail "did not list the new chat last, showing, with its pill picked: $out"
-  # --close ends one, for good.
-  chats "t9:_dashboard:live:$first" "t10:_dashboard:live:$second"
-  as_orchestrate t9 t10
-  out=$("$E" orchestrate --dashboard --close "$second" --json 2>"$TMP/err") ||
-    fail "orchestrate --dashboard --close exited non-zero: $(cat "$TMP/err")"
-  grep -qx 'kill t10' <<< "$(hc_calls)" || fail "did not end the chat it closed: $(hc_calls)"
-  [ "$(listed "$out" | jq -c 'map(.[:2])')" = "[[\"$first\",\"t9\"]]" ] || fail "did not answer with the chat left: $out"
-  [ "$(kind_rows _dashboard | cut -d '|' -f 1)" = "$first" ] || fail "did not forget the chat it closed: $(kind_rows _dashboard)"
-  # The words.
-  out=$("$E" orchestrate --dashboard 2>&1) || fail "orchestrate --dashboard exited non-zero: $out"
-  case $out in "The Orchestrate chats of the Dashboard, each in a tab of the Dashboard named after it, which the vibe layout shows as tabs:"*'orchestrate: new, in terminal t9'*'The one that shows: orchestrate: new, in terminal t9.') ;;
-    *) fail "did not say which chats are the Dashboard's: $out" ;; esac
 }
 
 # The Dashboard's Orchestrate chats are no space's, and not its Brainstorm
@@ -548,31 +626,45 @@ case_orchestrate_brings_back_the_dashboards_chats_after_a_restart() {
 # left. It may read each repo of every space that is on this machine, once,
 # though two spaces share one, has none of claude's tools that change files,
 # runs on the account billing names, and starts in the Dashboard's folder.
+# Each of the Dashboard's Admin chats is told prompts/admin-dashboard.md,
+# filled in the same way, may work in the same repos, and is denied no
+# tool, starting with --permission-mode=bypassPermissions instead.
 case_orchestrate_tells_the_dashboards_chat_every_space() {
   chat_demo
   mkdir -p "$HOME/Dev/ops/.git"
   space_made other "$HOME/Dev/ops" "$HOME/Dev/api"
   space_team_made other OPS
-  SHELL=/bin/zsh "$E" orchestrate --dashboard --json >/dev/null 2>"$TMP/err" ||
-    fail "orchestrate --dashboard exited non-zero: $(cat "$TMP/err")"
-  local prompt want demo other
-  prompt=$(chat_prompt)
-  [ -n "$prompt" ] || { fail "claude was given no --append-system-prompt=: $(hc_run_argv)"; return; }
+  local kind word flag prompt want demo other
+  local -a wants=()
   demo="The space \`demo\`."$'\n'"Its repos:"$'\n'"- api: $HOME/Dev/api"$'\n'"- web: $HOME/Dev/web"$'\n'"- gone: $HOME/Dev/gone (not on this machine)"$'\n'"Its Linear teams: ABC."
   other="The space \`other\`."$'\n'"Its repos:"$'\n'"- ops: $HOME/Dev/ops"$'\n'"- api: $HOME/Dev/api"$'\n'"Its Linear teams: OPS."
-  case $prompt in *"$demo"$'\n\n'"$other"*) ;; *) fail "the prompt does not name demo, then other, each with its repos and teams: $prompt" ;; esac
-  for want in "You are the Dashboard's Orchestrate chat" 'ocnus task log --all' 'ocnus task asks --all' \
-      'ocnus linear new <space>' 'ocnus space team <space>'; do
-    case $prompt in *"$want"*) ;; *) fail "the prompt does not have '$want': $prompt" ;; esac
+  for kind in orchestrate admin; do
+    rm -f "$TMP/hc-run.json"
+    word=$(kind_word "$kind")
+    SHELL=/bin/zsh "$E" "$kind" --dashboard --json >/dev/null 2>"$TMP/err" ||
+      { fail "$kind --dashboard exited non-zero: $(cat "$TMP/err")"; continue; }
+    prompt=$(chat_prompt)
+    [ -n "$prompt" ] || { fail "the Dashboard's $word chat's claude was given no --append-system-prompt=: $(hc_run_argv)"; continue; }
+    case $prompt in *"$demo"$'\n\n'"$other"*) ;;
+      *) fail "the $word prompt does not name demo, then other, each with its repos and teams: $prompt" ;; esac
+    wants=("You are the Dashboard's $word chat" 'ocnus task log --all' 'ocnus task asks --all')
+    flag=--permission-mode=bypassPermissions
+    if [ "$kind" = orchestrate ]; then
+      wants+=('ocnus linear new <space>' 'ocnus space team <space>')
+      flag=--disallowedTools=Edit,Write,NotebookEdit
+    fi
+    for want in "${wants[@]}"; do
+      case $prompt in *"$want"*) ;; *) fail "the Dashboard's $word prompt does not have '$want': $prompt" ;; esac
+    done
+    case $prompt in *'{spaces}'* | *'{space}'* | *'{repos}'* | *'{teams}'*) fail "the Dashboard's $word prompt has a mark not filled in: $prompt" ;; esac
+    [ "$(run_opt --cwd)" = "$HOME/.config/ocnus/dashboard" ] || fail "the $word chat is not in the Dashboard's folder: $(hc_run_opts)"
+    want=$(jq -cn --arg prompt "--append-system-prompt=$prompt" --arg api "--add-dir=$HOME/Dev/api" \
+      --arg web "--add-dir=$HOME/Dev/web" --arg ops "--add-dir=$HOME/Dev/ops" --arg flag "$flag" --arg caller "OCNUS_CALLER=chat:$kind" \
+      --arg set "--settings={\"statusLine\":{\"type\":\"command\",\"command\":\"$(CHAT_LINE | sed 's/"/\\"/g')\"}}" '
+      ["/bin/zsh", "-lic", "exec \"$@\"", "/bin/zsh", "env", "-u", "ANTHROPIC_API_KEY", "-u", "ANTHROPIC_AUTH_TOKEN",
+       "-u", "CLAUDE_CODE_AGENT", "-u", "OCNUS_CARD", "-u", "OCNUS_SPACE", $caller, "claude", $prompt, $api, $web, $ops, $flag, $set]')
+    [ "$(hc_run_argv)" = "$want" ] || fail "the Dashboard's $word chat's command is not as wanted: $(hc_run_argv)"
   done
-  case $prompt in *'{spaces}'* | *'{space}'* | *'{repos}'* | *'{teams}'*) fail "the prompt has a mark not filled in: $prompt" ;; esac
-  [ "$(run_opt --cwd)" = "$HOME/.config/ocnus/dashboard" ] || fail "the chat is not in the Dashboard's folder: $(hc_run_opts)"
-  want=$(jq -cn --arg prompt "--append-system-prompt=$prompt" --arg api "--add-dir=$HOME/Dev/api" \
-    --arg web "--add-dir=$HOME/Dev/web" --arg ops "--add-dir=$HOME/Dev/ops" \
-    --arg set "--settings={\"statusLine\":{\"type\":\"command\",\"command\":\"$(CHAT_LINE | sed 's/"/\\"/g')\"}}" '
-    ["/bin/zsh", "-lic", "exec \"$@\"", "/bin/zsh", "env", "-u", "ANTHROPIC_API_KEY", "-u", "ANTHROPIC_AUTH_TOKEN",
-     "-u", "CLAUDE_CODE_AGENT", "-u", "OCNUS_CARD", "-u", "OCNUS_SPACE", "claude", $prompt, $api, $web, $ops, "--disallowedTools=Edit,Write,NotebookEdit", $set]')
-  [ "$(hc_run_argv)" = "$want" ] || fail "the chat's command is not as wanted: $(hc_run_argv)"
 }
 
 # The Dashboard's Orchestrate prompt says what the chat is: the Dashboard's
@@ -1088,9 +1180,11 @@ case_orchestrate_chat_runs_as_no_agent() {
 # No space, an unknown option, two actions at once, a space with --dashboard
 # beside it, the Dashboard's key as a space, and --close with no chat each
 # say why, in one line, as for `ocnus brainstorm`, naming orchestrate, and
-# start nothing. `ocnus help` lists both forms.
+# start nothing. `ocnus help` lists both forms, and both forms of
+# `ocnus admin` too.
 case_orchestrate_says_why_it_cannot() {
   chat_demo
+  local kind whose
   "$E" orchestrate demo --dashboard >"$TMP/out" 2>"$TMP/err" && fail "orchestrate took a space and --dashboard at once"
   said_why "orchestrate takes one space, or --dashboard in its place" "a space and --dashboard"
   "$E" orchestrate _dashboard --json >"$TMP/out" 2>"$TMP/err" && fail "orchestrate took the Dashboard's key for a space"
@@ -1105,8 +1199,10 @@ case_orchestrate_says_why_it_cannot() {
   said_why "orchestrate does one of --new, --close and --show at a time" "--new and --close at once"
   "$E" orchestrate nope --json >"$TMP/out" 2>"$TMP/err" && fail "found a chat for a space that does not exist"
   said_why "nope" "no such space"
-  case $("$E" help) in *'  ocnus orchestrate <space> [--new | --close <chat> | --show <chat>] [--json]'*) ;;
-    *) fail "ocnus help does not list ocnus orchestrate" ;; esac
-  case $("$E" help) in *'  ocnus orchestrate --dashboard [--new | --close <chat> | --show <chat>] [--json]'*) ;;
-    *) fail "ocnus help does not list ocnus orchestrate --dashboard" ;; esac
+  for kind in orchestrate admin; do
+    for whose in '<space>' --dashboard; do
+      case $("$E" help) in *"  ocnus $kind $whose [--new | --close <chat> | --show <chat>] [--json]"*) ;;
+        *) fail "ocnus help does not list ocnus $kind $whose" ;; esac
+    done
+  done
 }

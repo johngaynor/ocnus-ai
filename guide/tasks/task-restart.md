@@ -15,6 +15,7 @@ The review step names this command when its session cannot start the `ocnus-defe
 - **It restarts the session of the phase the card is in**, as its latest hand-off says, the way [`task resume`](task-resume.md) picks the session it continues.
   Until the work starts, that is the write-up session, a researched card's too, in the tab named after the card, and from `start` on it is the build session, in the task's tab.
 - **It waits for the agent's turn to end**, however long that takes, as [`task close`](task-close.md) does, then ends its Claude Code session with `/exit` and waits for the tab's own shell.
+  An agent that looks hung, working with nothing of the card's to wait on and no sign of work for 10 minutes, is not waited for: it presses Esc in its terminal to end the turn, as `task close` does, and sends `/exit` once the agent is idle, or 5 seconds after Esc.
   The old session's transcript is kept, so it can still be opened with `claude --resume`.
   An agent that does not exit, such as one that takes `/exit` as a message, is left running, and no fresh session is started.
 - **Once the turn has ended, it reads the card again before it types anything**, since the card may have moved on while the turn went on, as when its agent asked you something, which starts the close that parks the card, or started its task, which takes the card to its build session.

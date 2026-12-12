@@ -862,34 +862,58 @@ case_claude_md_says_which_areas_a_change_needs() {
   done < <(printf '%s\n' "$section" | grep -o '`[^`]*`' | tr -d '`' | sort -u)
 }
 
-# The guide says how to list every space at once, in its file
-# guide/tasks/every-space-at-once.md: it names each of the three `--all`
-# forms, of task ls, task log and task asks, and `ocnus help` lists them.
+# Each feature's doc names what it has to, a row for each doc and a thing
+# it names, so that a new feature's doc is a row here, not a case of its own.
+# guide/tasks/every-space-at-once.md names each of the three `--all` forms,
+# of task ls, task log and task asks. herdr/guide/the-dashboard.md says how
+# to show the Dashboard, with the Dashboard button on every layout or `ocnus
+# dashboard`, and what each panel shows on it, the Cards panel, the Steps
+# panel and the Step counts section, and on vibe and showcase the card list
+# and Needs you, with a card started there by `task new --no-focus`.
+# guide/tasks/the-web-page-on-the-home-screen.md says how to add the web
+# page to a phone's home screen as an app, with Add to Home Screen on an
+# iPhone, what the app shows when the Mac is out of reach, and that it keeps
+# nothing under /api/ (LAB-685).
+case_each_features_doc_names_what_it_has_to() {
+  local doc want text
+  while IFS='|' read -r doc want; do
+    text=$(cat "$ROOT/$doc" 2>/dev/null) || { fail "there is no $doc"; continue; }
+    case $text in *"$want"*) ;; *) fail "$doc does not name: $want" ;; esac
+  done <<'ROWS'
+guide/tasks/every-space-at-once.md|ocnus task ls --all
+guide/tasks/every-space-at-once.md|ocnus task log --all
+guide/tasks/every-space-at-once.md|ocnus task asks --all
+guide/tasks/the-web-page-on-the-home-screen.md|Add to Home Screen
+guide/tasks/the-web-page-on-the-home-screen.md|out of reach
+guide/tasks/the-web-page-on-the-home-screen.md|`/api/`
+herdr/guide/the-dashboard.md|a button that says Dashboard
+herdr/guide/the-dashboard.md|On every layout
+herdr/guide/the-dashboard.md|ocnus dashboard
+herdr/guide/the-dashboard.md|**The Cards panel**
+herdr/guide/the-dashboard.md|**The Steps panel**
+herdr/guide/the-dashboard.md|**The Step counts section**
+herdr/guide/the-dashboard.md|**The card list**
+herdr/guide/the-dashboard.md|**Needs you**
+herdr/guide/the-dashboard.md|ocnus task new <space> <card> --no-focus
+ROWS
+}
+
+# `ocnus help` lists each of the three `--all` forms, of task ls, task log
+# and task asks, which guide/tasks/every-space-at-once.md names
+# (case_each_features_doc_names_what_it_has_to).
 case_every_space_at_once_is_in_the_docs() {
-  local doc=guide/tasks/every-space-at-once.md text help form
-  text=$(cat "$ROOT/$doc" 2>/dev/null) || { fail "there is no $doc"; return; }
+  local help form
   help=$("$E" help) || fail "help exited non-zero"
   for form in 'task ls' 'task log' 'task asks'; do
-    case $text in *"ocnus $form --all"*) ;; *) fail "$doc does not name ocnus $form --all" ;; esac
     case $help in *"ocnus $form --all [--json"*) ;; *) fail "ocnus help does not list ocnus $form --all with --json" ;; esac
   done
 }
 
-# The guide says what the Dashboard is, in its file
-# herdr/guide/the-dashboard.md: how to show it, with the Dashboard button on
-# every layout or `ocnus dashboard`, and what each panel shows on it, the
-# Cards panel, the Steps panel and the Step counts section, and on vibe and
-# showcase the card list and Needs you, with a card started there by `task
-# new --no-focus`. `ocnus help` lists `ocnus dashboard`, and the glossary
-# says what the Dashboard is.
+# `ocnus help` lists `ocnus dashboard`, and the glossary says what the
+# Dashboard is, which herdr/guide/the-dashboard.md says how to show and what
+# each panel on it shows (case_each_features_doc_names_what_it_has_to).
 case_the_dashboard_is_in_the_docs() {
-  local doc=herdr/guide/the-dashboard.md text help want glossary
-  text=$(cat "$ROOT/$doc" 2>/dev/null) || { fail "there is no $doc"; return; }
-  for want in 'a button that says Dashboard' 'On every layout' 'ocnus dashboard' \
-    '**The Cards panel**' '**The Steps panel**' '**The Step counts section**' '**The card list**' '**Needs you**' \
-    'ocnus task new <space> <card> --no-focus'; do
-    case $text in *"$want"*) ;; *) fail "$doc does not name: $want" ;; esac
-  done
+  local help glossary
   help=$("$E" help) || fail "help exited non-zero"
   case $help in *'  ocnus dashboard  '*) ;; *) fail "ocnus help does not list ocnus dashboard" ;; esac
   glossary=$(awk '/^## / { on = ($0 == "## Dashboard") } on' "$ROOT/GLOSSARY.md")
@@ -1007,8 +1031,8 @@ case_the_orchestrate_chat_is_in_the_docs() {
     fail "there is no $doc"
   fi
   text=$(tr '\n' ' ' < "$ROOT/herdr/guide/mods/brainstorm.md")
-  case $text in *'two pills, `Brainstorm` and `Orchestrate`'*) ;;
-    *) fail "herdr/guide/mods/brainstorm.md does not name the two pills" ;; esac
+  case $text in *'three pills, `Brainstorm`, `Orchestrate` and `Admin`'*) ;;
+    *) fail "herdr/guide/mods/brainstorm.md does not name the three pills" ;; esac
   case $text in *"the row has the Dashboard's own Orchestrate chats, which \`ocnus orchestrate --dashboard\` finds or starts"*) ;;
     *) fail "herdr/guide/mods/brainstorm.md does not say the Dashboard has Orchestrate chats" ;; esac
   grep -qF "the \`Orchestrate\` pill has the Dashboard's own Orchestrate chats" "$ROOT/herdr/guide/the-dashboard.md" ||
@@ -1024,6 +1048,59 @@ case_the_orchestrate_chat_is_in_the_docs() {
   glossary=$(awk '/^## / { on = ($0 == "## Dashboard") } on' "$ROOT/GLOSSARY.md" | tr '\n' ' ')
   case $glossary in *'ocnus orchestrate --dashboard'*) ;;
     *) fail "the glossary's Dashboard does not name its Orchestrate chats: $glossary" ;; esac
+}
+
+# The Admin chat has its guide, Tasks: the Admin chat, with its line in the
+# Tasks group of README.md and in The Brainstorm chat group of
+# herdr/README.md. The guide names both forms of `ocnus admin`, the five
+# things the chat asks before, that a message sent to it from Herdr mobile
+# runs with full permissions, Claude Code's warning on bypass mode, which
+# the human accepts in the chat's tab, and the setting that keeps the chat
+# from starting in bypass mode. The brainstorm mod's guide names the Admin
+# pill and the Dashboard's Admin chats, the Dashboard's guide its Admin
+# pill, and the glossary has an Admin chat entry, which says what it may do
+# and what it asks first, and names it in the Dashboard's entry.
+case_the_admin_chat_is_in_the_docs() {
+  local doc=guide/tasks/the-admin-chat.md text glossary want readme group
+  for readme in README.md:Tasks 'herdr/README.md:The Brainstorm chat'; do
+    group=${readme#*:} readme=${readme%%:*}
+    want="- [Tasks: the Admin chat]($(readme_link "$readme" "$doc"))"
+    grep -qxF -- "$want" <<< "$(group_lines "$ROOT/$readme" "$group")" ||
+      fail "$readme's $group group does not have the line: $want"
+  done
+  if text=$(tr '\n' ' ' < "$ROOT/$doc" 2>/dev/null); then
+    for want in '# Tasks: the Admin chat' 'ocnus admin <space> [--new | --close <chat> | --show <chat>] [--json]' \
+        'ocnus admin --dashboard [--new | --close <chat> | --show <chat>] [--json]' \
+        '`--permission-mode=bypassPermissions`' '`ocnus.brainstorm.kind=admin`' '`prompts/admin.md`' \
+        '**It asks you first before what can'"'"'t be undone.**' 'every time, even when you have just told it to' \
+        'with `ocnus task answer` and `merge`' '`ocnus task close --task`' 'deletes files' \
+        "pushes to a repo's default branch" 'force-pushes' 'does it only once you say yes to that question' \
+        "The space's repos are the copies every task's worktree is made from, so a change the chat leaves on a repo's default branch reaches the next task's worktree" \
+        '**A message sent to it from Herdr mobile runs with full permissions.**' \
+        'Claude Code shows a warning the first time a session on the machine starts with `--permission-mode=bypassPermissions`' \
+        'Accept it there, in the chat'"'"'s tab: ocnus does not accept it on your behalf.' \
+        'Declining it ends that chat' '`permissions.disableBypassPermissionsMode`' \
+        "## The Dashboard's Admin chats" '`prompts/admin-dashboard.md`' '`admin-_dashboard`'; do
+      case $text in *"$want"*) ;; *) fail "$doc does not say: $want" ;; esac
+    done
+  else
+    fail "there is no $doc"
+  fi
+  text=$(tr '\n' ' ' < "$ROOT/herdr/guide/mods/brainstorm.md")
+  case $text in *"the row has the Dashboard's own Admin chats, which \`ocnus admin --dashboard\` finds or starts"*) ;;
+    *) fail "herdr/guide/mods/brainstorm.md does not say the Dashboard has Admin chats" ;; esac
+  grep -qF "The \`Admin\` pill has the Dashboard's own Admin chats" "$ROOT/herdr/guide/the-dashboard.md" ||
+    fail "herdr/guide/the-dashboard.md does not say what the Admin pill shows on the Dashboard"
+  glossary=$(awk '/^## / { on = ($0 == "## Admin chat") } on' "$ROOT/GLOSSARY.md" | tr '\n' ' ')
+  [ -n "$glossary" ] || { fail "the glossary has no Admin chat entry"; return; }
+  for want in 'work that does not fit the card flow' '`ocnus admin`' '`prompts/admin.md`' 'every tool and no permission prompts' \
+      'asks the human in the chat first, every time, before it merges a pull request, throws a task away, deletes files, pushes to a repo'"'"'s default branch or force-pushes' \
+      'ocnus admin --dashboard' "every space's repos"; do
+    case $glossary in *"$want"*) ;; *) fail "the glossary's Admin chat does not say '$want': $glossary" ;; esac
+  done
+  glossary=$(awk '/^## / { on = ($0 == "## Dashboard") } on' "$ROOT/GLOSSARY.md" | tr '\n' ' ')
+  case $glossary in *'ocnus admin --dashboard'*) ;;
+    *) fail "the glossary's Dashboard does not name its Admin chats: $glossary" ;; esac
 }
 
 # `ocnus help` prints the command list, then a blank line and one line that

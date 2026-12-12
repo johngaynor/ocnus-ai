@@ -2751,11 +2751,14 @@ needs_you_rest() {
 #
 # For a question whose card is parked, as `task asks --json` gives it,
 # open() first runs resume(), which runs `task resume` for the card, in
-# resume() alone, one card at a time, with --no-focus on the Dashboard and
+# resume() alone of the questions' code, one card at a time, with --no-focus on the Dashboard and
 # no fallback, and opens the card as open() does for any other only once it
 # has exited 0. When it fails, the question shows what ocnus said, as a
 # refused answer does, under OPEN_LINK, and nothing opens. The sample has a
-# parked question.
+# parked question. The only other `task resume` is resumeCard()'s, for a
+# parked card of the graph, and the only other read of the log is
+# readAgents()'s, for the graph's clicks, which
+# case_needs_you_mod_draws_the_graph_when_nothing_waits checks.
 case_needs_you_mod_asks_ocnus() {
   local dir=$ROOT/herdr/mods/needs-you f sample body runner rest runs want allow refuse always change cards titled
   f=$dir/main.js
@@ -2786,8 +2789,10 @@ case_needs_you_mod_asks_ocnus() {
     '"task", "hold"' 'hc(' '.sort(' '.reverse(' '.toSorted(' '.toReversed('; do
     case $NEEDS_YOU_CODE in *"$want"*) fail "main.js names $want outside its sample: that is ocnus's to say" ;; esac
   done
-  # The log is read for the open card alone, never for the questions.
-  case $(needs_you_rest 'readLog(') in *'"task", "log"'*) fail "main.js reads the log outside readLog()" ;; esac
+  # The log is read for the open card, and for the graph's clicks, never for
+  # the questions.
+  case $(NEEDS_YOU_CODE=$(needs_you_rest 'readLog(') needs_you_rest 'readAgents(') in
+    *'"task", "log"'*) fail "main.js reads the log outside readLog() and readAgents()" ;; esac
   body=$(needs_you_method 'readLog(')
   for want in '["task", "log", open.space, open.card, "--json"]' 'herdrSees(' 'seen === this.logSeen' \
     'Date.now() - this.logAt < LOG_DUE_MS' 'if (this.openKey !== key) return;'; do
@@ -2857,8 +2862,10 @@ case_needs_you_mod_asks_ocnus() {
   done
   case $body in *fallback*) fail "resume() runs task resume with a fallback: $body" ;; esac
   case $body in *'"task", "resume"'*'this.open('*) ;; *) fail "resume() opens the card before task resume has run: $body" ;; esac
-  [ "$(printf '%s\n' "$NEEDS_YOU_CODE" | grep -cF '"resume"')" = 1 ] && [ "$(printf '%s\n' "$NEEDS_YOU_CODE" | grep -cF 'this.resume(')" = 1 ] ||
-    fail "main.js runs task resume other than in resume(), from open(): $(printf '%s\n' "$NEEDS_YOU_CODE" | grep -F -e '"resume"' -e 'this.resume(')"
+  [ "$(printf '%s\n' "$NEEDS_YOU_CODE" | grep -cF '"task", "resume"')" = 2 ] && [ "$(printf '%s\n' "$NEEDS_YOU_CODE" | grep -cF 'this.resume(')" = 1 ] &&
+    [ "$(printf '%s\n' "$NEEDS_YOU_CODE" | grep -cF 'this.resumeCard(')" = 1 ] &&
+    [ "$(needs_you_method 'resumeCard(' | grep -cF '"task", "resume"')" = 1 ] ||
+    fail "main.js runs task resume other than in resume(), from open(), and in resumeCard(), from a card of the graph: $(printf '%s\n' "$NEEDS_YOU_CODE" | grep -F -e '"task", "resume"' -e 'this.resume(' -e 'this.resumeCard(')"
   grep -qE '^const RESUME_TIMEOUT_MS = 60000;' "$f" || fail "resume() does not give task resume 60 seconds"
   case $(needs_you_method 'onDashboard(') in *'return folder !== null && folder === this.key && folder === this.dashboard;'*) ;;
     *) fail "onDashboard() does not tell the Dashboard by the folder space ls gives under the key dashboard" ;; esac
@@ -2953,14 +2960,29 @@ case_needs_you_mod_asks_ocnus() {
     'this.lookOpen(cx);' 'this.board = board;'; do
     case $body in *"$want"*) ;; *) fail "look() does not have: $want" ;; esac
   done
-  # It runs a command only in ocnus(): ocnus, and readlink to find the copy
-  # it is linked from, and nothing else.
+  # It runs a command only in ocnus(): ocnus, through env, and readlink to
+  # find the copy it is linked from, and nothing else.
   runner=$(needs_you_method 'async ocnus(')
   [ -n "$runner" ] || { fail "main.js has no ocnus(args)"; return; }
   rest=$(needs_you_rest 'async ocnus(')
   case $rest in *'exec('*) fail "main.js runs a command outside ocnus(): $(printf '%s\n' "$rest" | grep -F 'exec(')" ;; esac
-  runs=$(printf '%s\n' "$runner" | grep -o 'exec([^,]*' | grep -vx 'exec(this\.cmd' | grep -vx 'exec("readlink"')
+  runs=$(printf '%s\n' "$runner" | grep -o 'exec([^,]*' | grep -vx 'exec(ENV' | grep -vx 'exec("readlink"')
   [ -z "$runs" ] || fail "ocnus() runs something other than ocnus: $runs"
+  # It runs ocnus through env, naming itself as the caller of the Linear
+  # requests ocnus sends, or dashboard for a read of every space's cards,
+  # which `linear usage` counts them under, and takes env's word that it
+  # could not run ocnus as exec's own, to try the linked copy.
+  for want in 'const ENV = "/usr/bin/env";' \
+    'const CALLER = "needs-you";' \
+    'const DASHBOARD_CALLER = "dashboard";'; do
+    grep -qF -- "$want" "$f" || fail "main.js does not have: $want"
+  done
+  for want in 'const caller = args[0] === "task" && args[1] === "ls" && args[2] === "--all" ? DASHBOARD_CALLER : CALLER;' \
+    'const r = await exec(ENV, [`OCNUS_CALLER=${caller}`, cmd, ...args]' \
+    'if ((r.code === 126 || r.code === 127) && r.stderr.startsWith("env: ")) throw new Error(r.stderr.trim());' \
+    'return viaEnv(this.cmd);'; do
+    case $runner in *"$want"*) ;; *) fail "ocnus() does not have: $want" ;; esac
+  done
 
   # The sample: each kind, the merge first, prompts with two options and with
   # three, a merge with two pull requests, an own last Something else, a
@@ -3002,11 +3024,25 @@ case_needs_you_mod_asks_ocnus() {
 # layer that leaves the gutter on its right for the arrows' tracks. Its
 # sample, which `herdr-app check` draws, has the graph with arrows and stubs,
 # a graph with no arrows, and the face of a read that failed.
+#
+# A card's click is clickOf()'s, from graph.js, which clickable() gives each
+# card from the agents `task log <space> --json` lists, which readAgents()
+# reads, while the graph shows alone, every 6 seconds from the read's start
+# and at once when Herdr's tabs change, with a fallback, as readLog() does.
+# A card whose click is open opens its agent through open(), as Brief me &
+# open → does, which sets ocnus.open; one whose click is resume runs
+# resumeCard(), which runs `task resume <space> <card>`, one card at a
+# time, with no fallback, opens the card through open() only once it has
+# exited 0, and otherwise shows a notification with what ocnus said; and
+# one with none has no click and no hover. The sample's agents have a
+# running card and a parked card of this machine, and the sample has a card
+# of this machine with no agent here.
 case_needs_you_mod_draws_the_graph_when_nothing_waits() {
   local f=$ROOT/herdr/mods/needs-you/main.js body want sample
   [ -f "$f" ] || { fail "there is no herdr/mods/needs-you/main.js"; return; }
   NEEDS_YOU_CODE=$(awk '/^const SAMPLE = /{ skip = 1 } !skip && !/^ *\/\//{ print } skip && /^};/{ skip = 0 }' "$f")
-  grep -qxF 'import { graphOf, HEAD_PX, PAD_PX } from "./graph.js";' "$f" || fail "main.js does not import graphOf from graph.js"
+  grep -qxF 'import { graphOf, clickOf, HEAD_PX, PAD_PX } from "./graph.js";' "$f" ||
+    fail "main.js does not import graphOf and clickOf from graph.js"
   grep -qE '^const GRAPH_MS = 40000;' "$f" || fail "main.js does not read the cards every 40 seconds while the graph shows"
   grep -qxF 'const FAINT = 0.45;' "$f" || fail "main.js does not draw a stub at 0.45 opacity"
   grep -qxF 'const ARROW_DOWN = "mods/workspace-chrome/chevron-down.svg";' "$f" &&
@@ -3024,10 +3060,10 @@ case_needs_you_mod_draws_the_graph_when_nothing_waits() {
     /^    else items = entries\(\);$/ { if (drawn && NR == drawn + 2) ok = 1 }
     END { exit !ok }' <<<"$body" ||
     fail "render() does not draw the graph on the space's branch with no question alone, after the Dashboard's: $body"
-  [ "$(grep -c 'this\.graph(' <<<"$NEEDS_YOU_CODE")" = 4 ] ||
+  [ "$(grep -c 'this\.graph(' <<<"$NEEDS_YOU_CODE")" = 5 ] ||
     fail "main.js draws the graph other than in render(): $(grep -F 'this.graph(' <<<"$NEEDS_YOU_CODE")"
-  for want in '...this.graph(graphOf(SAMPLE.graph.listing, { me: SAMPLE.graph.listing.machine, backlog: true }), null, line, t,' \
-    '...this.graph(graphOf(SAMPLE.graph.quiet, { me: SAMPLE.graph.quiet.machine }), null, line, t, false, null, "quiet"),' \
+  for want in '...this.graph(clickable(SAMPLE.graph.listing, SAMPLE.graph.agents, true), null, line, t,' \
+    '...this.graph(clickable(SAMPLE.graph.quiet, null), null, line, t, {}, "quiet"),' \
     '...this.graph(null, SAMPLE.graph.error, line, t),'; do
     case $body in *"$want"*) ;; *) fail "render() does not draw the sample's graph: $want" ;; esac
   done
@@ -3066,26 +3102,69 @@ case_needs_you_mod_draws_the_graph_when_nothing_waits() {
     'why: `Could not run ocnus: '; do
     case $body in *"$want"*) ;; *) fail "readTitles() does not have: $want" ;; esac
   done
-  case $(needs_you_method 'redraw(') in *'this.listingWhyOf(this.space), this.backlogOf(this.space),'*'this.cardsGraph(this.space)]);'*) ;;
+  case $(needs_you_method 'redraw(') in *'this.listingWhyOf(this.space), this.backlogOf(this.space),'*'this.scopeOf(this.space), this.cardsGraph(this.space)]);'*) ;;
     *) fail "redraw() does not compare the graph, so a change in the cards would not redraw" ;; esac
+  # The clicks: clickable() gives each card its click, from what task log
+  # listed for the space, which the graph, and so redraw(), carries.
+  body=$(printf '%s\n' "$NEEDS_YOU_CODE" | awk '/^function clickable\(/{ on = 1 } on { print } on && /^}/{ exit }')
+  for want in 'const g = graphOf(listing, { me, backlog, scope });' 'click: clickOf(n, agents, me)'; do
+    case $body in *"$want"*) ;; *) fail "clickable() does not have: $want" ;; esac
+  done
+  case $(needs_you_method 'cardsGraph(') in *'return clickable(listing, this.agentsFor === space ? this.agents : null, this.backlogOf(space), this.scopeOf(space));'*) ;;
+    *) fail "cardsGraph() does not give the cards their clicks from the space's agents" ;; esac
+  case $(needs_you_method 'look(') in *'this.readAgents(cx);'*) ;; *) fail "look() does not read the agents" ;; esac
+  body=$(needs_you_method 'readAgents(')
+  [ -n "$body" ] || { fail "main.js has no readAgents()"; return; }
+  for want in 'if (this.agentsBusy || !this.graphShows()) return;' 'herdrSees(' \
+    'if (this.agentsFor === space && seen === this.agentsSeen && Date.now() - this.agentsAt < LOG_DUE_MS) return;' \
+    'const started = Date.now();' 'cx.spawn(' \
+    'const r = await this.ocnus(["task", "log", space, "--json"], { fallback: true });' \
+    'if (Array.isArray(got?.cards)) agents = got.cards;' 'this.agentsAt = started;' 'this.redraw(cx);'; do
+    case $body in *"$want"*) ;; *) fail "readAgents() does not have: $want" ;; esac
+  done
+  # graph(): a card with a click opens it, or resumes it first, and one
+  # with none has no click and no hover.
+  body=$(needs_you_method 'graph(')
+  for want in '.when(n.click !== null, (el) => el.cursor_pointer().hover(' \
+    '.on_click((_e, cx) => (n.click === "resume" ? this.resumeCard(n.id, cx) : this.open(this.space, { card: n.id }, cx))))'; do
+    case $body in *"$want"*) ;; *) fail "graph() does not have: $want" ;; esac
+  done
+  [ "$(grep -c 'on_click(' <<<"$body")" = 1 ] && [ "$(grep -c 'cursor_pointer(' <<<"$body")" = 1 ] ||
+    fail "graph() gives a card a click other than through its click: $body"
+  # resumeCard(): task resume, with no fallback, then open() only once it
+  # has exited 0, or a notification with what ocnus said.
+  body=$(needs_you_method 'resumeCard(')
+  [ -n "$body" ] || { fail "main.js has no resumeCard()"; return; }
+  for want in 'if (this.resuming) return;' 'this.resuming = `${space}/${card}`;' \
+    'const r = await this.ocnus(["task", "resume", space, card], { timeout: RESUME_TIMEOUT_MS });' \
+    'if (r.code !== 0) failed = said(r)' 'failed = `Could not run ocnus: ' 'this.resuming = null;' \
+    'if (failed !== null) notify({ title: `Could not resume ${card}`, body: failed, level: "error" });' \
+    'else this.open(space, { card }, cx);'; do
+    case $body in *"$want"*) ;; *) fail "resumeCard() does not have: $want" ;; esac
+  done
+  case $body in *fallback*) fail "resumeCard() runs task resume with a fallback: $body" ;; esac
+  case $body in *'"task", "resume"'*'this.open('*) ;; *) fail "resumeCard() opens the card before task resume has run: $body" ;; esac
   # The sample.
   sample=$(awk '/^const SAMPLE = /{ on = 1 } on { print } on && /^};/{ exit }' "$f")
   for want in '  graph: {' 'listing: { space: "demo", machine: "mac-mini", statuses: [' 'released: true' \
     'type: "backlog"' 'type: "unstarted"' 'type: "started"' 'machine: "mac-studio"' 'holder: null,' \
-    '{ id: "ABC-61", status: { name: "Todo", type: "unstarted" } }' '{ id: "OPS-7", status:' '    quiet: {' 'error: "could not reach Linear'; do
+    '{ id: "ABC-61", status: { name: "Todo", type: "unstarted" } }' '{ id: "OPS-7", status:' '    quiet: {' 'error: "could not reach Linear' \
+    '{ card: "ABC-30", running: true, parked: false },' '{ card: "ABC-31", running: false, parked: true },' '{ id: "ABC-34", '; do
     case $sample in *"$want"*) ;; *) fail "main.js's sample has no graph with: $want" ;; esac
   done
 }
 
-# The graph's Backlog control, above its lanes, is off for a space until it
-# is turned on there: Backlog, then Off · On, the side it is set to marked,
-# and a click on the other side sets the space's choice, keeps it in
-# localStorage under "graph", as { <space>: { backlog } }, so that it holds
-# across a restart of Herdr, and draws the graph again, which graphOf() is
-# given the space's choice for. The mod reads the choice back as it starts,
-# keeps nothing else in localStorage, and draws a card the control added at
-# 0.45 opacity. The sample draws the graph with the control on.
-case_needs_you_mod_keeps_the_backlog_choice_by_space() {
+# The graph's controls, in a row above its lanes, each the side it is set
+# to marked: Backlog, Off · On, off for a space until it is turned on there,
+# and Scope, This machine · All machines, on All machines until This machine
+# is picked there. A click on the other side of either sets the space's
+# choice, keeps it in localStorage under "graph", as { <space>: { backlog,
+# scope } }, so that it holds across a restart of Herdr, and draws the graph
+# again, which graphOf() is given the space's choices for. The mod reads
+# the choices back as it starts, keeps nothing else in localStorage, and
+# draws a card the Backlog control added at 0.45 opacity. The sample draws
+# the graph with Backlog on, on All machines and on This machine.
+case_needs_you_mod_keeps_the_graph_choices_by_space() {
   local f=$ROOT/herdr/mods/needs-you/main.js body want
   [ -f "$f" ] || { fail "there is no herdr/mods/needs-you/main.js"; return; }
   NEEDS_YOU_CODE=$(awk '/^const SAMPLE = /{ skip = 1 } !skip && !/^ *\/\//{ print } skip && /^};/{ skip = 0 }' "$f")
@@ -3103,25 +3182,41 @@ case_needs_you_mod_keeps_the_backlog_choice_by_space() {
   # Off until it is turned on, for each space; a click sets the space's alone.
   case $(needs_you_method 'backlogOf(') in *'return this.graphs[space]?.backlog === true;'*) ;;
     *) fail "backlogOf() is not off for a space with no choice kept" ;; esac
-  body=$(needs_you_method 'setBacklog(')
-  for want in 'this.graphs = { ...this.graphs, [space]: { ...this.graphs[space], backlog: on === true } };' \
-    'saveGraph(this.graphs);' 'this.redraw(cx);'; do
-    case $body in *"$want"*) ;; *) fail "setBacklog() does not have: $want" ;; esac
+  case $(needs_you_method 'scopeOf(') in *'return this.graphs[space]?.scope === "mine" ? "mine" : "all";'*) ;;
+    *) fail "scopeOf() is not on All machines for a space with no choice kept" ;; esac
+  # Each control's click keeps its choice beside the other's, for the space.
+  for want in 'setBacklog(|backlog: on === true' 'setScope(|scope: scope === "mine" ? "mine" : "all"'; do
+    body=$(needs_you_method "${want%%|*}")
+    for line in "this.graphs = { ...this.graphs, [space]: { ...this.graphs[space], ${want#*|} } };" \
+      'saveGraph(this.graphs);' 'this.redraw(cx);'; do
+      case $body in *"$line"*) ;; *) fail "${want%%|*}) does not have: $line" ;; esac
+    done
   done
-  case $(needs_you_method 'cardsGraph(') in *'backlog: this.backlogOf(space),'*) ;;
-    *) fail "cardsGraph() does not give graphOf() the space's Backlog choice" ;; esac
-  case $(needs_you_method 'render(') in *'(on, cx) => this.setBacklog(space, on, cx));'*) ;;
-    *) fail "render() does not set the space's choice from a click on the Backlog control" ;; esac
-  # The control, above the lanes, and the faint cards.
+  case $(needs_you_method 'render(') in *'line, t,'*'      this.controlsOf(space));'*) ;;
+    *) fail "render() does not draw the graph with the space's controls" ;; esac
+  body=$(needs_you_method 'controlsOf(')
+  for want in 'backlog: this.backlogOf(space), scope: this.scopeOf(space),' \
+    'onBacklog: (on, cx) => this.setBacklog(space, on, cx),' 'onScope: (scope, cx) => this.setScope(space, scope, cx),'; do
+    case $body in *"$want"*) ;; *) fail "controlsOf() does not have: $want" ;; esac
+  done
+  # The controls, above the lanes, and the faint cards.
   body=$(needs_you_method 'graph(')
-  for want in 'return [this.backlogRow(backlog, pick, t, name),' '.when(n.faint, (el) => el.opacity(FAINT))'; do
+  for want in 'return [this.controlRow(controls, t, name),' '.when(n.faint, (el) => el.opacity(FAINT))'; do
     case $body in *"$want"*) ;; *) fail "graph() does not have: $want" ;; esac
   done
   grep -qxF 'const FAINT = 0.45;' <<<"$NEEDS_YOU_CODE" || fail "main.js does not draw the added cards at 0.45 opacity"
-  body=$(needs_you_method 'backlogRow(')
-  for want in '.child("Backlog")' '.child(side(false, "Off")).child(side(true, "On"))' \
-    'on !== backlog && pick !== null' '.on_click((_e, cx) => pick(on, cx))'; do
-    case $body in *"$want"*) ;; *) fail "backlogRow() does not have: $want" ;; esac
+  body=$(needs_you_method 'controlRow(')
+  for want in '.child(toggle("backlog", "Backlog", [[false, "Off"], [true, "On"]], backlog === true, onBacklog))' \
+    '.child(toggle("scope", "Scope", [["mine", "This machine"], ["all", "All machines"]], scope === "mine" ? "mine" : "all", onScope))' \
+    'value !== now && pick !== null' '.on_click((_e, cx) => pick(value, cx))'; do
+    case $body in *"$want"*) ;; *) fail "controlRow() does not have: $want" ;; esac
+  done
+  # The sample: Backlog on, on All machines and on This machine.
+  body=$(needs_you_method 'render(')
+  for want in '{ backlog: true, scope: "all" }),' \
+    '...this.graph(clickable(SAMPLE.graph.listing, SAMPLE.graph.agents, true, "mine"), null, line, t,' \
+    '{ backlog: true, scope: "mine" }, "mine"),'; do
+    case $body in *"$want"*) ;; *) fail "render() does not draw the sample's graph with: $want" ;; esac
   done
   for want in 'type: "triage"' 'type: "backlog"'; do
     grep -qF "$want" "$f" || fail "main.js's sample has no card with: $want"
@@ -3183,14 +3278,16 @@ case_needs_you_shows_a_merges_cost() {
   # The cost comes with the questions, from task asks: main.js runs no command
   # for it, only these, of which linear place is the opened agent's slices,
   # the --all reads the Dashboard's, space open shows a card's space from
-  # the Dashboard, and task resume resumes a parked card before it opens.
+  # the Dashboard, task resume resumes a parked card before it opens, and
+  # task log <space> reads which of the graph's cards have an agent here.
   [ "$(printf '%s\n' "$NEEDS_YOU_CODE" | grep -oE 'this\.ocnus\((\[[^]]*\]|refresh)' | LC_ALL=C sort)" = \
     "$(printf '%s\n' 'this.ocnus(["space", "ls", "--json"]' 'this.ocnus(["task", "answer", space, q.card, q.id, option]' \
       'this.ocnus(["task", "asks", space, "--json"]' 'this.ocnus(["task", "log", open.space, open.card, "--json"]' \
       'this.ocnus(["task", "ls", space, "--json"]' 'this.ocnus(["linear", "place", open.card, "--json"]' \
       'this.ocnus(["task", "asks", "--all", "--json"]' 'this.ocnus(["task", "ls", "--all", "--json"]' \
       'this.ocnus(["space", "open", name]' 'this.ocnus(refresh' \
-      'this.ocnus(["task", "resume", space, q.card, ...stay]' | LC_ALL=C sort)" ] ||
+      'this.ocnus(["task", "resume", space, q.card, ...stay]' 'this.ocnus(["task", "log", space, "--json"]' \
+      'this.ocnus(["task", "resume", space, card]' | LC_ALL=C sort)" ] ||
     fail "main.js runs other commands than these: $(printf '%s\n' "$NEEDS_YOU_CODE" | grep -oE 'this\.ocnus\((\[[^]]*\]|refresh)')"
 
   # The sample: ABC-1's merge has a cost, as the card's own example words it,

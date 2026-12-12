@@ -7,6 +7,8 @@
 #   teams        the keys of the space's Linear teams, like ABC, one per line
 #   automerge    on, while ocnus's watch merges the space's cards' pull
 #                requests once their checks pass (automerge.sh)
+#   retry        off, while ocnus's watch retries no agent of the space's
+#                cards that hit an error (retry.sh)
 #   links/       generated: a link to each repo, named after its folder
 #   CLAUDE.md, AGENTS.md   generated: links to the doc, so agents read it
 
@@ -503,6 +505,7 @@ cmd_space() {
     ls | list) shift; space_ls "$@" ;;
     team) shift; space_team "$@" ;;
     automerge) shift; space_automerge "$@" ;;
-    *) die "usage: ocnus space new|add|open|ls|team|automerge (see: ocnus help)" ;;
+    retry) shift; space_retry "$@" ;;
+    *) die "usage: ocnus space new|add|open|ls|team|automerge|retry (see: ocnus help)" ;;
   esac
 }

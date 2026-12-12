@@ -85,6 +85,10 @@ case_guard_refuses_space_changes() {
   refused space automerge demo off
   refused space automerge demo on --json
   refused space automerge --json
+  refused space retry demo off
+  refused space retry demo on
+  refused space retry demo off --json
+  refused space retry --json
   refused dashboard
 }
 
@@ -398,29 +402,34 @@ case_guard_refuses_brainstorm() {
 # with --json or without, and for a space whose chat runs too, and so are
 # --new, --close and --show. So is each of them with --dashboard in the
 # space's place, for the Dashboard's Orchestrate chats, which makes the
-# Dashboard's folder and trusts it.
+# Dashboard's folder and trusts it. `admin` is refused the same, for the
+# Admin chats, so a worktree's copy can't start one.
 case_guard_refuses_orchestrate() {
   guard_machine
-  refused orchestrate demo
-  refused orchestrate demo --json
-  refused orchestrate demo --new
-  refused orchestrate demo --close chO --json
-  refused orchestrate demo --show chO
-  stub_core
-  printf '%s\n' '{"terminals":[{"address":"t7","state":"live","labels":{"ocnus.brainstorm":"demo","ocnus.brainstorm.chat":"chO","ocnus.brainstorm.kind":"orchestrate"}}]}' > "$TMP/hc-ls.json"
-  rm -f "$TMP/hc-calls.log"
-  refused orchestrate demo --json
-  refused orchestrate demo --new --json
-  refused orchestrate demo --close chO
-  refused orchestrate demo --show chO --json
-  refused orchestrate nope
-  # The Dashboard's Orchestrate chats, which --dashboard starts, records and
-  # ends as it does a space's.
-  refused orchestrate --dashboard
-  refused orchestrate --dashboard --json
-  refused orchestrate --dashboard --new --json
-  refused orchestrate --dashboard --close chO
-  refused orchestrate --dashboard --show chO --json
+  local kind
+  for kind in orchestrate admin; do
+    rm -f "$TMP/hc-ls.json"
+    refused "$kind" demo
+    refused "$kind" demo --json
+    refused "$kind" demo --new
+    refused "$kind" demo --close chO --json
+    refused "$kind" demo --show chO
+    stub_core
+    printf '{"terminals":[{"address":"t7","state":"live","labels":{"ocnus.brainstorm":"demo","ocnus.brainstorm.chat":"chO","ocnus.brainstorm.kind":"%s"}}]}\n' "$kind" > "$TMP/hc-ls.json"
+    rm -f "$TMP/hc-calls.log"
+    refused "$kind" demo --json
+    refused "$kind" demo --new --json
+    refused "$kind" demo --close chO
+    refused "$kind" demo --show chO --json
+    refused "$kind" nope
+    # The Dashboard's chats of the kind, which --dashboard starts, records and
+    # ends as it does a space's.
+    refused "$kind" --dashboard
+    refused "$kind" --dashboard --json
+    refused "$kind" --dashboard --new --json
+    refused "$kind" --dashboard --close chO
+    refused "$kind" --dashboard --show chO --json
+  done
 }
 
 # Saving a usage reading changes the usage file, and with its agent's words
@@ -540,6 +549,8 @@ space automerge demo
 space automerge demo --json
 space ls
 space ls --json
+space retry demo
+space retry demo --json
 space team demo
 profile ls
 profile ls --json
@@ -633,7 +644,10 @@ all_reads() {
 }
 
 # They print what the usual copy prints, and leave the machine exactly as it
-# was, the hand-off store and the settings file included.
+# was, the hand-off store and the settings file included, but for the lines
+# the request log gains for the requests they send Linear, which spend the
+# key's requests as any other copy's do (linear-usage.sh): the log keeps
+# every line it had, as it was.
 case_guard_runs_the_reads_and_changes_nothing() {
   guard_machine
   # A build effort that is not the default, for `profile ls` to read.
@@ -651,13 +665,16 @@ status: needs-human
 question: The export has two formats. Which one?
 options: CSV | JSON' || fail "could not record a question to start from"
   rm -f "$TMP"/*-calls.log
-  local usual worktree before
+  local usual worktree before log=$HOME/.config/ocnus/linear/requests logged
   usual=$(all_reads)
   as_worktree
   before=$(machine_snapshot)
+  logged=$(cat "$log")
   worktree=$(all_reads)
   [ "$(machine_snapshot)" = "$before" ] ||
     fail "the reads changed the machine: $(diff <(printf '%s\n' "$before") <(machine_snapshot))"
+  [ "$(head -n "$(grep -c '' <<< "$logged")" "$log")" = "$logged" ] && [ "$(wc -l < "$log")" -gt "$(grep -c '' <<< "$logged")" ] ||
+    fail "the request log did not keep its lines and gain the reads' requests: $(cat "$log")"
   [ "$worktree" = "$usual" ] ||
     fail "a worktree's copy read otherwise: $(diff <(printf '%s\n' "$usual") <(printf '%s\n' "$worktree"))"
   case $usual in *'ABC-2  Second card'*'build done, then review'*'Built the export.'*) ;; *) fail "the reads did not show the cards and the hand-off: $usual" ;; esac
@@ -734,6 +751,36 @@ options: CSV | JSON' || fail "could not record a question to start from"
     fail "a read asked hc for more than what a terminal is doing: $(grep -Evx 'get t1 --json|ls --json --label ocnus\.space=demo|ls --json|server status --json' "$TMP/hc-calls.log")"
 }
 
+# A worktree's copy leaves the cache of Linear's answers as it is, with the
+# cache on (linear-cache.sh): `task ls`, whose questions the cache serves,
+# asks Linear and keeps no answer, and `status`, whose check of the key
+# asks to change a card that cannot exist, empties nothing. Before, that
+# check emptied the real cache, and made it when it was not there.
+case_guard_leaves_the_cache_of_linears_answers_as_it_is() {
+  guard_machine
+  unset OCNUS_LINEAR_CACHE
+  local cache=$HOME/.config/ocnus/linear/cache row before out
+  mkdir -p "$cache"
+  printf '%s\n{}\n' "$(date +%s)" > "$cache/kept.answer"
+  as_worktree
+  for row in status 'task ls demo --json'; do
+    rm -f "$TMP/linear/count" "$TMP/curl-calls.log" "$TMP/linear/"*.json
+    case $row in
+      status) linear_answers '{"data":{"viewer":{"id":"u-1","name":"Ada Lovelace"}}}' "$NO_SUCH_CARD" ;;
+      *) linear_answers "$TEAM_CARDS" ;;
+    esac
+    before=$(machine_snapshot)
+    # shellcheck disable=SC2086
+    out=$("$E" $row 2>&1) || true
+    [ "$(machine_snapshot)" = "$before" ] ||
+      fail "$row changed the machine: $(diff <(printf '%s\n' "$before") <(machine_snapshot))"
+    case $row in
+      status) grep -q 'issueUpdate' "$TMP/curl-calls.log" || fail "status did not check that the key can change cards: $out" ;;
+      *) [ "$(curl_count)" = 1 ] || fail "$row did not ask Linear: $(curl_calls)" ;;
+    esac
+  done
+}
+
 # What the agents used is read in a worktree as the usual copy reads it: the
 # figures in a card's log, in its JSON and in the space's list, and, with
 # billing on api, the spend `usage` gives. The cost file is opened
@@ -789,10 +836,15 @@ case_guard_runs_the_space_reads() {
   case $out in *"Auto merge is off in 'demo'"*) ;; *) fail "space automerge printed: $out" ;; esac
   out=$("$E" space automerge demo --json 2>"$TMP/err") || fail "space automerge --json exited non-zero: $(cat "$TMP/err")"
   [ "$(jq -c .automerge <<< "$out" 2>&1)" = false ] || fail "space automerge --json printed: $out"
+  out=$("$E" space retry demo 2>"$TMP/err") || fail "space retry exited non-zero: $(cat "$TMP/err")"
+  case $out in *"Retries are on in 'demo'"*) ;; *) fail "space retry printed: $out" ;; esac
+  out=$("$E" space retry demo --json 2>"$TMP/err") || fail "space retry --json exited non-zero: $(cat "$TMP/err")"
+  [ "$(jq -c .retry <<< "$out" 2>&1)" = true ] || fail "space retry --json printed: $out"
   [ "$(machine_snapshot)" = "$before" ] || fail "the reads changed the machine"
   [ ! -s "$TMP/herdr-calls.log" ] || fail "a read called Herdr: $(cat "$TMP/herdr-calls.log")"
   refused space new other
   refused space automerge demo on
+  refused space retry demo off
 }
 
 # `pr check`, `pr view` and `pr diff` only read, from GitHub and from the

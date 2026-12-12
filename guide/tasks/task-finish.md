@@ -59,4 +59,5 @@ ocnus task finish <space> <card>
 - **It forces nothing.**
   `git worktree remove` keeps git's own refusal, and the branch is deleted only while it is still on the commit that was checked.
 - **It leaves the rest alone**: the branch on the remote, the card in Linear and the card's hand-offs, so `task log` still shows the card.
+- **To record the merge as well**, for a card whose merge ocnus's watch did not see, run [`task merged`](task-merged.md) instead: it records the merge, moves the card to Done and finishes the task as the watch would have.
 - **To throw away a task it refuses**, remove it by hand: in each repo run `git worktree remove --force <space folder>/tasks/<task>/<repo>` and `git branch -D <branch>`, then delete the task's folder and close its tab.

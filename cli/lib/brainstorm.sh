@@ -23,29 +23,34 @@
 # block shows, so a chat in any other space's tab would leave the Dashboard.
 # Each may read every repo of every space that is on this machine, and is
 # told every space's repos and teams: a Brainstorm chat of the Dashboard's
-# in prompts/brainstorm-dashboard.md, and an Orchestrate chat of its own in
-# prompts/orchestrate-dashboard.md.
+# in prompts/brainstorm-dashboard.md, an Orchestrate chat of its own in
+# prompts/orchestrate-dashboard.md, and an Admin chat of its own in
+# prompts/admin-dashboard.md.
 #
-# A space has chats of two kinds, each always running: the Brainstorm
-# chats, and the Orchestrate chats, which say what is stuck in the space and
-# make and change cards as a Brainstorm chat does. `ocnus orchestrate
-# <space>` is this command for the Orchestrate chats (cmd_orchestrate): it
-# sets the kind (brainstorm_kind), and the rest is the same code, so the two
-# kinds share the record, the labels, the restart and the close. The kind
-# sets each chat's name in herdr-core, orchestrate-<space> where a
-# Brainstorm chat's is brainstorm-<space>, its name, orchestrate: new and
-# then orchestrate: and its topic, and its prompt, prompts/orchestrate.md.
-# Each of its rows has its kind, and its number is its kind's own, so the
-# first chat of each kind is Chat 1. Its terminal has
-# ocnus.brainstorm=<space>, as a Brainstorm chat's has, so everything that
-# leaves the chats out of the agents leaves both kinds out, and
-# ocnus.brainstorm.kind=orchestrate, which tells the kinds apart. A
-# Brainstorm chat's terminal has no kind label, as none had before there
-# were kinds. Which chat of each kind shows is the one of that kind shown
-# last, and which kind shows, the pill the brainstorm mod has picked, is the
-# kind of the chat shown last of the space. The Dashboard has chats of both
-# kinds, as a space has, which `ocnus orchestrate --dashboard` and
-# `ocnus brainstorm --dashboard` run.
+# A space has chats of three kinds, each always running: the Brainstorm
+# chats; the Orchestrate chats, which say what is stuck in the space and
+# make and change cards as a Brainstorm chat does; and the Admin chats,
+# which have every tool and no permission prompts, for work outside the
+# card flow. `ocnus orchestrate <space>` is this command for the
+# Orchestrate chats (cmd_orchestrate), and `ocnus admin <space>` for the
+# Admin chats (cmd_admin): each sets the kind (brainstorm_kind), and the
+# rest is the same code, so the kinds share the record, the labels, the
+# restart and the close. The kind sets each chat's name in herdr-core,
+# orchestrate-<space> or admin-<space> where a Brainstorm chat's is
+# brainstorm-<space>, its name, orchestrate: new and then orchestrate: and
+# its topic, or admin: new and then admin: and its topic, and its prompt,
+# prompts/orchestrate.md or prompts/admin.md. Each of its rows has its
+# kind, and its number is its kind's own, so the first chat of each kind is
+# Chat 1. Its terminal has ocnus.brainstorm=<space>, as a Brainstorm chat's
+# has, so everything that leaves the chats out of the agents leaves every
+# kind out, and ocnus.brainstorm.kind=orchestrate or admin, which tells the
+# kinds apart. A Brainstorm chat's terminal has no kind label, as none had
+# before there were kinds. Which chat of each kind shows is the one of that
+# kind shown last, and which kind shows, the pill the brainstorm mod has
+# picked, is the kind of the chat shown last of the space. The Dashboard
+# has chats of every kind, as a space has, which `ocnus brainstorm
+# --dashboard`, `ocnus orchestrate --dashboard` and `ocnus admin
+# --dashboard` run.
 #
 # Each chat runs in a tab of the space, since Herdr's agent block shows
 # only a terminal the Herdr app shows. Its terminal has Herdr's own labels,
@@ -119,12 +124,16 @@
 # servers, less the tools that change files, and on the account billing
 # names, as the agents are (account_args, in task.sh), with a session ID of
 # its own. A Brainstorm chat has not got the commands that manage a card's
-# session either, which an Orchestrate chat runs when the human asks. Neither
-# kind runs as an agent: it is started without the variables that would
-# have `task answer` take it for one. What it is told is prompts/brainstorm.md, added to its system
-# prompt, or for the Dashboard's, prompts/brainstorm-dashboard.md, and for an
-# Orchestrate chat prompts/orchestrate.md, or for the Dashboard's
-# prompts/orchestrate-dashboard.md.
+# session either, which an Orchestrate chat runs when the human asks. An
+# Admin chat has every tool, and runs with no permission prompts
+# (--permission-mode=bypassPermissions): what it asks the human before it
+# does is its prompt's to say. No kind runs as an agent: it is started
+# without the variables that would have `task answer` take it for one. What
+# it is told is prompts/brainstorm.md, added to its system prompt, or for
+# the Dashboard's, prompts/brainstorm-dashboard.md, for an Orchestrate chat
+# prompts/orchestrate.md, or for the Dashboard's
+# prompts/orchestrate-dashboard.md, and for an Admin chat prompts/admin.md,
+# or for the Dashboard's prompts/admin-dashboard.md.
 #
 # It runs in the human's login shell, which takes its place (exec), so the
 # terminal ends when the chat does. It has no --keep either, so a restart
@@ -146,6 +155,11 @@ ORCHESTRATE_PROMPT=$REPO/prompts/orchestrate.md
 # What each of the Dashboard's Orchestrate chats is told, filled in as its
 # Brainstorm chats' is.
 ORCHESTRATE_DASHBOARD_PROMPT=$REPO/prompts/orchestrate-dashboard.md
+# What each Admin chat is told, filled in as a Brainstorm chat's is.
+ADMIN_PROMPT=$REPO/prompts/admin.md
+# What each of the Dashboard's Admin chats is told, filled in as its
+# Brainstorm chats' is.
+ADMIN_DASHBOARD_PROMPT=$REPO/prompts/admin-dashboard.md
 # The key the Dashboard's chats go by where a space's go by the space's
 # name. No space can be called it, since a space's name has no underscore
 # (valid_name, in space.sh).
@@ -156,18 +170,20 @@ BRAINSTORM_LABEL=ocnus.brainstorm
 # The label that ties a chat's terminal to its row, with the chat's ID as its
 # value.
 BRAINSTORM_CHAT_LABEL=ocnus.brainstorm.chat
-# The label of an Orchestrate chat's terminal, with orchestrate as its value.
-# A Brainstorm chat's has none, as it had none before there were kinds.
+# The label of an Orchestrate or Admin chat's terminal, with its kind,
+# orchestrate or admin, as its value. A Brainstorm chat's has none, as it
+# had none before there were kinds.
 BRAINSTORM_KIND_LABEL=ocnus.brainstorm.kind
 # The kinds of chat, and the kind this run is for (brainstorm_kind):
-# brainstorm, or orchestrate for `ocnus orchestrate`.
-BRAINSTORM_KINDS='brainstorm orchestrate'
+# brainstorm, orchestrate for `ocnus orchestrate`, or admin for
+# `ocnus admin`.
+BRAINSTORM_KINDS='brainstorm orchestrate admin'
 BRAINSTORM_KIND=brainstorm
-# The kind's word in what a run says: Brainstorm or Orchestrate.
+# The kind's word in what a run says: Brainstorm, Orchestrate or Admin.
 BRAINSTORM_WORD=Brainstorm
 # The name of a chat that has no topic yet, and the ocnus.tab label each
 # chat's terminal is given, so that the names mod names a new chat's tab so:
-# brainstorm: new, or orchestrate: new.
+# brainstorm: new, orchestrate: new or admin: new.
 BRAINSTORM_NEW='brainstorm: new'
 # The kind whose chat was shown last in the space when this run began
 # (brainstorm_picked), or empty when none of the space's chats has shown.
@@ -175,11 +191,12 @@ BRAINSTORM_PICKED_BEFORE=''
 # The title Claude Code gives a chat's terminal until the chat has a topic,
 # which is no name for it.
 BRAINSTORM_UNTITLED='Claude Code'
-# The tools of claude's own that change files, which a chat has not got.
+# The tools of claude's own that change files, which a chat has not got,
+# but for an Admin chat.
 BRAINSTORM_NO_TOOLS=Edit,Write,NotebookEdit
 # The commands that close, resume or restart a card's session, answer its
 # agent or end a shell it left running (shells.sh), which only an
-# Orchestrate chat runs, and the one that sends its agent a message
+# Orchestrate or Admin chat runs, and the one that sends its agent a message
 # (tell.sh), which the human sends from the card's view on the web page, so
 # a Brainstorm chat has not got them either: claude's rules for its Bash
 # tool, each the start of a command line. A chat's run leaves out what
@@ -188,10 +205,15 @@ BRAINSTORM_NO_TOOLS=Edit,Write,NotebookEdit
 BRAINSTORM_NO_SESSIONS='Bash(ocnus task close:*),Bash(ocnus task resume:*),Bash(ocnus task restart:*),Bash(ocnus task answer:*),Bash(ocnus task shells:*),Bash(ocnus task tell:*)'
 # What would have `task answer` take a chat for an agent ocnus started
 # (answer_from_agent, in asks.sh), which env leaves out of a chat's run, so
-# that an Orchestrate chat answers an agent however it was started.
+# that an Orchestrate or Admin chat answers an agent however it was
+# started.
 BRAINSTORM_NOT_AGENT=(-u CLAUDE_CODE_AGENT -u OCNUS_CARD -u OCNUS_SPACE)
 BRAINSTORM_USAGE='usage: ocnus brainstorm <space> [--new | --close <chat> | --show <chat>] [--json], or: ocnus brainstorm --dashboard [--new | --close <chat> | --show <chat>] [--json]'
 ORCHESTRATE_USAGE='usage: ocnus orchestrate <space> [--new | --close <chat> | --show <chat>] [--json], or: ocnus orchestrate --dashboard [--new | --close <chat> | --show <chat>] [--json]'
+ADMIN_USAGE='usage: ocnus admin <space> [--new | --close <chat> | --show <chat>] [--json], or: ocnus admin --dashboard [--new | --close <chat> | --show <chat>] [--json]'
+# The flag an Admin chat's claude starts with, which turns off every
+# permission prompt.
+ADMIN_PERMISSIONS=--permission-mode=bypassPermissions
 # The seconds --close gives an idle chat to exit from when it starts sending
 # it /exit, however long hc holds the send back, checking every second,
 # before it kills it.
@@ -219,7 +241,7 @@ BRAINSTORM_BOOT=''
 # the name of a new chat of the kind, and the usage that says how to run it.
 # Its prompt is brainstorm_args's to pick, and its name in herdr-core
 # brainstorm_name's.
-#   brainstorm_kind <brainstorm|orchestrate>
+#   brainstorm_kind <brainstorm|orchestrate|admin>
 brainstorm_kind() {
   BRAINSTORM_KIND=$1
   BRAINSTORM_NEW="$1: new"
@@ -227,13 +249,17 @@ brainstorm_kind() {
     orchestrate)
       BRAINSTORM_WORD=Orchestrate
       BRAINSTORM_USAGE=$ORCHESTRATE_USAGE ;;
+    admin)
+      BRAINSTORM_WORD=Admin
+      BRAINSTORM_USAGE=$ADMIN_USAGE ;;
     *) BRAINSTORM_WORD=Brainstorm ;;
   esac
 }
 
 # The name of the space's chat number n in herdr-core: brainstorm-<space> for
 # Chat 1, and brainstorm-<space>-<n> after that, or for an Orchestrate chat
-# orchestrate-<space> and orchestrate-<space>-<n>. hc lets one live terminal
+# orchestrate-<space> and orchestrate-<space>-<n>, and for an Admin chat
+# admin-<space> and admin-<space>-<n>. hc lets one live terminal
 # hold a name, so two runs at once start one chat between them, and
 # `hc attach <name>` shows it. hc takes 32 characters at most, so the name of
 # a long space is cut, and ends with a checksum of the whole name, which
@@ -259,7 +285,7 @@ brainstorm_of() {
 }
 
 # The command that lists them: ocnus brainstorm demo, ocnus orchestrate demo,
-# or ocnus brainstorm --dashboard.
+# ocnus admin demo, or ocnus brainstorm --dashboard.
 #   brainstorm_cmd <space>
 brainstorm_cmd() {
   if [ "$1" = "$BRAINSTORM_DASHBOARD" ]; then
@@ -269,10 +295,14 @@ brainstorm_cmd() {
   fi
 }
 
-# A chat of this run's kind, in the words that say so: a Brainstorm chat, or
-# an Orchestrate chat.
+# A chat of this run's kind, in the words that say so: a Brainstorm chat, an
+# Orchestrate chat or an Admin chat.
 brainstorm_a() {
-  if [ "$BRAINSTORM_KIND" = orchestrate ]; then printf 'an Orchestrate chat\n'; else printf 'a Brainstorm chat\n'; fi
+  case $BRAINSTORM_KIND in
+    orchestrate) printf 'an Orchestrate chat\n' ;;
+    admin) printf 'an Admin chat\n' ;;
+    *) printf 'a Brainstorm chat\n' ;;
+  esac
 }
 
 # --- the record ---------------------------------------------------------------
@@ -514,15 +544,15 @@ brainstorm_live() {
 # (PLAIN_DEF, in linear-read.sh), which keeps it on its line and out of the
 # terminal's control, and a title of spaces alone is none. Every chat of the
 # space has its label, so the kind tells them apart: hc lists only the
-# Orchestrate chats when asked for that kind's label too, and a Brainstorm
+# chats of a kind when asked for that kind's label too, and a Brainstorm
 # chat has no kind label, as one had none before there were kinds. So for
 # the Brainstorm chats, a terminal whose kind label is another kind's is
 # left out, and one hc cannot say more of is left out when hc lists it as
-# an Orchestrate chat. Fails when herdr-core cannot be asked, or its answer
-# cannot be read.
+# a chat of any other kind, an Orchestrate or an Admin chat. Fails when
+# herdr-core cannot be asked, or its answer cannot be read.
 #   brainstorm_find <space>
 brainstorm_find() {
-  local out t got kind='' others=''
+  local out t got kind='' others='' other
   local -a labels=("$BRAINSTORM_LABEL=$1")
   [ "$BRAINSTORM_KIND" = brainstorm ] || labels+=("$BRAINSTORM_KIND_LABEL=$BRAINSTORM_KIND")
   out=$(brainstorm_live "${labels[@]}") || return 1
@@ -541,8 +571,13 @@ brainstorm_find() {
       printf '%s%sknown%s%s\n' "$t" "$BRAINSTORM_SEP" "$BRAINSTORM_SEP" "${got#*"$BRAINSTORM_SEP"}"
     else
       if [ "$BRAINSTORM_KIND" = brainstorm ]; then
-        [ -n "$others" ] || others=" $(brainstorm_live "$BRAINSTORM_LABEL=$1" "$BRAINSTORM_KIND_LABEL=orchestrate" |
-          tr '\n' ' ')" || return 1
+        if [ -z "$others" ]; then
+          others=' '
+          for other in $BRAINSTORM_KINDS; do
+            [ "$other" != brainstorm ] || continue
+            others+="$(brainstorm_live "$BRAINSTORM_LABEL=$1" "$BRAINSTORM_KIND_LABEL=$other" | tr '\n' ' ')" || return 1
+          done
+        fi
         case $others in *" $t "*) continue ;; esac
       fi
       printf '%s%sunknown%s%s%s%s\n' "$t" "$BRAINSTORM_SEP" "$BRAINSTORM_SEP" "$BRAINSTORM_SEP" "$BRAINSTORM_SEP" \
@@ -885,7 +920,7 @@ brainstorm_prepare() {
 }
 
 # Start the space's chat number n in herdr-core, in a new tab of the space,
-# named brainstorm: new, or orchestrate: new, with a new ID as its chat
+# named brainstorm: new, orchestrate: new or admin: new, with a new ID as its chat
 # label and, for claude, a new session ID; record it as the chat of its kind
 # that shows, and with BRAINSTORM_SHOW_NEW 1, as the chat of the space that
 # shows, so that its kind is the pill picked; and list it last in BS_*, with
@@ -1119,27 +1154,34 @@ brainstorm_spaces() {
   printf '%s\n' "$out"
 }
 
-# The file that says what the chat is told: prompts/brainstorm.md, or for an
-# Orchestrate chat prompts/orchestrate.md, and for the Dashboard's chats
-# prompts/brainstorm-dashboard.md, or for an Orchestrate chat
-# prompts/orchestrate-dashboard.md.
+# The file that says what the chat is told: prompts/brainstorm.md, for an
+# Orchestrate chat prompts/orchestrate.md, or for an Admin chat
+# prompts/admin.md, and for the Dashboard's chats
+# prompts/brainstorm-dashboard.md, prompts/orchestrate-dashboard.md or
+# prompts/admin-dashboard.md.
 #   brainstorm_prompt_file <space>
 brainstorm_prompt_file() {
   if [ "$1" = "$BRAINSTORM_DASHBOARD" ]; then
-    if [ "$BRAINSTORM_KIND" = orchestrate ]; then printf '%s\n' "$ORCHESTRATE_DASHBOARD_PROMPT"
-    else printf '%s\n' "$BRAINSTORM_DASHBOARD_PROMPT"
-    fi
-  elif [ "$BRAINSTORM_KIND" = orchestrate ]; then printf '%s\n' "$ORCHESTRATE_PROMPT"
-  else printf '%s\n' "$BRAINSTORM_PROMPT"
+    case $BRAINSTORM_KIND in
+      orchestrate) printf '%s\n' "$ORCHESTRATE_DASHBOARD_PROMPT" ;;
+      admin) printf '%s\n' "$ADMIN_DASHBOARD_PROMPT" ;;
+      *) printf '%s\n' "$BRAINSTORM_DASHBOARD_PROMPT" ;;
+    esac
+    return
   fi
+  case $BRAINSTORM_KIND in
+    orchestrate) printf '%s\n' "$ORCHESTRATE_PROMPT" ;;
+    admin) printf '%s\n' "$ADMIN_PROMPT" ;;
+    *) printf '%s\n' "$BRAINSTORM_PROMPT" ;;
+  esac
 }
 
-# What the chat is told: prompts/brainstorm.md, or for an Orchestrate chat
-# prompts/orchestrate.md, with the space's name, its repos, each with its
-# path, and its teams filled in. A repo the repos file names that is not on
-# this machine is named as such. What each of the Dashboard's chats is told
-# is prompts/brainstorm-dashboard.md, or for an Orchestrate chat
-# prompts/orchestrate-dashboard.md, with every space filled in
+# What the chat is told: prompts/brainstorm.md, prompts/orchestrate.md or
+# prompts/admin.md, by its kind, with the space's name, its repos, each with
+# its path, and its teams filled in. A repo the repos file names that is not
+# on this machine is named as such. What each of the Dashboard's chats is
+# told is prompts/brainstorm-dashboard.md, prompts/orchestrate-dashboard.md
+# or prompts/admin-dashboard.md, with every space filled in
 # (brainstorm_spaces).
 #   brainstorm_prompt <space> <its folder>
 brainstorm_prompt() {
@@ -1181,6 +1223,8 @@ brainstorm_repo_paths() {
 # each repo of every space, has none of its tools that change files, nor for
 # a Brainstorm chat the commands that manage a card's session, and runs on
 # the account billing names, with none of the variables that make an agent.
+# An Admin chat is denied nothing, and runs with no permission prompts
+# (ADMIN_PERMISSIONS), so that it may change those repos too.
 # Its statusLine saves the usage limits as an agent's does, and records no
 # cost, since it has no card. Each flag holds its value after an =, as
 # profile_args has them, since --add-dir and --disallowedTools take several
@@ -1200,10 +1244,16 @@ brainstorm_args() {
   while IFS= read -r repo; do
     if is_repo "$repo"; then BRAINSTORM_ARGS+=("--add-dir=$repo"); fi
   done < <(brainstorm_repo_paths "$name" "$dir")
-  [ "$BRAINSTORM_KIND" = orchestrate ] || no=$no,$BRAINSTORM_NO_SESSIONS
-  BRAINSTORM_ARGS+=("--disallowedTools=$no")
+  case $BRAINSTORM_KIND in
+    admin) BRAINSTORM_ARGS+=("$ADMIN_PERMISSIONS") ;;
+    orchestrate) BRAINSTORM_ARGS+=("--disallowedTools=$no") ;;
+    *) BRAINSTORM_ARGS+=("--disallowedTools=$no,$BRAINSTORM_NO_SESSIONS") ;;
+  esac
   account_args "$(usage_status_line)"
   AGENT_ENV+=("${BRAINSTORM_NOT_AGENT[@]}")
+  # Each Linear request the chat's commands send is counted as the chat's,
+  # by its kind (linear-usage.sh), after env's -u words, as env needs.
+  AGENT_ENV+=("OCNUS_CALLER=chat:$BRAINSTORM_KIND")
   BRAINSTORM_ARGS+=("--settings=$ACCOUNT_SETTINGS")
 }
 
@@ -1217,16 +1267,16 @@ brainstorm_topic() {
   [ "${HARNESS##*/}" = claude ] && [ -n "$1" ] && [ "$1" != "$BRAINSTORM_UNTITLED" ]
 }
 
-# Print a chat's name, which starts with its kind, brainstorm: or
-# orchestrate:, as no card's agent's tab does: once it has been written to,
+# Print a chat's name, which starts with its kind, brainstorm:, orchestrate:
+# or admin:, as no card's agent's tab does: once it has been written to,
 # brainstorm: and what it is about, the title Claude Code gives its terminal
 # (brainstorm_topic). While the title gives it no name, as Claude Code
 # titles a chat it has just started again Claude Code, or hc cannot say more
 # of its terminal, it is brainstorm: and the topic's title its row recorded,
 # and until it has one, brainstorm: new. A chat another harness runs is
 # always brainstorm: new, since its title may be anything, such as a folder.
-# An Orchestrate chat is named the same, with orchestrate: in place of
-# brainstorm:.
+# An Orchestrate or Admin chat is named the same, with orchestrate: or
+# admin: in place of brainstorm:.
 #   brainstorm_chat_name <title> [<the title its row recorded>]
 brainstorm_chat_name() {
   if brainstorm_topic "$1"; then
@@ -1300,7 +1350,7 @@ brainstorm_say() {
 # program never reads words as JSON, and says nothing on the way. When it
 # cannot do what it was asked it says why in one line, on stderr, and exits
 # non-zero. It acts on the chats of this run's kind (brainstorm_kind),
-# Brainstorm's unless cmd_orchestrate set it, and notes first which kind's
+# Brainstorm's unless cmd_orchestrate or cmd_admin set it, and notes first which kind's
 # chat was shown last in the space, so that a chat it starts by itself
 # moves no pill (brainstorm_new).
 #   ocnus brainstorm <space> [--new | --close <chat> | --show <chat>] [--json]
@@ -1371,5 +1421,22 @@ cmd_brainstorm() {
 #   ocnus orchestrate --dashboard [--new | --close <chat> | --show <chat>] [--json]
 cmd_orchestrate() {
   brainstorm_kind orchestrate
+  cmd_brainstorm "$@"
+}
+
+# The space's Admin chats: Claude chats of the space's own, beside its
+# Brainstorm and Orchestrate chats, for work outside the card flow, such as
+# fixing ocnus itself, setting a machine up and one-off changes. Each has
+# every tool and no permission prompts (brainstorm_args), and its prompt has
+# it ask the human first before what can't be undone. Each is a chat of the
+# third kind `ocnus brainstorm` runs, so this is that command for that kind:
+# the same options, the same record, labels and restart, each chat named
+# admin: and told prompts/admin.md. With --dashboard in the space's place,
+# it does the same for the Dashboard's Admin chats, which may work in every
+# space's repos, each told prompts/admin-dashboard.md.
+#   ocnus admin <space> [--new | --close <chat> | --show <chat>] [--json]
+#   ocnus admin --dashboard [--new | --close <chat> | --show <chat>] [--json]
+cmd_admin() {
+  brainstorm_kind admin
   cmd_brainstorm "$@"
 }

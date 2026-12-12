@@ -42,26 +42,70 @@ linear_tools() {
 #   linear_post <key> <query> [<the query's variables, as JSON>]
 # The key goes to curl on stdin, as a line of its config: other programs on
 # the machine can read a command's arguments, and cannot read its stdin. It
-# stops, as die does, only when the question cannot be put together or Linear
-# cannot be reached. What Linear answered is for the caller to judge.
+# stops, as die does, only when the question cannot be put together, Linear
+# cannot be reached, or Linear's rate limit holds. What Linear answered is
+# for the caller to judge, but for its refusal for the rate limit: then it
+# notes until when the limit holds and stops, saying so with the reset time,
+# and until then it stops so before it asks, sending Linear nothing
+# (linear-limit.sh). Each request Linear answers adds a line to the request
+# log, which `linear usage` adds up (linear-usage.sh): one stopped before it
+# is sent adds none. A mutation empties the cache of Linear's answers before
+# it is sent and once it has been, answered or not, so that no answer from
+# before the change is served after it (linear-cache.sh). WRITE_QUERY, which
+# asks to change a card that cannot exist, changes nothing, so it leaves the
+# cache as it is.
 linear_post() {
-  local key=$1 query=$2 vars=${3:-} body out code=0 said
+  local key=$1 query=$2 vars=${3:-} body out code=0 said reset headers status changes=0 leave=''
+  local -a dump=()
+  reset=$(linear_limited_until)
+  [ -z "$reset" ] || die "$(linear_limit_said "$reset")"
+  case ${query#"${query%%[![:space:]]*}"} in mutation*) [ "$query" = "$WRITE_QUERY" ] || changes=1 ;; esac
   [ -n "$vars" ] || vars='{}'
   body=$(jq -cn --arg q "$query" --argjson v "$vars" '{query: $q, variables: $v}') ||
     die "could not put a question to Linear together."
+  [ "$changes" = 0 ] || linear_cache_clear
+  # Linear's headers, which say when its rate limit resets. With no file to
+  # save them in, a limit is held for LINEAR_LIMIT_WAIT. The file goes however
+  # this ends, a Ctrl-C while curl waits too: linear_post is only ever run in
+  # a command substitution, so the EXIT trap is its subshell's own, and bash
+  # runs it when a signal ends the subshell. The trap holds the file's name
+  # itself, since the local is gone by the time a subshell that returned
+  # exits.
+  headers=$(mktemp "${TMPDIR:-/tmp}/ocnus-linear.XXXXXX" 2>/dev/null) || headers=''
+  [ -z "$headers" ] || dump=(--dump-header "$headers")
+  # The trap also empties the cache once more after a mutation, so that an
+  # answer asked while the change was sent is not kept even when a Ctrl-C
+  # ends this before the clearing below it (linear-cache.sh).
+  [ -z "$headers" ] || leave="rm -f $(sh_quote "$headers")"
+  [ "$changes" = 0 ] || leave="${leave:+$leave; }linear_cache_clear"
+  # shellcheck disable=SC2064
+  [ -z "$leave" ] || trap "$leave" EXIT
   # --disable has to be curl's first argument. It keeps a person's ~/.curlrc
   # from changing how Linear's answers are read, as -init /dev/null does for
   # sqlite3 in handoff.sh: a --fail or --include there would make a rejected
   # key look like the network, or a good answer unreadable. The key's own
-  # --config - is still read.
+  # --config - is still read. --dump-header goes before --data-binary, since
+  # the tests read the question between --data-binary and --write-out.
   out=$(printf 'header = "Authorization: %s"\n' "$key" |
     curl --disable --silent --show-error --max-time "$LINEAR_WAIT" --config - \
-      --header 'Content-Type: application/json' --data-binary "$body" \
+      --header 'Content-Type: application/json' ${dump[@]+"${dump[@]}"} --data-binary "$body" \
       --write-out '\n%{http_code}' "$LINEAR_URL" 2>&1) || code=$?
+  [ "$changes" = 0 ] || linear_cache_clear
   if [ "$code" -ne 0 ]; then
+    [ -z "$headers" ] || rm -f "$headers"
     said=$(printf '%s\n' "$out" | grep -m 1 '^curl: ') || said=
     die "could not reach Linear${said:+ ($said)}. Check the network, then run this again."
   fi
+  status=${out##*$'\n'}
+  # Counted before anything else, a refusal for the rate limit too
+  # (linear-usage.sh).
+  linear_request_log "$status" "${headers:-/dev/null}"
+  if linear_limit_answer "$status" "${out%$'\n'*}"; then
+    reset=$(linear_limit_hold "${headers:-/dev/null}")
+    [ -z "$headers" ] || rm -f "$headers"
+    die "$(linear_limit_said "$reset")"
+  fi
+  [ -z "$headers" ] || rm -f "$headers"
   printf '%s' "$out"
 }
 
@@ -268,11 +312,15 @@ LIST_RELATIONS=20
 # one tells whether any card is related to it at all, and so whether one may
 # block it: the blockers themselves are asked for afterwards, of those cards
 # alone (LIST_BLOCKERS_QUERY), since reading them here would cost every card
-# on the page a list of them. Each card comes with its ocnus attachment too,
-# whose URL starts with $holder, HOLDER_URL (linear-holder.sh): its title and
-# subtitle, which say which machine holds the card and the card's newest
-# hand-off, and when it was last written, but never its metadata, which
-# carries the card's whole log.
+# on the page a list of them. The first of its sub-issues tells the same way
+# whether it has any, as a card whose sub-issues have all merged has though
+# no card of the list names it as its parent: they are asked for afterwards,
+# with those of the parents the cards name (LIST_SUBS_QUERY), and it leaves
+# archived ones out, as that question does. Each card comes with its ocnus
+# attachment too, whose URL starts with $holder, HOLDER_URL
+# (linear-holder.sh): its title and subtitle, which say which machine holds
+# the card and the card's newest hand-off, and when it was last written, but
+# never its metadata, which carries the card's whole log.
 LIST_QUERY='query($teams: [String!], $types: [String!], $holder: String, $first: Int, $after: String) {
   teams(filter: {key: {in: $teams}}) { nodes { key } }
   workflowStates(first: 250, filter: {team: {key: {in: $teams}}, type: {in: $types}}) {
@@ -283,17 +331,19 @@ LIST_QUERY='query($teams: [String!], $types: [String!], $holder: String, $first:
     nodes { id identifier title url updatedAt state { name type position }
       parent { id identifier title }
       inverseRelations(first: 1, includeArchived: true) { nodes { id } }
+      children(first: 1) { nodes { id } }
       attachments(first: 1, filter: {url: {startsWith: $holder}}) { nodes { url title subtitle updatedAt } } }
     pageInfo { hasNextPage endCursor }
   }
 }'
 
-# One page of the sub-issues of some cards, the parents the open cards name,
-# by Linear's own ids for them: every sub-issue, whatever its status and its
-# team, with when it was made, the kind of status it is in and which of the
-# cards it is a sub-issue of. All the parents are asked about in one
-# question, which is paged through as the list is, in the order the
-# sub-issues were made, so that no parent's count stops short.
+# One page of the sub-issues of some cards, the parents the open cards name
+# and the open cards that have a sub-issue, by Linear's own ids for them:
+# every sub-issue, whatever its status and its team, with when it was made,
+# the kind of status it is in and which of the cards it is a sub-issue of.
+# All the parents are asked about in one question, which is paged through as
+# the list is, in the order the sub-issues were made, so that no parent's
+# count stops short.
 LIST_SUBS_QUERY='query($parents: [ID!], $first: Int, $after: String) {
   issues(first: $first, after: $after, orderBy: createdAt, filter: {parent: {id: {in: $parents}}}) {
     nodes { identifier createdAt state { type } parent { id } }
@@ -349,14 +399,17 @@ LIST_DEFS='
 
 # From the pages of the list (as for LIST_SHAPE, on stdin), what `task ls
 # --json` asks Linear next, by Linear's own ids: parents, the cards whose
-# sub-issues to read, which are the parents the cards name; and ids, the
-# cards whose blockers to read, which are the cards that some card is related
-# to and the parents of the cards that wait to start or have not started
+# sub-issues to read, which are the parents the cards name and the cards
+# that have a sub-issue (LIST_QUERY's children); and ids, the cards whose
+# blockers to read, which are the cards that some card is related to and
+# the parents of the cards that wait to start or have not started
 # (LIST_DEFS), since a card that blocks its parent holds such a card too.
 # Each id is there once.
 LIST_ASK=$LIST_DEFS'
   [.[].list.issues.nodes[]?] as $cards
-  | {parents: ([$cards[] | .parent.id? | strings] | unique),
+  | {parents: ([$cards[]
+                | .parent.id?, (select((.children.nodes? // []) | length > 0) | .id?)
+                | strings] | unique),
      ids: ([$cards[]
             | (select((.inverseRelations.nodes? // []) | length > 0) | .id?),
               (select(waiting or unbegun) | .parent.id?)
@@ -385,6 +438,11 @@ LIST_ASK=$LIST_DEFS'
 #     READ_SHAPE gives subIssues in; it is null should the card not be among
 #     them, as when its parent changed between the questions. Both are null
 #     for a card with no parent.
+#   - children is the card's own sub-issues, as {subIssues, done}: how many
+#     it has and how many of them are done, counted as a parent's are, so
+#     that an open card whose sub-issues have all merged, which no card of
+#     the list names as its parent, can be told from one with none. It is
+#     null for a card with none.
 #   - blockedBy is the cards that block it, done or not, archived or not, as
 #     READ_SHAPE gives them, and none for a card no card is related to. A card
 #     in Linear's trash has been deleted, and blocks nothing.
@@ -394,22 +452,25 @@ LIST_ASK=$LIST_DEFS'
 #     its parent's, and not its start, whatever status it is in (LIST_DEFS);
 #     and one of its own sub-issues that has started, or is done, has started
 #     it, as a slice's start moves the card it was sliced from. Its
-#     sub-issues are known when a card of the list names it as its parent.
+#     sub-issues start it only when a card of the list names it as its
+#     parent, $named, as before the list read a card's own sub-issues for
+#     its children, so that a card whose sub-issues are all done waits and
+#     is held as it was.
 #   - held is whether it has not started and a card that blocks it or its
 #     parent is not done (done, in LIST_DEFS), the test card_branch applies
 #     to a card `task start` is given (task.sh). It has not started when it
 #     waits to start, or when it is unbegun (LIST_DEFS), approved or not,
-#     and none of its own sub-issues has started or is done, so a card in
-#     Triage, Backlog or Todo can be held, and a card that has started, as
-#     one in progress, never is. With stacking on, its slice below
-#     holds it no more once its review step has handed on to pr: the one of
-#     its own blockers among its parent's sub-issues, done or not, that
-#     STACK_BELOW_DEF takes, from $past, the cards past their review step in
-#     the space, and the blockers read of each card of the list, nor do those
-#     of them it needs that are past their review step too (stack.sh).
-#     waitsOn is the cards that hold it, its
-#     own blockers and then its parent's, each once, and none when it is not
-#     held.
+#     and none of its own sub-issues has started or is done, those that
+#     start it as for waits, so a card in Triage, Backlog or Todo can be
+#     held, and a card that has started, as one in progress, never is. With
+#     stacking on, its slice below holds it no more once its review step has
+#     handed on to pr: the one of its own blockers among its parent's
+#     sub-issues, done or not, that STACK_BELOW_DEF takes, from $past, the
+#     cards past their review step in the space, and the blockers read of
+#     each card of the list, nor do those of them it needs that are past
+#     their review step too (stack.sh). waitsOn is the cards that hold it,
+#     its own blockers and then its parent's, each once, and none when it is
+#     not held.
 #   - blockersCut is true when blockers may be missing from that: the card
 #     has more relations than were read, or its parent has, when the parent's
 #     can hold it, or Linear's answer left one of the two out.
@@ -468,6 +529,7 @@ LIST_SHAPE=$LIST_DEFS'
         end;
     ([$cards[] | select(.identifier | type == "string") | {key: .identifier, value: [read(.id).by[].id]}]
       | from_entries) as $needs
+    | ([$cards[] | .parent | objects | .id | strings | {key: ., value: true}] | from_entries) as $named
     | def detail:
       . as $card
       | (if .parent == null then null
@@ -476,7 +538,8 @@ LIST_SHAPE=$LIST_DEFS'
          else error("unreadable") end) as $parent
       | (if $parent == null then [] else $subs[$parent.key] // [] end) as $among
       | (if (.id | type) == "string" then $subs[.id] // [] else [] end) as $mine
-      | any($mine[]; .done or (if .id | mapped then .id | recorded("started") else .type == "started" end)) as $begun
+      | (if (.id | type) == "string" and $named[.id] == true then $mine else [] end) as $starts
+      | any($starts[]; .done or (if .id | mapped then .id | recorded("started") else .type == "started" end)) as $begun
       | (waiting and ((((.identifier | strings) // "") | mapped | not) or ($begun | not))) as $waits
       | ($waits or (unbegun and ($begun | not))) as $before
       | (if ((.inverseRelations.nodes? // []) | length) > 0 then read(.id) else none end) as $own
@@ -490,6 +553,8 @@ LIST_SHAPE=$LIST_DEFS'
            else {id: $parent.id, title: $parent.title, subIssues: ($among | length),
                  done: ([$among[] | select(.done)] | length)} end),
          place: (($among | map(.id) | index($card.identifier)) as $at | if $at == null then null else $at + 1 end),
+         children: (if ($mine | length) == 0 then null
+           else {subIssues: ($mine | length), done: ([$mine[] | select(.done)] | length)} end),
          blockedBy: $own.by,
          blockersCut: ($own.cut or $above.cut),
          waits: $waits,
@@ -529,10 +594,12 @@ LIST_SHAPE=$LIST_DEFS'
 # apart by. The query takes $first and $after with the variables given, and
 # answers with issues { nodes pageInfo { hasNextPage endCursor } }. When the
 # pages cannot be read to the last one, it stops, as die does: what came so
-# far would pass a part for the whole.
-#   linear_pages <key> <name> <what the pages hold, for a message> <query> <its other variables, as JSON>
+# far would pass a part for the whole. Each page is asked with the ask
+# given, linear_ask or, for a question the views repeat, linear_ask_cached
+# (linear-cache.sh), or linear_ask when none is given.
+#   linear_pages <key> <name> <what the pages hold, for a message> <query> <its other variables, as JSON> [<the ask>]
 linear_pages() {
-  local key=$1 name=$2 what=$3 query=$4 base=$5 vars data after='' more asked=0
+  local key=$1 name=$2 what=$3 query=$4 base=$5 ask=${6:-linear_ask} vars data after='' more asked=0
   while :; do
     asked=$((asked + 1))
     [ "$asked" -le "$LINEAR_PAGES" ] ||
@@ -540,7 +607,7 @@ linear_pages() {
     vars=$(jq -cn --argjson base "$base" --argjson first "$LINEAR_PAGE" --arg after "$after" \
       '$base + {first: $first, after: (if $after == "" then null else $after end)}') ||
       die "could not put a question to Linear together."
-    data=$(linear_ask "$key" "$query" "$vars") || exit 1
+    data=$("$ask" "$key" "$query" "$vars") || exit 1
     printf '{"%s":%s}\n' "$name" "$data"
     more=$(printf '%s' "$data" | jq -r '.issues.pageInfo.hasNextPage == true' 2>/dev/null) ||
       die "Linear's answer was not one ocnus can read."
@@ -560,7 +627,7 @@ linear_pages() {
 # With the detail, which `task ls --json` asks for, each card also says
 # where it stands (LIST_SHAPE):
 #   {"id":"ABC-123","title":"…","url":"…",
-#    "parent":{"id":"ABC-100","title":"…","subIssues":3,"done":1},"place":2,
+#    "parent":{"id":"ABC-100","title":"…","subIssues":3,"done":1},"place":2,"children":null,
 #    "blockedBy":[{"id":"ABC-122","title":"…","status":{"name":"In Progress","type":"started"}}],
 #    "blockersCut":false,"waits":true,"held":true,
 #    "waitsOn":[{"id":"ABC-122","title":"…","status":{"name":"In Progress","type":"started"}}],
@@ -568,15 +635,18 @@ linear_pages() {
 # and the list gives this machine's name, as "machine", after "teams", or
 # null for a machine with none (machine_name, in machine.sh).
 # That takes up to two more questions, each asked only when the list holds
-# something to ask about: the sub-issues of the parents the cards name, all
-# in one question, paged to its end, and then the blockers of the cards
-# that some card is related to and of the parents of the cards that wait to
-# start or have not started, LIST_BLOCKED cards at a time. When one of them
-# fails, or cannot be read to its end, nothing is printed, as for the list
-# itself. Which cards of a team with a map wait to start, or have started,
-# is told from the store (moves_records, in moves.sh), which is read first,
-# and only for the detail: when a map or the store cannot be read, it stops
-# and says why, before Linear is asked.
+# something to ask about: the sub-issues of the parents the cards name and
+# of the cards that have any, all in one question, paged to its end, and
+# then the blockers of the cards that some card is related to and of the
+# parents of the cards that wait to start or have not started, LIST_BLOCKED
+# cards at a time. When one of them fails, or cannot be read to its end,
+# nothing is printed, as for the list itself. Which cards of a team with a
+# map wait to start, or have started, is told from the store (moves_records,
+# in moves.sh), which is read first, and only for the detail: when a map or
+# the store cannot be read, it stops and says why, before Linear is asked.
+# The views run `task ls` on their timers, so each of its questions is
+# asked through the cache, which serves them all one answer for a while
+# (linear_ask_cached, in linear-cache.sh).
 #   linear_open_cards <space> <true, for the detail, or false> <team key>...
 linear_open_cards() {
   local space=$1 detail=$2 key teams pages ask count at=0 vars data list missing past me='' machine=null
@@ -588,14 +658,15 @@ linear_open_cards() {
   teams=$(printf '%s\n' "$@" | jq -Rcn '[inputs]')
   pages=$(linear_pages "$key" list cards "$LIST_QUERY" \
     "$(jq -cn --argjson teams "$teams" --argjson types "$OPEN_TYPES" --arg holder "$HOLDER_URL" \
-      '{teams: $teams, types: $types, holder: $holder}')") || exit 1
+      '{teams: $teams, types: $types, holder: $holder}')" linear_ask_cached) || exit 1
   if [ "$detail" = true ]; then
     # The pages go to jq on stdin, here and below, not as an argument: a
     # long list of cards is more than a command's arguments may hold.
     ask=$(printf '%s\n' "$pages" | jq -cs --arg space "$space" --argjson records "$records" "$LIST_ASK" 2>/dev/null) ||
       die "Linear's answer was not one ocnus can read."
     if [ "$(printf '%s' "$ask" | jq -r '.parents | length')" != 0 ]; then
-      data=$(linear_pages "$key" subs sub-issues "$LIST_SUBS_QUERY" "$(printf '%s' "$ask" | jq -c '{parents}')") || exit 1
+      data=$(linear_pages "$key" subs sub-issues "$LIST_SUBS_QUERY" "$(printf '%s' "$ask" | jq -c '{parents}')" linear_ask_cached) ||
+        exit 1
       pages+=$'\n'$data
     fi
     count=$(printf '%s' "$ask" | jq -r '.ids | length')
@@ -603,7 +674,7 @@ linear_open_cards() {
       # As many cards are asked for as are named, and no more.
       vars=$(printf '%s' "$ask" |
         jq -c --argjson at "$at" --argjson n "$LIST_BLOCKED" '.ids[$at:($at + $n)] | {ids: ., first: length}')
-      data=$(linear_ask "$key" "$LIST_BLOCKERS_QUERY" "$vars") || exit 1
+      data=$(linear_ask_cached "$key" "$LIST_BLOCKERS_QUERY" "$vars") || exit 1
       pages+=$'\n'"{\"blockers\":$data}"
       at=$((at + LIST_BLOCKED))
     done

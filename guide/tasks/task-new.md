@@ -55,6 +55,17 @@ Run anywhere else, as in a terminal of your own, in a card's agent's tab or by S
   As `research`, the label picks the research step, but for a card its build step handed back for the full write-up, and for one whose write-up has gone past where its label starts it, whose label is set aside (see [Tasks: research before the write-up](research-cards.md)).
   A researched card whose research task is still there, before its approval, is refused whatever its label or options, since its write-up keeps the task: go on in its tab or with `ocnus task resume`.
   With `--quick` or `--research` and no label there, `task new` puts the `quick` or the `research` label on the card once every check has passed, just before it opens the tab, and a label it cannot write stops nothing.
+- **A card whose write-up has been approved is not written up again.**
+  `task new` refuses it, whatever its options or its `Flow` label, and starts no agent and changes nothing.
+  When its build phase has not started, the refusal names `ocnus task start <space> <card>`, which starts it, unless the card was sliced.
+  That is a card whose latest hand-off here is its approval, at breakdown or at the quick step, or the question the chain asks you about its start, or your answer to it (see [Tasks: the chain](the-chain.md)).
+  It is also a slice with no hand-off here yet, which this machine holds in Linear from the approval of the card it was sliced from.
+  A card that was sliced keeps its approval as its latest hand-off while its slices are built, but it is built in its slices, each in a task of its own, never as itself.
+  So `task new` asks Linear for the card's sub-issues, and when it has some that are open, the refusal names them, and `ocnus task start <space> <slice>` for one that has not started.
+  When it has sub-issues but none is open, the refusal says that each is done or canceled, so the card has nothing left to start: in a team with no map of its moves (see [Setting up a machine: team moves](../setting-up/team-moves.md)), a sliced card keeps its approval as its latest hand-off even once all its slices have merged.
+  When Linear cannot be asked, as with no key saved, the refusal says so, and names `task start` for the card unless it was sliced, and for each of its slices if it was.
+  When its build phase has started, the refusal says to go on in its task's tab or with `ocnus task resume <space> <card>`.
+  A quick card that its build step handed back for the full write-up is still written up in full, and so is a card whose latest hand-off here records that its run has ended, merged or closed.
 
 ## The tab and its terminal
 
@@ -73,7 +84,7 @@ Run anywhere else, as in a terminal of your own, in a card's agent's tab or by S
     The app calls a space or tab it makes of an id it does not know by its own names: a space after where its first terminal is, a tab after its place.
     The mod renames such a tab to its terminal's `ocnus.tab` label, the card, and such a space to its `ocnus.space` label, the space's name.
     It renames only a space or tab nobody has named, so a name you give stays, and asks for each name once while it runs, so one you give Herdr's own name again keeps it.
-    It runs while a layout places it, and all four of ocnus's layouts do: `default` in the tab bar, `vibe` and `hive` beside the brand at the top of the sidebar, each in a block 1px wide, and `showcase` in its bottom row, where it draws a note saying what it does.
+    It runs while a layout places it, and all five of ocnus's layouts do: `default` in the tab bar, `gym` beside the floor and `vibe` and `hive` beside the brand at the top of the sidebar, each in a block 1px wide, and `showcase` in its bottom row, where it draws a note saying what it does.
     The Cards panel finds a card's tab in the Herdr space whose folder is the space's, as it always has.
   - **Closing or quitting the app stops no agent.**
     herdr-core keeps the terminal running, and opening the app again shows the tab again, in the same space.

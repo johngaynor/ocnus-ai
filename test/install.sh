@@ -511,21 +511,21 @@ $(diff <(jq -S 'del(.preview)' "$vibe") <(jq -S 'del(.preview)' "$hive"))"
     *) fail "herdr/layouts/hive.svg does not open with <svg: $(head -c 40 "$ROOT/herdr/layouts/hive.svg")" ;; esac
 }
 
-# ocnus has four layouts: default; hive, a copy of vibe with its own picture;
-# showcase, which places every mod ocnus links; and vibe, with its picture
-# for Herdr's Settings. The package ships herdr/ whole, so what the repo
-# holds is what the package holds, and install links those six files alone.
-# status lists each as linked, as Herdr's Layout dropdown lists each layout
-# Herdr holds.
+# ocnus has five layouts: default; gym, with its picture for Herdr's
+# Settings; hive, a copy of vibe with its own picture; showcase, which places
+# every mod ocnus links; and vibe, with its picture too. The package ships
+# herdr/ whole, so what the repo holds is what the package holds, and install
+# links those eight files alone. status lists each as linked, as Herdr's
+# Layout dropdown lists each layout Herdr holds.
 case_the_repo_ships_its_layouts() {
-  local want='default.json hive.json hive.svg showcase.json vibe.json vibe.svg ' f out
+  local want='default.json gym.json gym.svg hive.json hive.svg showcase.json vibe.json vibe.svg ' f out
   [ "$(ls -A "$ROOT/herdr/layouts" | tr '\n' ' ')" = "$want" ] ||
-    fail "herdr/layouts does not hold default.json, hive.json, hive.svg, showcase.json, vibe.json and vibe.svg alone: $(ls -A "$ROOT/herdr/layouts" | tr '\n' ' ')"
+    fail "herdr/layouts does not hold default.json, gym.json, gym.svg, hive.json, hive.svg, showcase.json, vibe.json and vibe.svg alone: $(ls -A "$ROOT/herdr/layouts" | tr '\n' ' ')"
   rm -rf "$REPO/herdr/layouts"
   cp -R "$ROOT/herdr/layouts" "$REPO/herdr/layouts"
   "$E" install >/dev/null || fail "install exited non-zero"
   [ "$(ls -A "$APP/layouts" | tr '\n' ' ')" = "$want" ] ||
-    fail "install did not leave default.json, hive.json, hive.svg, showcase.json, vibe.json and vibe.svg alone in Herdr's layouts: $(ls -A "$APP/layouts" | tr '\n' ' ')"
+    fail "install did not leave default.json, gym.json, gym.svg, hive.json, hive.svg, showcase.json, vibe.json and vibe.svg alone in Herdr's layouts: $(ls -A "$APP/layouts" | tr '\n' ' ')"
   out=$("$E" status 2>&1)
   for f in $want; do
     is_link_to "$APP/layouts/$f" "$REPO/herdr/layouts/$f" || fail "layouts/$f is not linked"
@@ -583,7 +583,7 @@ case_install_links_a_layouts_picture() {
 # --- leaving layouts out ----------------------------------------------------
 
 # ocnus's own layouts in the case's repo, in place of its default and test:
-# default, hive with its picture, showcase, and vibe with its picture.
+# default, gym and hive with their pictures, showcase, and vibe with its picture.
 ship_layouts() {
   rm -rf "$REPO/herdr/layouts"
   cp -R "$ROOT/herdr/layouts" "$REPO/herdr/layouts"
@@ -607,20 +607,20 @@ herdr_layouts() {
   done
 }
 
-# install --leave-out vibe links default and showcase, and neither vibe's
+# install --leave-out vibe links default, gym, hive and showcase, and neither vibe's
 # layout nor its picture. --leave-out none links them again.
 case_install_leaves_a_layout_out() {
   local out f
   ship_layouts
   out=$("$E" install --leave-out vibe < /dev/null 2>&1) || fail "install --leave-out vibe exited non-zero: $out"
-  for f in default.json showcase.json; do
+  for f in default.json gym.json gym.svg hive.json hive.svg showcase.json; do
     is_link_to "$APP/layouts/$f" "$REPO/herdr/layouts/$f" || fail "install --leave-out vibe did not link layouts/$f: $out"
   done
   not_in_herdr vibe.json "install --leave-out vibe"
   not_in_herdr vibe.svg "install --leave-out vibe"
   case $out in *"  left out vibe"*) ;; *) fail "install --leave-out vibe did not say vibe is left out: $out" ;; esac
   out=$("$E" install --leave-out none < /dev/null 2>&1) || fail "install --leave-out none exited non-zero: $out"
-  for f in default.json showcase.json vibe.json vibe.svg; do
+  for f in default.json gym.json gym.svg hive.json hive.svg showcase.json vibe.json vibe.svg; do
     is_link_to "$APP/layouts/$f" "$REPO/herdr/layouts/$f" || fail "install --leave-out none did not link layouts/$f: $out"
   done
   case $out in *"  linked   layouts/vibe.json"*"  linked   layouts/vibe.svg"*) ;;
@@ -723,7 +723,7 @@ case_install_refuses_a_layout_it_cannot_leave_out() {
   while IFS= read -r args; do
     # shellcheck disable=SC2086
     if out=$("$E" install $args < /dev/null 2>&1); then fail "install $args exited zero: $out"; continue; fi
-    case $out in *"hive, showcase and vibe"*) ;; *) fail "install $args did not name the layouts that can be left out: $out" ;; esac
+    case $out in *"gym, hive, showcase and vibe"*) ;; *) fail "install $args did not name the layouts that can be left out: $out" ;; esac
     [ "$(cksum < "$HOME/.config/ocnus/settings.json")" = "$before" ] || fail "install $args changed settings.json: $(cat "$HOME/.config/ocnus/settings.json")"
     [ "$(herdr_layouts)" = "$links" ] || fail "install $args changed the links: $(herdr_layouts)"
   done <<'EOF'
@@ -813,7 +813,7 @@ case_install_shows_a_checklist_of_the_layouts() {
   [ "$(checklist_shown)" = 3 ] || fail "the checklist did not show three times: $(cat "$TMP/terminal")"
   [ "$(grep -cE "^ +$(checklist_number default) \[x\] default \(always installed: it holds ocnus's panels\)$" "$TMP/terminal")" = 3 ] ||
     fail "the checklist did not show default ticked and always installed each time: $(cat "$TMP/terminal")"
-  for l in hive showcase vibe; do
+  for l in gym hive showcase vibe; do
     [ "$(grep -cE "^ +$(checklist_number "$l") \[x\] $l$" "$TMP/terminal")" = 3 ] ||
       fail "the checklist did not show $l ticked each time: $(cat "$TMP/terminal")"
   done
@@ -822,9 +822,9 @@ case_install_shows_a_checklist_of_the_layouts() {
   done
   grep -qF "default is always installed, since it holds ocnus's panels, so it cannot be unticked." "$TMP/terminal" ||
     fail "the checklist did not refuse default's number: $(cat "$TMP/terminal")"
-  grep -qF "'nope' is not a layout's number. The checklist takes a number from 1 to 4, or Enter." "$TMP/terminal" ||
+  grep -qF "'nope' is not a layout's number. The checklist takes a number from 1 to 5, or Enter." "$TMP/terminal" ||
     fail "the checklist did not refuse an answer that is not a number, saying what it takes: $(cat "$TMP/terminal")"
-  for l in default.json hive.json hive.svg showcase.json vibe.json vibe.svg; do
+  for l in default.json gym.json gym.svg hive.json hive.svg showcase.json vibe.json vibe.svg; do
     is_link_to "$APP/layouts/$l" "$REPO/herdr/layouts/$l" || fail "the checklist confirmed did not link layouts/$l: $(cat "$TMP/terminal")"
   done
   [ "$(layouts_off)" = null ] || fail "a checklist confirmed as it showed kept a choice: $(layouts_off)"
@@ -920,10 +920,10 @@ case_install_says_to_pick_default() {
     *) fail "install's last line with Herdr running does not say to pick default, with ctrl-shift-l from Herdr's own layout: $last" ;; esac
 }
 
-# The docs describe ocnus's layouts, default, hive, showcase and vibe:
+# The docs describe ocnus's layouts, default, gym, hive, showcase and vibe:
 # nothing says ocnus has one layout or three, and nothing names the test
-# layout, which is gone. guide/setting-up/layouts.md says ocnus ships four
-# and shows hive in its checklist, and hive's docs file says it is a copy of
+# layout, which is gone. guide/setting-up/layouts.md says ocnus ships five
+# and shows gym and hive in its checklist, and hive's docs file says it is a copy of
 # vibe.
 # The set-up steps of guide/setting-up/install.md send the human to default.
 # herdr/README.md's What's here has a row for each layout, which links to its
@@ -934,7 +934,7 @@ case_install_says_to_pick_default() {
 # settings button. A phrase may wrap onto the next line, so each file is read
 # as one.
 case_readmes_name_the_layouts() {
-  local f row want text
+  local f row want text l
   : >"$TMP/wrong-layouts"
   : >"$TMP/no-button"
   for f in $(docs_files); do
@@ -954,9 +954,11 @@ case_readmes_name_the_layouts() {
   text=$(tr '\n' ' ' <"$ROOT/herdr/guide/layouts/hive.md")
   case $text in *'copy of `vibe`'*) ;; *) fail "herdr/guide/layouts/hive.md does not say it is a copy of vibe" ;; esac
   text=$(tr '\n' ' ' <"$ROOT/guide/setting-up/layouts.md")
-  case $text in *'ships four Herdr layouts'*) ;; *) fail "guide/setting-up/layouts.md does not say ocnus ships four layouts" ;; esac
-  grep -qE '^ +[0-9]+ \[x\] hive$' "$ROOT/guide/setting-up/layouts.md" ||
-    fail "guide/setting-up/layouts.md's checklist does not show hive"
+  case $text in *'ships five Herdr layouts'*) ;; *) fail "guide/setting-up/layouts.md does not say ocnus ships five layouts" ;; esac
+  for l in gym hive; do
+    grep -qE "^ +[0-9]+ \\[x\\] $l\$" "$ROOT/guide/setting-up/layouts.md" ||
+      fail "guide/setting-up/layouts.md's checklist does not show $l"
+  done
   # No pipe: grep -q stops at its match, and under pipefail the cut pipe fails the case.
   grep -qF '`default`' "$ROOT/guide/setting-up/install.md" ||
     fail "guide/setting-up/install.md does not name the default layout"
@@ -1832,6 +1834,49 @@ status: answered
 answer: stop here'
   out=$("$E" status 2>&1) || fail "status exited non-zero with no card waiting: $out"
   case $out in *"gh needs signing in"*) fail "status said gh needs signing in with no card waiting: $out" ;; esac
+}
+
+# ocnus's watch left the card $1 of demo, waiting on its merge, $2 seconds
+# ago, since mac-b holds it in Linear, as a pass leaves it in the card's
+# .holder file: the time, then what it says of the card (held_watch_says).
+#   merges_holder <card> <age>
+merges_holder() {
+  mkdir -p "$HOME/.config/ocnus/merges/demo"
+  printf '%s %s\n' "$(($(date +%s) - $2))" "$(held_watch_says "$1")" > "$HOME/.config/ocnus/merges/demo/$1.holder"
+}
+
+# A card that waits on its merge, which ocnus's watch left in its last 3
+# minutes since mac-b holds it in Linear, as its .holder file says, is a
+# problem of its own: status names the card, mac-b and the commands to go
+# on, task merged among them. The watch line counts only the other cards
+# that wait: with none, the watch not running is in order, and with ABC-2
+# waiting too, it is the problem it is for ABC-2 alone. A .holder file
+# from a pass more than 3 minutes ago is not counted. Before this change
+# status counted ABC-1 as a card the watch should be watching, and said to
+# run ocnus update, which could not help, as with LAB-645.
+case_status_names_the_machine_that_holds_a_card_the_watch_leaves() {
+  watch_machine ABC-1
+  local held
+  held="  problem    ABC-1 in 'demo': $(held_watch_says ABC-1)"
+  merges_holder ABC-1 30
+  out=$("$E" status 2>&1) && fail "status exited zero with ABC-1 held by mac-b: $out"
+  grep -qxF "$held" <<<"$out" || fail "did not name mac-b and the commands to go on for ABC-1: $out"
+  [ "$(watch_line "$out")" = '  watch      not running; no card waits on its merge, besides 1 that another machine holds, so nothing here needs it' ] ||
+    fail "did not count ABC-1 apart from the cards the watch is for: $out"
+  case $out in *"Run: ocnus update"*) fail "status said to run ocnus update for a card mac-b holds: $out" ;; esac
+  status_started_nothing 'ABC-1 held by mac-b'
+
+  record_unwoken ABC-2 "$PR_WAITS"
+  out=$("$E" status 2>&1) && fail "status exited zero with ABC-2 waiting and no watch: $out"
+  [ "$(watch_line "$out")" = '  problem    the watch is not running, and 1 card waits on its merge, besides 1 that another machine holds. Run: ocnus update' ] ||
+    fail "did not count ABC-2 alone for the watch: $out"
+  grep -qxF "$held" <<<"$out" || fail "did not name mac-b for ABC-1 with ABC-2 waiting: $out"
+
+  merges_holder ABC-1 240
+  out=$("$E" status 2>&1) && fail "status exited zero with 2 cards waiting and no watch: $out"
+  [ "$(watch_line "$out")" = '  problem    the watch is not running, and 2 cards wait on their merge. Run: ocnus update' ] ||
+    fail "counted ABC-1 as held from a pass 4 minutes ago: $out"
+  case $out in *"ABC-1 in 'demo'"*) fail "named mac-b for ABC-1 from a pass 4 minutes ago: $out" ;; esac
 }
 
 # With the forge on GitLab, a last pass that found glab's token refused is a

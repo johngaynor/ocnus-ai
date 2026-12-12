@@ -95,7 +95,7 @@ A parked card is not running, and shows as waiting on you, with the word of its 
 And among them is its `outdated`, `true` while its agent is out of date, as below, so that the card list can say so on its row.
 So is its `unread`, the label of its agent while the agent can't be read, as below, and `null` otherwise, which the card list shows on its row.
 
-It also asks Herdr what each card's agent is doing, and says so when the agent needs you or is not getting on with its step: waiting in its tab on a permission prompt, a question or a sign-in, hit an error, stopped without handing off, waiting on you in its chat since you dismissed its question, not running, or still working 10 minutes after it asked you a question.
+It also asks Herdr what each card's agent is doing, and says so when the agent needs you or is not getting on with its step: waiting in its tab on a permission prompt, a question or a sign-in, hit an error, stopped without handing off, waiting on you in its chat since you dismissed its question, not running, still working 10 minutes after it asked you a question, or hung, as below.
 When a program in the card's tab reports no status, so that ocnus cannot tell what its agent is doing, while its step is under way or it waits on your answer to its agent's question, it says that its agent can't be read, and what you can do: answer the question in its tab, or look there, or end what runs there so that the card can be resumed.
 That shows in place of where the card stands, and as the last line of the card's own log.
 It is read from herdr-core each time and never stored, so it shows with the Herdr app closed too.
@@ -106,6 +106,23 @@ Such a card is not stuck: it only waits, and its `--json` agent has the state `d
 The card list shows it as Delegating, with that label under its title.
 Once the first of them has run for 30 minutes, the card is stuck instead, as `subagent running for over 30 minutes: ocnus-defects  for 31m 05s`, its `--json` agent has the state `overdue`, and the card list shows it as Stuck.
 See [Tasks: the subagent hooks](subagents.md).
+
+It says when a card's agent looks hung, as `agent looks hung  for 11m 05s`, timed from the agent's last sign of work, as when its call to the model has stopped without the turn ending on an error.
+Herdr says such an agent is working, so it showed as nothing to worry about until someone looked in its tab.
+An agent is hung when hc says it is working on a step under way, its turn goes on, as the [turn hooks](turn-ends.md) say, and it waits on nothing of the card's: no tool call of its runs, such as a command or test run in the foreground, and no subagent of its runs, in the foreground or the background.
+And for 10 minutes there has been no sign of work: no turn mark, no tool call started or ended, no change of the status hc gives, and no write to its session's transcript.
+The card is stuck then: its `--json` agent has the state `hung`, and the card list shows it as Stuck.
+An agent that ended its turn to wait for a command or test run it started in the background is never hung, however long that runs, since its turn has ended.
+A command it left running in the background while its turn goes on does not hold the hang off: only what it waits on does.
+Nor is an agent hung whose session was started before the turn hooks marked a batch of tool calls that has resolved, as such a session marks none, until it is started again.
+
+It names the error an agent hit, as `agent hit an error: billing`, once the [turn hooks](turn-ends.md) have kept which error it was.
+While ocnus's watch still has a retry of the error to come, the card is not stuck: its `--json` agent has the state `retrying`, and the label says which retry is next out of 3 and when it is due, as `agent hit an error: a server error, retry 2 of 3 in 4m 00s`, or `due now`.
+The card list shows it as Retrying, with that label under its title.
+Once the 3 retries have been made and the agent hits such an error again, the card is stuck, its `--json` agent has the state `error`, and the label says how many retries were made, as `agent hit an error: a server error, retried 3 times`.
+An error that is never retried, such as a failed sign-in, billing or a bad request, makes the card stuck at once, named, as `agent hit an error: a failed sign-in`.
+With no error kept, as for an agent started before the turn hooks kept it, the label is plain `agent hit an error`.
+See [Tasks: retrying an agent that hit an error](retries.md).
 
 It also marks a card whose agent is out of date: an agent in its tab, working, waiting on you, idle, done or with an error, whose session started before its phase's profile last changed, as after an `ocnus update` that changed what the profile gives an agent.
 Such an agent keeps the tools its profile gave it as it started, so it may not be able to do what its skills say now.
@@ -143,7 +160,10 @@ The row after the wait, the merge question ocnus's watch records once every chec
 While a card's pull requests wait on you to merge them, `task log` also says when what should happen for them cannot.
 When one is closed without merging, or in conflict with its default branch, and the card has no agent running to wake, since its tab is closed or its shell is back in the foreground, it names the pull request and says so: `acme/api#7 in conflict, no agent running`.
 A parked card says so too, until ocnus's watch has resumed it with what it saw.
-When nothing can watch them, because herdr-core is not running, Herdr's `hc` is not installed, ocnus's watch is not running, or `gh` cannot ask GitHub, such as when it is signed out, it says `nothing watching its pull requests:` and why.
+When nothing can watch them, because herdr-core is not running, Herdr's `hc` is not installed, another machine holds the card in Linear, ocnus's watch is not running, or `gh` cannot ask GitHub, such as when it is signed out, it says `nothing watching its pull requests:` and why.
+For a card another machine holds, which ocnus's watch here leaves alone on purpose (see [Tasks: ocnus's watch on the merges](merge-watch.md)), why names that machine and the commands to go on with the card here, as `task handover` there and `task pickup` here.
+It also gives the command that records the card's merge here once its pull requests have merged, `ocnus task merged <space> <card>` (see [Tasks: `task merged`](task-merged.md)).
+It does not say `ocnus's watch not running` for such a card, though the watch ends when no other card waits.
 When a check has failed on one, with none of its checks still running, and the card has no agent running to wake, it names the pull request and says so, as for one in conflict: `acme/api#7: a check failed, no agent running`.
 While the checks of one still run, it names the pull request and says so, whatever the agent is doing, when there is nothing else to say of it: `acme/api#7: checks running`.
 That is no stall: the card keeps its mark of a wait on you in the Step counts and its word in the card list, where a check that failed marks it stuck, as a conflict does.

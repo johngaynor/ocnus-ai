@@ -809,16 +809,23 @@ github_newest() {
 }
 
 # Open a pull request on GitHub, or update the one open on the branch, for
-# forge_open: `gh pr edit` gives the open one the title, the description and
-# the base, and else `gh pr create` opens one, which is never a draft without
-# --draft. gh prints the new one's URL last.
+# forge_open: `gh pr edit` gives the open one the title and the description,
+# and the base only when it differs from the base `gh pr view` gives, since
+# GitHub refuses any change of base on a pull request in a stack, even to the
+# base it has, and else `gh pr create` opens one, which is never a draft
+# without --draft. gh prints the new one's URL last.
 #   github_open <worktree> <base> <head> <title> <a file with the description>
 github_open() {
-  local base=$2 head=$3 title=$4 body=$5 url line
+  local base=$2 head=$3 title=$4 body=$5 url line now
+  local -a move=()
   github_newest "$1" "$head" open || return 1
   url=$FORGE_URL FORGE_URL=''
   if [ -n "$url" ]; then
-    github_gh pr edit "$url" --title "$title" --body-file "$body" --base "$base" || return 1
+    github_gh pr view "$url" --json baseRefName || return 1
+    now=$(jq -r '.baseRefName // empty' <<< "$GITHUB_OUT" 2>/dev/null) || now=''
+    [ -n "$now" ] || { FORGE_WHY="GitHub gave no base for $url"; return 1; }
+    [ "$now" = "$base" ] || move=(--base "$base")
+    github_gh pr edit "$url" --title "$title" --body-file "$body" ${move[@]+"${move[@]}"} || return 1
     FORGE_URL=$url
     return 0
   fi

@@ -1,41 +1,45 @@
 // The chats of the ocnus space that is showing: Claude chats of the space's
-// own, outside the card flow, of two kinds. Its Brainstorm chats are where
-// the human thinks out loud and has ideas made into Linear cards, and its
+// own, outside the card flow, of three kinds. Its Brainstorm chats are where
+// the human thinks out loud and has ideas made into Linear cards, its
 // Orchestrate chats say what is stuck in the space and why, and make and
-// change cards as a Brainstorm chat does. A space always has one or more of
-// each kind, each its own conversation. The vibe layout places this mod as
-// the header of its chat place, over a block that shows one terminal,
-// Herdr's agent block, whose id is brainstorm-chat.
+// change cards as a Brainstorm chat does, and its Admin chats have every
+// tool and no permission prompts, for work that does not fit the card flow.
+// A space always has one or more of each kind, each its own conversation.
+// The vibe layout places this mod as the header of its chat place, over a
+// block that shows one terminal, Herdr's agent block, whose id is
+// brainstorm-chat.
 //
-// Its header line has two pills, Brainstorm and Orchestrate, in place of its
-// title, each with how many of its chats are open, then a line saying what
-// the picked kind may do. Under it is the picked kind's row of chats. A
-// click on a pill shows that kind's row, at the chat of that kind that
-// showed last. Which pills there are, which one is picked from the answers,
+// Its header line has three pills, Brainstorm, Orchestrate and Admin, in
+// place of its title, each with how many of its chats are open, then a line
+// saying what the picked kind may do. Under it is the picked kind's row of
+// chats. A click on a pill shows that kind's row, at the chat of that kind
+// that showed last. Which pills there are, which one is picked from the answers,
 // their counts and the line, and the line on a layout with no block for the
 // chat, are worked out in pills.js, which imports nothing, so that the tests
 // can run it.
 //
 // Which terminals are the space's chats of a kind, in the order of their
 // tabs, and the name of each, is worked out by `ocnus brainstorm <space>
-// --json` for the Brainstorm chats and `ocnus orchestrate <space> --json`
-// for the Orchestrate chats, which find them in herdr-core, or start one
-// there when none of the kind is running, each in a tab of its own in the
-// space: the agent block shows only a terminal the app shows in a tab. This
-// mod runs both for the space that is showing, and draws the picked kind's
-// chats as a row of tabs under its header line, each with its name and an
-// ×, then +. A chat's name is brainstorm: new, or orchestrate: new, until it
-// has been written to, then brainstorm: or orchestrate: and what it is
-// about, which an ask brings, so the header redraws when a name changes. +
+// --json` for the Brainstorm chats, `ocnus orchestrate <space> --json` for
+// the Orchestrate chats and `ocnus admin <space> --json` for the Admin
+// chats, which find them in herdr-core, or start one there when none of the
+// kind is running, each in a tab of its own in the space: the agent block
+// shows only a terminal the app shows in a tab. This mod runs each of them
+// for the space that is showing, and draws the picked kind's chats as a row
+// of tabs under its header line, each with its name and an ×, then +. A
+// chat's name is brainstorm: new, orchestrate: new or admin: new, until it
+// has been written to, then its kind, brainstorm:, orchestrate: or admin:,
+// and what it is about, which an ask brings, so the header redraws when a name changes. +
 // runs the picked kind's command with --new, which starts another chat of
 // that kind, × with --close and the chat's ID, which ends that chat for
 // good, and a click on a tab, or on a pill, with --show and its chat's ID.
 //
 // While the Dashboard shows, a Herdr space of its own whose folder `ocnus
 // space ls --json` gives under the key dashboard, the place has the
-// Dashboard's own chats of both kinds, which are no space's, under the same
-// two pills: the mod runs `ocnus brainstorm --dashboard` and `ocnus
-// orchestrate --dashboard` where it runs both commands for a space, with
+// Dashboard's own chats of every kind, which are no space's, under the same
+// three pills: the mod runs `ocnus brainstorm --dashboard`, `ocnus
+// orchestrate --dashboard` and `ocnus admin --dashboard` where it runs each
+// command for a space, with
 // --new, --close and --show too, keeps which chat of each kind shows, and
 // which pill is picked, under a key of the Dashboard's own, DASHBOARD, and
 // its header names the Dashboard where it names a space, then says what the
@@ -70,8 +74,8 @@
 // a line saying the chat shows on each of the vibe and hive layouts that is
 // one of Herdr's layouts, or that this layout has no place for the chat,
 // where neither is, as on a machine whose install left both out. It takes the
-// names of the layouts from layouts(), and runs neither command nor any Herdr
-// command.
+// names of the layouts from layouts(), and runs none of the commands nor any
+// Herdr command.
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { exec, run, spaces, panes, terminals, focused, theme, layout, layouts, window, checking, appHome } from "herdr";
@@ -109,7 +113,8 @@ const NOT_OURS = "This space is not an ocnus space.";
 // go by here and what the header names them by. No space can be called it,
 // since a space's name is in lower case.
 const DASHBOARD = "Dashboard";
-// The argument of `ocnus brainstorm` and `ocnus orchestrate` that says whose
+// The argument of `ocnus brainstorm`, `ocnus orchestrate` and `ocnus admin`
+// that says whose
 // chats to act on: the space's name, or --dashboard for the Dashboard's.
 const whose = (space) => (space === DASHBOARD ? "--dashboard" : space);
 // The key the chat of a kind that shows in a space is kept under.
@@ -125,10 +130,10 @@ const NOT_SHOWN = (t) => `Herdr's agent block does not show the chat, ${t}. To s
 
 // `herdr-app check` draws the mod once, with nothing read. It is given this
 // to draw: a space's chats of each kind, two Brainstorm chats, one with a
-// topic and one with none yet, and an Orchestrate chat with a topic, the
-// first of each kind showing, and the names of Herdr's layouts on a machine
-// with vibe and hive, on one with vibe alone, on one with hive alone and on
-// one with neither. checked() draws the header with each pill
+// topic and one with none yet, an Orchestrate chat with a topic and an
+// Admin chat with none yet, the first of each kind showing, and the names
+// of Herdr's layouts on a machine with vibe and hive, on one with vibe
+// alone, on one with hive alone and on one with neither. checked() draws the header with each pill
 // picked in turn, then the Dashboard's, with its Orchestrate pill picked,
 // then the header alone, as on a layout with no block for the chat, on each
 // of those machines.
@@ -141,6 +146,7 @@ const SAMPLE = {
       { id: "ch2", terminal: "t2", name: "brainstorm: new" },
     ],
     orchestrate: [{ id: "ch3", terminal: "t3", name: "orchestrate: what is stuck" }],
+    admin: [{ id: "ch4", terminal: "t4", name: "admin: new" }],
   },
 };
 
@@ -161,7 +167,7 @@ function parse(text) {
   }
 }
 
-// The chats an answer of `ocnus brainstorm` or `ocnus orchestrate` lists, in
+// The chats an answer of `ocnus brainstorm`, `orchestrate` or `admin` lists, in
 // the order of their tabs, each with its ID, terminal and name, or null when
 // it is not such an answer.
 function chatsOf(got) {
@@ -181,8 +187,8 @@ function showingOf(got) {
 const said = (r) => (r.stderr || r.stdout).trim().replace(/^ocnus: /, "").replace(/\s+/g, " ");
 
 const OLD_CLI = "This ocnus is too old for these chats. Run: ocnus update";
-// An ocnus from before `brainstorm`, or `orchestrate`, answers with its
-// help, not JSON.
+// An ocnus from before `brainstorm`, `orchestrate` or `admin` answers with
+// its help, not JSON.
 const failure = (r, what) => {
   const text = said(r);
   return text.startsWith("set up and maintain") || text.startsWith("usage:") ? OLD_CLI : text || `${what} failed`;
@@ -229,14 +235,14 @@ export default class Brainstorm extends View {
     this.folder = undefined; // the folder the chats on hand were asked for
     this.space = null; // the ocnus space that folder is, DASHBOARD for the Dashboard's, or null
     this.kind = KINDS[0]; // the kind of chat whose pill is picked, whose row shows
-    this.lists = { brainstorm: [], orchestrate: [] }; // its chats of each kind, in the order of their tabs, less those closed here
+    this.lists = Object.fromEntries(KINDS.map((k) => [k, []])); // its chats of each kind, in the order of their tabs, less those closed here
     this.pill = new Map(); // for each space, and the Dashboard, the kind whose pill is picked here
     this.picked = new Map(); // for each kind of each space, and the Dashboard, the ID of the chat of that kind that shows here
     this.closed = new Set(); // the IDs of the chats closed here, never drawn again
     this.chat = null; // the terminal of the chat that shows
     this.seen = new Set(); // the chats' terminals Herdr has listed live
     this.waiting = null; // since when the block has not shown the chat given, or null
-    this.errors = { brainstorm: null, orchestrate: null }; // why each kind has no chats to draw, or null
+    this.errors = Object.fromEntries(KINDS.map((k) => [k, null])); // why each kind has no chats to draw, or null
     this.busy = false; // whether the chats are being asked for
     this.adding = false; // whether + is starting a chat
     this.acting = 0; // how many +, × and clicks on a tab or a pill are running or waiting
@@ -273,8 +279,8 @@ export default class Brainstorm extends View {
 
   // Runs the ocnus command. One that cannot run is tried again as the
   // copy this mod is linked from: Herdr may have been started without the
-  // user's PATH. A command that could not run did nothing, and `brainstorm`
-  // and `orchestrate` start a chat only where none of the kind runs, as
+  // user's PATH. A command that could not run did nothing, and `brainstorm`,
+  // `orchestrate` and `admin` start a chat only where none of the kind runs, as
   // herdr-core lets one live terminal hold the chat's name, so running one
   // twice starts no second chat. + and × are never run twice: they act on
   // chats this command listed, so it has run, and one that failed to answer
@@ -319,7 +325,7 @@ export default class Brainstorm extends View {
   //
   // It names each chat's Herdr tab as the chat is, whenever they differ, so
   // the tab takes the chat's topic at the ask that brings it, and a name given
-  // by hand is put back: each chat of the space, of either kind, whichever
+  // by hand is put back: each chat of the space, of any kind, whichever
   // pill is picked. A tab that holds two chats is named after the first, so
   // that the two never rename it in turn: each rename writes the layout
   // every Herdr client shares.
@@ -636,9 +642,9 @@ export default class Brainstorm extends View {
       // answer asked for after the last click moves to the kind it says is
       // picked.
       const now = this.pill.get(space) ?? null;
-      const pill = !space ? KINDS[0] : n > this.clicked ? picked({
-        brainstorm: answers.brainstorm?.got, orchestrate: answers.orchestrate?.got,
-      }, now) : now ?? KINDS[0];
+      const pill = !space ? KINDS[0] : n > this.clicked
+        ? picked(Object.fromEntries(KINDS.map((k) => [k, answers[k]?.got])), now)
+        : now ?? KINDS[0];
       if (space) this.pill.set(space, pill);
       this.folder = folder;
       this.space = space;

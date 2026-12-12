@@ -2,10 +2,13 @@
 # the workflow's own text, which cannot be run before it is merged, so its
 # lines that decide when it runs, what it waits behind, what it runs and what
 # the pull request is shown are pinned. A case here that fails after an edit
-# to tests.yml is asking whether the edit was meant. How a run is cut into
-# shards is in test/runner.sh. And the ruleset that makes main require that
-# check, kept in the repo for the admin to apply (guide/pull-request-checks.md),
-# which is pinned the same way. Sourced by test/run.sh.
+# to tests.yml is asking whether the edit was meant. The traced run of the
+# whole suite, trace.yml, which is dispatched by hand, is pinned the same
+# way, and the step that judges its log is run on logs written here. How a
+# run is cut into shards is in test/runner.sh. And the ruleset that makes
+# main require that check, kept in the repo for the admin to apply
+# (guide/pull-request-checks.md), which is pinned the same way. Sourced by
+# test/run.sh.
 
 WORKFLOW=$ROOT/.github/workflows/tests.yml
 RULESET=$ROOT/.github/rulesets/main.json
@@ -161,4 +164,185 @@ case_main_lets_the_admin_alone_bypass_the_check() {
   got=$(jq -c '.bypass_actors' "$RULESET" 2>&1)
   [ "$got" = '[{"actor_id":5,"actor_type":"RepositoryRole","bypass_mode":"always"}]' ] ||
     fail "the ruleset's bypass is not the admin role's, always: $got"
+}
+
+# --- the traced run, dispatched by hand -------------------------------------
+
+TRACE_WORKFLOW=$ROOT/.github/workflows/trace.yml
+# The steps trace.yml adds to tests.yml's shard job, in their order: those
+# before npm test start the tracer and check it sees the canary, and those
+# after it stop it, judge its log and upload it.
+TRACE_STEPS_BEFORE='Install bpftrace
+Start the tracer
+Check the tracer sees a removal'
+TRACE_STEPS_AFTER='Stop the tracer
+Check the trace
+Upload the trace'
+
+# The lines of job $1 of the workflow $WORKFLOW names, without the steps
+# named in $2, one name a line, and without blank lines.
+job_without_steps() {
+  workflow_job "$1" | DROP_STEPS=$2 awk '
+    BEGIN { n = split(ENVIRON["DROP_STEPS"], list, "\n"); for (i = 1; i <= n; i++) drop["      - name: " list[i]] = 1 }
+    /^      - / { skip = ($0 in drop) }
+    !skip && NF'
+}
+
+# The trace is run by hand alone, can only read the repo, and its shard and
+# tests jobs are tests.yml's, line for line, but for the trace's own steps,
+# so that a traced run runs every case, in the same shards, as the Tests
+# check does. Nothing in it is retried or let fail, and nothing it adds sets
+# what npm test runs with.
+case_trace_runs_the_pr_check_s_suite_when_dispatched_by_hand() {
+  local WORKFLOW=$TRACE_WORKFLOW job ours theirs name at tests_at
+  [ -f "$WORKFLOW" ] || { fail "there is no $WORKFLOW"; return; }
+  [ "$(workflow_block on:)" = 'on:
+  workflow_dispatch:' ] || fail "the trace does not run when dispatched by hand alone: $(workflow_block on:)"
+  [ "$(workflow_block permissions:)" = 'permissions:
+  contents: read' ] || fail "the trace's permissions are not exactly contents: read: $(workflow_block permissions:)"
+  ! grep -qE '^[[:space:]]+(permissions|id-token|contents):' <<<"$(workflow_block jobs:)" ||
+    fail "a job of the trace sets permissions of its own"
+  [ "$(workflow_block jobs: | grep -E '^  [^[:space:]]')" = '  shard:
+  tests:' ] || fail "the trace's jobs are not shard and tests alone: $(workflow_block jobs: | grep -E '^  [^[:space:]]')"
+  [ -z "$(workflow_block env:)" ] || fail "the trace sets env for every job: $(workflow_block env:)"
+  ! grep -q GITHUB_ENV <<<"$(workflow_code)" || fail "a step of the trace sets env for the steps after it"
+  ! grep -qiE 'continue-on-error|retry|retries|max-attempts' <<<"$(workflow_code)" ||
+    fail "the trace lets a step fail or retries one: $(grep -iE 'continue-on-error|retry|retries|max-attempts' <<<"$(workflow_code)")"
+  for job in shard tests; do
+    ours=$(job_without_steps "$job" "$TRACE_STEPS_BEFORE
+$TRACE_STEPS_AFTER")
+    theirs=$(WORKFLOW=$ROOT/.github/workflows/tests.yml job_without_steps "$job" '')
+    [ -n "$theirs" ] || { fail "tests.yml has no job $job"; continue; }
+    [ "$ours" = "$theirs" ] ||
+      fail "the trace's $job job is not tests.yml's, but for the trace's steps: $(diff <(printf '%s\n' "$theirs") <(printf '%s\n' "$ours"))"
+  done
+  # The tracer starts, and is seen to work, before npm test, and is stopped,
+  # judged and uploaded after it, however npm test ended.
+  job=$(workflow_job shard)
+  tests_at=$(grep -nx '      - run: npm test' <<<"$job" | head -n 1 | cut -d: -f1)
+  while IFS= read -r name; do
+    at=$(grep -nxF "      - name: $name" <<<"$job" | head -n 1 | cut -d: -f1)
+    [ -n "$at" ] && [ -n "$tests_at" ] && [ "$at" -lt "$tests_at" ] ||
+      fail "the shard job does not have the step '$name' before npm test"
+  done <<<"$TRACE_STEPS_BEFORE"
+  while IFS= read -r name; do
+    at=$(grep -nxF "      - name: $name" <<<"$job" | head -n 1 | cut -d: -f1)
+    [ -n "$at" ] && [ -n "$tests_at" ] && [ "$at" -gt "$tests_at" ] ||
+      fail "the shard job does not have the step '$name' after npm test"
+    step_has "$name" 'if: ${{ always() }}'
+  done <<<"$TRACE_STEPS_AFTER"
+  grep -qF '.github/scripts/trace-shared.bt' <<<"$(workflow_step 'Start the tracer')" ||
+    fail "the step 'Start the tracer' does not run .github/scripts/trace-shared.bt"
+  [ -f "$ROOT/.github/scripts/trace-shared.bt" ] || fail "there is no .github/scripts/trace-shared.bt"
+  step_has 'Upload the trace' \
+    'uses: actions/upload-artifact@v7' \
+    'name: trace-${{ matrix.shard }}-of-${{ strategy.job-total }}' \
+    '${{ runner.temp }}/trace.log' \
+    '${{ runner.temp }}/trace-judged.log'
+}
+
+# The step that judges the trace, run here as the runner runs it, on logs
+# written as trace-shared.bt writes them. A shard passes only when the log
+# shows the canary removed, and no removal from the shared copy of a run
+# that is still going, made by anything but that run's own run.sh, attempts
+# that failed included, and one whose who line, naming its parents, is
+# missing. A run's own removal of its folder, a removal once its run has
+# ended and one inside shared.tmp are marked expected. Each removal is
+# printed with its verdict, its parents and the case it came from.
+case_trace_fails_a_shard_only_on_a_removal_from_a_going_run_s_copy() {
+  local WORKFLOW=$TRACE_WORKFLOW script row want log code out part
+  script=$(workflow_step 'Check the trace' | sed -n '/^run: |$/,$p' | sed 1d)
+  [ -n "$script" ] || { fail "the step 'Check the trace' runs no script"; return; }
+  local start='10:00:00 tracing
+10:00:01 try id=50 op=unlink run=ocnus-test-run.trace-check copy=shared path=a/b/c/ocnus-test-run.trace-check/shared/canary pid=50 comm=rm
+10:00:01 who id=50 parents=40:bash,30:Runner.Worker,20:Runner.Listener,1:systemd
+10:00:01 done id=50 ret=0
+10:00:02 run pid=100 ppid=90
+10:00:03 case pid=200 ppid=101 area=setup case=case_setup_links_the_read_only_trees
+10:00:03 try id=210 op=rename-from run=ocnus-test-run.100.Ab12Cd copy=shared.tmp path=ocnus-test-run.100.Ab12Cd/shared.tmp/cli/lib.index.x/index pid=210 comm=mv
+10:00:03 who id=210 parents=205:bash,200:bash,101:bash,100:bash
+10:00:03 done id=210 ret=0'
+  local own='10:00:09 try id=300 op=unlink run=ocnus-test-run.100.Ab12Cd copy=shared path=x/ocnus-test-run.100.Ab12Cd/shared/cli/lib/a.sh pid=300 comm=rm
+10:00:09 who id=300 parents=100:bash,90:sh,80:npm,30:Runner.Worker
+10:00:09 done id=300 ret=0
+10:00:10 exit pid=100'
+  local by_case='10:00:05 try id=220 op=unlink run=ocnus-test-run.100.Ab12Cd copy=shared path=x/ocnus-test-run.100.Ab12Cd/shared/skills/sdlc-plan/SKILL.md pid=220 comm=rm
+10:00:05 who id=220 parents=215:bash,200:bash,101:bash,100:bash
+10:00:05 done id=220 ret=0'
+  local failed_by_case='10:00:05 try id=220 op=rmdir run=ocnus-test-run.100.Ab12Cd copy=shared path=x/ocnus-test-run.100.Ab12Cd/shared/skills/sdlc-plan pid=220 comm=rm
+10:00:05 who id=220 parents=215:bash,200:bash,101:bash,100:bash
+10:00:05 done id=220 ret=-39'
+  local after_end='10:00:11 run pid=400 ppid=90
+10:00:11 try id=410 op=unlink run=ocnus-test-run.100.Ab12Cd copy=shared path=x/ocnus-test-run.100.Ab12Cd/shared/cli/ocnus pid=410 comm=rm
+10:00:11 who id=410 parents=400:bash,90:sh,80:npm,30:Runner.Worker
+10:00:11 done id=410 ret=0'
+  local unknown='10:00:05 try id=230 op=unlink run=ocnus-test-run.777.Zz99Yy copy=shared path=x/ocnus-test-run.777.Zz99Yy/shared/cli/ocnus pid=230 comm=rm
+10:00:05 who id=230 parents=200:bash,101:bash,100:bash,90:sh
+10:00:05 done id=230 ret=0'
+  local no_who='10:00:05 try id=240 op=unlink run=ocnus-test-run.100.Ab12Cd copy=shared path=x/ocnus-test-run.100.Ab12Cd/shared/cli/ocnus pid=240 comm=rm
+10:00:05 done id=240 ret=0'
+  local no_canary failed_canary
+  no_canary=$(grep -v -e trace-check -e 'id=50 ' <<<"$start")
+  failed_canary=${start/done id=50 ret=0/done id=50 ret=-2}
+  # <exit code wanted>|<what the log holds, by the names above>|<a line the verdicts hold>
+  for row in \
+    "0|start own after_end|expected, its run's own run.sh" \
+    "0|start own after_end|expected, the copy being built" \
+    "0|start own after_end|expected, its run had ended" \
+    "0|start own|3 removals: 1 canary, 2 expected, 0 unexpected." \
+    "1|no_canary own|FAIL: the trace does not show the canary removed." \
+    "1|failed_canary own|FAIL: the trace does not show the canary removed." \
+    "1|start by_case own|UNEXPECTED, its run was going and this was not its run.sh" \
+    "1|start by_case own|case=setup case_setup_links_the_read_only_trees ret=0" \
+    "1|start failed_by_case own|case=setup case_setup_links_the_read_only_trees ret=-39" \
+    "1|start unknown own|UNEXPECTED, its run never started under the tracer" \
+    "1|start no_who own|UNEXPECTED, its run was going and the log does not say who made it" \
+    "1|missing|There is no trace"; do
+    want=${row%%|*}
+    log=${row#*|}
+    log=${log%%|*}
+    rm -f "$TMP/trace.log" "$TMP/trace-judged.log"
+    if [ "$log" != missing ]; then
+      for part in $log; do printf '%s\n' "${!part}"; done > "$TMP/trace.log"
+    fi
+    code=0
+    out=$(TRACE_LOG=$TMP/trace.log TRACE_JUDGED=$TMP/trace-judged.log bash -e -c "$script" 2>&1) || code=$?
+    [ "$code" = "$want" ] || fail "$log: exited $code, not $want: $out"
+    grep -qF -- "${row##*|}" <<<"$out" || fail "$log: did not print '${row##*|}': $out"
+    [ "$log" = missing ] || grep -qF -- "${row##*|}" "$TMP/trace-judged.log" ||
+      fail "$log: did not write '${row##*|}' beside the log: $(cat "$TMP/trace-judged.log" 2>&1)"
+  done
+}
+
+# The step that starts the tracer, run here as the runner runs it, with
+# stand-ins for sudo, which takes a moment before it starts bpftrace, as
+# the real one does while it reads sudoers, and for bpftrace, which writes
+# its first line or refuses its program. The step waits for the tracer while
+# sudo is still starting it, and fails, with what bpftrace said, only once
+# the tracer has gone without writing its first line.
+case_trace_waits_for_the_tracer_while_sudo_starts_it() {
+  local WORKFLOW=$TRACE_WORKFLOW script row want said code out
+  script=$(workflow_step 'Start the tracer' | sed -n '/^run: |$/,$p' | sed 1d)
+  [ -n "$script" ] || { fail "the step 'Start the tracer' runs no script"; return; }
+  printf '#!/usr/bin/env bash\nsleep 0.3\nexec "$@"\n' | stand_in "$TMP/bin/sudo"
+  # <exit code wanted>|<what the stand-in for bpftrace does>|<a line the step prints>
+  for row in \
+    '0|traces|' \
+    '1|refuses|ERROR: Type mismatch' \
+    '1|refuses|The tracer stopped before it started tracing:'; do
+    want=${row%%|*}
+    said=${row##*|}
+    case $row in
+      *'|traces|'*)
+        printf '#!/usr/bin/env bash\nwhile [ $# -gt 0 ]; do [ "$1" != -o ] || out=$2; shift; done\necho "00:00:00 tracing" > "$out"\n' |
+          stand_in "$TMP/bin/bpftrace" ;;
+      *)
+        printf '#!/usr/bin/env bash\necho "ERROR: Type mismatch" >&2\nexit 1\n' | stand_in "$TMP/bin/bpftrace" ;;
+    esac
+    rm -f "$TMP/trace.log" "$TMP/bpftrace.out"
+    code=0
+    out=$(TRACE_LOG=$TMP/trace.log TRACE_OUT=$TMP/bpftrace.out bash -e -o pipefail -c "$script" 2>&1) || code=$?
+    [ "$code" = "$want" ] || fail "$row: exited $code, not $want: $out"
+    [ -z "$said" ] || grep -qF -- "$said" <<<"$out" || fail "$row: did not print '$said': $out"
+  done
 }

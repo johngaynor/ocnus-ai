@@ -272,8 +272,10 @@ takes a terminal's name of 32 characters at most|hc run --name|brainstorm_name|s
 given to a command that reads a local day|`date -u`|TZ=ZZZ+24|TZ=ZZZ-24|noon_zone|decbf9d
 logs in two writes|stub_ocnus_for_web|printf -v args|8900195
 starts with `&` may not have run yet|tailscale_serving|serve.pid|8900195
+logs a call before it counts it|stub_linear|$TMP/linear/count|curl_count|linear_waits_at|00bd00a2
 stand-in `sleep` that returns at once|stub_sleep|turn_moved|agent_turns go-stop|clock_held|e6e0274
 Removing a stand-in from `$TMP/bin`|/usr/bin|ubuntu-latest|hide_cmd|test/helpers/tools.sh|21a5a3c
+ignores `$TMPDIR` on a Mac|/var/folders|case_ctrl_c_stops_status_and_leaves_the_terminal_usable|"${TMPDIR:-/tmp}/ocnus-linear.XXXXXX"|EXIT trap|035aa60
 .claude/profiles/ocnus-reviewer.md|bash 3.2|declare -A|mapfile|${x,,}|${arr[@]+"${arr[@]}"}
 EOF
   for want in '## Adding a trap' 'adds the trap here, with its commit' 'git cat-file -e'; do
