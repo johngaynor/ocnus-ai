@@ -214,7 +214,7 @@ import { pageTitle } from "./view.js";
 import { awayOf, heldAway, holdersOf, holdsHere } from "./view.js";
 import { HOST_MS, hostStrip } from "./view.js";
 import { MACHINES_MS, machineLinks } from "./view.js";
-import { WIDE, sideHtml, waiting } from "./view.js";
+import { WIDE, sessions, sideHtml, waiting } from "./view.js";
 
 // Every request to /api/ carries it, or the server refuses it (server.mjs).
 const HEADERS = { "X-Ocnus-Web": "1" };
@@ -409,6 +409,10 @@ let view = "asks";
 let drawer = false;
 // The sidebar's HTML as it was last put in the page.
 let sideShown = null;
+// The sessions the sidebar lists, every card with an agent running or
+// parked, by machine, as view.js's sessions gives them at each draw of the
+// cards, or null until the page's own log is read.
+let sideSessions = null;
 
 // Whether the window is wide, from view.js's WIDE, where the sidebar always
 // shows beside the main pane, or null in a window with no matchMedia, which
@@ -756,10 +760,12 @@ function draw() {
 
 // The sidebar's entries (view.js's sideHtml), with the view the main pane
 // shows marked, how many questions wait on every machine read, `all` as
-// merged gives them, or no count until the page's own are read, and the
-// machine's name. It is put in the page only when it has changed.
+// merged gives them, or no count until the page's own are read, the
+// sessions under each machine's heading (sideSessions), with the open
+// card's marked while its view shows, and the machine's name. It is put in
+// the page only when it has changed.
 function drawSide(all) {
-  const html = sideHtml(view, all ? waiting(all.asks, away()) : null, machine);
+  const html = sideHtml(view, all ? waiting(all.asks, away()) : null, machine, sideSessions, view === "card" ? open : null);
   if (html === sideShown) return;
   byId("side").innerHTML = html;
   sideShown = html;
@@ -980,6 +986,7 @@ function drawCards() {
     }
     drawScreen();
   }
+  sideSessions = log ? sessions(spaces, order, machine) : null;
   for (const id of ["heading", "status", "list"]) byId(id).hidden = view !== "asks";
   byId("cards").hidden = view !== "cards";
   byId("host").hidden = view !== "machine";
@@ -1397,6 +1404,16 @@ listEl.addEventListener("input", (e) => {
   if (e.target instanceof HTMLTextAreaElement && article) drafts.set(keyOfArticle(article), e.target.value);
 });
 
+// The card a card's button names, in the cards, on the board or in the
+// sidebar's sessions, {space, card}, with the machine it carries when that
+// is another machine, {machine, space, card}, whose view is read from there.
+function cardAt(button) {
+  const on = button.dataset.machine;
+  const at = { space: button.dataset.space, card: button.dataset.card };
+  if (typeof on === "string" && on !== "" && on !== machine) at.machine = on;
+  return at;
+}
+
 // A tap on a card opens its view in the main pane, at its address, with the
 // machine its row or its card on the board names when that is another
 // machine, and one on Start, Resume or Close beside it does that to the
@@ -1436,10 +1453,7 @@ byId("card-list").addEventListener("click", (e) => {
     act(button.dataset.act, button.dataset.space, button.dataset.card, button.dataset.machine ?? null, button.dataset.key || undefined);
     return;
   }
-  const on = button.dataset.machine;
-  const at = { space: button.dataset.space, card: button.dataset.card };
-  if (typeof on === "string" && on !== "" && on !== machine) at.machine = on;
-  go(at);
+  go(cardAt(button));
 });
 // Retry, under the terminal of an agent that hit an error, sends it continue.
 byId("card").addEventListener("click", (e) => {
@@ -1467,12 +1481,18 @@ window.addEventListener("popstate", () => show(targetOf(location.hash)));
 // A tap on a sidebar entry opens its view in the main pane, at its address,
 // and closes the drawer: Needs you goes back to the questions, as ← Needs
 // you does, and Cards and the machine's entry each push their view. A tap on
-// the entry of the view that shows opens nothing more.
+// a session opens its card's view, as a tap on a card does (cardAt). A tap
+// on the entry or the session of the view that shows opens nothing more.
 byId("side").addEventListener("click", (e) => {
-  const button = e.target.closest("button[data-go]");
+  const button = e.target.closest("button[data-go], button[data-card]");
   if (!button) return;
   drawer = false;
   drawDrawer();
+  if (button.dataset.card !== undefined) {
+    const at = cardAt(button);
+    if (view !== "card" || !isOpen(at)) go(at);
+    return;
+  }
   const to = button.dataset.go;
   if (to === view) return;
   if (to === "asks") back();

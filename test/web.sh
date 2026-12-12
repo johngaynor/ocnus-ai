@@ -4846,20 +4846,20 @@ wide_page_js() {
 # their heading and the line under it, and nothing else, the cards, the
 # machine's strip and a card's view hidden, though the cards are drawn, so
 # that they show as soon as Cards is tapped. The sidebar holds Needs you,
-# marked, with how many questions wait, Cards, and This machine, until the
-# machine's name is read.
+# marked, with how many questions wait, the sessions, Cards, and This
+# machine, until the machine's name is read.
 case_web_page_shows_the_questions_alone() {
   local out layout
   for layout in narrow wide; do
     out=$(page_js "$layout" "" '
       console.log(els.heading.hidden, els.status.hidden, els.list.hidden, els.cards.hidden, els.host.hidden, els.card.hidden);
       console.log(els.list.innerHTML.includes("data-question=\"21\""), els["card-list"].innerHTML.includes("data-card=\"ABC-5\""));
-      console.log(els.side.innerHTML);') || { fail "app.js did not run in a $layout window: $out"; return; }
+      console.log(els.side.innerHTML.replace(/<li class="sessions">.*?<\/section><\/li>/s, ""), els.side.innerHTML.includes("<li class=\"sessions\">"));') || { fail "app.js did not run in a $layout window: $out"; return; }
     [ "$(sed -n 1p <<< "$out")" = 'false false false true true true' ] ||
       fail "a $layout window at the bare address does not show the questions alone: $out"
     [ "$(sed -n 2p <<< "$out")" = 'true true' ] || fail "a $layout window does not draw the questions, or the cards behind them: $out"
-    [ "$(sed -n 3p <<< "$out")" = '<ul class="side-list"><li><button type="button" class="side-entry" data-go="asks" aria-current="page">Needs you <span class="count">3</span></button></li><li><button type="button" class="side-entry" data-go="cards">Cards</button></li><li><button type="button" class="side-entry" data-go="machine">This machine</button></li></ul>' ] ||
-      fail "a $layout window's sidebar does not hold Needs you, marked, with its count, Cards and This machine: $out"
+    [ "$(sed -n 3p <<< "$out")" = '<ul class="side-list"><li><button type="button" class="side-entry" data-go="asks" aria-current="page">Needs you <span class="count">3</span></button></li><li><button type="button" class="side-entry" data-go="cards">Cards</button></li><li><button type="button" class="side-entry" data-go="machine">This machine</button></li></ul> true' ] ||
+      fail "a $layout window's sidebar does not hold Needs you, marked, with its count, the sessions, Cards and This machine: $out"
   done
 }
 
@@ -4926,6 +4926,128 @@ case_web_page_opens_the_cards_and_the_machine_from_the_sidebar() {
     fail "Needs you does not go back to the questions past the views opened since, marked in the sidebar: $out"
 }
 
+# The sessions in the sidebar (view.js's sessions, stateOf and sideHtml), as
+# mac-a's page draws them over CARDS_SAMPLE merged with mac-b's cards: every
+# card with an agent running or parked, under a heading for its machine, the
+# page's own first, between Needs you and Cards. Each machine's sessions come
+# in order of need, then by ID, across its spaces. Each shows its ID, its
+# title and its space, and an icon for its state, with the state's name, and
+# the row's word, in words on hover and for a screen reader: a row for each
+# state, ABC-9 stuck, ABC-2 parked, ABC-4 waiting on you, marked as the open
+# card's, and ABC-5 working. ABC-6, asking with no agent running, and ABC-1,
+# with none, have no session. With mac-a alone, before its name is read, its
+# sessions are under This machine. With no session, the sidebar says so, and
+# before the log is read it shows no sessions at all.
+case_web_page_lists_the_sessions_by_machine() {
+  local out row id want
+  out=$(view_order_js "$CARDS_SAMPLE"'
+    const B = {
+      asks: { spaces: [{ space: "site", questions: [] }] },
+      log: { spaces: [
+        { space: "shop", cards: [{ card: "ABC-20", status: "done", stand: "build", running: true, parked: false, word: "Working",
+          mark: "working", need: 3, for: "1m", agent: null, below: null }] },
+        { space: "site", cards: [{ card: "WEB-2", status: "needs-human", stand: "breakdown", running: true, parked: false,
+          word: "Approve?", mark: "needs-human", need: 1, for: "5m", agent: null, below: null }] }] },
+      cards: { spaces: [
+        { space: "shop", statuses: [{ name: "In Progress", type: "started", cards: [{ space: "shop", id: "ABC-20", title: "Twenty" }] }] },
+        { space: "site", statuses: [{ name: "Todo", type: "unstarted", cards: [{ space: "site", id: "WEB-2", title: "Two <b>" }] }] }] } };
+    const m = merged([{ machine: "mac-a", log, cards, asks }, { machine: "mac-b", ...B }], "mac-a");
+    const groups = sessions(cardsBySpace(m.log, m.cards, order, m.away, m.asks), order, "mac-a");
+    console.log(groups.map((g) => `${g.machine}: ${g.rows.map((r) => `${r.space}/${r.id}:${stateOf(r)}`).join(" ")}`).join(" | "));
+    const html = sideHtml("card", 3, "mac-a", groups, { space: "shop", card: "ABC-4" });
+    const li = (id) => (html.split("<li>").find((p) => p.includes(`data-card="${id}"`)) ?? "").split("</li>")[0];
+    for (const id of ["ABC-9", "ABC-2", "ABC-4", "ABC-5", "WEB-2"]) console.log(li(id));
+    const headings = (h) => [...h.matchAll(/<h2 class="side-heading">(.*?)<\/h2>/g)].map((x) => x[1]).join(" | ");
+    console.log(headings(html), html.indexOf("data-go=\"asks\"") < html.indexOf("class=\"sessions\"") &&
+      html.indexOf("class=\"sessions\"") < html.indexOf("data-go=\"cards\""), html.includes("data-card=\"ABC-6\""), html.includes("data-card=\"ABC-1\""));
+    const alone = merged([{ log, cards, asks }], null);
+    const mine = sideHtml("asks", 3, null, sessions(cardsBySpace(alone.log, alone.cards, order, alone.away, alone.asks), order, null));
+    console.log(headings(mine), (mine.match(/class="session"/g) ?? []).length);
+    const none = sideHtml("asks", 0, "mac-a", sessions(cardsBySpace({ spaces: [] }, cards, order), order, "mac-a"));
+    console.log(none.includes("<p class=\"note\">No sessions running or parked.</p>"), sideHtml("asks", 0, "mac-a", null) === sideHtml("asks", 0, "mac-a"),
+      sideHtml("asks", 0, "mac-a").includes("sessions"));') || { fail "$out"; return; }
+  [ "$(sed -n 1p <<< "$out")" = 'mac-a: shop/ABC-9:stuck shop/ABC-2:parked shop/ABC-4:waiting shop/ABC-5:working | mac-b: site/WEB-2:waiting shop/ABC-20:working' ] ||
+    fail "the sessions are not each machine's running and parked cards, the page's own first, in order of need, then by ID, across spaces: $out"
+  row=2
+  # Each is a session's ID, then its button: the icon for its state, with
+  # the state's name in words, then its ID, its title and its space.
+  for want in \
+    'ABC-9|<button type="button" class="session" data-space="shop" data-card="ABC-9" data-machine="mac-a"><span class="state stuck" role="img" title="Stuck" aria-label="Stuck">!</span> <span class="id">ABC-9</span> <span class="title">Nine</span> <span class="space">shop</span></button>' \
+    'ABC-2|<button type="button" class="session" data-space="shop" data-card="ABC-2" data-machine="mac-a"><span class="state parked" role="img" title="Parked: Asking" aria-label="Parked: Asking">‖</span> <span class="id">ABC-2</span> <span class="title">Two</span> <span class="space">shop</span></button>' \
+    'ABC-4|<button type="button" class="session" aria-current="true" data-space="shop" data-card="ABC-4" data-machine="mac-a"><span class="state waiting" role="img" title="Waiting on you: Merge?" aria-label="Waiting on you: Merge?">?</span> <span class="id">ABC-4</span> <span class="title">Four</span> <span class="space">shop</span></button>' \
+    'ABC-5|<button type="button" class="session" data-space="shop" data-card="ABC-5" data-machine="mac-a"><span class="state working" role="img" title="Working" aria-label="Working">●</span> <span class="id">ABC-5</span> <span class="title">Five</span> <span class="space">shop</span></button>' \
+    'WEB-2|<button type="button" class="session" data-space="site" data-card="WEB-2" data-machine="mac-b"><span class="state waiting" role="img" title="Waiting on you: Approve?" aria-label="Waiting on you: Approve?">?</span> <span class="id">WEB-2</span> <span class="title">Two &#60;b&#62;</span> <span class="space">site</span></button>'; do
+    id=${want%%|*}
+    [ "$(sed -n "${row}p" <<< "$out")" = "${want#*|}" ] || fail "$id's session does not show its state's icon and name, its ID, title and space: $(sed -n "${row}p" <<< "$out")"
+    row=$((row + 1))
+  done
+  [ "$(sed -n 7p <<< "$out")" = '<span class="machine">mac-a</span> | <span class="machine">mac-b</span> true false false' ] ||
+    fail "the sessions are not under a heading for each machine between Needs you and Cards, or a card with no agent has one: $(sed -n 7p <<< "$out")"
+  [ "$(sed -n 8p <<< "$out")" = 'This machine 4' ] || fail "the page's own sessions are not under This machine before its name is read: $(sed -n 8p <<< "$out")"
+  [ "$(sed -n 9p <<< "$out")" = 'true true false' ] ||
+    fail "the sidebar does not say there is no session, or shows sessions before the log is read: $(sed -n 9p <<< "$out")"
+}
+
+# The page's app.js, run in node in a window as wide as view.js's WIDE
+# (wide_page_js), opened at ABC-5's address: the log is read every 5
+# seconds or less, and after its next read, the sidebar shows ABC-1, which
+# started running, as working, ABC-2, parked and resumed, as working, and
+# ABC-9, whose session ended, no more, with ABC-5's session marked and its
+# view left as it was, with no reload.
+case_web_page_keeps_the_sidebar_up() {
+  local out
+  out=$(wide_page_js "#card/shop/ABC-5" '
+    const timer = (name) => timers.filter(([f]) => f.name === name).at(-1);
+    const state = (id) => ((els.side.innerHTML.split("<li>").find((p) => p.includes(`data-card="${id}"`)) ?? "").match(/class="state ([a-z]+)"/) ?? [, "none"])[1];
+    const states = () => ["ABC-1", "ABC-2", "ABC-9", "ABC-5"].map((id) => `${id}:${state(id)}`).join(" ");
+    console.log(timer("readLog")[1] <= 5000, states());
+    const view = els.card.innerHTML;
+    shown = { spaces: [{ ...log.spaces[0], cards: log.spaces[0].cards.map((c) => (c.card === "ABC-1"
+      ? { ...c, stand: "build", running: true, word: "Working", mark: "working", need: 3, for: "1s" }
+      : c.card === "ABC-2" ? { ...c, status: "answered", running: true, parked: false, word: "Working", mark: "working", need: 3 }
+        : c.card === "ABC-9" ? { ...c, running: false, word: null, mark: null, need: null } : c)) }] };
+    await timer("readLog")[0]();
+    await settle();
+    console.log(states(), els.side.innerHTML.includes("aria-current=\"true\" data-space=\"shop\" data-card=\"ABC-5\""),
+      els.card.hidden, els.card.innerHTML === view);') || { fail "app.js did not run: $out"; return; }
+  [ "$(sed -n 1p <<< "$out")" = 'true ABC-1:none ABC-2:parked ABC-9:stuck ABC-5:working' ] ||
+    fail "the log is not read every 5 seconds or less, or the sidebar does not show the sessions as the log has them: $out"
+  [ "$(sed -n 2p <<< "$out")" = 'ABC-1:working ABC-2:working ABC-9:none ABC-5:working true false true' ] ||
+    fail "the sidebar does not keep up with a card that starts, one resumed and one that ends, or the open view does not stay as it was: $out"
+}
+
+# The page's app.js, run in node in a narrow window and in a wide one
+# (page_js): a tap on ABC-5's session in the sidebar, with the drawer open in
+# the narrow window, reads its view and its agent's terminal, pushes
+# #card/shop/ABC-5 and shows its view alone in the main pane, as a tap on a
+# card does, with its session marked; the drawer closes in the narrow
+# window, and the sidebar stays beside the pane in the wide one. A second
+# tap on the session of the view that shows pushes nothing.
+case_web_page_opens_a_session() {
+  local out layout want
+  for layout in narrow wide; do
+    out=$(page_js "$layout" "" '
+      const drawer = () => [els.side.className || "-", els.side.inert, els.scrim.hidden, els.menu["aria-expanded"]].join(" ");
+      if ("'"$layout"'" === "narrow") await click("menu", {});
+      reads.length = 0;
+      await click("side", { space: "shop", card: "ABC-5" });
+      console.log(reads.sort().join(" "));
+      console.log(pushed.join(" "), els.list.hidden, els.card.hidden, els.card.innerHTML.includes("Running the tests."),
+        els.side.innerHTML.includes("aria-current=\"true\" data-space=\"shop\" data-card=\"ABC-5\""), drawer());
+      await click("side", { space: "shop", card: "ABC-5" });
+      console.log(pushed.join(" "));') || { fail "app.js did not run in a $layout window: $out"; return; }
+    [ "$(sed -n 1p <<< "$out")" = '/api/brief?space=shop&card=ABC-5 /api/card?space=shop&card=ABC-5 /api/screen?space=shop&card=ABC-5' ] ||
+      fail "a tap on a session in a $layout window does not read its card's view and its agent's terminal: $out"
+    case $layout in
+      narrow) want='#card/shop/ABC-5 true false true true - true true false' ;;
+      wide) want='#card/shop/ABC-5 true false true true - false true false' ;;
+    esac
+    [ "$(sed -n 2p <<< "$out")" = "$want" ] ||
+      fail "a tap on a session in a $layout window does not open its view alone at its address, marked, with the drawer closed: $out"
+    [ "$(sed -n 3p <<< "$out")" = '#card/shop/ABC-5' ] || fail "a tap on the session of the view that shows in a $layout window pushes an address: $out"
+  done
+}
+
 # The page's app.js, run in node in a narrow window and in a wide one
 # (page_js): from the cards' view, a tap on ABC-5 reads its view, its agent's
 # terminal with it, pushes its address and shows its view alone in the main
@@ -4944,7 +5066,7 @@ case_web_page_opens_a_card_in_the_main_pane_alone() {
       console.log(reads.sort().join(" "));
       console.log(pushed.join(" "), els.list.hidden, els.cards.hidden, els.host.hidden, els.card.hidden, els.pane.scrollTop,
         els.card.innerHTML.includes("Running the tests."), els.card.innerHTML.includes("data-back=\"\">← Needs you</button>"),
-        els.side.innerHTML.includes("aria-current"));
+        els.side.innerHTML.includes("aria-current=\"page\""));
       await click("card", { back: "" });
       console.log(JSON.stringify(location.hash), els.list.hidden, els.cards.hidden, els.card.hidden);
       await click("side", { go: "cards" });
@@ -5085,8 +5207,9 @@ open false false true
 # button and the scrim are hidden, and the 640-pixel cap is lifted. Below
 # it, #side is a drawer fixed at the left, off the screen until .open, over
 # a fixed scrim, its slide turned off under prefers-reduced-motion. The
-# menu button and the sidebar's entries are 44 pixels high at least to tap.
-# Nothing of the two sides of before is left.
+# menu button, the sidebar's entries and its sessions are 44 pixels high at
+# least to tap, and each state of a session's icon has its colour. Nothing
+# of the two sides of before is left.
 case_web_page_lays_out_the_sidebar_beside_the_main_pane_when_wide() {
   local wide html block want rule css
   wide=$(view_js 'console.log(WIDE);') || { fail "$wide"; return; }
@@ -5124,7 +5247,9 @@ case_web_page_lays_out_the_sidebar_beside_the_main_pane_when_wide() {
   case $block in *'  #menu,
   #scrim {'*) ;; *) fail "style.css's block for @media $wide does not hide the menu button and the scrim: $block" ;; esac
   for want in '#side|position: fixed;' '#side|transform: translateX(-100%);' '#side\.open|transform: none;' '#scrim|position: fixed;' \
-    '\.menu|min-height: 44px;' '\.side-entry|font-size: 16px;' '\.side-entry|min-height: 44px;'; do
+    '\.menu|min-height: 44px;' '\.side-entry|font-size: 16px;' '\.side-entry|min-height: 44px;' '\.session|min-height: 44px;' \
+    '\.state\.stuck|color: var(--problem);' '\.state\.parked|color: var(--muted);' '\.state\.waiting|color: var(--blocked);' \
+    '\.state\.working|color: var(--working);'; do
     rule=$(awk "/^${want%%|*} \\{/,/^\\}/" "$WEB/page/style.css")
     case $rule in
       *"${want#*|}"*) ;;
