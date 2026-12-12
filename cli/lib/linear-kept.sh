@@ -32,9 +32,11 @@
 # overtakes it, and it is dropped, which the flags of the row it was kept
 # for say. A hold or subs is dropped the same way when its step leaves the
 # card as it is, as when another machine has taken the card's hold since,
-# or each open sub-issue has an attachment. A change a kept write of the
-# same card made before it is ocnus's own, and overtakes nothing. The
-# writes are made in the order they were kept, and the watch runs on while
+# or each open sub-issue has an attachment. A change of what a move or a
+# label reads that a kept write of the same card made before it is ocnus's
+# own, and overtakes nothing: a move's before a move, and a label's or a
+# hold's before a label (kept_since). The writes are made in the order they
+# were kept, and the watch runs on while
 # one is kept (kept_left), sleeping only until the next is due when that
 # comes sooner than its minute (kept_next). The table outlives the command
 # that kept a write and a restart of the watch, which the launchd agent's
@@ -529,13 +531,20 @@ kept_make() {
 
 # The time a newer change of the card counts from, for the kept write $1, in
 # seconds since the epoch: when it was kept, or once a kept write of the same
-# card that came before it was made, which is ocnus's own change, whichever
-# is later. It reads the store as it is when asked, so that a write of the
-# same card made earlier in the same pass counts.
+# card that came before it was made, whose change of what this write reads
+# in the card's history is ocnus's own, whichever is later. A move reads the
+# card's status, which only a move changes, and a label reads its Machine
+# label, which a label or a hold changes, so only an earlier move counts for
+# a move, and an earlier label or hold for a label. Subs, which writes the
+# card's sub-issues alone, never counts, and nor does a write of another kind,
+# since its own change of the card is not what this write reads, and a newer
+# change of that would be hidden. It reads the store as it is when asked, so
+# that a write of the same card made earlier in the same pass counts.
 #   kept_since <id>
 kept_since() {
   store "$STORE" "select max(cast(strftime('%s', w.at) as integer), coalesce((select max(cast(strftime('%s', m.ended) as integer))
-      from linear_writes m where m.card = w.card and m.state = 'made' and m.id < w.id), 0))
+      from linear_writes m where m.card = w.card and m.state = 'made' and m.id < w.id
+        and (m.kind = w.kind or (w.kind = 'label' and m.kind = 'hold'))), 0))
     from linear_writes w where w.id = $1;"
 }
 
@@ -561,9 +570,9 @@ kept_failed() {
 # they were kept (kept_make), and stop at a refusal for the rate limit, since
 # Linear refuses every request until it resets. It asks Linear nothing while
 # the limit holds. A newer change counts from when a write was kept, or once
-# a kept write of the same card that came before it was made, whichever is
-# later (kept_since), read as each write comes, so that two writes of one
-# card due in the same pass are both made.
+# a kept write of the same card that came before it, and changes what it
+# reads, was made, whichever is later (kept_since), read as each write comes,
+# so that two writes of one card due in the same pass are both made.
 kept_pass() {
   local rows id space card row kind arg tries since
   kept_has_table || return 0

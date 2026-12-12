@@ -236,6 +236,17 @@ case_a_hold_linear_refused_is_kept_then_made() {
 # move that follows: for its rate limit, with its requests reset at $2, or at
 # HTTP status 502.
 #   history_then_refused <limit|502> [<reset, in seconds since the epoch>]
+# Put a write of the kind $1, of the same card, before the one write kept:
+# kept before it, and made 60 seconds after it was kept, as by an earlier
+# pass of ocnus's watch.
+#   kept_made_before <kind>
+kept_made_before() {
+  store_q "insert into linear_writes (at, space, card, row, kind, arg, why, tries, due, state)
+      select at, space, card, row, kind, arg, why, tries, due, state from linear_writes;
+    update linear_writes set kind = '$1', state = 'made', ended = strftime('%Y-%m-%dT%H:%M:%SZ', at, '+60 seconds')
+      where id = (select min(id) from linear_writes);" >/dev/null
+}
+
 history_then_refused() {
   linear_answers "$(history_answer ABC-122)" '{"errors":[{"message":"Bad gateway"}]}'
   if [ "$1" = limit ]; then refused_at 2 "$2"; else linear_status_at 2 502; fi
@@ -258,16 +269,18 @@ log_waits() {
 
 # Fail unless `task log` shows ABC-122's kept move ended, as the line $2,
 # after the line it was kept on, and no longer names it as still to be
-# written. $1 says what the row is.
+# written. It reads the move's own lines, since a write of another kind of
+# the card may be kept for the same row. $1 says what the row is.
 #   log_ended <row> <the line>
 log_ended() {
-  local out
+  local out moves
   out=$("$E" task log demo ABC-122 2>&1) || fail "$1: task log exited non-zero: $out"
-  case $(logged_writes "$out" | sed -n 1p) in
+  moves=$(logged_writes "$out" | grep -E "ABC-122's (kept )?move " || true)
+  case $(sed -n 1p <<< "$moves") in
     "kept: ABC-122's move (merged), Linear's rate limit was reached; ocnus's watch makes it at "*) ;;
     *) fail "$1: task log no longer shows when the move was kept: $out" ;;
   esac
-  [ "$(logged_writes "$out" | sed -n 2p)" = "$2" ] ||
+  [ "$(sed -n 2p <<< "$moves")" = "$2" ] ||
     fail "$1: task log does not show '$2' after the line the move was kept on: $out"
   case $out in *'waiting for Linear:'*) fail "$1: task log still names the move as still to be written: $out" ;; esac
 }
@@ -285,26 +298,32 @@ log_ended() {
 # error that may pass is put off 5, 15 and 60 minutes, then hourly. One
 # refused again for the rate limit is put off until its reset, and the pass
 # stops there, leaving the next kept move, and asks Linear nothing more while
-# the limit holds. `task log` shows the move after the row it was kept for,
-# with why and when ocnus's watch makes it, and ends naming it as still to be
-# written, until it has ended, when it shows that after it: written:,
-# dropped: or failed:, as the row's flags say. Each row: the card's history,
-# by the seconds from when the move was kept and the status it went to, what
-# Linear answers the move, then what becomes of it. Before this change,
-# nothing made such a move, no case read a card's history, and no case read
-# a kept move in `task log`.
-KEPT_ENDS='changed after|30 s-review|moved|dropped
-changed before|-30 s-review -10 -|moved|made
-unchanged|-|moved|made
-gone|-|no card|failed
-refused again|-|502|kept
-limited again|-|limit|kept'
+# the limit holds. A change of its status still drops it when a write of
+# another kind of the card, such as the merge's hold, was made after that
+# change: only an earlier move of the card changes its status as ocnus's own.
+# `task log` shows the move after the row it was kept for, with why and when
+# ocnus's watch makes it, and ends naming it as still to be written, until it
+# has ended, when it shows that after it: written:, dropped: or failed:, as
+# the row's flags say. Each row: the card's history, by the seconds from when
+# the move was kept and the status it went to, what Linear answers the move,
+# what becomes of it, then the kind of a write of the card kept before it and
+# made 60 seconds after it was kept, or none. Before this change, nothing
+# made such a move, no case read a card's history, and no case read a kept
+# move in `task log`, and with the hold made after the change, the move was
+# made over it.
+KEPT_ENDS='changed after|30 s-review|moved|dropped|-
+changed after, a hold made later|30 s-review|moved|dropped|hold
+changed before|-30 s-review -10 -|moved|made|-
+unchanged|-|moved|made|-
+gone|-|no card|failed|-
+refused again|-|502|kept|-
+limited again|-|limit|kept|-'
 case_what_becomes_of_a_kept_move_once_it_is_due() {
   export TZ=$KEPT_ZONE
   demo
   stub_gh
-  local row history answer end at id flags want reset before after due tries wait out
-  while IFS='|' read -r row history answer end; do
+  local row history answer end made at id flags want reset before after due tries wait line out
+  while IFS='|' read -r row history answer end made; do
     linear_forgotten
     store_q "delete from handoffs where card = 'ABC-122'; delete from linear_writes;" >/dev/null
     linear_for_moves
@@ -326,6 +345,11 @@ case_what_becomes_of_a_kept_move_once_it_is_due() {
     set -- $history
     local entries=()
     while [ "$#" -ge 2 ]; do entries+=("$((at + $1))" "$2"); shift 2; done
+    line=1
+    if [ "$made" != - ]; then
+      kept_made_before "$made"
+      line=2
+    fi
     reset=$(( $(date +%s) + 900 ))
     case $answer in
       moved) linear_answers "$(history_answer ABC-122 ${entries[@]+"${entries[@]}"})" \
@@ -342,7 +366,7 @@ case_what_becomes_of_a_kept_move_once_it_is_due() {
     [ "$MERGES_CODE" = 0 ] || fail "$row: the pass exited $MERGES_CODE: $MERGES_OUT"
     grep -qF 'history(first: 50)' <<< "$(sent_body 1)" || fail "$row: did not read the card's history first: $(curl_calls | head -n 1)"
     [ "$(sent_body 1 | question_cost)" -le 100 ] || fail "$row: the history's question costs $(sent_body 1 | question_cost)"
-    [ "$(kept_rows | head -n 1 | cut -d '|' -f 9)" = "$end" ] || fail "$row: the move is not $end: $(kept_rows)"
+    [ "$(kept_rows | sed -n "${line}p" | cut -d '|' -f 9)" = "$end" ] || fail "$row: the move is not $end: $(kept_rows)"
     flags=$(q "select coalesce(flags, '') from handoffs where id = $id")
     case $end in
       dropped)
@@ -476,7 +500,10 @@ case_status_says_how_many_writes_wait_for_linear() {
 # a label, the watch reads the card's history: a label of the Machine group
 # added or taken off since the label was kept, as when another machine took
 # the card, drops it, and the flags of the row it was kept for name it as
-# dropped, while a change of another group's label does not. A hold asks no
+# dropped, while a change of another group's label does not. Such a change
+# drops it still when a move of the card was made after the change, as a
+# move changes no Machine label of the card, and does not when a hold of the
+# card was, as a hold's own label is ocnus's change. A hold asks no
 # such question: its own read of the card's attachment decides, and one that
 # finds mac-b holding the card drops it, writing nothing. A label that
 # Linear's Machine group cannot give, as when it has no such group, is
@@ -485,21 +512,26 @@ case_status_says_how_many_writes_wait_for_linear() {
 # kept label is that hold made a label on, as a pickup keeps one
 # (test/task-handover.sh). Each row: the kind of write kept and what it
 # takes, the card's history, by the seconds from when it was kept and what
-# changed, what else Linear has, then what becomes of the write. Before this
-# change, nothing made a hold or label Linear refused.
-KEPT_HOLD_ENDS='label|on|30 +machine|-|dropped
-label|on|30 +type|-|made
-hold|sync|-|held by mac-b|dropped
-label|on|-|no group|failed'
+# changed, the kind of a write of the card kept before it and made 60
+# seconds after it was kept, or none, what else Linear has, then what
+# becomes of the write. Before this change, nothing made a hold or label
+# Linear refused, and with a move made after mac-b's label went on, a
+# label off was made over it.
+KEPT_HOLD_ENDS='label|on|30 +machine|-|-|dropped
+label|on|30 +type|-|-|made
+label|off|30 +machine|move|-|dropped
+label|on|30 +machine|hold|-|made
+hold|sync|-|-|held by mac-b|dropped
+label|on|-|-|no group|failed'
 case_what_becomes_of_a_kept_hold_or_label_once_it_is_due() {
   export TZ=$KEPT_ZONE
-  local kind arg history has end id at entries flags want
+  local kind arg history made has end id at entries flags want
   demo
   make_store
   machine_named mac-a
   export LINEAR_API_KEY=$KEY
   stub_gh
-  while IFS='|' read -r kind arg history has end; do
+  while IFS='|' read -r kind arg history made has end; do
     rm -rf "$TMP/linear" "$TMP/curl-calls.log" "$HOME/.config/ocnus/linear"
     store_q "delete from handoffs where card = 'ABC-122'; delete from linear_writes;" >/dev/null 2>&1 || true
     stub_linear_holder
@@ -517,6 +549,7 @@ case_what_becomes_of_a_kept_hold_or_label_once_it_is_due() {
     set -- $history
     entries=()
     while [ "$#" -ge 2 ]; do entries+=("$((at + $1))" "$2"); shift 2; done
+    [ "$made" = - ] || kept_made_before "$made"
     [ "$kind" != label ] || history_answer ABC-122 ${entries[@]+"${entries[@]}"} > "$TMP/linear/1.json"
     case $has in
       'held by mac-b') b_attachment > "$TMP/linear/attachment-ABC-122.json" ;;
@@ -524,7 +557,7 @@ case_what_becomes_of_a_kept_hold_or_label_once_it_is_due() {
     esac
     merges --once
     [ "$MERGES_CODE" = 0 ] || fail "$kind $arg, $has: the pass exited $MERGES_CODE: $MERGES_OUT"
-    [ "$(kept_rows | cut -d '|' -f 9)" = "$end" ] || fail "$kind $arg, $history, $has: the $kind is not $end: $(kept_rows) $MERGES_OUT"
+    [ "$(kept_rows | tail -n 1 | cut -d '|' -f 9)" = "$end" ] || fail "$kind $arg, $history, $made, $has: the $kind is not $end: $(kept_rows) $MERGES_OUT"
     if [ "$kind" = label ]; then
       grep -qF 'history(first: 50)' <<< "$(sent_body 1)" || fail "$kind $arg: did not read the card's history first: $(curl_calls | head -n 1)"
       [ "$(sent_body 1 | question_cost)" -le 100 ] || fail "$kind $arg: the history's question costs $(sent_body 1 | question_cost)"
@@ -536,14 +569,14 @@ case_what_becomes_of_a_kept_hold_or_label_once_it_is_due() {
       dropped)
         [ -z "$(attachments_sent)$(label_changes)" ] || fail "$kind $arg, $has: wrote in Linear what it dropped: $(attachments_sent) $(label_changes)"
         case $kind in
-          label) want="dropped: ABC-122's kept label (on), since its Machine label changed in Linear after it was kept" ;;
+          label) want="dropped: ABC-122's kept label ($arg), since its Machine label changed in Linear after it was kept" ;;
           hold) want="dropped: ABC-122's kept hold (sync), since its hold in Linear changed after it was kept, so it was left as it is" ;;
         esac
-        case $flags in *"$want") ;; *) fail "$kind $arg, $has: the flags do not name the $kind as dropped: $flags" ;; esac
+        case $flags in *"$want") ;; *) fail "$kind $arg, $made, $has: the flags do not name the $kind as dropped: $flags" ;; esac
         [ "$kind" != hold ] || [ "$(jq -r .machine "$TMP/linear/attachment-ABC-122.json")" = mac-b ] ||
           fail "$kind $arg: changed mac-b's attachment: $(cat "$TMP/linear/attachment-ABC-122.json")" ;;
       made)
-        [ "$(machine_label ABC-122)" = mac-a ] || fail "$kind $arg, $history: did not put mac-a's label on: $(label_changes) $MERGES_OUT"
+        [ "$(machine_label ABC-122)" = mac-a ] || fail "$kind $arg, $history, $made: did not put mac-a's label on: $(label_changes) $MERGES_OUT"
         case $flags in *dropped* | *failed*) fail "$kind $arg, $history: the flags say the $kind was not made: $flags" ;; esac ;;
       failed)
         [ -z "$(label_changes)" ] || fail "$kind $arg, $has: changed the card's labels: $(label_changes)"
