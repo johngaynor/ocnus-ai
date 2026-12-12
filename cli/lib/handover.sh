@@ -1929,7 +1929,13 @@ task_pickup() {
   fi
   sql=''
   for ((k = 0; k < count; k++)); do
-    sql=$sql$(log_import_sql "$name" "${PU_CARDS[$k]}" "${PU_LOGS[$k]}" "$me")$'\n'
+    # As pickup_prepare judged it: a card kept adds none of its log's rows,
+    # and any other adds each it lacks.
+    if [ "${PU_KINDS[$k]}" = kept ]; then
+      sql=$sql$(log_import_sql "$name" "${PU_CARDS[$k]}" "${PU_LOGS[$k]}" "$me")$'\n'
+    else
+      sql=$sql$(log_import_sql "$name" "${PU_CARDS[$k]}" "${PU_LOGS[$k]}" "$me" --lacking)$'\n'
+    fi
     # The merge of each slice below that has merged, as the machine it came
     # from recorded it, so that it is no slice below the stack waits on here.
     [ "$stackobj" = 0 ] || [ "${PU_KINDS[$k]}" = approved ] || [ "${PU_KINDS[$k]}" = kept ] ||
@@ -2259,7 +2265,7 @@ pickup_prepare() {
   local name=$1 dir=$2 me=$3 take=$4 card=$5 meta=$6 stacked=$7 from released took log n
   local kind='' task='' tdir='' repo='' repos=() sep=$'\x1f' wips='[]' branch='' i=0 got=''
   local rname='' rbranch='' rwip='' rhead='' ron='' path='' found='' names=() wipped=() heads=() ons=() gone=() keep=() onany=0 out='' rc=0
-  local stack='' astep='' astatus='' anext='' again=0 ahead=''
+  local stack='' astep='' astatus='' anext='' again=0 ahead='' lack=''
   from=$(printf '%s' "$meta" | jq -r '.machine')
   released=$(printf '%s' "$meta" | jq -r '.released')
   took=$(printf '%s' "$meta" | jq -r '.at')
@@ -2273,8 +2279,12 @@ pickup_prepare() {
     die "$card has ended: its work has merged, or it was closed, so there is nothing to pick up (see its hand-offs on $from). Nothing was changed."
   # A card this machine carried past the log, as LAB-645 was: it has rows
   # recorded after every row of the log that it lacks (log_ahead, in
-  # linear-holder.sh), so it is kept where those rows put it, below.
-  ahead=$(log_ahead "$name" "$card" "$log" "$me") ||
+  # linear-holder.sh), so it is kept where those rows put it, below. A card
+  # the attachment says was taken from here (holder_took) never is, though
+  # its log holds none of this machine's rows: what this machine recorded
+  # after the take is no part of the card's run.
+  ! holder_took "$meta" "$me" || lack=--lacking
+  ahead=$(log_ahead "$name" "$card" "$log" "$me" ${lack:+"$lack"}) ||
     die "could not read the hand-offs in $STORE. It may not be ocnus's store. Nothing was changed."
   wips=$(printf '%s' "$meta" | jq -c '.repos // [] | if type == "array" then . else error("not a list") end' 2>/dev/null) ||
     die "$card's attachment in Linear holds repos ocnus cannot read. Look at $card in Linear. Nothing was changed."
@@ -2326,7 +2336,7 @@ pickup_prepare() {
   elif [ "$released" != true ]; then
     # This machine holds it: a pickup here stopped part way, or it is done.
     again=1
-    n=$(log_missing "$name" "$card" "$log" "$me") ||
+    n=$(log_missing "$name" "$card" "$log" "$me" ${lack:+"$lack"}) ||
       die "could not read the hand-offs in $STORE. It may not be ocnus's store. Nothing was changed."
     [ "$n" != 0 ] || [ -n "$ahead" ] || handed_over "$name" "$card" ||
       die "this machine holds $card already, and its log here has every hand-off its attachment has, so there is nothing to pick up. Go on with it here (see: ocnus task log $name $card). Nothing was changed."

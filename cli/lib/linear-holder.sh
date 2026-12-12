@@ -166,31 +166,36 @@ log_export() {
 # with of the statement that uses them:
 #   - lacking, the rows of the log that the card's log here does not have;
 #   - extra, the card's rows here, but a handover row, that the log does
-#     not have, by the same rule;
+#     not have, by the same rule, recorded after this machine's latest
+#     handover row of the card, if it has one: a row before it is one this
+#     machine recorded before it saw the card go (holder_moved records the
+#     handover row once task_handoff has stored the row);
 #   - missing, the rows to add: none when this machine is ahead of the log,
 #     and lacking otherwise.
 # This machine is ahead when the log has rows it lacks, holds no row first
-# recorded here, and this machine has a row the log lacks that was recorded
-# after the newest of them, as when it carried the card on while the log's
-# machine, which never had it from here, still held it in Linear
-# (LAB-645): those rows would put the card back where that machine left
-# it, so they are left out (log_ahead). A log that holds a row first
-# recorded here comes from a machine that carried the card on from this
-# one's rows, as a take carries the whole log of the machine it took the
-# card from (holder_took): the rows this machine recorded after it, as
+# recorded here, and this machine has a row of extra recorded after the
+# newest of them, as when it carried the card on while the log's machine,
+# which never had it from here, still held it in Linear (LAB-645): those
+# rows would put the card back where that machine left it, so they are
+# left out (log_ahead). A log that holds a row first recorded here comes
+# from a machine that carried the card on from this one's rows, as a take
+# carries the whole log of the machine it took the card from. Times are
+# compared only where the two logs have split, so a machine whose rows are
+# all in the log is never ahead, whatever its clock says, and a card that
+# comes back to a machine it was on still gets the rows recorded since.
+# With --lacking, missing is lacking, whatever extra holds: for a log that
+# is a part of the card's, such as the merge of a slice below that a stack
+# carries (stack_merged_sql, in stack.sh), and for a caller that has the
+# attachment and judged this machine not ahead of it, as one whose
+# attachment says the card was taken from here (holder_took), though its
+# log holds none of this machine's rows: the rows this machine recorded
 # before it saw the card taken, whether or not it could record its
-# handover then (holder_moved), never make it ahead. Times are compared
-# only where the two logs have split, so a machine whose rows are all in
-# the log is never ahead, whatever its clock says, and a card that comes
-# back to a machine it was on still gets the rows recorded since. With
-# --part, the log is a part of the card's, such as the merge of a slice
-# below that a stack carries (stack_merged_sql, in stack.sh), and missing
-# is lacking.
-#   log_missing_sql <space> <card ID, in upper case> <the log> <this machine's name> [--part]
+# handover then, never make it ahead.
+#   log_missing_sql <space> <card ID, in upper case> <the log> <this machine's name> [--lacking]
 log_missing_sql() {
   local s c ahead='0'
   s=$(sql_str "$1") c=$(sql_str "$2")
-  [ "${5:-}" = --part ] ||
+  [ "${5:-}" = --lacking ] ||
     ahead="not exists (select 1 from json_each($(sql_str "$3")) as o where json_extract(o.value, '\$.origin') = $(sql_str "$4"))
       and exists (select 1 from extra where extra.at > (select max(json_extract(r, '\$.at')) from lacking))"
   printf "lacking as (
@@ -205,6 +210,8 @@ log_missing_sql() {
     extra as (
       select h.id, h.at from handoffs h
       where h.space = %s and h.card = %s and h.step <> 'handover'
+        and h.id > coalesce((select max(id) from handoffs
+          where space = h.space and card = h.card and step = 'handover'), 0)
         and not exists (select 1 from json_each(%s) as j
           where (json_extract(j.value, '\$.origin') = %s and h.origin is null
               and cast(h.id as text) = cast(json_extract(j.value, '\$.id') as text))
@@ -217,7 +224,7 @@ log_missing_sql() {
 # How many of the rows of the log $3 the card's log in the space does not
 # have yet and would add (log_missing_sql's missing), or fail when the store
 # cannot be read.
-#   log_missing <space> <card ID, in upper case> <the log> <this machine's name>
+#   log_missing <space> <card ID, in upper case> <the log> <this machine's name> [--lacking]
 log_missing() {
   store_ready || return 1
   printf '%s\n' "with $(log_missing_sql "$@") select count(*) from missing;" | store "$STORE"
@@ -228,7 +235,7 @@ log_missing() {
 # rows it lacks, on one line, \x1f between them: its step, its status, its
 # next, or nothing, its time and the count. Otherwise print nothing. It
 # fails when the store cannot be read.
-#   log_ahead <space> <card ID, in upper case> <the log> <this machine's name>
+#   log_ahead <space> <card ID, in upper case> <the log> <this machine's name> [--lacking]
 log_ahead() {
   local s c
   s=$(sql_str "$1") c=$(sql_str "$2")
@@ -260,8 +267,8 @@ log_import() {
 
 # The statements of log_import, without the transaction around them, so
 # that task pickup can import the logs of every slice of a stack in one
-# (handover.sh), and none of them when one fails. --part is log_missing_sql's.
-#   log_import_sql <space> <card ID, in upper case> <the log> <this machine's name> [--part]
+# (handover.sh), and none of them when one fails. --lacking is log_missing_sql's.
+#   log_import_sql <space> <card ID, in upper case> <the log> <this machine's name> [--lacking]
 log_import_sql() {
   local s c
   s=$(sql_str "$1") c=$(sql_str "$2")
@@ -481,7 +488,7 @@ HOLDER_TAKE_OVER='def take_over($machine):
 #   holder_sync <space> <card ID, in upper case> [--new]
 holder_sync() {
   local name=$1 card=$2 new=0 me old='' holder='' released='' n row step='' status='' next='' log at meta said
-  local repos='[]' kind sep=$'\x1f' claim=false stack='' group=''
+  local repos='[]' kind sep=$'\x1f' claim=false stack='' group='' lack=''
   [ "${3:-}" != --new ] || new=1
   me=$(holder_on) || return 0
   ! handed_over "$name" "$card" || return 0
@@ -507,7 +514,11 @@ holder_sync() {
       holder_note "$card is released by $me in Linear, so its attachment there was left as it is. To go on with it here, pick it up again with: ocnus task pickup $name $card"
       return 0
     else
-      n=$(log_missing "$name" "$card" "$(jq -r '.log' <<< "$old")" "$me" 2>/dev/null) || n=''
+      # A card taken from here is one this machine is never ahead on
+      # (log_missing_sql).
+      lack=''
+      ! holder_took "$old" "$me" || lack=--lacking
+      n=$(log_missing "$name" "$card" "$(jq -r '.log' <<< "$old")" "$me" ${lack:+"$lack"} 2>/dev/null) || n=''
       if [ "$n" != 0 ]; then
         holder_note "$card's attachment in Linear has hand-offs that this machine's log lacks, as when a pickup here stopped part way, so it was left as it is. Add them with: ocnus task pickup $name $card"
         return 0

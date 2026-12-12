@@ -659,8 +659,8 @@ stack_export() {
 
 # The statements that record here the merge of each slice below that a
 # card's part of a stack carries (stack_export's merged), as log_import_sql
-# adds a card's rows (linear-holder.sh), each once, with --part, since each
-# is a part of its slice's log, for this machine, named
+# adds a card's rows (linear-holder.sh), each once, with --lacking, since
+# each is a part of its slice's log, for this machine, named
 # $3: task pickup runs them in the transaction that adds the slices' logs
 # (handover.sh). It prints nothing for a part with none, and fails, having
 # printed nothing, when one is not a merge ocnus can read: a card that is
@@ -678,7 +678,7 @@ stack_merged_sql() {
     [ -n "$item" ] || continue
     b=$(jq -r '.[0]' <<< "$item") row=$(jq -r '.[1]' <<< "$item")
     [[ $b =~ $CARD_RE ]] && [ "$b" = "$(printf '%s' "$b" | tr '[:lower:]' '[:upper:]')" ] || return 1
-    sql=$sql$(log_import_sql "$name" "$b" "[$row]" "$me" --part)$'\n'
+    sql=$sql$(log_import_sql "$name" "$b" "[$row]" "$me" --lacking)$'\n'
   done <<< "$items"
   printf '%s' "$sql"
 }

@@ -1532,6 +1532,35 @@ summary: Revised the Plan.'
     fail "A did not get B's row: $(a_q "select step, status, question, at from handoffs where card = 'ABC-122'") $out"
 }
 
+# A machine the card was taken from is never ahead of the log of the
+# machine that took it, though that log holds none of its rows, as when it
+# picked the card up and was taken from before its first hand-off reached
+# Linear: only the attachment's from names it then (holder_took). B picks
+# the card up from A and A takes it back. B's agent then records a row
+# with no key, so no handover row follows it, dated after A's next row,
+# and once A hands the card over again, B gets A's row.
+case_a_machine_taken_from_before_its_first_hand_off_is_not_ahead() {
+  handover_demo
+  local out
+  tab_closed
+  "$E" task handover demo ABC-122 >/dev/null 2>&1 || fail "task handover on A exited non-zero"
+  as_b task pickup demo ABC-122 >/dev/null 2>&1 || fail "task pickup on B exited non-zero"
+  "$E" task pickup demo ABC-122 --take >/dev/null 2>&1 || fail "the take on A exited non-zero"
+  printf 'step: plan\nstatus: done\nnext: breakdown\nsummary: Revised on B.\n' |
+    LINEAR_API_KEY='' OCNUS_HOME=$TMP/b "$E" task handoff demo ABC-122 >/dev/null 2>&1 || fail "B's hand-off with no key exited non-zero"
+  b_q "update handoffs set at = '2099-01-01T00:00:00Z' where card = 'ABC-122' and summary = 'Revised on B.'" >/dev/null
+  handover_row "$HOME/.config/ocnus" breakdown needs-human '' '' 'Approve ABC-122?' 'approve | change'
+  tab_closed
+  out=$("$E" task handover demo ABC-122 2>&1) || fail "the second task handover on A exited non-zero: $out"
+  [ "$(jq -c '[.machine, .released, .from, (.log | fromjson | map(.origin) | unique)]' <<< "$(kept)")" = '["mac-a",true,"mac-b",["mac-a"]]' ] ||
+    fail "the attachment is not A's, released, from mac-b, with no row of B's: $(kept)"
+  out=$(as_b task pickup demo ABC-122 2>&1) || fail "the second task pickup on B exited non-zero: $out"
+  case $out in *'Kept ABC-122'*) fail "B kept the card at the row it recorded after A took it back: $out" ;; esac
+  [ "$(b_q "select step || ' ' || status || ' ' || coalesce(question, '-') from handoffs where card = 'ABC-122' order by id desc limit 1")" = \
+    'breakdown needs-human Approve ABC-122?' ] ||
+    fail "B did not get A's row: $(b_q "select step, status, question, at from handoffs where card = 'ABC-122'") $out"
+}
+
 # --- an approved card, handed over with its sub-issues ----------------------
 
 # ABC-122 approved on A, mac-a, as handover_demo sets it up, with its
