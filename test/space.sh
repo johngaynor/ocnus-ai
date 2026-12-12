@@ -951,14 +951,98 @@ case_space_automerge_refuses_what_it_does_not_take() {
   [ "$(cat "$P/demo/automerge" 2>&1)" = on ] || fail "a word it refused changed the file: $(cat "$P/demo/automerge" 2>&1)"
 }
 
+# --- a space's retries ------------------------------------------------------
+
+# `space retry <name>` says whether ocnus's watch retries an agent that hit
+# an error in the space, in a sentence or, with --json, as one line of JSON.
+# A space that has never set it has them on, with no file.
+case_space_retry_is_on_in_a_new_space() {
+  "$E" space new demo >/dev/null
+  local out
+  out=$("$E" space retry demo 2>&1) || fail "space retry exited non-zero: $out"
+  case $out in *"Retries are on in 'demo'"*"ocnus space retry demo off"*) ;;
+    *) fail "did not say the retries are on, and how to turn them off: $out" ;; esac
+  out=$("$E" space retry demo --json 2>&1) || fail "space retry --json exited non-zero: $out"
+  [ "$(jq -c . <<< "$out" 2>&1)" = "{\"space\":\"demo\",\"retry\":true,\"file\":\"$(cd -P "$P/demo" && pwd)/retry\"}" ] ||
+    fail "--json printed: $out"
+  [ ! -e "$P/demo/retry" ] || fail "reading it wrote a file: $(cat "$P/demo/retry")"
+}
+
+# off writes the space's retry file, holding off, and says so; --json then
+# says they are off. on removes the file, and says so. Each says the same
+# run twice, and another space is left as it is.
+case_space_retry_turns_off_and_on() {
+  "$E" space new demo >/dev/null
+  "$E" space new other >/dev/null
+  local out
+  out=$("$E" space retry demo off 2>&1) || fail "turning them off exited non-zero: $out"
+  case $out in *"Retries are off in 'demo'"*"ocnus space retry demo on"*) ;; *) fail "did not say they are off: $out" ;; esac
+  [ "$(cat "$P/demo/retry" 2>&1)" = off ] || fail "the retry file holds: $(cat "$P/demo/retry" 2>&1)"
+  out=$("$E" space retry demo --json 2>&1) || fail "--json exited non-zero: $out"
+  [ "$(jq -c .retry <<< "$out" 2>&1)" = false ] || fail "--json does not say they are off: $out"
+  out=$("$E" space retry demo 2>&1) || fail "saying it exited non-zero: $out"
+  case $out in *"Retries are off in 'demo'"*) ;; *) fail "did not say they are off: $out" ;; esac
+  [ ! -e "$P/other/retry" ] || fail "turned them off in another space too"
+  out=$("$E" space retry other --json 2>&1) || fail "--json for another space exited non-zero: $out"
+  [ "$(jq -c .retry <<< "$out" 2>&1)" = true ] || fail "another space does not have them on: $out"
+  out=$("$E" space retry demo off 2>&1) || fail "turning them off twice exited non-zero: $out"
+  case $out in *"Retries are off in 'demo'"*) ;; *) fail "turning them off twice did not say they are off: $out" ;; esac
+  [ "$(cat "$P/demo/retry" 2>&1)" = off ] || fail "turning them off twice left the file holding: $(cat "$P/demo/retry" 2>&1)"
+  out=$("$E" space retry demo on 2>&1) || fail "turning them on exited non-zero: $out"
+  case $out in *"Retries are on in 'demo'"*"ocnus space retry demo off"*) ;; *) fail "did not say they are on: $out" ;; esac
+  [ ! -e "$P/demo/retry" ] || fail "turning them on left the file: $(cat "$P/demo/retry")"
+  out=$("$E" space retry demo on 2>&1) || fail "turning them on twice exited non-zero: $out"
+  case $out in *"Retries are on in 'demo'"*) ;; *) fail "turning them on twice did not say they are on: $out" ;; esac
+  out=$("$E" space retry demo --json 2>&1) || fail "--json exited non-zero: $out"
+  [ "$(jq -c .retry <<< "$out" 2>&1)" = true ] || fail "--json does not say they are on: $out"
+}
+
+# The file is the human's to edit: off, with blanks or a line break after
+# it, is off, and anything else is on.
+case_space_retry_reads_a_hand_edited_file() {
+  "$E" space new demo >/dev/null
+  local text out
+  for text in 'off' ' off ' $'off\r' $'off\n\n'; do
+    printf '%s\n' "$text" > "$P/demo/retry"
+    out=$("$E" space retry demo --json 2>&1) || fail "--json exited non-zero: $out"
+    [ "$(jq -c .retry <<< "$out" 2>&1)" = false ] || fail "'$text' is not read as off: $out"
+  done
+  for text in 'on' 'no' 'OFF' ''; do
+    printf '%s\n' "$text" > "$P/demo/retry"
+    out=$("$E" space retry demo --json 2>&1) || fail "--json exited non-zero: $out"
+    [ "$(jq -c .retry <<< "$out" 2>&1)" = true ] || fail "'$text' is not read as on: $out"
+  done
+}
+
+# A space that does not exist is refused, and so is any word but on, off or
+# --json, or one word too many: nothing is written, and off is left off.
+case_space_retry_refuses_what_it_does_not_take() {
+  "$E" space new demo >/dev/null
+  local out args
+  out=$("$E" space retry nope off 2>&1) && fail "turned them off in a space that does not exist: $out"
+  case $out in *"no space called 'nope'"*) ;; *) fail "did not say there is no such space: $out" ;; esac
+  [ ! -e "$P/nope" ] || fail "made the space"
+  out=$("$E" space retry 2>&1) && fail "exited zero with no space: $out"
+  for args in 'demo no' 'demo OFF' 'demo off on' 'demo --json off'; do
+    # shellcheck disable=SC2086
+    out=$("$E" space retry $args 2>&1) && fail "space retry $args exited zero: $out"
+    case $out in *'usage: ocnus space retry <name> [on|off|--json]'*) ;;
+      *) fail "space retry $args did not give the usage: $out" ;; esac
+    [ ! -e "$P/demo/retry" ] || fail "space retry $args wrote a file: $(cat "$P/demo/retry")"
+  done
+  "$E" space retry demo off >/dev/null
+  out=$("$E" space retry demo of 2>&1) && fail "space retry demo of exited zero: $out"
+  [ "$(cat "$P/demo/retry" 2>&1)" = off ] || fail "a word it refused changed the file: $(cat "$P/demo/retry" 2>&1)"
+}
+
 # --- the help ---------------------------------------------------------------
 
-# It lists the six space commands, and none under the old name.
+# It lists the seven space commands, and none under the old name.
 case_help_lists_space_commands() {
   local out sub
   out=$("$E" help) || fail "help exited non-zero"
   # No pipe: grep -q stops at its match, and under pipefail the cut pipe fails the case.
-  for sub in new add open ls team automerge; do
+  for sub in new add open ls team automerge retry; do
     grep -qE "^  ocnus space $sub( |\$)" <<<"$out" || fail "help does not list: ocnus space $sub"
   done
   ! grep -E '^ *ocnus project( |$)' <<<"$out" >"$TMP/old" ||

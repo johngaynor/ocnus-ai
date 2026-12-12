@@ -640,8 +640,9 @@ case_log_words_an_agent_that_waits_on_its_subagent() {
 # any agent state: Asking, marked needs-human, or Stuck, marked stuck, in the
 # counts as in its word. It holds in the build phase too, from that phase's
 # turn file. Once the 3 retries are made, or for an error that is never
-# retried, it is Stuck, marked stuck, with no label, and with Close. Before
-# this change every such card was Stuck.
+# retried, it is Stuck, marked stuck, with no label, and with Close, and so
+# is one with an error waiting can fix in a space whose retries are off,
+# with the plain label. Before this change every such card was Stuck.
 case_log_words_an_agent_whose_retry_is_to_come() {
   planning
   stub_hc_status
@@ -676,6 +677,13 @@ case_log_words_an_agent_whose_retry_is_to_come() {
   word_is 'an error never retried' 'Stuck stuck 0'
   j_is "$CARD | .agent.label" 'agent hit an error: billing'
   counts_are 'an error never retried' 'plan 1 [stuck]'
+  printf 'off\n' > "$P/demo/retry"
+  turn_error ABC-122 write-up server_error t1 10
+  word_is 'retries off in the space' 'Stuck stuck 0'
+  j_is "$CARD | .agent.state" error
+  j_is "$CARD | .agent.label" 'agent hit an error'
+  counts_are 'retries off in the space' 'plan 1 [stuck]'
+  rm -f "$P/demo/retry"
   # In the build phase, from the build phase's turn file alone.
   q 'delete from handoffs'
   put 2026-01-01T10:00:00Z start done refresh

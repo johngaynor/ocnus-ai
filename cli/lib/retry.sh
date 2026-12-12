@@ -39,6 +39,15 @@
 # retry goes within a minute of its time, with the Herdr app open or closed.
 # An .error whose agent Herdr says has left the error, as once its tab
 # closed, is removed, so that the watch does not run on for it.
+#
+# The retries are on in every space until the human turns them off there,
+# with `ocnus space retry <name> off` (space_retry), which writes the
+# space's retry file, holding off, as `space automerge` keeps auto merge in
+# its automerge file (automerge.sh), but the other way round: on removes
+# the file. In a space whose retries are off, retry_state says off for
+# every card, before all else, so no retry goes, none is left for the watch
+# to run on for, and an agent that hits an error there stays at the error,
+# its card Stuck at once, as before the retries. Its .error is kept.
 
 # The seconds after the agent's latest error that each retry waits, the
 # first, the second and the third.
@@ -88,6 +97,8 @@ retry_parse() {
 
 # Where the retries of the agent of the card $2 of the space $1, in the
 # phase $3, stand, as RETRY_STATE:
+#   off            the space's retries are off (retry_on), whatever the
+#                  error, or none
 #   none           no error to retry: no .error file, or the turn file has
 #                  moved on since the error, or it is not the phase the card
 #                  is in
@@ -104,6 +115,10 @@ retry_state() {
   local file=$TURNS_DIR/$1/$2.$3 type='' at='' term='' line='' count=0 last='' handed='' phase=write-up
   RETRY_STATE=none RETRY_NTH=0 RETRY_DUE='' RETRY_TYPE='' RETRY_TERMINAL=''
   valid_name "$1" && [[ $2 =~ $CARD_RE ]] || return 0
+  if ! retry_on "$SPACES/$1"; then
+    RETRY_STATE=off
+    return 0
+  fi
   [ -f "$file.error" ] || return 0
   read -r type at term 2>/dev/null < "$file.error" || [ -n "$type" ] || return 0
   case $at in '' | *[!0123456789]*) return 0 ;; esac
@@ -196,4 +211,68 @@ retry_pass() {
     tell_record "$space" "$card" continue "ocnus's watch, retry $RETRY_NTH of $n" ||
       say "  note      the retry was sent, but could not be recorded in $STORE, so task log does not show it"
   done
+}
+
+# Whether ocnus's watch retries an agent that hit an error in the space whose
+# folder is given: yes, unless the first line of its retry file is off,
+# with any blanks around it. No file, a file that holds anything else, or
+# one that cannot be read leaves the retries on.
+#   retry_on <the space's folder>
+retry_on() {
+  local line=''
+  [ -f "$1/retry" ] || return 0
+  { IFS= read -r line || [ -n "$line" ]; } < "$1/retry" 2>/dev/null || return 0
+  line=${line#"${line%%[![:space:]]*}"}
+  line=${line%"${line##*[![:space:]]}"}
+  [ "$line" != off ]
+}
+
+# ocnus space retry <name> [on|off|--json]: say whether ocnus's watch
+# retries an agent that hit an error in the space, or turn the retries off
+# or back on there. --json says it as one line for programs: the space,
+# whether they are on, and the file that turns them off. Every word is
+# checked, and the space too, before anything is written.
+space_retry() {
+  local name=${1:-} dir file usage='usage: ocnus space retry <name> [on|off|--json]'
+  [ "$#" -le 2 ] || die "$usage"
+  case ${2:-} in
+    '' | on | off | --json) ;;
+    *) die "'$2' is not on, off or --json. $usage" ;;
+  esac
+  dir=$(space_dir "$name")
+  file=$dir/retry
+  case ${2:-} in
+    off)
+      { printf 'off\n' > "$file.new.$$" && mv -f "$file.new.$$" "$file"; } 2>/dev/null || {
+        rm -f "$file.new.$$" 2>/dev/null || true
+        die "could not write $file, so the retries are as they were in '$name'."
+      }
+      retry_say "$name" off
+      ;;
+    on)
+      rm -f "$file" 2>/dev/null || die "could not remove $file, so the retries are still off in '$name'."
+      retry_say "$name" on
+      ;;
+    --json)
+      local on=false
+      ! retry_on "$dir" || on=true
+      printf '{"space":"%s","retry":%s,"file":"%s"}\n' "$(json_str "$name")" "$on" "$(json_str "$file")"
+      ;;
+    *)
+      if retry_on "$dir"; then retry_say "$name" on; else retry_say "$name" off; fi
+      ;;
+  esac
+}
+
+# What the retries do in a space, on or off, and how to turn them the other
+# way.
+#   retry_say <space> <on|off>
+retry_say() {
+  if [ "$2" = on ]; then
+    say "Retries are on in '$1': when a card's agent here hits an error waiting can fix, such as a server error or a rate limit, ocnus's watch types continue into its tab 1, 5 and 15 minutes after its latest error, 3 retries in all, before its card shows as Stuck."
+    say "Turn them off with: ocnus space retry $1 off"
+  else
+    say "Retries are off in '$1': a card's agent here that hits an error is not retried, and its card shows as Stuck at once."
+    say "Turn them on with: ocnus space retry $1 on"
+  fi
 }

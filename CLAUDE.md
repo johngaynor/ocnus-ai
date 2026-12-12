@@ -122,6 +122,7 @@ Which copy to run for what:
   - `profile ls`
   - `space automerge <name>` alone or with `--json`
   - `space ls`
+  - `space retry <name>` alone or with `--json`
   - `space team <name>` with no teams
   - `stack` alone or with `--json`
   - `status`
