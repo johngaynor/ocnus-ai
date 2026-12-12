@@ -37,7 +37,7 @@ When Linear refuses such a write for its rate limit, or for an error that may pa
 No command waits for the limit to reset: the write is kept at once, and the command goes on.
 Another error that may pass, such as one answer with HTTP status 503 or a request that timed out, often passes within seconds, so the command first tries the write again twice, about 1 and then about 3 seconds later, each wait with up to a second more at random.
 When Linear makes the write then, nothing is kept, and the command says only what it says when Linear makes it at once.
-When Linear refuses all three tries, the write is kept.
+When Linear refuses a retry too, for whatever reason, the write is kept, so that a retry never loses a write the first refusal would have kept.
 The flags of the hand-off's row, or the start's, say so in place of the card that was not moved, or of the note that the attachment or the label was not written, with why and when ocnus's watch makes it:
 
 ```

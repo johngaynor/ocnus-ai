@@ -180,6 +180,8 @@ card_answer() {
 }
 # Linear's answer when it has no such card.
 NO_CARD='{"data":{"issues":{"nodes":[]}}}'
+# What Linear says as it refuses a request for a while, at HTTP status 503.
+UNAVAILABLE='{"errors":[{"message":"Service unavailable"}]}'
 # Linear's answer when asked for a card's history, as ocnus asks before it
 # makes a move or a label it kept (linear-kept.sh): the card $1, and after it
 # each change of its history, newest first, as two arguments: when, in

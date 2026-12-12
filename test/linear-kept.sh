@@ -59,16 +59,21 @@ linear_forgotten() {
 # limit to reset, and none asks Linear again once it refused for it: one
 # call for the move. One refused for an error that may pass is tried twice
 # more first, as case_a_short_refusal_is_tried_again has it, and is kept
-# once Linear has refused all three calls. Each row: the path, what Linear
-# did, the card moved and where to, then why the move is kept. Before this
-# change, every such move was a flag and nothing more, and was never made.
+# once Linear has refused all three tries. When the first try moved the card
+# and Linear refused its sub-issue with a 503, then went out of reach, so
+# that each retry fails at its first question, the line that says the move
+# is kept names the sub-issue and its 503, the first try's refusal, and the
+# card's move is said once. Each row: the path, what Linear did, the card
+# moved and where to, then why the move is kept. Before this change, every
+# such move was a flag and nothing more, and was never made.
 KEPT_ROWS='merge|limit|ABC-122|merged|limit
 approval|limit|ABC-123|approved|limit
 start|limit|ABC-2|started|limit
 watch|limit|ABC-1|merged|limit
 approval|out of reach|ABC-124|approved|passing
 approval|502|ABC-125|approved|passing
-approval|empty|ABC-126|approved|passing'
+approval|empty|ABC-126|approved|passing
+approval|sub-issue 503|ABC-127|approved|passing'
 case_a_move_linear_refused_is_kept() {
   export TZ=$KEPT_ZONE
   merges_demo api
@@ -82,9 +87,14 @@ case_a_move_linear_refused_is_kept() {
       'out of reach') echo 6 > "$TMP/linear/exit" ;;
       502) linear_answers '{"errors":[{"message":"Bad gateway"}]}'; linear_status 502 ;;
       empty) printf '\n' > "$TMP/linear/1.json" ;;
+      'sub-issue 503')
+        linear_answers "$(move_answer "$card" Backlog '' "[$(move_card ABC-128 Backlog)]")" "$(moved_answer Todo)" "$UNAVAILABLE"
+        linear_status_at 3 503
+        linear_gone_from 4 ;;
     esac
     calls=1
     [ "$why" = limit ] || calls=3
+    [ "$refusal" != 'sub-issue 503' ] || calls=5
     before=$(date +%s)
     case $path in
       merge | approval)
@@ -116,10 +126,15 @@ case_a_move_linear_refused_is_kept() {
       'out of reach') said='could not reach Linear (curl: (6) Could not resolve host: api.linear.app)' ;;
       502) said='Linear answered with an error: Bad gateway' ;;
       empty) said="Linear's answer was empty, with HTTP status 200" ;;
+      'sub-issue 503') said='ABC-128 was not moved: Linear answered with an error: Service unavailable' ;;
     esac
     want="$card's move ($to) is kept: $said; ocnus's watch makes it at $(kept_clock "$due")"
     case $out in *"$want"*) ;; *) fail "$path, $refusal: did not say the move is kept, '$want': $out" ;; esac
-    case $out in *"was not moved"*) fail "$path, $refusal: said the card was not moved, though its move is kept: $out" ;; esac
+    case $out in *"was not moved in Linear"*) fail "$path, $refusal: said a card was not moved, though the move is kept: $out" ;; esac
+    if [ "$refusal" = 'sub-issue 503' ]; then
+      [ "$(grep -c "^$card " <<< "$out")" = 1 ] && grep -qxF "$card moved to Todo in Linear (it was Backlog)" <<< "$out" ||
+        fail "$path, $refusal: did not say once that the card moved: $out"
+    fi
     case $flags in *"$want"*) ;; *) fail "$path, $refusal: the row's flags do not say the move is kept: $flags" ;; esac
   done <<< "$KEPT_ROWS"
 }
@@ -234,9 +249,6 @@ case_a_hold_linear_refused_is_kept_then_made() {
     esac
   done <<< "$KEPT_HOLDS"
 }
-
-# What Linear says as it refuses a request for a while, at HTTP status 503.
-UNAVAILABLE='{"errors":[{"message":"Service unavailable"}]}'
 
 # A move Linear refused for an error that passes within seconds, an answer at
 # HTTP status 503 or a request that timed out, is tried again by the command
