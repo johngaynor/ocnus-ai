@@ -21,11 +21,16 @@ as_worktree() {
 # form they had when find, cksum and readlink made them, kind first, then
 # ./path, sorted as LC_ALL=C sorts them, which outside_host in
 # test/shared/host.sh and the areas that grep a snapshot rely on.
+# The request log is left out: every command that asks Linear adds a line to
+# it for each request, a read or one refused after it asked too, since each
+# spends the key's requests (linear-usage.sh). A case that checks the log
+# reads it itself, as case_guard_runs_the_reads_and_changes_nothing does.
 machine_snapshot() {
   (cd "$HOME" && perl -MFile::Find -MDigest::MD5 -e '
     my @paths;
     find({ no_chdir => 1, wanted => sub { push @paths, $File::Find::name } }, ".");
     for my $f (sort @paths) {
+      next if $f eq "./.config/ocnus/linear/requests";
       if (-l $f) { printf "link %s -> %s\n", $f, readlink($f) // "" }
       elsif (-f _) {
         my ($size, $sum) = (-s _, "unreadable");

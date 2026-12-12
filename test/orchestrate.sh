@@ -414,10 +414,10 @@ case_orchestrate_tells_the_chat_its_space() {
     done
     case $prompt in *'{space}'* | *'{repos}'* | *'{teams}'*) fail "the $word chat's prompt has a mark not filled in: $prompt" ;; esac
     want=$(jq -cn --arg prompt "--append-system-prompt=$prompt" --arg api "--add-dir=$HOME/Dev/api" \
-      --arg web "--add-dir=$HOME/Dev/web" --arg flag "$flag" \
+      --arg web "--add-dir=$HOME/Dev/web" --arg flag "$flag" --arg caller "OCNUS_CALLER=chat:$kind" \
       --arg set "--settings={\"statusLine\":{\"type\":\"command\",\"command\":\"$(CHAT_LINE | sed 's/"/\\"/g')\"}}" '
       ["/bin/zsh", "-lic", "exec \"$@\"", "/bin/zsh", "env", "-u", "ANTHROPIC_API_KEY", "-u", "ANTHROPIC_AUTH_TOKEN",
-       "-u", "CLAUDE_CODE_AGENT", "-u", "OCNUS_CARD", "-u", "OCNUS_SPACE", "claude", $prompt, $api, $web, $flag, $set]')
+       "-u", "CLAUDE_CODE_AGENT", "-u", "OCNUS_CARD", "-u", "OCNUS_SPACE", $caller, "claude", $prompt, $api, $web, $flag, $set]')
     [ "$(hc_run_argv)" = "$want" ] || fail "the $word chat's command is not as wanted: $(hc_run_argv)"
   done
 }
@@ -659,10 +659,10 @@ case_orchestrate_tells_the_dashboards_chat_every_space() {
     case $prompt in *'{spaces}'* | *'{space}'* | *'{repos}'* | *'{teams}'*) fail "the Dashboard's $word prompt has a mark not filled in: $prompt" ;; esac
     [ "$(run_opt --cwd)" = "$HOME/.config/ocnus/dashboard" ] || fail "the $word chat is not in the Dashboard's folder: $(hc_run_opts)"
     want=$(jq -cn --arg prompt "--append-system-prompt=$prompt" --arg api "--add-dir=$HOME/Dev/api" \
-      --arg web "--add-dir=$HOME/Dev/web" --arg ops "--add-dir=$HOME/Dev/ops" --arg flag "$flag" \
+      --arg web "--add-dir=$HOME/Dev/web" --arg ops "--add-dir=$HOME/Dev/ops" --arg flag "$flag" --arg caller "OCNUS_CALLER=chat:$kind" \
       --arg set "--settings={\"statusLine\":{\"type\":\"command\",\"command\":\"$(CHAT_LINE | sed 's/"/\\"/g')\"}}" '
       ["/bin/zsh", "-lic", "exec \"$@\"", "/bin/zsh", "env", "-u", "ANTHROPIC_API_KEY", "-u", "ANTHROPIC_AUTH_TOKEN",
-       "-u", "CLAUDE_CODE_AGENT", "-u", "OCNUS_CARD", "-u", "OCNUS_SPACE", "claude", $prompt, $api, $web, $ops, $flag, $set]')
+       "-u", "CLAUDE_CODE_AGENT", "-u", "OCNUS_CARD", "-u", "OCNUS_SPACE", $caller, "claude", $prompt, $api, $web, $ops, $flag, $set]')
     [ "$(hc_run_argv)" = "$want" ] || fail "the Dashboard's $word chat's command is not as wanted: $(hc_run_argv)"
   done
 }

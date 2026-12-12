@@ -47,7 +47,9 @@ linear_tools() {
 # for the caller to judge, but for its refusal for the rate limit: then it
 # notes until when the limit holds and stops, saying so with the reset time,
 # and until then it stops so before it asks, sending Linear nothing
-# (linear-limit.sh).
+# (linear-limit.sh). Each request Linear answers adds a line to the request
+# log, which `linear usage` adds up (linear-usage.sh): one stopped before it
+# is sent adds none.
 linear_post() {
   local key=$1 query=$2 vars=${3:-} body out code=0 said reset headers status
   local -a dump=()
@@ -85,6 +87,9 @@ linear_post() {
     die "could not reach Linear${said:+ ($said)}. Check the network, then run this again."
   fi
   status=${out##*$'\n'}
+  # Counted before anything else, a refusal for the rate limit too
+  # (linear-usage.sh).
+  linear_request_log "$status" "${headers:-/dev/null}"
   if linear_limit_answer "$status" "${out%$'\n'*}"; then
     reset=$(linear_limit_hold "${headers:-/dev/null}")
     [ -z "$headers" ] || rm -f "$headers"
