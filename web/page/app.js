@@ -16,8 +16,9 @@
 // 1024 pixels, view.js's WIDE, which style.css's @media block lays out as a
 // grid, the sidebar always shows beside the main pane, each scrolling on its
 // own. Below it, as on a phone, the sidebar is a drawer, off the screen and
-// inert until the menu button at the top opens it, over a scrim; a tap on
-// the scrim or on an entry closes it, and so does the window crossing WIDE
+// inert until the menu button at the top opens it, or a swipe right from
+// just in from the left edge, over a scrim; a tap on the scrim or on an
+// entry closes it, and so do a swipe left and the window crossing WIDE
 // (drawDrawer). A window with no matchMedia counts as narrow.
 //
 // The machine's view is its strip, from /api/host: its CPU and memory,
@@ -214,7 +215,7 @@ import { pageTitle } from "./view.js";
 import { awayOf, heldAway, holdersOf, holdsHere } from "./view.js";
 import { HOST_MS, hostStrip } from "./view.js";
 import { MACHINES_MS, machineLinks } from "./view.js";
-import { WIDE, sideHtml, waiting } from "./view.js";
+import { WIDE, sideHtml, swipeOf, waiting } from "./view.js";
 
 // Every request to /api/ carries it, or the server refuses it (server.mjs).
 const HEADERS = { "X-Ocnus-Web": "1" };
@@ -403,9 +404,10 @@ const messageKey = (at) => `${at.space}/${at.card.toUpperCase()}`;
 // own address (show).
 let view = "asks";
 // Whether the drawer is open, in a narrow window, where the sidebar is a
-// drawer, from a tap on the menu button until a tap on the scrim behind it,
-// on one of its entries, or on the menu button again, or until the window
-// crosses WIDE (drawDrawer).
+// drawer, from a tap on the menu button, or a swipe that opens it, until a
+// tap on the scrim behind it, on one of its entries, or on the menu button
+// again, a swipe that closes it, or until the window crosses WIDE
+// (drawDrawer).
 let drawer = false;
 // The sidebar's HTML as it was last put in the page.
 let sideShown = null;
@@ -1488,6 +1490,31 @@ byId("scrim").addEventListener("click", () => {
   drawer = false;
   drawDrawer();
 });
+
+// In a narrow window, a swipe right that starts just in from the left edge
+// opens the drawer, and a swipe left closes it (view.js's swipeOf), as the
+// menu button and the scrim do. The listeners are passive and never call
+// preventDefault, so the browser keeps its own swipe from the very edge,
+// which is back, and its scrolling. A touch that starts in what scrolls
+// sideways, the board or an agent's terminal, is left to it, and so is one
+// of two fingers or more. From WIDE up, where the sidebar always shows, a
+// touch opens and closes nothing. `swiping` is where the touch started,
+// {x, y}, until it opens or closes the drawer, or null.
+let swiping = null;
+document.addEventListener("touchstart", (e) => {
+  const t = e.touches?.[0];
+  swiping = t && e.touches.length === 1 && !isWide() && !e.target?.closest?.(".board, #screen-text")
+    ? { x: t.clientX, y: t.clientY } : null;
+}, { passive: true });
+document.addEventListener("touchmove", (e) => {
+  const t = e.touches?.[0];
+  if (!swiping || !t || isWide()) return;
+  const did = swipeOf(swiping, { x: t.clientX, y: t.clientY }, drawer);
+  if (!did) return;
+  swiping = null;
+  drawer = did === "open";
+  drawDrawer();
+}, { passive: true });
 
 // A tap on the tests line opens its runs, and a second folds them.
 byId("host").addEventListener("click", (e) => {

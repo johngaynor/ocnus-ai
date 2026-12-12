@@ -1188,6 +1188,29 @@ export function cardBoard(spaces, acting = new Map(), away = new Map(), picked =
 // is a drawer, hidden until the menu button at the top of the page opens it.
 export const WIDE = "(min-width: 1024px)";
 
+// The swipes that open and close the drawer in a narrow window, in pixels:
+// one that opens it starts `from` to `to` in from the left edge, leaving the
+// strip at the very edge to the browser, whose swipe from there is back, as
+// in Safari on an iPhone, or the system's, as on Android with gesture
+// navigation; and either moves at least `far` across. The numbers are a
+// starting point, to be checked by hand on a real phone.
+export const SWIPE = { from: 24, to: 80, far: 60 };
+
+// What a touch does to the drawer, from where it started, `start` {x, y},
+// and where it is now, `now` {x, y}, in the window's pixels, and whether the
+// drawer is open, `open`: "open" for a closed drawer, when it started SWIPE's
+// from to to pixels in from the left edge and moved at least SWIPE's far
+// right; "close" for an open drawer, when it moved at least far left; null
+// for any other touch. Either moves more across than down, so that a scroll
+// down the page opens and closes nothing.
+export function swipeOf(start, now, open) {
+  const across = now.x - start.x;
+  if (Math.abs(across) <= Math.abs(now.y - start.y)) return null;
+  if (!open && start.x >= SWIPE.from && start.x <= SWIPE.to && across >= SWIPE.far) return "open";
+  if (open && across <= -SWIPE.far) return "close";
+  return null;
+}
+
 // The views the main pane shows one at a time, other than the questions at
 // the page's bare address and a card's view at its own: the cards, and this
 // machine's strip, each at #<view>.
